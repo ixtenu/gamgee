@@ -1,0 +1,146 @@
+// Package opener decides what to do with a piece of text that the user asks
+// to open, such as a file name in a compiler's message. It stands in for
+// Plan 9's plumber: text that names a text file is opened in the editor, and
+// anything else is handed to the system's opener, as xdg-open would.
+package opener
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"unicode/utf8"
+)
+
+// An Action is what to do with a piece of text.
+type Action struct {
+	// Commands are sam commands that open a file in the editor and go to a
+	// line in it.
+	Commands []string
+	// External, if Commands is empty, is a file name or URL for the
+	// system's opener.
+	External string
+}
+
+var (
+	urlRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:(//|[^/0-9])`)
+	// A file name followed by a line number and perhaps a column, as
+	// compilers and grep print them.
+	lineRE = regexp.MustCompile(`^(.+?):(\d+)(?::\d+)?:?$`)
+)
+
+// Resolve works out what text refers to. A relative file name is taken to be
+// relative to the directory of base, the name of the file the text was found
+// in, or to the current directory if base is empty.
+func Resolve(text, base string) (Action, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return Action{}, errors.New("nothing to open")
+	}
+	if strings.ContainsAny(text, "\n\r") {
+		return Action{}, errors.New("cannot open text that spans lines")
+	}
+	name, line := text, ""
+	path := abs(name, base)
+	fi, err := os.Stat(path)
+	if err != nil {
+		if m := lineRE.FindStringSubmatch(text); m != nil {
+			name, line = m[1], m[2]
+			path = abs(name, base)
+			fi, err = os.Stat(path)
+		}
+	}
+	if err != nil {
+		if urlRE.MatchString(text) {
+			return Action{External: text}, nil
+		}
+		// Text picked out of prose may have brought punctuation with it.
+		if trimmed := strings.TrimRight(text, ".,;:)]}>\"'"); trimmed != text && trimmed != "" {
+			return Resolve(trimmed, base)
+		}
+		return Action{}, fmt.Errorf("%s: no such file", name)
+	}
+	if fi.IsDir() || !fi.Mode().IsRegular() || !isText(path) {
+		return Action{External: path}, nil
+	}
+	if strings.ContainsAny(path, " \t") {
+		// sam's B command takes names separated by spaces and has no way
+		// to quote one.
+		return Action{}, fmt.Errorf("%s: cannot open a file whose name contains a space", path)
+	}
+	a := Action{Commands: []string{"B " + path}}
+	if line != "" {
+		a.Commands = append(a.Commands, line)
+	}
+	return a, nil
+}
+
+func abs(name, base string) string {
+	if rest, ok := strings.CutPrefix(name, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			name = filepath.Join(home, rest)
+		}
+	}
+	if !filepath.IsAbs(name) && base != "" {
+		name = filepath.Join(filepath.Dir(base), name)
+	}
+	if a, err := filepath.Abs(name); err == nil {
+		return a
+	}
+	return name
+}
+
+// isText reports whether the file at path looks like text: its first few
+// kilobytes are valid UTF-8 with no NUL bytes.
+func isText(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 8192)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return false
+	}
+	buf = buf[:n]
+	if strings.IndexByte(string(buf), 0) >= 0 {
+		return false
+	}
+	if n == cap(buf) {
+		// The look may have stopped part of the way through a rune.
+		for i := 1; i <= utf8.UTFMax && i <= len(buf); i++ {
+			if tail := buf[len(buf)-i:]; utf8.RuneStart(tail[0]) {
+				if !utf8.FullRune(tail) {
+					buf = buf[:len(buf)-i]
+				}
+				break
+			}
+		}
+	}
+	return utf8.Valid(buf)
+}
+
+// Launch hands target, a file name or URL, to the system's opener and does
+// not wait for it.
+func Launch(target string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", target)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
+	default:
+		cmd = exec.Command("xdg-open", target)
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
+}

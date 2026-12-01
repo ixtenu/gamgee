@@ -43,7 +43,8 @@ type File struct {
 	ecpath string    // absolute path that ec was looked up for
 
 	diskseen   time.Time // when disk was recorded
-	diskwarned diskInfo  // disk version last warned about, to warn only once
+	diskwarned diskInfo
+	toldopts   *Options // the options the terminal was last told, if any  // disk version last warned about, to warn only once
 
 	seq      int  // if seq==0, File acts like Buffer
 	cleanseq int  // f.seq at last read/write of file

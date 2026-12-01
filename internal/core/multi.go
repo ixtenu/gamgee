@@ -87,6 +87,7 @@ func (s *Sam) sortname(f *File) {
 	s.file = slices.Insert(s.file, i, f)
 	if s.downloaded {
 		s.outTsS(Hmovname, f.tag, f.name)
+		s.telloptions(f) // a new name may fall under a different .editorconfig
 	}
 }
 

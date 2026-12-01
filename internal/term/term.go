@@ -109,6 +109,12 @@ type Config struct {
 	Clipboard Clipboard      // may be nil
 	Keys      *keys.Table    // nil means keys.Default()
 
+	// Open is called when the user asks to open what some text names: a
+	// file, perhaps with a line number, or a URL. file is the name of the
+	// file the text is in, or empty for the command window. Open must not
+	// call back into the Term. It may be nil.
+	Open func(text, file string)
+
 	// Defaults for files whose options the host has not announced.
 	Tab    int // columns between tab stops; 0 means 8
 	Expand bool
@@ -158,6 +164,7 @@ type Term struct {
 	send   func([]byte)
 	clip   Clipboard
 	keys   *keys.Table
+	openfn func(text, file string)
 	deftab int
 	defexp bool
 	defind bool
@@ -253,6 +260,7 @@ func New(cfg Config) *Term {
 		send:      cfg.Send,
 		clip:      cfg.Clipboard,
 		keys:      cfg.Keys,
+		openfn:    cfg.Open,
 		deftab:    cfg.Tab,
 		defexp:    cfg.Expand,
 		defind:    cfg.Indent,
@@ -283,6 +291,9 @@ func New(cfg Config) *Term {
 	t.which = &t.cmd.l[0]
 	t.cmd.tag = Untagged
 	t.outTs(proto.Tversion, VERSION)
+	t.outstart(proto.Tfeatures)
+	t.outlong(proto.FeatureOptions)
+	t.outsend()
 	t.startnewfile(proto.Tstartcmdfile, &t.cmd)
 	return t
 }
@@ -317,6 +328,21 @@ func (t *Term) HostData(p []byte) {
 func (t *Term) Resize(r image.Rectangle) {
 	t.resized = &r
 	t.pump()
+}
+
+// CheckDisk has the host look for files that have changed on disk, and
+// reload those with no unsaved changes. A front end calls it when the user
+// comes back to the editor's window. It does nothing while the host is busy.
+func (t *Term) CheckDisk() {
+	if t.hostlock != 0 || t.mode != nil {
+		return
+	}
+	// The host must know of everything typed before it decides that a file
+	// has no changes.
+	if t.which != nil {
+		t.flushtyping(false)
+	}
+	t.outT0(proto.Tcheckdisk)
 }
 
 // SetMetrics changes the sizes of the fixed parts of the display and lays
@@ -614,6 +640,50 @@ func (t *Term) paste(tx *Text, w int) {
 		tx.lock++
 		t.outTsl(proto.Tpaste, tx.tag, tx.l[w].p0)
 	}
+}
+
+// pathrune reports whether c is the sort of rune that file names, line
+// references and URLs are made of.
+func pathrune(c rune) bool {
+	if alnum(c) {
+		return true
+	}
+	switch c {
+	case '_', '-', '.', '/', '~', '+', ':', '@', '%', '#', '=', '?', '&', ',':
+		return true
+	}
+	return false
+}
+
+// open asks the front end to open what the selection in l names. With
+// nothing selected it takes the name around the cursor.
+func (t *Term) open(l *Flayer) {
+	if t.openfn == nil {
+		return
+	}
+	tx := l.text
+	r := &tx.rasp
+	p0, p1 := l.p0, l.p1
+	if p0 == p1 {
+		for p0 > 0 && t.have(r, p0-1) && pathrune(t.raspc(r, p0-1)) {
+			p0--
+		}
+		for p1 < r.nrunes && t.have(r, p1) && pathrune(t.raspc(r, p1)) {
+			p1++
+		}
+	}
+	const longest = 4096
+	if p0 == p1 || p1-p0 > longest || r.contig(p0, p1, true) < p1-p0 {
+		return
+	}
+	text := string(t.load(r, p0, p1))
+	file := ""
+	if tx != &t.cmd {
+		if m := t.whichmenu(tx.tag); m >= 0 {
+			file = string(t.name[m][1:])
+		}
+	}
+	t.openfn(text, file)
 }
 
 func (t *Term) scrorigin(l *Flayer, but, p0 int) {

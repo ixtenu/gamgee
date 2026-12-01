@@ -24,9 +24,10 @@ type Sam struct {
 	quitok     bool
 
 	// session settings (Config)
-	defaults  Options // options for a file that sets none of its own
-	shellprog string  // program that runs shell commands
-	diskcheck bool    // a shell command ran: look for files changed on disk
+	defaults     Options // options for a file that sets none of its own
+	shellprog    string  // program that runs shell commands
+	diskcheck    bool    // a shell command ran: look for files changed on disk
+	termfeatures uint32  // the protocol additions the terminal understands
 
 	// compat makes error text match the C sam byte-for-byte (capitalized %r
 	// strings). Off in ordinary use (Go's lowercase errors read better and

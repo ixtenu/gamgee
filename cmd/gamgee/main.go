@@ -8,11 +8,15 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime/debug"
+	"strconv"
+	"strings"
 
 	"github.com/ixtenu/gamgee/internal/config"
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/remote"
 )
 
 func main() {
@@ -43,6 +47,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	proto := flags.Bool("R", false, "speak the terminal protocol on standard input and output")
 	version := flags.Bool("version", false, "print the version and exit")
 	logInput := flags.Bool("debug-input", false, "print the window system's input events")
+	remoteOpen := flags.Bool("B", false, "open the files in a gamgee that is already running; a name may end in :line")
 	flags.Usage = func() {
 		fmt.Fprintf(stderr, "usage: gamgee [options] [file ...]\n")
 		flags.VisitAll(func(f *flag.Flag) {
@@ -66,6 +71,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	if *version {
 		fmt.Fprintf(stdout, "gamgee %s\n", buildVersion())
+		return 0
+	}
+	if *remoteOpen {
+		if cfg.Line || *proto {
+			fmt.Fprintf(stderr, "gamgee: -B cannot be used with -d or -R\n")
+			return 2
+		}
+		if err := sendFiles(cfg.Files); err != nil {
+			fmt.Fprintf(stderr, "gamgee: %v\n", err)
+			return 1
+		}
 		return 0
 	}
 	if cfg.Line && *proto {
@@ -116,6 +132,49 @@ func loadConfig(path string, cfg *core.Config, stderr io.Writer) (*config.Config
 	cfg.Options = file.Options
 	cfg.Shell = file.Shell
 	return file, nil
+}
+
+// sendFiles has a running gamgee open the named files.
+func sendFiles(names []string) error {
+	if len(names) == 0 {
+		return errors.New("-B: no files to open")
+	}
+	var cmds []string
+	for _, name := range names {
+		c, err := openCommands(name)
+		if err != nil {
+			return err
+		}
+		cmds = append(cmds, c...)
+	}
+	return remote.Send(cmds)
+}
+
+// openCommands returns the sam commands that open a file named on the
+// command line: an absolute path, since the other process has its own
+// directory, and the line to go to if the name ends in one.
+func openCommands(name string) ([]string, error) {
+	line := ""
+	if _, err := os.Stat(name); err != nil {
+		// name:12 means line 12 of name, unless a file has that very name.
+		if i := strings.LastIndexByte(name, ':'); i > 0 {
+			if _, err := strconv.ParseUint(name[i+1:], 10, 31); err == nil {
+				name, line = name[:i], name[i+1:]
+			}
+		}
+	}
+	path, err := filepath.Abs(name)
+	if err != nil {
+		return nil, err
+	}
+	if strings.ContainsAny(path, " \t\n") {
+		return nil, fmt.Errorf("%s: cannot open a file whose name contains a space", path)
+	}
+	cmds := []string{"B " + path}
+	if line != "" {
+		cmds = append(cmds, line)
+	}
+	return cmds, nil
 }
 
 func buildVersion() string {

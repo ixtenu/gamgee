@@ -56,6 +56,8 @@ const (
 	Tplumb
 	Texportsnarf
 	Timportsnarf
+	Tfeatures
+	Tcheckdisk
 	TMAX
 )
 
@@ -91,6 +93,7 @@ const (
 	Hexit
 	Hplumb
 	Hsnarf
+	Hoptions
 	HMAX
 )
 
@@ -186,6 +189,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.outTs(Hcurrent, s.cmd.tag)
 		s.logsetname(s.cmd, s.genstr)
 		s.cmd.rasp = Rasp{p: []uint32{}, init: true}
+		s.telloptions(s.cmd)
 		s.cmd.mod = false
 		if len(s.cmdstr) != 0 {
 			s.loginsert(s.cmd, 0, s.cmdstr)
@@ -239,6 +243,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		}
 		s.current(f)
 		s.outTsv(Hbindname, f.tag, s.invlong())
+		s.telloptions(f)
 		s.outTs(Hcurrent, f.tag)
 		if f.unread {
 			s.load(f)
@@ -319,6 +324,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		f := s.newfile()
 		f.rasp = Rasp{p: []uint32{}, init: true}
 		s.outTsv(Hbindname, f.tag, v)
+		s.telloptions(f)
 		s.logsetname(f, s.genstr)
 		s.outTs(Hcurrent, f.tag)
 		s.current(f)
@@ -446,6 +452,21 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		bufreset(&s.snarfbuf)
 		s.bufinsert(&s.snarfbuf, 0, []rune(string(cb)))
 		s.outTl(Hsnarflen, s.snarfbuf.nc())
+
+	case Tfeatures:
+		s.termfeatures = uint32(s.inposn())
+		for _, f := range s.file {
+			s.telloptions(f)
+		}
+
+	case Tcheckdisk:
+		n := s.cmd.b.nc()
+		s.checkdisk()
+		s.cmdupdate()
+		if end := s.cmd.b.nc(); end != n {
+			// Bring what was said about it into view.
+			s.moveto(s.cmd, Range{end, end})
+		}
 
 	case Tack:
 		s.waitack = false

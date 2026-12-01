@@ -1,0 +1,43 @@
+"open" in the button 2 menu hands the selected text to the front end, with
+the name of the file it is in. With nothing selected it takes the file name
+or address around the cursor.
+
+-- script --
+size 40 15
+args f.txt
+# Open f.txt in the default window.
+menu 3 20 8 f.txt
+click 3 20 8
+drag 1 6 4 13 4
+menu 2 20 8 open
+# A click inside a word, then open.
+click 1 12 5
+menu 2 20 8 open
+click 1 3 6
+menu 2 20 8 open
+-- f.txt --
+see other.c for more
+error at src/main.go:12:5: oops
+(https://example.com/x?y=1)
+-- want --
+open "other.c" found in "f.txt"
+open "src/main.go:12:5:" found in "f.txt"
+open "https://example.com/x?y=1" found in "f.txt"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█see other.c for more                 ║
+ 5 ║█error at src/main.go:12:5: oops      ║
+ 6 ║█(https://example.com/x?y=1)          ║
+      ^
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝

@@ -8,16 +8,78 @@ The name is provisional.
 
 ## Status
 
-Only line-editor mode exists so far: `gamgee -d` edits with sam's command
-language, as `sam -d` does. The graphical interface is not built yet.
+Both halves of sam exist: the command language (`gamgee -d` is a line editor,
+as `sam -d` is) and the graphical interface, with sam's windows, menus and
+mouse.
+
+The graphical interface is new and has not yet been used by a person. It is
+tested by scripts that drive it on a grid of characters, by drawing it off
+screen and checking pixels, and by running the real program under a headless
+Wayland compositor. None of that shows how it feels, or how it behaves with
+your mouse, keyboard and compositor. Expect rough edges, and see
+[Trying the graphical interface](#trying-the-graphical-interface).
+
+Linux is the only platform tried.
 
 ## Building and running
 
+    nix-shell                   # Go, and the libraries the interface needs
     go build ./cmd/gamgee
-    ./gamgee -d [file ...]
+    ./gamgee [file ...]         # the graphical interface
+    ./gamgee -d [file ...]      # the line editor
+    ./gamgee -B file[:line] ... # open files in a gamgee that is already running
 
-Go 1.26 or later is required. `shell.nix` provides it, along with plan9port's
-sam for cross-checking.
+Go 1.26 or later is required. The graphical interface is drawn with
+[Gio](https://gioui.org), which needs a C compiler, `pkg-config` and the
+development files for Wayland, X11, xkbcommon, EGL and Vulkan; `shell.nix`
+provides them, along with plan9port's sam for cross-checking.
+
+To build without any of that, leaving the line editor only:
+
+    go build -tags nogui ./cmd/gamgee
+
+## Using the graphical interface
+
+It works as sam does; `sam(1)` and the paper *The Text Editor sam* describe
+it. In brief:
+
+- **Button 1** (left) selects text, and makes the window under it current. A
+  double click selects a word, a line, or the text between brackets or
+  quotes.
+- **Button 2** (middle) is the editing menu: cut, paste, snarf, look, open,
+  and the last search. In the command window the last item is send.
+  Shift with the right button also acts as button 2.
+- **Button 3** (right) is the menu of windows and files: new, zerox, resize,
+  close, write, then the files. Choosing a file that has no window, or new,
+  changes the cursor to a cross: sweep out a rectangle for the window with
+  button 3, or just click to take the space below the command window.
+- A menu comes up with the item last chosen under the pointer, so a click
+  repeats it.
+- **In the scroll bar**, button 1 scrolls back, button 3 scrolls forward, and
+  button 2 jumps to a place in the file. The wheel scrolls about three lines
+  at a notch.
+- **Chords**: with button 1 held, button 2 cuts and button 3 pastes.
+- Commands are typed in the command window at the top.
+
+The default keys:
+
+| Key | Does |
+|---|---|
+| arrows | move the cursor |
+| Home, End (Control-A, Control-E) | start and end of the line |
+| Page Up, Page Down | scroll by a window |
+| Backspace (Control-H), Delete | delete a character |
+| Control-W, Control-Backspace | delete the word before the cursor |
+| Control-U | delete to the start of the line |
+| Escape | select what was just typed |
+| Control-K | jump between the command window and the file |
+| Control-X, Control-C, Control-V | cut, snarf, paste |
+| Control-Q | exchange the snarf buffer with the system clipboard |
+| Control-S | write the file |
+| Tab | a tab, or spaces if the file's `expand` option is set |
+| Control-Tab | always a tab |
+
+Keys and chords can be rebound in the configuration file.
 
 ## What differs from sam
 
@@ -42,19 +104,40 @@ given:
 A file's options are, from weakest to strongest: the built-in defaults, the
 `[options]` table of the configuration file, the `-o` and `-a` flags, the
 `.editorconfig` files that apply to the file (`indent_style`, `indent_size`,
-`tab_width`), and what `o` has set. `tab`, `expand` and `indent` have no
-visible effect until the graphical interface exists.
+`tab_width`), and what `o` has set. A change shows in the file's windows at
+once.
 
-**Reloading.** After a shell command (`!`, `<`, `>`, `|`), any file that has
-changed on disk and has no unsaved edits is reloaded, with a notice. The
-reload is one undo step. A file with unsaved edits is never reloaded; the
-change is reported once, and `w` still warns before overwriting it.
+**Reloading.** A file that has changed on disk and has no unsaved edits is
+reloaded, with a notice in the command window. This is checked after every
+shell command (`!`, `<`, `>`, `|`) and whenever the editor's window regains
+the focus. The reload is one undo step. A file with unsaved edits is never
+reloaded; the change is reported once, and `w` still warns before overwriting
+it.
 
-**Configuration.** See [doc/config.example.toml](doc/config.example.toml).
+**The clipboard.** Cut and snarf put the text on the system clipboard. Paste
+takes the clipboard if another program has changed it since. Text that is
+replaced by typing over a selection goes to sam's snarf buffer only, so the
+clipboard survives it.
+
+**Opening things.** `open` in the button 2 menu opens what the selection
+names, or the file name around the cursor if nothing is selected: a text file
+in the editor (`name:12` goes to line 12), anything else, including URLs, in
+the program the desktop uses for it, as `xdg-open` would. This takes the
+place of Plan 9's plumber.
+
+**One window for many invocations.** `gamgee -B file` opens the file in a
+gamgee that is already running instead of starting another: the one the
+command was started from (its shell commands have `GAMGEE_SOCKET` set), or
+else the newest. `EDITOR='gamgee -B'` does not work for programs that wait
+for the editor to finish, since `-B` returns at once.
+
+**Configuration.** Fonts, colours, keys, chords, the shell and default
+options: see [doc/config.example.toml](doc/config.example.toml).
 
 **Flags.**
 
     -d            line-editor mode
+    -B            open the files in a running gamgee
     -o options    default options, in the o command's syntax; may be repeated
     -a            the same as -o indent
     -config file  read this configuration file instead of the default
@@ -62,14 +145,55 @@ change is reported once, and `w` still warns before overwriting it.
 
 Remote editing (`-r`) is gone.
 
+[doc/compat.md](doc/compat.md) lists every known difference in behaviour.
+
+## Trying the graphical interface
+
+Things that only a person at the machine can check, roughly in order of how
+likely they are to need attention:
+
+- Chords and the wheel. `gamgee -debug-input` prints every pointer and key
+  event the window system delivers, which shows what a mouse really sends.
+- Keys that do not arrive, or type something as well as running a command.
+- Text: the font named in the configuration file, fonts that are not
+  monospaced, and scripts other than Latin. Each character is drawn on its
+  own, so there are no ligatures and a combining mark gets a place of its own.
+- Screens with a scale factor other than 1.
+- X11. Only Wayland has been run.
+
 ## Testing
 
-    go test ./...
+    go test ./...               # in nix-shell
+    go test -tags nogui ./...   # anywhere; leaves out the drawing test
 
-See [doc/compat.md](doc/compat.md) for how behaviour is compared with other
-implementations of sam and where they differ.
+- `internal/core/testdata` holds the cases for the command language, most of
+  them recorded from plan9port's C sam. `doc/compat.md` says how to run them
+  against another sam.
+- `internal/term/testdata/scenario` holds scripts of mouse and keyboard input
+  with the screens they should produce, drawn in characters. They run the
+  terminal against the real host. `go test ./internal/term -update-scenarios`
+  rewrites the expected screens; read the diff before keeping it.
+- `go test ./internal/gui -png DIR` saves the pictures that the drawing test
+  checks.
+
+## Layout
+
+    cmd/gamgee        the command
+    internal/core     the host: command language, files, undo (from plan9port)
+    internal/term     the terminal: windows, menus, typing; no drawing
+    internal/frame    lays out the text of one window
+    internal/gui      the window: Gio events in, painting out
+    internal/cells    draws the terminal's display in characters, for tests
+    internal/link     joins host and terminal in one process
+    internal/proto    the messages they exchange
+    internal/keys     commands, key bindings and chords
+    internal/config   the configuration file
+    internal/remote   the socket behind -B
+    internal/opener   what "open" does with a piece of text
 
 ## Origin
 
-The core is derived from the Go port of sam on the `goport` branch of
-[plan9port](https://github.com/9fans/plan9port). See [LICENSE](LICENSE).
+The host and terminal are derived from the Go ports of sam and samterm on the
+`goport` branch of [plan9port](https://github.com/9fans/plan9port). The key
+commands and chords follow [deadpixi's sam](https://github.com/deadpixi/sam).
+See [LICENSE](LICENSE).

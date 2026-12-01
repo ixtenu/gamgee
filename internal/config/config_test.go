@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BurntSushi/toml"
+
 	"github.com/ixtenu/gamgee/internal/keys"
 )
 
@@ -270,5 +272,40 @@ func TestExampleFile(t *testing.T) {
 	if cfg.Shell != "/bin/sh" || o.Tab == nil || *o.Tab != 8 ||
 		o.Expand == nil || *o.Expand || o.Indent == nil || *o.Indent || o.Reload == nil || !*o.Reload {
 		t.Errorf("example file does not show the defaults: %+v", cfg)
+	}
+
+	// The keys and chords it lists are the built-in ones, so loading it
+	// must leave every one of them as it was.
+	var raw struct {
+		Keys  map[string]any
+		Chord []struct{ From, To string }
+	}
+	if _, err := toml.DecodeFile("../../doc/config.example.toml", &raw); err != nil {
+		t.Fatal(err)
+	}
+	def := keys.Default()
+	if len(raw.Keys) < 20 || len(raw.Chord) != 4 {
+		t.Fatalf("example lists %d keys and %d chords; has it lost some?", len(raw.Keys), len(raw.Chord))
+	}
+	for name := range raw.Keys {
+		k, err := keys.ParseKey(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, isDefault := def.Lookup(k)
+		if got, _ := cfg.Keys.Lookup(k); !isDefault || got != want {
+			t.Errorf("example binds %s to %+v; the default is %+v (bound: %v)", name, got, want, isDefault)
+		}
+	}
+	for _, c := range raw.Chord {
+		from, _ := keys.ParseButtons(c.From)
+		to, _ := keys.ParseButtons(c.To)
+		want, isDefault := def.Chord(from, to)
+		if got, _ := cfg.Keys.Chord(from, to); !isDefault || got != want {
+			t.Errorf("example's chord %q -> %q is %+v; the default is %+v (bound: %v)", c.From, c.To, got, want, isDefault)
+		}
+	}
+	if cfg.Font.Family != "Go Mono" || cfg.Font.Size != 12 {
+		t.Errorf("example's font is %+v, want the default", cfg.Font)
 	}
 }

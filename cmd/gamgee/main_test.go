@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/remote"
 )
 
 // gamgee runs the command in dir with the given arguments and input.
@@ -101,6 +102,62 @@ background = "seashell"
 	}
 	if a, _ := got.file.Keys.Lookup(k); a.Command != keys.Bol {
 		t.Errorf("default C-a is bound to %v, want bol", a.Command)
+	}
+}
+
+// TestRemoteOpen checks that -B sends a running editor the commands that
+// open the named files.
+func TestRemoteOpen(t *testing.T) {
+	dir := t.TempDir()
+	if strings.ContainsAny(dir, " \t") {
+		t.Skip("the temporary directory's name contains a space")
+	}
+	// A socket's path must be short; the test's directory may not be.
+	run, err := os.MkdirTemp("/tmp", "gg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(run)
+	t.Setenv("XDG_RUNTIME_DIR", run)
+	t.Setenv(remote.EnvSocket, "")
+	writeFile(t, filepath.Join(dir, "a.go"), "package a\n")
+	writeFile(t, filepath.Join(dir, "odd:7"), "named like a line reference\n")
+
+	code, _, stderr := gamgee(t, dir, "", "-B", "a.go")
+	if code != 1 || !strings.Contains(stderr, "no running gamgee") {
+		t.Errorf("gamgee -B with no editor = %d, %q; want 1 and an explanation", code, stderr)
+	}
+
+	srv, err := remote.Listen(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	code, _, stderr = gamgee(t, dir, "", "-B", "a.go:12", "new.txt", "odd:7")
+	if code != 0 || stderr != "" {
+		t.Fatalf("gamgee -B = %d, %q; want 0 and no complaint", code, stderr)
+	}
+	want := []string{
+		"B " + filepath.Join(dir, "a.go"), "12",
+		"B " + filepath.Join(dir, "new.txt"),
+		"B " + filepath.Join(dir, "odd:7"),
+	}
+	var got []string
+	for {
+		cmd, ok := srv.Next()
+		if !ok {
+			break
+		}
+		got = append(got, cmd)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the editor was sent %q, want %q", got, want)
+	}
+
+	for _, args := range [][]string{{"-B"}, {"-B", "-d", "a.go"}, {"-B", "two words"}} {
+		if code, _, stderr := gamgee(t, dir, "", args...); code == 0 || stderr == "" {
+			t.Errorf("gamgee %q = %d, %q; want a failure and an explanation", args, code, stderr)
+		}
 	}
 }
 

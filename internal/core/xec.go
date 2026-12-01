@@ -172,6 +172,7 @@ func (s *Sam) o_cmd(f *File, cp *Cmd) bool {
 		return true
 	}
 	f.opts.Merge(set)
+	s.telloptions(f)
 	return true
 }
 

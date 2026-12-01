@@ -45,6 +45,8 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //	resize W H		change the screen's size
 //	clipboard TEXT		put TEXT on the system clipboard
 //	command TEXT		run TEXT as a sam command, as a front end may
+//	write FILE TEXT		write TEXT to FILE behind the editor's back
+//	focus			tell the editor that its window has the focus again
 //	show			print the screen
 //	showclip		print the system clipboard
 //	trace on|off		print the protocol messages exchanged
@@ -113,6 +115,8 @@ type session struct {
 
 	clipboard []byte
 	clipread  bool // the terminal has asked for the clipboard
+
+	future time.Time // modification time for the next file written
 }
 
 func (s *session) Read()             { s.clipread = true }
@@ -138,6 +142,9 @@ func (s *session) start(args []string) {
 		Metrics:   term.CellMetrics,
 		Screen:    image.Rectangle{Max: s.size},
 		Clipboard: s,
+		Open: func(text, file string) {
+			fmt.Fprintf(&s.out, "open %q found in %q\n", text, file)
+		},
 		Send: func(p []byte) {
 			if s.trace {
 				s.traceT(p)
@@ -260,7 +267,7 @@ var cursorNames = map[term.Cursor]string{
 }
 
 func runScenario(t *testing.T, script string) string {
-	s := &session{t: t, size: image.Pt(60, 20), msec: 1000}
+	s := &session{t: t, size: image.Pt(60, 20), msec: 1000, future: time.Now()}
 	started := false
 	var args []string
 	defer func() {
@@ -399,6 +406,24 @@ func runScenario(t *testing.T, script string) string {
 			s.clipboard = []byte(text)
 		case "command":
 			s.term.Command(rest)
+			s.settle()
+		case "write":
+			name, text, _ := strings.Cut(rest, " ")
+			text, err := strconv.Unquote(`"` + text + `"`)
+			if err != nil {
+				t.Fatalf("%q: %v", line, err)
+			}
+			if err := os.WriteFile(name, []byte(text), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			// Well into the future, so that the change does not depend on
+			// the clock's resolution.
+			s.future = s.future.Add(time.Hour)
+			if err := os.Chtimes(name, s.future, s.future); err != nil {
+				t.Fatal(err)
+			}
+		case "focus":
+			s.term.CheckDisk()
 			s.settle()
 		case "show":
 			s.show()

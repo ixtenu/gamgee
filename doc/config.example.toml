@@ -2,7 +2,8 @@
 #
 # Gamgee reads $XDG_CONFIG_HOME/gamgee/config.toml (~/.config/gamgee/config.toml
 # if XDG_CONFIG_HOME is unset), or the file named by -config. Every setting is
-# optional. The values shown here are the built-in defaults.
+# optional. The values shown here are the built-in defaults, except where a
+# line is commented out to show something that has no default.
 
 # The program that runs !, <, > and | commands, as "shell -c command".
 # A bare name is looked up in $PATH.
@@ -17,56 +18,110 @@ expand = false   # typing a tab inserts spaces up to the next tab stop
 indent = false   # a new line starts with the indentation of the one before
 reload = true    # reload a file that changes on disk and has no unsaved edits
 
+# The font for all text. family is an installed typeface; commas separate
+# fallbacks. The Go fonts ("Go Mono", "Go") are built in.
+[font]
+family = "Go Mono"
+size = 12        # in points
 
-# ---------------------------------------------------------------------------
-# PROPOSED: not implemented yet. Everything below needs the graphical
-# interface, and its syntax is still open to change. For now Gamgee reports
-# these keys as unknown.
-# ---------------------------------------------------------------------------
-
-# [font]
-# family = "Go Mono"   # an installed font family; commas separate fallbacks
-# size = 12            # in points
-
-# Colours are names ("seashell") or "#rrggbb". Each new window takes the next
-# background in the list, starting again from the first when they run out.
+# Colours are SVG names ("seashell") or "#rrggbb". With none set, Gamgee uses
+# sam's colours: pale yellow windows, a pale blue command window, green menus.
+# Setting foreground or background gives one scheme for everything instead,
+# with highlights and menus worked out from the two.
+#
+# background may be a list. Each new window takes the next colour in it,
+# starting again from the first when they run out.
 #
 # [colors]
 # foreground = "black"
-# background = ["white"]
-# border = "black"
+# background = ["white", "seashell", "oldlace"]
+# border = "gray"
 
 # Key bindings. A key is written as modifiers and a key name joined by "-":
-# C (Control), A (Alt) and S (Shift), then a letter, a digit, or one of
-# Escape, Return, Tab, Space, Backspace, Delete, Up, Down, Left, Right, Home,
-# End, PageUp, PageDown, F1 to F12. Bindings given here are added to the
-# defaults, replacing any default for the same key.
+# C (Control), A (Alt) and S (Shift), then a letter, a digit, a punctuation
+# mark, or one of Escape, Return, Tab, Space, Backspace, Delete, Up, Down,
+# Left, Right, Home, End, PageUp, PageDown, F1 to F12. Bindings given here are
+# added to the defaults, replacing any default for the same key.
 #
-# The commands are those of deadpixi's sam: escape, jump, charleft, charright,
-# lineup, linedown, scrollup, scrolldown, scrollupline, scrolldownline, bol,
-# eol, del, delbs, delword, delbol, tab, cut, snarf, paste, exchange, look,
-# search, write, plus:
+# A key is bound to one of these commands:
 #
-#   { send = "text" }   run text as if it were typed in the command window
-#   { cmd = "text" }    run text as a command without showing it
-#   "none"              do nothing, and do not insert the key's character
+#   charleft charright lineup linedown bol eol   move the cursor
+#   scrollup scrolldown                          scroll by a window
+#   scrollupline scrolldownline                  scroll by a line
+#   del delbs delword delbol                     delete forwards, backwards, a word, to the start of the line
+#   cut snarf paste exchange                     the snarf buffer
+#   escape                                       select what was just typed
+#   jump                                         go between the command window and the file
+#   look search                                  find the selection; find the last pattern again
+#   write                                        write the file
+#   open                                         open what the selection names
+#   tab                                          a tab, or spaces if the file expands tabs
+#
+# or to:
+#
+#   { send = "text" }   type text in the command window and run it
+#   { cmd = "text" }    for now the same as send; meant to run text unseen
+#   "none"              do nothing, and do not type the key's character
 #   "unbound"           remove a default binding, so the key types its character
 #
-# [keys]
-# "C-a" = "bol"
-# "C-e" = "eol"
-# "Escape" = "jump"
-# "C-s" = "write"
-# "C-S-s" = { send = "X w" }
+# The defaults:
+[keys]
+"Up" = "lineup"
+"Down" = "linedown"
+"Left" = "charleft"
+"Right" = "charright"
+"Home" = "bol"
+"End" = "eol"
+"PageUp" = "scrollup"
+"PageDown" = "scrolldown"
+"C-a" = "bol"
+"C-e" = "eol"
+"C-k" = "jump"
+"Backspace" = "delbs"
+"Delete" = "del"
+"C-h" = "delbs"
+"C-w" = "delword"
+"C-Backspace" = "delword"
+"C-u" = "delbol"
+"Tab" = "tab"
+"Escape" = "escape"
+"C-x" = "cut"
+"C-c" = "snarf"
+"C-v" = "paste"
+"C-q" = "exchange"
+"C-s" = "write"
+# Return and Control-J type a newline and Control-Tab a tab; those cannot be
+# written here yet. Some more that are not defaults:
 # "C-z" = { send = "u" }
-# "C-d" = "unbound"
+# "C-S-s" = { send = "X w" }
+# "C-n" = "search"
+# "A-n" = "scrolldownline"
+# "C-d" = "none"
 
 # Mouse chords: a command run when the set of held buttons changes from one
-# combination to another. Buttons are numbered 1 to 5 (4 and 5 are the wheel).
-# The target is the current window or the one under the pointer.
-#
-# [[chord]]
-# from = "1"
-# to = "12"
-# command = "cut"
-# target = "current"   # or "mouse"
+# combination to another. Buttons are numbered 1 to 5; 4 and 5 are the wheel
+# turning up and down, and "" is no buttons. The command applies to the
+# current window or the one under the pointer. The defaults:
+[[chord]]
+from = "1"
+to = "12"
+command = "cut"
+target = "current"
+
+[[chord]]
+from = "1"
+to = "13"
+command = "paste"
+target = "current"
+
+[[chord]]
+from = "4"
+to = ""
+command = "scrollupline"
+target = "mouse"
+
+[[chord]]
+from = "5"
+to = ""
+command = "scrolldownline"
+target = "mouse"

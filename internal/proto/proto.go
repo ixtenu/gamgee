@@ -42,6 +42,13 @@ const (
 	// that never sends those never sees these.
 	Texportsnarf // send me the snarf buffer, however long (answered by Hsnarf)
 	Timportsnarf // replace the snarf buffer with the n[4] bytes that follow
+	Tfeatures    // bits[4]: the additions this terminal understands
+	Tcheckdisk   // see whether any file has changed on disk
+)
+
+// Bits of Tfeatures.
+const (
+	FeatureOptions = 1 << iota // send Hoptions
 )
 
 var tname = [...]string{
@@ -70,6 +77,8 @@ var tname = [...]string{
 	Tplumb:        "Tplumb",
 	Texportsnarf:  "Texportsnarf",
 	Timportsnarf:  "Timportsnarf",
+	Tfeatures:     "Tfeatures",
+	Tcheckdisk:    "Tcheckdisk",
 }
 
 func (t Tmesg) String() string {
@@ -110,7 +119,14 @@ const (
 	Hexit
 	Hplumb
 
-	Hsnarf // the snarf buffer: n[4], then n bytes outside the frame
+	Hsnarf   // the snarf buffer: n[4], then n bytes outside the frame
+	Hoptions // tag[2] tab[2] flags[2]: a file's editing options
+)
+
+// Bits of the flags of Hoptions.
+const (
+	OptionExpand = 1 << iota // a tab types spaces
+	OptionIndent             // a new line is indented like the one before
 )
 
 var hname = [...]string{
@@ -141,6 +157,7 @@ var hname = [...]string{
 	Hexit:       "Hexit",
 	Hplumb:      "Hplumb",
 	Hsnarf:      "Hsnarf",
+	Hoptions:    "Hoptions",
 }
 
 func (t Hmesg) String() string {
@@ -237,6 +254,8 @@ func (m *Hframe) String() string {
 			snarf = snarf[:1000] + "..."
 		}
 		return fmt.Sprintf("%s %v %q", name, long(d, 0), snarf)
+	case Hoptions:
+		return fmt.Sprintf("%s tag=%v tab=%v flags=%v", name, short(d, 0), short(d, 2), short(d, 4))
 	case Hcurrent, Hnewname, Hclean, Hdirty, Hdelname, Hclose, Hcheck, Hcheck0, Hunlockfile:
 		return fmt.Sprintf("%s tag=%v", name, short(d, 0))
 	case Hsnarflen:

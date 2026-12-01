@@ -402,6 +402,10 @@ func (t *Term) command(l *Flayer, k keystroke) {
 			t.outTs(proto.Twrite, tx.tag)
 			t.setlock()
 		}
+
+	case keys.Open:
+		t.flushtyping(false)
+		t.open(l)
 	}
 }
 

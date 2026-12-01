@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"github.com/ixtenu/gamgee/internal/proto"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -182,4 +183,30 @@ func editorconfigOptions(path string) OptionSet {
 		set.Tab = &tab
 	}
 	return set
+}
+
+// telloptions tells the terminal the options in effect for f, if the
+// terminal has asked to be told, has the file, and has not heard them
+// already.
+func (s *Sam) telloptions(f *File) {
+	if s.termfeatures&proto.FeatureOptions == 0 || !f.rasp.init {
+		return
+	}
+	o := s.options(f)
+	if f.toldopts != nil && *f.toldopts == o {
+		return
+	}
+	f.toldopts = &o
+	flags := 0
+	if o.Expand {
+		flags |= proto.OptionExpand
+	}
+	if o.Indent {
+		flags |= proto.OptionIndent
+	}
+	s.outstart(Hoptions)
+	s.outshort(f.tag)
+	s.outshort(o.Tab)
+	s.outshort(flags)
+	s.outsend()
 }

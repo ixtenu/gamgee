@@ -42,6 +42,7 @@ const (
 	Look   // search for the selected text
 	Search // search for the last regular expression
 	Write
+	Open // open the file or address that the selection names
 	numCommands
 )
 
@@ -73,6 +74,7 @@ var commandNames = [numCommands]string{
 	Look:           "look",
 	Search:         "search",
 	Write:          "write",
+	Open:           "open",
 }
 
 func (c Command) String() string {

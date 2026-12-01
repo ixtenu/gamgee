@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -35,6 +36,8 @@ import (
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/link"
+	"github.com/ixtenu/gamgee/internal/opener"
+	"github.com/ixtenu/gamgee/internal/remote"
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
@@ -91,6 +94,15 @@ type ui struct {
 	focused  bool // the window has the keyboard
 	keyFocus bool // and Gio is sending the keys to us
 
+	checkDisk bool // the window has just gained the focus
+	closing   bool // the window has been told to close
+
+	pending atomic.Bool   // wake has been called since serve last ran
+	kick    chan struct{} // tells the kicker that pending is set
+
+	remote *remote.Server // commands from other gamgee processes; nil if it could not be set up
+	opens  []openReq      // things the user asked to open during this frame
+
 	wheel        float32 // scrolling not yet turned into lines
 	suppressText bool    // the key just handled also arrives as text; drop it
 
@@ -101,13 +113,26 @@ type ui struct {
 	clipAsked time.Time // when the clipboard was asked for; zero if not waiting
 }
 
+// An openReq is some text to open, and the file it was found in.
+type openReq struct{ text, file string }
+
 func (u *ui) Read()             { u.clipRead = true }
 func (u *ui) Write(text []byte) { u.clipWrite = bytes.Clone(text) }
 
 func run(o Options) int {
 	u := &ui{o: o, w: new(app.Window), done: make(chan string, 1)}
 	u.w.Option(app.Title("gamgee"), app.Size(900, 700))
-	u.link = link.New(u.w.Invalidate)
+	u.kick = make(chan struct{}, 1)
+	go u.kicker()
+	u.link = link.New(u.wake)
+	if srv, err := remote.Listen(u.wake); err != nil {
+		fmt.Fprintf(os.Stderr, "gamgee: other programs cannot open files in this window: %v\n", err)
+	} else {
+		u.remote = srv
+		defer srv.Close()
+		// So that commands run from here reach this window.
+		os.Setenv(remote.EnvSocket, srv.Path)
+	}
 	u.shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
 	u.paint.Theme = DefaultTheme()
 	if o.Theme != nil {
@@ -123,13 +148,87 @@ func run(o Options) int {
 			}
 			return u.shutdown(e.Err)
 		case app.ConfigEvent:
+			if e.Config.Focused && !u.focused {
+				// Back from another program, which may have changed files.
+				u.checkDisk = true
+				u.wake()
+			}
 			u.focused = e.Config.Focused
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			u.frame(gtx)
 			e.Frame(gtx.Ops)
+		default:
+			// Invalidate woke us, but the window system wants no frame:
+			// the window is hidden or minimised. The host and other
+			// programs must be served all the same.
+			if u.term != nil {
+				u.serve()
+			}
 		}
 	}
+}
+
+// wake has the window's loop call serve soon. It may be called from any
+// goroutine.
+func (u *ui) wake() {
+	u.pending.Store(true)
+	select {
+	case u.kick <- struct{}{}:
+	default:
+	}
+}
+
+// kicker turns calls of wake into wake-ups of the window's loop. Gio's
+// Invalidate does nothing unless the loop is waiting for an event at that
+// moment, so one call is not enough: a wake that arrives while the loop is
+// busy would be lost, and the editor would sit on what the host had written
+// until the user next touched it. The kicker repeats the call until the
+// loop has taken notice.
+func (u *ui) kicker() {
+	for range u.kick {
+		for u.pending.Load() {
+			u.w.Invalidate()
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+}
+
+// serve does the work that does not depend on the window being drawn: it
+// hands the terminal what the host has written and what other programs have
+// asked for. It reports whether there was anything to do.
+func (u *ui) serve() bool {
+	u.pending.Store(false)
+	busy := false
+	if data := u.link.Recv(); len(data) > 0 {
+		u.term.HostData(data)
+		busy = true
+	}
+	if u.checkDisk {
+		u.checkDisk = false
+		u.term.CheckDisk()
+		busy = true
+	}
+	if u.remote != nil {
+		raise := false
+		for {
+			cmd, ok := u.remote.Next()
+			if !ok {
+				break
+			}
+			u.term.Command(cmd)
+			raise = true
+		}
+		if raise {
+			u.w.Perform(system.ActionRaise)
+			busy = true
+		}
+	}
+	if (u.term.Exiting() || u.link.Finished()) && !u.closing {
+		u.closing = true
+		u.w.Perform(system.ActionClose)
+	}
+	return busy
 }
 
 // shutdown is called when the window has gone. It lets the host finish, which
@@ -166,6 +265,9 @@ func (u *ui) start() {
 		Send:      u.link.Send,
 		Clipboard: u,
 		Keys:      u.o.Keys,
+		Open: func(text, file string) {
+			u.opens = append(u.opens, openReq{text, file})
+		},
 	})
 	cfg := u.o.Core
 	cfg.Line = false
@@ -217,10 +319,9 @@ func (u *ui) frame(gtx layout.Context) {
 		u.term.Resize(image.Rectangle{Max: size})
 	}
 
-	if data := u.link.Recv(); len(data) > 0 {
-		u.term.HostData(data)
-	}
+	u.serve()
 	u.input(gtx)
+	u.open()
 	if !u.clipAsked.IsZero() {
 		if wait := clipboardTimeout - gtx.Now.Sub(u.clipAsked); wait <= 0 {
 			// The window system had nothing to give.
@@ -237,10 +338,7 @@ func (u *ui) frame(gtx layout.Context) {
 		gtx.Execute(key.FocusCmd{Tag: u})
 		gtx.Execute(op.InvalidateCmd{})
 	}
-
-	if u.term.Exiting() || u.link.Finished() {
-		u.w.Perform(system.ActionClose)
-	}
+	u.serve() // what the input led to, if the host has already answered
 
 	scene := u.term.Scene()
 	u.paint.Paint(gtx.Ops, scene)
@@ -250,6 +348,25 @@ func (u *ui) frame(gtx layout.Context) {
 	event.Op(gtx.Ops, u)
 	cursors[scene.Cursor].Add(gtx.Ops)
 	area.Pop()
+}
+
+// open deals with what the user asked to open during this frame: text files
+// go to the editor, everything else to the system's opener.
+func (u *ui) open() {
+	for _, req := range u.opens {
+		a, err := opener.Resolve(req.text, req.file)
+		if err == nil && len(a.Commands) == 0 {
+			err = opener.Launch(a.External)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "gamgee: open: %v\n", err)
+			continue
+		}
+		for _, cmd := range a.Commands {
+			u.term.Command(cmd)
+		}
+	}
+	u.opens = u.opens[:0]
 }
 
 var cursors = map[term.Cursor]pointer.Cursor{

@@ -329,6 +329,11 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 
 	case proto.Hsnarf:
 		t.wantraw(t.inlong(0), t.hsnarf)
+
+	case proto.Hoptions:
+		if t.havetext(m) {
+			t.hoptions(t.whichtext(m), t.inshort(2), t.inshort(4))
+		}
 	}
 }
 
@@ -701,4 +706,22 @@ func (t *Term) hcut(m, a, old int) {
 	}
 	tx.rasp.resize(a, old, 0)
 	tx.rasp.clean()
+}
+
+// hoptions records the editing options of a file, and lays its windows out
+// again if the tab stops have moved.
+func (t *Term) hoptions(tx *Text, tab, flags int) {
+	tx.expand = flags&proto.OptionExpand != 0
+	tx.indent = flags&proto.OptionIndent != 0
+	if tab <= 0 || tab == tx.tab {
+		return
+	}
+	tx.tab = tab
+	for i := range tx.l {
+		l := &tx.l[i]
+		if l.open && t.flprepare(l) {
+			l.f.SetTab(t.tabwidth(l))
+		}
+	}
+	t.hcheck(tx.tag)
 }

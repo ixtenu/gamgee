@@ -15,6 +15,7 @@ const (
 	mPaste
 	mSnarf
 	mLook
+	mOpen
 	mSearch
 	nmenu2  = mSearch // items before the search pattern, which may be absent
 	mSend   = mSearch // in the command window the last item is send
@@ -32,7 +33,7 @@ const (
 )
 
 func (t *Term) menuinit() {
-	t.menu2str = []string{"cut", "paste", "snarf", "look", ""}
+	t.menu2str = []string{"cut", "paste", "snarf", "look", "open", ""}
 	t.menu3str = []string{"new", "zerox", "resize", "close", "write"}
 }
 
@@ -66,6 +67,8 @@ func (t *Term) menu2hit() {
 		case mLook:
 			t.outTsll(proto.Tlook, tx.tag, t.which.p0, t.which.p1)
 			t.setlock()
+		case mOpen:
+			t.open(t.which)
 		case mSearch: // mSend in the command window
 			t.outcmd()
 			if tx == &t.cmd {

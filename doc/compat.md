@@ -1,7 +1,8 @@
 # Compatibility with other sams
 
-Gamgee's command language is meant to behave like plan9port's sam. This file
-records where it has been checked and where it differs.
+Gamgee's command language is meant to behave like plan9port's sam, and its
+terminal like plan9port's samterm with the conveniences of deadpixi's. This
+file records where that has been checked and where it differs.
 
 ## How it is checked
 
@@ -67,3 +68,70 @@ protocol is a different version, so the protocol cases do not apply.
   one byte at a time so that a command such as `!cat` can consume the lines that
   follow it. This is inherited from the Go port and is not covered by the corpus.
 - Text is held in memory rather than in a temporary file.
+
+## The terminal
+
+The terminal is derived from the Go port of plan9port's samterm, and what the
+host is told when the user does something is unchanged except as listed
+here. It is checked by the scenarios in `internal/term/testdata/scenario`,
+which were written for Gamgee; no other samterm has been run against them.
+
+Differences from samterm that are meant:
+
+- Keys are bound through a table, with the commands of deadpixi's sam, rather
+  than fixed. The defaults are listed in `doc/config.example.toml`.
+- Backspace or Delete with text selected deletes the selection and no more.
+  samterm's code reads as if it goes on to delete one more character; that
+  was not checked by running it.
+- Left and Right with text selected put the cursor at that end of the
+  selection without moving further.
+- Up and Down keep the cursor's column counted in characters, as deadpixi's
+  sam does, not its place across the screen.
+- With button 1 held, button 2 cuts and button 3 pastes, as in deadpixi's
+  sam. The wheel scrolls.
+- The button 2 menu has `open` in place of `plumb`, and no `<rio>`. The
+  exchange with the window system's snarf buffer that `<rio>` did by hand
+  happens by itself: see "The clipboard" in the README. The `exchange`
+  command is still there for a key.
+- Typing over a selection saves the text in sam's snarf buffer, as in sam,
+  but does not put it on the system clipboard.
+- A scroll bar does not pull the pointer into itself. Instead the pointer may
+  stray up to three bar widths to either side while a button is held;
+  further away, releasing the button does nothing.
+- A menu does not move the pointer onto the item last chosen. If the menu had
+  to be shifted to fit on the screen, that item is still the one highlighted,
+  and releasing the button without moving chooses it.
+- Each character is shaped and drawn on its own. There are no ligatures, and a
+  combining mark is given a place of its own rather than sitting on the letter
+  before it.
+- Closing the window from the window system ends the session as a lost
+  terminal does in sam: the host saves what it can to `~/sam.save`. Use `q`.
+
+Not done yet:
+
+- The `cmd` binding, which in deadpixi's sam runs a command without showing
+  it, behaves as `send`.
+- File names that contain spaces cannot be opened with `open` or `-B`, since
+  the `B` command has no way to quote them.
+- Reloading is checked when the window regains the focus and after shell
+  commands, not as soon as a file changes.
+- A message about something that could not be opened goes to standard error,
+  not to the command window.
+
+## The protocol
+
+The messages between host and terminal are plan9port's, version 2, with these
+additions. The host sends the new H messages only when a terminal has asked
+for them, so the 84 recorded protocol cases are unaffected.
+
+| Message | Meaning |
+|---|---|
+| `Texportsnarf` | Send the whole snarf buffer. Answered by `Hsnarf`. |
+| `Hsnarf` n[4], then n bytes | The snarf buffer. |
+| `Timportsnarf` n[4], then n bytes | Replace the snarf buffer. Answered by `Hsnarflen`. |
+| `Tfeatures` bits[4] | Which additions the terminal understands. Bit 0: send `Hoptions`. |
+| `Hoptions` tag[2] tab[2] flags[2] | A file's tab width, and whether it expands tabs (bit 0) and indents (bit 1). |
+| `Tcheckdisk` | Look for files that have changed on disk. |
+
+`Tstartsnarf` and `Tsetsnarf`, which exchange at most 32000 bytes, still work
+but Gamgee's terminal does not use them.
