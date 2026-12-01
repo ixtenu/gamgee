@@ -1,0 +1,18 @@
+With the noreload option the file is left alone when it changes on disk,
+as in classic sam, and w warns before overwriting the newer version.
+
+-- stdin --
+o noreload
+!printf 'disk version\n' > input; touch -t 203001010000 input
+,p
+w
+-- input --
+one
+-- stdout --
+one
+-- stderr --
+ -. input
+!
+?warning: write might change good version of `input'
+-- input.out --
+disk version

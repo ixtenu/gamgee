@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"time"
 )
 
 const BLOCKSIZE = 2048
@@ -21,6 +22,11 @@ type Sam struct {
 	// flags / mode (sam.c)
 	downloaded bool
 	quitok     bool
+
+	// session settings (Config)
+	defaults  Options // options for a file that sets none of its own
+	shellprog string  // program that runs shell commands
+	diskcheck bool    // a shell command ran: look for files changed on disk
 
 	// compat makes error text match the C sam byte-for-byte (capitalized %r
 	// strings). Off in ordinary use (Go's lowercase errors read better and
@@ -472,8 +478,8 @@ func (s *Sam) getname(f *File, t []rune, save bool) Posn {
 			if runesCompare(f.name, s.genstr) != 0 {
 				s.quitok = false
 				f.closeok = false
-				f.qidpath = 0
-				f.mtime = 0
+				f.disk.qid = 0
+				f.disk.mtime = time.Time{}
 				s.state(f, Dirty) // if it's 'e', fix later
 			}
 		}

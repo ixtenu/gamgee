@@ -1,0 +1,17 @@
+The o command sets the options it names and leaves the rest alone. Setting
+prints nothing; a later bare o shows the result.
+
+-- stdin --
+o tab=4 expand
+o
+o indent noreload
+o
+o   noexpand	tab=2
+o
+-- input --
+hello
+-- stderr --
+ -. input
+tab=4 expand noindent reload
+tab=4 expand indent noreload
+tab=2 noexpand indent noreload

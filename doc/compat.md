@@ -8,7 +8,8 @@ records where it has been checked and where it differs.
 `internal/core/testdata/d` (123 cases, line-editor mode) and
 `internal/core/testdata/r` (84 cases, terminal protocol) were recorded from
 plan9port's C sam by the authors of its Go port. Every case runs in-process
-under `go test ./...`.
+under `go test ./...`. Cases for Gamgee's own features are in
+`internal/core/testdata/g` and are not run against other sams.
 
 Any case can also be run against another sam binary and held to the same
 expected output:
@@ -47,11 +48,22 @@ protocol is a different version, so the protocol cases do not apply.
 | No ` -. ` menu line is printed for a nameless file at startup | `namelessdirty` `nonamefile` |
 | `b` and `B` with missing or malformed names print extra blank lines or a different error | `bcmd` `readcmd2` `menu2` `menucmds` `menuerr2` |
 
-## Known differences from plan9port's C sam
+## Deliberate differences from plan9port's C sam
+
+- The `o` command, which sam does not have, prints or sets a file's options.
+- Files changed on disk by a shell command are reloaded if they have no
+  unsaved edits. One imported case, `datechange`, asserts the classic
+  behaviour (a touched file makes `w` warn) and so runs with `-o noreload`.
+  The other 206 pass with reload on.
+- The write-time check ("write might change good version") compares
+  modification times exactly rather than to the second, so it also catches a
+  change made within a second of the last read.
+- Remote mode (`-r`, `-s`, `-t`) is gone.
+
+## Other differences from plan9port's C sam
 
 - Shell commands (`!`, `<`, `>`, `|`) started in line-editor mode do not inherit
   sam's standard input; they read from `/dev/null`. The C sam reads its input
   one byte at a time so that a command such as `!cat` can consume the lines that
   follow it. This is inherited from the Go port and is not covered by the corpus.
 - Text is held in memory rather than in a temporary file.
-- Remote mode (`-r`, `-s`, `-t`) is gone.

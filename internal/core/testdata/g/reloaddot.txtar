@@ -1,0 +1,29 @@
+Reloading changes only the part of the text that differs, so dot stays on
+the same text when that text is unaffected: here a line is added above it.
+
+-- stdin --
+3
+=
+!printf 'zero\none\ntwo\nthree\nfour\n' > input
+p
+=
+-- input --
+one
+two
+three
+four
+-- stdout --
+three
+three
+-- stderr --
+ -. input
+3; #8,#14
+!
+input: reloaded
+4; #13,#19
+-- input.out --
+zero
+one
+two
+three
+four

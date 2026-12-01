@@ -1,0 +1,29 @@
+When the text under dot is itself replaced by a reload, dot ends up on what
+replaced it; the mark, set on a line below the change, moves with its line.
+
+-- stdin --
+2
+=
+3k
+!printf 'one\nTWO IS LONGER\nthree\n' > input
+=
+p
+'p
+-- input --
+one
+two
+three
+-- stdout --
+two
+TWO IS LONGER
+three
+-- stderr --
+ -. input
+2; #4,#8
+!
+input: reloaded
+2; #4,#18
+-- input.out --
+one
+TWO IS LONGER
+three

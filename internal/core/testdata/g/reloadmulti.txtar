@@ -1,0 +1,43 @@
+One shell command may change several files. Each is reloaded, and since the
+reloads happen together a single u undoes them all.
+
+-- args --
+-d a b
+-- stdin --
+b b
+b a
+!for f in a b; do echo more >> $f; done
+,p
+b b
+,p
+u
+,p
+b a
+,p
+-- a --
+alpha
+-- b --
+beta
+-- stdout --
+alpha
+more
+beta
+more
+beta
+alpha
+-- stderr --
+ -. a
+ -. b
+ -. a
+!
+a: reloaded
+b: reloaded
+ -. b
+'-. a
+?changed files
+-- a.out --
+alpha
+more
+-- b.out --
+beta
+more

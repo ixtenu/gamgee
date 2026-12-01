@@ -1,0 +1,27 @@
+A file with unsaved edits is never reloaded. A change on disk is reported
+once, and the check made when writing still protects the version on disk:
+the first w warns and a second one writes.
+
+-- stdin --
+1c/ONE\n/
+!printf 'disk version\n' > input; touch -t 203001010000 input
+!true
+,p
+w
+w
+-- input --
+one
+two
+-- stdout --
+ONE
+two
+-- stderr --
+ -. input
+!
+?warning: not reloading modified file `input'
+!
+?warning: write might change good version of `input'
+input: #8
+-- input.out --
+ONE
+two

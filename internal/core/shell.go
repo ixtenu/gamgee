@@ -10,10 +10,9 @@ import (
 	"slices"
 )
 
-const (
-	SH     = "sh"
-	SHPATH = "/bin/sh"
-)
+// DefaultShell is the program that runs shell commands unless the
+// configuration names another.
+const DefaultShell = "/bin/sh"
 
 func (s *Sam) setname(c *exec.Cmd, f *File) {
 	var name string
@@ -70,8 +69,12 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 	}
 
 	cmdline := string(s.shellcmd)
-	c := &exec.Cmd{Path: SHPATH, Args: []string{SH, "-c", cmdline}}
+	c := &exec.Cmd{Path: s.shellprog, Args: []string{filepath.Base(s.shellprog), "-c", cmdline}}
 	s.setname(c, f)
+
+	// Whatever the command does to files on disk, notice it once the
+	// whole editor command is finished.
+	s.diskcheck = true
 
 	var retcode int
 	var cstderr bytes.Buffer

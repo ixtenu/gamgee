@@ -1,0 +1,21 @@
+Options belong to a file, not to the session. X applies o to several files.
+
+-- args --
+-d a.c b.c notes
+-- stdin --
+o tab=4
+X/\.c$/ o expand
+X o
+-- a.c --
+int a;
+-- b.c --
+int b;
+-- notes --
+text
+-- stderr --
+ -. a.c
+ -  b.c
+tab=4 expand noindent reload
+tab=8 expand noindent reload
+ -  notes
+tab=8 noexpand noindent reload

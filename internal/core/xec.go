@@ -160,6 +160,21 @@ func (s *Sam) n_cmd(f *File, cp *Cmd) bool {
 	return true
 }
 
+// o_cmd prints the current file's options, or sets the ones named.
+// Like cd, it is not recorded for undo.
+func (s *Sam) o_cmd(f *File, cp *Cmd) bool {
+	set, err := ParseOptions(string(cp.ctext))
+	if err != nil {
+		s.error_s(Eoption, err.Error())
+	}
+	if set == (OptionSet{}) {
+		s.dprint("%s\n", s.options(f))
+		return true
+	}
+	f.opts.Merge(set)
+	return true
+}
+
 func (s *Sam) p_cmd(f *File, cp *Cmd) bool {
 	return s.display(f)
 }

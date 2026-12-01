@@ -1,0 +1,72 @@
+# Example configuration for Gamgee.
+#
+# Gamgee reads $XDG_CONFIG_HOME/gamgee/config.toml (~/.config/gamgee/config.toml
+# if XDG_CONFIG_HOME is unset), or the file named by -config. Every setting is
+# optional. The values shown here are the built-in defaults.
+
+# The program that runs !, <, > and | commands, as "shell -c command".
+# A bare name is looked up in $PATH.
+shell = "/bin/sh"
+
+# Default editing options for every file. These are the same options that the
+# o command sets for one file and the -o flag sets for one session. A file's
+# .editorconfig, and then the o command, override them.
+[options]
+tab = 8          # width of a tab stop, in columns (1 to 32)
+expand = false   # typing a tab inserts spaces up to the next tab stop
+indent = false   # a new line starts with the indentation of the one before
+reload = true    # reload a file that changes on disk and has no unsaved edits
+
+
+# ---------------------------------------------------------------------------
+# PROPOSED: not implemented yet. Everything below needs the graphical
+# interface, and its syntax is still open to change. For now Gamgee reports
+# these keys as unknown.
+# ---------------------------------------------------------------------------
+
+# [font]
+# family = "Go Mono"   # an installed font family; commas separate fallbacks
+# size = 12            # in points
+
+# Colours are names ("seashell") or "#rrggbb". Each new window takes the next
+# background in the list, starting again from the first when they run out.
+#
+# [colors]
+# foreground = "black"
+# background = ["white"]
+# border = "black"
+
+# Key bindings. A key is written as modifiers and a key name joined by "-":
+# C (Control), A (Alt) and S (Shift), then a letter, a digit, or one of
+# Escape, Return, Tab, Space, Backspace, Delete, Up, Down, Left, Right, Home,
+# End, PageUp, PageDown, F1 to F12. Bindings given here are added to the
+# defaults, replacing any default for the same key.
+#
+# The commands are those of deadpixi's sam: escape, jump, charleft, charright,
+# lineup, linedown, scrollup, scrolldown, scrollupline, scrolldownline, bol,
+# eol, del, delbs, delword, delbol, tab, cut, snarf, paste, exchange, look,
+# search, write, plus:
+#
+#   { send = "text" }   run text as if it were typed in the command window
+#   { cmd = "text" }    run text as a command without showing it
+#   "none"              do nothing, and do not insert the key's character
+#   "unbound"           remove a default binding, so the key types its character
+#
+# [keys]
+# "C-a" = "bol"
+# "C-e" = "eol"
+# "Escape" = "jump"
+# "C-s" = "write"
+# "C-S-s" = { send = "X w" }
+# "C-z" = { send = "u" }
+# "C-d" = "unbound"
+
+# Mouse chords: a command run when the set of held buttons changes from one
+# combination to another. Buttons are numbered 1 to 5 (4 and 5 are the wheel).
+# The target is the current window or the one under the pointer.
+#
+# [[chord]]
+# from = "1"
+# to = "12"
+# command = "cut"
+# target = "current"   # or "mouse"

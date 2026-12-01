@@ -1,0 +1,22 @@
+A reload that has been undone can be redone with u-1, which brings back the
+text from disk and the clean state.
+
+-- stdin --
+!printf 'new\n' > input
+u
+n
+u-1
+n
+,p
+-- input --
+old
+-- stdout --
+new
+-- stderr --
+ -. input
+!
+input: reloaded
+'-. input
+ -. input
+-- input.out --
+new

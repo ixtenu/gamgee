@@ -1,0 +1,22 @@
+The -o flag sets the defaults for every file, in the o command's syntax, and
+may be repeated. The -a flag is the classic spelling of -o indent. The o
+command still overrides them for one file.
+
+-- args --
+-d -o tab=4 -o expand -a a b
+-- stdin --
+o
+o noindent tab=2
+o
+b b
+o
+-- a --
+first
+-- b --
+second
+-- stderr --
+ -. a
+tab=4 expand indent reload
+tab=2 expand noindent reload
+ -. b
+tab=4 expand indent reload

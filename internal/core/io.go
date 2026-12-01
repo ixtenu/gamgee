@@ -13,7 +13,7 @@ func (s *Sam) checkqid(f *File) {
 		if w == i {
 			continue
 		}
-		if f.dev == g.dev && f.qidpath == g.qidpath {
+		if f.disk.dev == g.disk.dev && f.disk.qid == g.disk.qid {
 			s.warn_SS(Wdupfile, f.name, g.name)
 		}
 	}
@@ -23,13 +23,11 @@ func (s *Sam) writef(f *File) {
 	newfile := false
 	samename := runesCompare(s.genstr, f.name) == 0
 	name := string(f.name)
-	dev, qid, mtime, _, ok := statfile(name)
+	di, ok := statfile(name)
 	if !ok {
 		newfile = true
-	} else if samename && (f.dev != dev || f.qidpath != qid || f.mtime < mtime) {
-		f.dev = dev
-		f.qidpath = qid
-		f.mtime = mtime
+	} else if samename && (f.disk.dev != di.dev || f.disk.qid != di.qid || f.disk.mtime.Before(di.mtime)) {
+		f.setdisk(di)
 		s.warn_S(Wdate, s.genstr)
 		return
 	}
@@ -64,10 +62,8 @@ func (s *Sam) writef(f *File) {
 	}
 	s.closeio(n)
 	if len(f.name) == 0 || samename {
-		if dev, qid, mtime, _, ok := statfile(s.genc); ok {
-			f.dev = dev
-			f.qidpath = qid
-			f.mtime = mtime
+		if di, ok := statfile(s.genc); ok {
+			f.setdisk(di)
 			s.checkqid(f)
 		}
 	}
@@ -129,10 +125,8 @@ func (s *Sam) readio(f *File, nulls *bool, setdate, toterm bool) Posn {
 		s.warn(Wnulls)
 	}
 	if setdate {
-		if dev, qid, mtime, _, ok := statfd(s.ioR); ok {
-			f.dev = dev
-			f.qidpath = qid
-			f.mtime = mtime
+		if di, ok := statfd(s.ioR); ok {
+			f.setdisk(di)
 			s.checkqid(f)
 		}
 	}

@@ -1,0 +1,18 @@
+After f gives a file a new name, its text no longer corresponds to anything
+on disk, so a file of that name appearing on disk is not reloaded.
+
+-- stdin --
+f other
+!printf 'on disk\n' > other
+,p
+-- input --
+in editor
+-- stdout --
+in editor
+-- stderr --
+ -. input
+'-. other
+!
+?changed files
+-- other.out --
+on disk

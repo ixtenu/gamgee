@@ -73,6 +73,7 @@ var cmdtabInit = []Cmdtab{
 	{'k', false, false, false, 0, aDot, 0, "", (*Sam).k_cmd},
 	{'m', false, false, true, 0, aDot, 0, "", (*Sam).m_cmd},
 	{'n', false, false, false, 0, aNo, 0, "", (*Sam).n_cmd},
+	{'o', false, false, false, 0, aNo, 0, linex, (*Sam).o_cmd},
 	{'p', false, false, false, 0, aDot, 0, "", (*Sam).p_cmd},
 	{'q', false, false, false, 0, aNo, 0, "", (*Sam).q_cmd},
 	{'r', false, false, false, 0, aDot, 0, wordx, (*Sam).e_cmd},
@@ -265,6 +266,10 @@ func (s *Sam) cmdloop() {
 		}
 		s.cmdupdate()
 		s.update()
+		if s.diskcheck {
+			s.diskcheck = false
+			s.checkdisk()
+		}
 		if s.downloaded && s.curfile != nil &&
 			(ocurfile != s.curfile || (!loaded && !s.curfile.unread)) {
 			s.outTs(Hcurrent, s.curfile.tag)

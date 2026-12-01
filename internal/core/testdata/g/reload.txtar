@@ -1,0 +1,38 @@
+A file with no unsaved edits is reloaded when a shell command changes it on
+disk. The reload is announced, is one undo step, and leaves the file clean.
+Undoing it brings the old text back and marks the file modified, since that
+text is no longer what is on disk.
+
+-- stdin --
+,p
+!printf 'one\ntwo changed\nthree\n' > input
+,p
+n
+u
+,p
+n
+-- input --
+one
+two
+three
+-- stdout --
+one
+two
+three
+one
+two changed
+three
+one
+two
+three
+-- stderr --
+ -. input
+!
+input: reloaded
+ -. input
+'-. input
+?changed files
+-- input.out --
+one
+two changed
+three

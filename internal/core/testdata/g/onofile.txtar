@@ -1,0 +1,10 @@
+The o command needs a current file.
+
+-- stdin --
+D
+o
+o tab=4
+-- stderr --
+ -. ^J
+?no current file
+?no current file

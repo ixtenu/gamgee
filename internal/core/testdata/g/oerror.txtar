@@ -1,0 +1,24 @@
+A setting that o does not understand is an error naming the offending word,
+and none of the settings on that line take effect. o takes no address.
+
+-- stdin --
+o tabs=4
+o tab=0
+o tab=33
+o tab=x
+o tab=
+o expand bogus
+o
+1o
+-- input --
+hello
+-- stderr --
+ -. input
+?bad option "tabs=4"
+?bad option "tab=0"
+?bad option "tab=33"
+?bad option "tab=x"
+?bad option "tab="
+?bad option "bogus"
+tab=8 noexpand noindent reload
+?command takes no address

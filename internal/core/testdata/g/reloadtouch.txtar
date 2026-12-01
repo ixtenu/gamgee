@@ -1,0 +1,13 @@
+Touching a file without changing its contents is not a change: nothing is
+reloaded and nothing is announced, and a later w does not warn. (Compare
+testdata/d/datechange.txtar, which shows the warning with reload off.)
+
+-- stdin --
+!touch -t 203001010000 input
+w
+-- input --
+hello
+-- stderr --
+ -. input
+!
+input: #6

@@ -12,35 +12,35 @@ import (
 	"syscall"
 )
 
-func statfile(name string) (dev uint32, qid uint64, mtime uint, length int64, ok bool) {
+func statfile(name string) (di diskInfo, ok bool) {
 	fi, err := os.Stat(name)
 	if err != nil {
-		return 0, 0, 0, 0, false
+		return diskInfo{}, false
 	}
-	return statFromInfo(fi)
+	return statFromInfo(fi), true
 }
 
-func statfd(r io.Reader) (dev uint32, qid uint64, mtime uint, length int64, ok bool) {
+func statfd(r io.Reader) (di diskInfo, ok bool) {
 	f, isFile := r.(*os.File)
 	if !isFile {
 		// unreachable: s.ioR is always an *os.File (os.Open or exec StdoutPipe)
-		return 0, 0, 0, 0, false
+		return diskInfo{}, false
 	}
 	fi, err := f.Stat()
 	if err != nil {
 		// unreachable: Stat of an already-open fd does not fail
-		return 0, 0, 0, 0, false
+		return diskInfo{}, false
 	}
-	return statFromInfo(fi)
+	return statFromInfo(fi), true
 }
 
-func statFromInfo(fi os.FileInfo) (dev uint32, qid uint64, mtime uint, length int64, ok bool) {
-	st, isStat := fi.Sys().(*syscall.Stat_t)
-	if !isStat {
-		// unreachable: on Unix os.FileInfo.Sys() is always *syscall.Stat_t
-		return 0, 0, uint(fi.ModTime().Unix()), fi.Size(), true
+func statFromInfo(fi os.FileInfo) diskInfo {
+	di := diskInfo{mtime: fi.ModTime(), size: fi.Size()}
+	if st, isStat := fi.Sys().(*syscall.Stat_t); isStat {
+		di.dev = uint32(st.Dev)
+		di.qid = uint64(st.Ino)
 	}
-	return uint32(st.Dev), uint64(st.Ino), uint(fi.ModTime().Unix()), fi.Size(), true
+	return di
 }
 
 // oserr renders err for an error message. Go's syscall.Errno strings are

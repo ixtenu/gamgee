@@ -1,0 +1,30 @@
+A reload may bring in far more text than fits in one change-log block, and
+may shrink the file again. Both directions undo.
+
+-- stdin --
+!seq 1 3000 > input
+,=#
+$-1p
+!printf 'short\n' > input
+,p
+u
+,=#
+u
+,p
+-- input --
+tiny
+-- stdout --
+3000
+short
+tiny
+-- stderr --
+ -. input
+!
+input: reloaded
+#0,#13893
+!
+input: reloaded
+#0,#13893
+?changed files
+-- input.out --
+short

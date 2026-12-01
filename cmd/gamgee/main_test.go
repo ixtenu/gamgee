@@ -1,0 +1,128 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// gamgee runs the command in dir with the given arguments and input.
+// The user's own configuration is kept out of the way unless the test
+// puts one in dir/config/gamgee.
+func gamgee(t *testing.T, dir, stdin string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	var out, errb bytes.Buffer
+	code = run(args, strings.NewReader(stdin), &out, &errb)
+	return code, out.String(), errb.String()
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0666); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLineMode(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "f"), "hello\n")
+	code, stdout, stderr := gamgee(t, dir, ",p\n", "-d", "f")
+	if code != 0 || stdout != "hello\n" || stderr != " -. f\n" {
+		t.Errorf("gamgee -d f = %d, %q, %q; want 0, %q, %q", code, stdout, stderr, "hello\n", " -. f\n")
+	}
+}
+
+func TestNoGUI(t *testing.T) {
+	code, _, stderr := gamgee(t, t.TempDir(), "")
+	if code != 2 || !strings.Contains(stderr, "use -d") {
+		t.Errorf("gamgee = %d, %q; want 2 and a pointer to -d", code, stderr)
+	}
+}
+
+func TestVersion(t *testing.T) {
+	code, stdout, _ := gamgee(t, t.TempDir(), "", "-version")
+	if code != 0 || !strings.HasPrefix(stdout, "gamgee ") {
+		t.Errorf("gamgee -version = %d, %q", code, stdout)
+	}
+}
+
+func TestBadFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"-z"},
+		{"-d", "-o", "bogus"},
+		{"-d", "-o", "tab=0"},
+		{"-d", "-R"},
+	} {
+		code, _, stderr := gamgee(t, t.TempDir(), "", args...)
+		if code != 2 || stderr == "" {
+			t.Errorf("gamgee %q = %d, %q; want 2 and a message", args, code, stderr)
+		}
+	}
+}
+
+// The layers below .editorconfig: the configuration file overrides the
+// built-in defaults, and the command line overrides the configuration file.
+func TestConfigLayers(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), "[options]\ntab = 4\nexpand = true\n")
+
+	_, _, stderr := gamgee(t, dir, "o\n", "-d")
+	if want := " -. \ntab=4 expand noindent reload\n"; stderr != want {
+		t.Errorf("with config file: stderr = %q, want %q", stderr, want)
+	}
+	_, _, stderr = gamgee(t, dir, "o\n", "-d", "-o", "tab=2", "-a")
+	if want := " -. \ntab=2 expand indent reload\n"; stderr != want {
+		t.Errorf("with config file and flags: stderr = %q, want %q", stderr, want)
+	}
+}
+
+func TestConfigShell(t *testing.T) {
+	dir := t.TempDir()
+	shell := filepath.Join(dir, "myshell")
+	writeFile(t, shell, "#!/bin/sh\necho ran by myshell: \"$2\"\n")
+	if err := os.Chmod(shell, 0777); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "c.toml"), "shell = \""+shell+"\"\n")
+	_, stdout, _ := gamgee(t, dir, "!some command\n", "-d", "-config", "c.toml")
+	if want := "ran by myshell: some command\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}
+
+func TestConfigProblems(t *testing.T) {
+	dir := t.TempDir()
+
+	// A named file that is missing or broken stops the editor.
+	code, _, stderr := gamgee(t, dir, "", "-d", "-config", "absent.toml")
+	if code != 2 || !strings.Contains(stderr, "absent.toml") {
+		t.Errorf("missing -config file: %d, %q; want 2 and the file name", code, stderr)
+	}
+	writeFile(t, filepath.Join(dir, "bad.toml"), "[options]\ntab = 99\n")
+	code, _, stderr = gamgee(t, dir, "", "-d", "-config", "bad.toml")
+	if code != 2 || !strings.Contains(stderr, "tab width") {
+		t.Errorf("invalid -config file: %d, %q; want 2 and the reason", code, stderr)
+	}
+
+	// A broken default file is reported, and editing goes ahead without it.
+	writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), "[options]\ntab = 99\n")
+	code, _, stderr = gamgee(t, dir, "o\n", "-d")
+	if code != 0 || !strings.Contains(stderr, "tab width") || !strings.Contains(stderr, "tab=8 noexpand") {
+		t.Errorf("invalid default file: %d, %q; want 0, the reason, and default options", code, stderr)
+	}
+
+	// Unknown keys are reported and the rest of the file is used.
+	writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), "colour = 1\n[options]\ntab = 3\n")
+	code, _, stderr = gamgee(t, dir, "o\n", "-d")
+	if code != 0 || !strings.Contains(stderr, `unknown key "colour"`) || !strings.Contains(stderr, "tab=3 ") {
+		t.Errorf("unknown key: %d, %q; want 0, a warning, and tab=3", code, stderr)
+	}
+}

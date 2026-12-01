@@ -3,6 +3,7 @@ package core
 import (
 	"io"
 	"slices"
+	"time"
 )
 
 // Undo record types.
@@ -30,14 +31,19 @@ const (
 
 // File is a file and its undo state.
 type File struct {
-	b       Buffer // the data
-	delta   []Undo // transcript of changes (undo)
-	epsilon []Undo // inverse of delta (redo)
-	name    []rune // name of associated file
-	qidpath uint64
-	mtime   uint
-	dev     uint32
-	unread  bool // file has not been read from disk
+	b       Buffer   // the data
+	delta   []Undo   // transcript of changes (undo)
+	epsilon []Undo   // inverse of delta (redo)
+	name    []rune   // name of associated file
+	disk    diskInfo // the version on disk when last read or written
+	unread  bool     // file has not been read from disk
+
+	opts   OptionSet // options set explicitly with the o command
+	ec     OptionSet // options from .editorconfig for ecpath
+	ecpath string    // absolute path that ec was looked up for
+
+	diskseen   time.Time // when disk was recorded
+	diskwarned diskInfo  // disk version last warned about, to warn only once
 
 	seq      int  // if seq==0, File acts like Buffer
 	cleanseq int  // f.seq at last read/write of file
@@ -59,6 +65,25 @@ type File struct {
 	prevmark Range
 	prevseq  int
 	prevmod  bool
+}
+
+// A diskInfo identifies one version of a file on disk.
+type diskInfo struct {
+	dev   uint32
+	qid   uint64
+	mtime time.Time
+	size  int64
+}
+
+// known reports whether d describes a version that the file's text was
+// read from or written to. It is false for a file that has never been on
+// disk and after the file is renamed.
+func (d diskInfo) known() bool { return d.qid != 0 || !d.mtime.IsZero() }
+
+// setdisk records di as the version on disk that f's text corresponds to.
+func (f *File) setdisk(di diskInfo) {
+	f.disk = di
+	f.diskseen = time.Now()
 }
 
 // Undo transcript.

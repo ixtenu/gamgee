@@ -3,6 +3,7 @@ package core
 import (
 	"bufio"
 	"flag"
+	"fmt"
 	"io"
 )
 
@@ -15,12 +16,44 @@ type Config struct {
 
 	// Files are the files to open, in order.
 	Files []string
+
+	// Options are the option settings from the configuration file. They
+	// override the built-in defaults and are overridden by the -o and -a
+	// flags, by .editorconfig files, and by the o command.
+	Options OptionSet
+
+	// Shell is the program that runs shell commands, invoked as
+	// "shell -c command". The default is DefaultShell.
+	Shell string
+
+	flagOptions OptionSet // from -o and -a
 }
 
 // RegisterFlags adds the session flags to fs, so that the command and the
 // test harness accept the same spelling.
 func (c *Config) RegisterFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&c.Line, "d", false, "line-editor mode: edit with the command language only")
+	fs.Func("o", "set default `options`, as the o command does: tab=N [no]expand [no]indent [no]reload", func(text string) error {
+		set, err := ParseOptions(text)
+		if err != nil {
+			return fmt.Errorf("bad option %q", err.Error())
+		}
+		c.flagOptions.Merge(set)
+		return nil
+	})
+	fs.BoolFunc("a", "autoindent; the same as -o indent", func(string) error {
+		on := true
+		c.flagOptions.Indent = &on
+		return nil
+	})
+}
+
+// defaults returns the options for a file that sets none of its own.
+func (c *Config) defaults() Options {
+	o := defaultOptions
+	c.Options.apply(&o)
+	c.flagOptions.apply(&o)
+	return o
 }
 
 // If compatMode is true, every Sam created by Run sets s.compat (Unix C-style error formatting).
@@ -35,6 +68,9 @@ func newSam(in io.Reader, out, err io.Writer) *Sam {
 		err:    err,
 		quitok: true,
 		compat: compatMode,
+
+		defaults:  defaultOptions,
+		shellprog: DefaultShell,
 	}
 	s.inbr = bufio.NewReader(in)
 	s.line = make([]rune, BLOCKSIZE)
@@ -70,6 +106,10 @@ func (s *Sam) run(cfg Config) (status string) {
 		}
 	}()
 
+	s.defaults = cfg.defaults()
+	if cfg.Shell != "" {
+		s.shellprog = cfg.Shell
+	}
 	files := cfg.Files
 	if !cfg.Line {
 		s.startup()

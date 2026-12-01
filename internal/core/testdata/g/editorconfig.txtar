@@ -1,0 +1,72 @@
+A file's options come from the .editorconfig files that apply to its path.
+With indent_style = space the indent size is the tab stop; with
+indent_style = tab the tab width is. Settings made with o override
+.editorconfig and stay with the file when it is renamed, while the
+.editorconfig settings follow the new name.
+
+-- args --
+-d a.go b.py sub/c.txt Makefile plain
+-- stdin --
+b a.go
+o
+b b.py
+o
+b sub/c.txt
+o
+b Makefile
+o
+b plain
+o
+o tab=3
+o
+f other.go
+o
+f other.py
+o
+-- .editorconfig --
+root = true
+
+[*.go]
+indent_style = tab
+tab_width = 6
+
+[*.py]
+indent_style = space
+indent_size = 4
+
+[Makefile]
+indent_style = tab
+indent_size = 4
+
+[sub/*]
+indent_style = space
+indent_size = 2
+tab_width = 8
+-- a.go --
+package a
+-- b.py --
+pass
+-- sub/c.txt --
+text
+-- Makefile --
+all:
+-- plain --
+plain
+-- stderr --
+ -. Makefile
+ -. a.go
+tab=6 noexpand noindent reload
+ -. b.py
+tab=4 expand noindent reload
+ -. sub/c.txt
+tab=2 expand noindent reload
+ -. Makefile
+tab=4 noexpand noindent reload
+ -. plain
+tab=8 noexpand noindent reload
+tab=3 noexpand noindent reload
+'-. other.go
+tab=3 noexpand noindent reload
+'-. other.py
+tab=3 expand noindent reload
+?changed files

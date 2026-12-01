@@ -52,6 +52,7 @@ import (
 // testdata/g cover Gamgee's own features and are never run against an oracle.
 //
 // By convention, the -d tests are in testdata/d/*.txtar and the -R tests are in testdata/r/*.txtar.
+// Cases in testdata/g may be either kind.
 
 var (
 	oracle = flag.String("oracle", "", "also run each imported case against this sam `command`")
@@ -66,6 +67,20 @@ func TestProto2(t *testing.T) {
 	runScripts(t, "testdata/r/*.txtar", true)
 }
 
+// TestGamgee runs the cases for features that other sams do not have.
+func TestGamgee(t *testing.T) {
+	runScripts(t, "testdata/g/*.txtar", false)
+}
+
+// classicOptions lists the imported cases that assert behavior Gamgee
+// changes by default, with the options that restore that behavior for them.
+// The options are given to Gamgee only, never to an oracle.
+var classicOptions = map[string]string{
+	// Asserts that w warns after the file is touched on disk. With reload
+	// on, the touch is noticed first and found to have changed nothing.
+	"datechange": "noreload",
+}
+
 func runScripts(t *testing.T, glob string, imported bool) {
 	files, err := filepath.Glob(glob)
 	if err != nil {
@@ -75,9 +90,17 @@ func runScripts(t *testing.T, glob string, imported bool) {
 		t.Skipf("no %s cases", glob)
 	}
 	for _, file := range files {
-		t.Run(strings.TrimSuffix(filepath.Base(file), ".txtar"), func(t *testing.T) {
+		name := strings.TrimSuffix(filepath.Base(file), ".txtar")
+		run := runLocal
+		if opts, ok := classicOptions[name]; ok && imported {
+			run = func(t *testing.T, dir string, args []string, stdin io.Reader, stdout, stderr io.Writer) {
+				args = slices.Concat(args[:1], []string{"-o", opts}, args[1:])
+				runLocal(t, dir, args, stdin, stdout, stderr)
+			}
+		}
+		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			raw := runScript(t, dir, file, runLocal, *update, nil)
+			raw := runScript(t, dir, file, run, *update, nil)
 			if imported && *oracle != "" {
 				t.Run("oracle", func(t *testing.T) {
 					runScript(t, dir, file, runOld, false, raw)

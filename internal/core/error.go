@@ -58,6 +58,8 @@ const (
 	Eappend
 	Ecantplumb
 	Ebufload
+	// error_s
+	Eoption
 )
 
 var emsg = []string{
@@ -111,6 +113,8 @@ var emsg = []string{
 	Eappend:    "file is append-only",
 	Ecantplumb: "no destination for plumb message",
 	Ebufload:   "internal read error in buffer load",
+	// error_s
+	Eoption: "bad option",
 }
 
 // Warn enumerates sam's warnings (errors.h enum Warn).
@@ -125,6 +129,7 @@ const (
 	Wpwd
 	Wnotnewline
 	Wbadstatus
+	Wreload
 )
 
 var wmsg = []string{
@@ -139,6 +144,8 @@ var wmsg = []string{
 	Wpwd:        "can't run pwd",
 	Wnotnewline: "last char not newline",
 	Wbadstatus:  "exit status not 0",
+	// warn_S
+	Wreload: "not reloading modified file",
 }
 
 // mainloopJump is panicked by hiccough to unwind to the command-loop boundary
