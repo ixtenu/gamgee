@@ -1,0 +1,14 @@
+Out-of-order and reversed addresses report errors.
+
+-- stdin --
+2,1p
+/gamma/,/alpha/p
+#100
+-- input --
+alpha
+beta
+gamma
+-- stderr --
+ -. input
+?addresses out of order
+?address range

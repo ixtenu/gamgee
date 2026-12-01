@@ -1,0 +1,16 @@
+Brace-grouped commands applied to an address.
+
+-- stdin --
+{
+1p
+3p
+}
+-- input --
+alpha
+beta
+gamma
+-- stdout --
+alpha
+gamma
+-- stderr --
+ -. input

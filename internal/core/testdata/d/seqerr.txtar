@@ -1,0 +1,10 @@
+Editing out of left-to-right order within one command is rejected.
+
+-- stdin --
+,x/./ 1d
+-- input --
+abc
+def
+-- stderr --
+ -. input
+?changes not in sequence

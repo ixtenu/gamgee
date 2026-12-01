@@ -1,0 +1,12 @@
+f sets the file name; n lists files.
+
+-- stdin --
+f newname
+n
+-- input --
+alpha
+-- stderr --
+ -. input
+'-. newname
+'-. newname
+?changed files

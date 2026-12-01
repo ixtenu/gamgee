@@ -1,0 +1,24 @@
+Switch files with b, run X over all files, address another file with ".
+
+-- stdin --
+b b
+,p
+X/.*/ ,p
+"a"/one/p
+-- a --
+one
+two
+-- b --
+three
+four
+-- stdout --
+three
+four
+one
+two
+three
+four
+one^D
+-- stderr --
+ -. a
+ -. b

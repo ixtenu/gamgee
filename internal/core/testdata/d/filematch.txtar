@@ -1,0 +1,15 @@
+X and Y select files by name match.
+
+-- stdin --
+X/aa/ ,p
+Y/aa/ ,p
+-- aa --
+alpha
+-- bb --
+beta
+-- stdout --
+alpha
+beta
+-- stderr --
+ -. aa
+ -  bb

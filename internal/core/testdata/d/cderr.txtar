@@ -1,0 +1,9 @@
+cd to a nonexistent directory reports the system error.
+
+-- stdin --
+cd /no/such/dir
+-- input --
+alpha
+-- stderr --
+ -. input
+chdir: ?I/O error: "No such file or directory"

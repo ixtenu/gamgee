@@ -1,0 +1,18 @@
+More regexp errors and features: unmatched (, >10 groups, \n in regex,
+bad classes, leading operators.
+
+-- stdin --
+g/(a/p
+g/((((((((((((a))))))))))))/p
+,x/a\nb/ p
+g/[a-]/p
+g/[-x]/p
+g/a**/p
+-- input --
+a
+ab
+-- stderr --
+ -. input
+?unmatched `('
+?malformed `[]'
+?malformed `[]'

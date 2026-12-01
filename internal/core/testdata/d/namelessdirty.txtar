@@ -1,0 +1,14 @@
+Closing a modified nameless file reports it as "nameless file".
+
+-- args --
+-d
+-- stdin --
+a
+hi
+.
+D
+-- input --
+-- stderr --
+ -. ^J
+?changes to "nameless file"
+?changed files

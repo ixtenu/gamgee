@@ -1,0 +1,11 @@
+A NUL byte in the command input is elided with a warning (Wnulls in command reader).
+
+-- stdin --
+^@,p
+-- input --
+hello
+-- stdout --
+hello
+-- stderr --
+ -. input
+?warning: null characters elided

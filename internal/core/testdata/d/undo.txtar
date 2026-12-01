@@ -1,0 +1,19 @@
+Undo and redo a deletion.
+
+-- stdin --
+,d
+u
+,p
+u-1
+,p
+-- input --
+alpha
+beta
+gamma
+-- stdout --
+alpha
+beta
+gamma
+-- stderr --
+ -. input
+?changed files

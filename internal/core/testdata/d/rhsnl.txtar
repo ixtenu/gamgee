@@ -1,0 +1,13 @@
+A literal \n escape in a substitution replacement.
+
+-- stdin --
+,s/a/X\nY/
+,p
+-- input --
+alpha
+-- stdout --
+X
+Ylpha
+-- stderr --
+ -. input
+?changed files

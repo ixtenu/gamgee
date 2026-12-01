@@ -1,0 +1,17 @@
+Backward search exercising the reverse machine's ., [^], and | and anchors.
+
+-- stdin --
+?a.b?p
+?[^a-z]?p
+?x|z?p
+$
+/alpha/p
+-- input --
+alpha
+a1b
+xy9
+zebra
+-- stdout --
+a1b9xalpha^D
+-- stderr --
+ -. input

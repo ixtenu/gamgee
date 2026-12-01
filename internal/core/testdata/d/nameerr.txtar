@@ -1,0 +1,11 @@
+Name-argument errors: missing blank, and extra word.
+
+-- stdin --
+efoo
+e a b
+-- input --
+alpha
+-- stderr --
+ -. input
+?blank expected
+?newline expected

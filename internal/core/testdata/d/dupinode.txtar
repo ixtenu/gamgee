@@ -1,0 +1,15 @@
+Opening a hard link to an already-open file warns that files might be aliased
+(checkqid Wdupfile via warn_SS).
+
+-- stdin --
+!ln input dup
+B dup
+-- input --
+hello
+-- stderr --
+ -. input
+!
+ -. dup
+?warning: files might be aliased: `dup' and `input'
+-- dup.out --
+hello

@@ -1,0 +1,414 @@
+A multi-line append whose total text exceeds STRSIZE errors.
+
+-- stdin --
+1a
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+abcdefghijklmnopqrst
+.
+-- input --
+x
+-- stderr --
+ -. input
+?string too long
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'
+?bad delimiter `b'

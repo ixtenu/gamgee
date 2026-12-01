@@ -1,0 +1,13 @@
+x line-loop terminating at a line boundary and mid-range.
+
+-- stdin --
+,x/./ p
+1x/./ p
+-- input --
+ab
+cd
+ef^D
+-- stdout --
+abcdefab^D
+-- stderr --
+ -. input

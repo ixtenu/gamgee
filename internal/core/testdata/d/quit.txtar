@@ -1,0 +1,11 @@
+Explicit q exits.
+
+-- stdin --
+,p
+q
+-- input --
+alpha
+-- stdout --
+alpha
+-- stderr --
+ -. input

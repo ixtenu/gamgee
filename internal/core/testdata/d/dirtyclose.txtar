@@ -1,0 +1,12 @@
+Closing a modified file warns; closing after writing succeeds.
+
+-- stdin --
+1d
+D input
+-- input --
+alpha
+beta
+-- stderr --
+ -. input
+?changes to "input"
+?changed files

@@ -1,0 +1,11 @@
+A file argument containing a NUL exercises NUL elision on load.
+
+-- stdin --
+,p
+-- input --
+ab^@cd
+-- stdout --
+abcd
+-- stderr --
+ -. input
+?warning: null characters elided

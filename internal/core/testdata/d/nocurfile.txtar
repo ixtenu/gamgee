@@ -1,0 +1,10 @@
+A " address when there is no current file (after closing the only one).
+
+-- stdin --
+D input
+"input"p
+-- input --
+alpha
+-- stderr --
+ -. input
+?file search

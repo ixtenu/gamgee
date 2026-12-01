@@ -1,0 +1,9 @@
+A " address matching no file.
+
+-- stdin --
+"nomatch"p
+-- input --
+alpha
+-- stderr --
+ -. input
+?file search

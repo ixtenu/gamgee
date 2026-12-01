@@ -1,0 +1,19 @@
+Set a mark with k and reference it with the ' address.
+
+-- stdin --
+2k
+1,'p
+'d
+,p
+-- input --
+alpha
+beta
+gamma
+-- stdout --
+alpha
+beta
+alpha
+gamma
+-- stderr --
+ -. input
+?changed files

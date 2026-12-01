@@ -1,0 +1,16 @@
+A bare newline prints the next line.
+
+-- stdin --
+1
+
+2
+-- input --
+alpha
+beta
+gamma
+-- stdout --
+alpha
+beta
+beta
+-- stderr --
+ -. input

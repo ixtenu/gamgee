@@ -1,0 +1,20 @@
+Regular-expression and compound addresses, = and =#.
+
+-- stdin --
+/gamma/p
+/alpha/,/gamma/p
+$=
+/beta/=#
+-- input --
+alpha
+beta
+gamma
+delta
+-- stdout --
+gammaalpha
+beta
+gamma^D
+-- stderr --
+ -. input
+5; #23
+#6,#10

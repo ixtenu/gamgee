@@ -1,0 +1,13 @@
+A " file address combined with a default-whole-file w.
+
+-- stdin --
+"input"w out
+-- input --
+alpha
+beta
+-- stderr --
+ -. input
+out: #11
+-- out.out --
+alpha
+beta

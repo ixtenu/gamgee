@@ -1,0 +1,17 @@
+Writing/editing a nameless file with no name argument errors.
+
+-- stdin --
+B
+a
+hi
+.
+w
+-- input --
+alpha
+-- stderr --
+ -. input
+?blank expected
+input: #9
+-- input.out --
+hi
+alpha

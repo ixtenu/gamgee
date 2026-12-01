@@ -1,0 +1,16 @@
+The " file address loads/selects another file; ambiguous match errors.
+
+-- stdin --
+"bbb"1p
+"b"1p
+-- aaa --
+one
+-- bbb --
+two
+three
+-- stdout --
+two
+two
+-- stderr --
+ -. aaa
+ -  bbb

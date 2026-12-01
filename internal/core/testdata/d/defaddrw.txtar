@@ -1,0 +1,13 @@
+A bare w uses the default address (the whole file).
+
+-- stdin --
+w scratch
+-- input --
+alpha
+beta
+-- stderr --
+ -. input
+scratch: #11
+-- scratch.out --
+alpha
+beta

@@ -1,0 +1,16 @@
+Move a later line before an earlier one (copy-then-delete branch).
+
+-- stdin --
+3m0
+,p
+-- input --
+alpha
+beta
+gamma
+-- stdout --
+gamma
+alpha
+beta
+-- stderr --
+ -. input
+?changed files

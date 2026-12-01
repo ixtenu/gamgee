@@ -1,0 +1,19 @@
+Replacement with a backslash-newline continuation, and append text to EOF.
+
+-- stdin --
+,s/a/x\
+y/
+,p
+1a
+appended^D
+-- input --
+alpha
+beta
+-- stdout --
+x\lph
+bet
+x\lpha
+beta
+-- stderr --
+ -. input
+?changed files

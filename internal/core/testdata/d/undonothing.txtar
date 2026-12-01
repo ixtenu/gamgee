@@ -1,0 +1,11 @@
+Undo with nothing to undo.
+
+-- stdin --
+u
+,p
+-- input --
+alpha
+-- stdout --
+alpha
+-- stderr --
+ -. input

@@ -1,0 +1,19 @@
+Print the whole file, then a line range.
+
+-- stdin --
+,p
+2,3p
+-- input --
+alpha
+beta
+gamma
+delta
+-- stdout --
+alpha
+beta
+gamma
+delta
+beta
+gamma
+-- stderr --
+ -. input

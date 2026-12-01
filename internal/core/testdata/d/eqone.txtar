@@ -1,0 +1,9 @@
+= with a single non-# character argument errors.
+
+-- stdin --
+=z
+-- input --
+alpha
+-- stderr --
+ -. input
+?newline expected

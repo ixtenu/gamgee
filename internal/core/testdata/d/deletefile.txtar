@@ -1,0 +1,12 @@
+D removes a file from the menu; n then lists what remains.
+
+-- stdin --
+D b
+n
+-- a --
+one
+-- b --
+two
+-- stderr --
+ -. a
+ -. a

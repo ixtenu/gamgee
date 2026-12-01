@@ -1,0 +1,26 @@
+Pipe (|), read (<) and write (>) through the shell.
+
+-- stdin --
+,|sort
+,p
+2<echo inserted
+,p
+1>cat
+-- input --
+gamma
+alpha
+beta
+-- stdout --
+alpha
+beta
+gamma
+alpha
+inserted
+gamma
+alpha
+-- stderr --
+ -. input
+!
+!
+!
+?changed files

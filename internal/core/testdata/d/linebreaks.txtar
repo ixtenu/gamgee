@@ -1,0 +1,17 @@
+x line-loop over a file whose last line lacks a newline.
+
+-- stdin --
+,x p
+,p
+-- input --
+one
+two
+three^D
+-- stdout --
+one
+two
+threeone
+two
+three^D
+-- stderr --
+ -. input

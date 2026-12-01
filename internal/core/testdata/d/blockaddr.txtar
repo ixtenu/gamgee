@@ -1,0 +1,14 @@
+A brace group with an explicit address.
+
+-- stdin --
+2{
+p
+}
+-- input --
+alpha
+beta
+gamma
+-- stdout --
+beta
+-- stderr --
+ -. input

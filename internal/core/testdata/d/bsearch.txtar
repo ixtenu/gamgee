@@ -1,0 +1,16 @@
+Backward search and relative line addresses.
+
+-- stdin --
+$?beta?p
+/alpha/+1p
+$-1p
+-- input --
+alpha
+beta
+gamma
+delta
+-- stdout --
+betabeta
+delta
+-- stderr --
+ -. input

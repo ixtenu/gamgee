@@ -1,0 +1,13 @@
+Malformed addresses.
+
+-- stdin --
+2.p
+,,p
+"input".p
+-- input --
+alpha
+beta
+-- stderr --
+ -. input
+?address
+?address

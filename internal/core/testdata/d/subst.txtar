@@ -1,0 +1,26 @@
+Global and counted substitution, backreferences and &.
+
+-- stdin --
+,s/l/L/g
+,p
+1s/(.)(.)/\2\1/
+,p
+,s/beta/[&]/
+,p
+-- input --
+alpha
+beta
+gamma
+-- stdout --
+aLpha
+beta
+gamma
+Lapha
+beta
+gamma
+Lapha
+[beta]
+gamma
+-- stderr --
+ -. input
+?changed files

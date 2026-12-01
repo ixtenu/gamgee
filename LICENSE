@@ -1,0 +1,36 @@
+The MIT License (MIT)
+
+Copyright © 2021 Plan 9 Foundation
+Portions Copyright © 2001-2008 Russ Cox
+Portions Copyright © 2008-2009 Google Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+===================================================================
+
+Gamgee is derived from the Go port of the sam text editor in Plan 9 from
+User Space (https://github.com/9fans/plan9port, branch goport, commit
+857ab70e87ecebb747a1d83c04ea8940b409b4d1), which carries the notice above.
+
+Plan 9 from User Space is in turn derived from Plan 9, originally copyright
+Lucent Technologies and distributed under the Lucent Public License,
+Version 1.02. On March 23, 2021, Nokia announced the transfer of the Plan 9
+copyrights to the Plan 9 Foundation, which relicensed Plan 9 under the MIT
+license reproduced above. The authors of sam are Rob Pike and Howard Trickey.

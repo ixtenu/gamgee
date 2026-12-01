@@ -1,0 +1,16 @@
+Zero-width matches in addresses and x loops, forward and backward.
+
+-- stdin --
+/^/p
+$?$?p
+,x/x*/ p
+$-2p
+.-#1p
+-- input --
+alpha
+beta
+gamma
+-- stdout --
+beta
+-- stderr --
+ -. input

@@ -1,0 +1,16 @@
+A failing search and out-of-range relative addresses.
+
+-- stdin --
+/zzzzz/p
+1-5p
+++p
+-- input --
+alpha
+beta
+gamma
+-- stdout --
+beta
+-- stderr --
+ -. input
+?search
+?address range

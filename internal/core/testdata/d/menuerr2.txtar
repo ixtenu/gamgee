@@ -1,0 +1,17 @@
+Buffer-command operand errors: missing leading space, empty operand, and
+closing the only file then operating with none.
+
+-- stdin --
+bx
+Bx
+b ^J
+D input
+D
+-- input --
+alpha
+-- stderr --
+ -. input
+?blank expected
+?blank expected
+?not in menu: ""
+?no current file

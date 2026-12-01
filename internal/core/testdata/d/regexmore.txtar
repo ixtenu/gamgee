@@ -1,0 +1,17 @@
+Escaped metacharacters, \n in a class, and groups in a backward search.
+
+-- stdin --
+,x/a\.b/ p
+,x/[\n]/ ^J
+$?(b)(eta)?p
+-- input --
+a.b
+xx
+beta
+-- stdout --
+a.b
+
+
+beta^D
+-- stderr --
+ -. input

@@ -1,0 +1,16 @@
+Various error messages: bad address, bad regexp, unknown command, no match.
+
+-- stdin --
+99
+g/[/p
+Z
+,s/zzz/x/
+-- input --
+alpha
+beta
+-- stderr --
+ -. input
+?address range
+?malformed `[]'
+?unknown command `Z'
+?substitution

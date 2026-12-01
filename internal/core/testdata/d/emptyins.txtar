@@ -1,0 +1,13 @@
+An empty append (a//) logs nothing (loginsert ns==0).
+
+-- stdin --
+1a//
+,p
+-- input --
+hello
+world
+-- stdout --
+hello
+world
+-- stderr --
+ -. input

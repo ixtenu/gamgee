@@ -1,0 +1,17 @@
+Out-of-order inserts in one {} transaction are rejected (loginsert Esequence).
+
+-- stdin --
+{
+2a/X/
+1a/Y/
+}
+,p
+-- input --
+one
+two
+-- stdout --
+one
+two
+-- stderr --
+ -. input
+?changes not in sequence

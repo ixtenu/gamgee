@@ -1,0 +1,11 @@
+A NUL in the command input is elided with a warning.
+
+-- stdin --
+,p^@
+-- input --
+alpha
+-- stdout --
+alpha
+-- stderr --
+ -. input
+?warning: null characters elided

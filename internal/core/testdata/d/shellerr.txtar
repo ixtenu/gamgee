@@ -1,0 +1,18 @@
+Shell command with no text and no prior command; a command exiting nonzero.
+
+-- stdin --
+!
+!echo hi
+,|false
+-- input --
+gamma
+alpha
+-- stdout --
+hi
+-- stderr --
+ -. input
+?plan 9 command
+!
+?warning: exit status not 0
+!
+?changed files

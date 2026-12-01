@@ -1,0 +1,11 @@
+A backward zero-width search matching at start-of-file wraps to the end
+(nextmatch p<0 -> p=nc).
+
+-- stdin --
+0?c*?
+=
+-- input --
+abc
+-- stderr --
+ -. input
+2; #4

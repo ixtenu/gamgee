@@ -1,0 +1,29 @@
+Append, insert and change with dot text.
+
+-- stdin --
+1a
+APP
+.
+0i
+INS
+.
+,p
+2c
+CH
+.
+,p
+-- input --
+alpha
+beta
+-- stdout --
+INS
+alpha
+APP
+beta
+INS
+CH
+APP
+beta
+-- stderr --
+ -. input
+?changed files

@@ -1,0 +1,14 @@
+Write a line range to a new file.
+
+-- stdin --
+1,2w out
+-- input --
+alpha
+beta
+gamma
+-- stderr --
+ -. input
+out: #11
+-- out.out --
+alpha
+beta

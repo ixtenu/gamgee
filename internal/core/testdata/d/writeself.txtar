@@ -1,0 +1,12 @@
+Rewrite the whole file under its own name; warns about the missing final newline.
+
+-- stdin --
+w input
+-- input --
+alpha
+beta
+gamma^D
+-- stderr --
+ -. input
+input: ?warning: last char not newline
+#16

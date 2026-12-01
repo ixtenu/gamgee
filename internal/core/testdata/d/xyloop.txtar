@@ -1,0 +1,16 @@
+x and y loops with nested commands.
+
+-- stdin --
+,x/[a-z]+/ s/./X/
+,p
+1,1y/,/ p
+-- input --
+ab,cd,ef
+gh,ij
+-- stdout --
+Xb,Xd,Xf
+Xh,Xj
+XbXdXf
+-- stderr --
+ -. input
+?changed files

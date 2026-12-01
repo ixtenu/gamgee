@@ -1,0 +1,19 @@
+Counted substitution and global empty-match substitution.
+
+-- stdin --
+,s2/a/X/
+,p
+,s/b*/-/g
+,p
+-- input --
+aaa
+abc
+-- stdout --
+aXa
+abc
+-a-X-a-
+-a-c-
+-^D
+-- stderr --
+ -. input
+?changed files

@@ -1,0 +1,14 @@
+D with a blank operand, and D of a named file.
+
+-- stdin --
+D ^J
+D b
+n
+-- a --
+one
+-- b --
+two
+-- stderr --
+ -. a
+?newline expected
+ -. a

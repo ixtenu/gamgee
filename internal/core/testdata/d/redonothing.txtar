@@ -1,0 +1,11 @@
+Redo (u with a negative count) when there is nothing to redo.
+
+-- stdin --
+u-1
+,p
+-- input --
+alpha
+-- stdout --
+alpha
+-- stderr --
+ -. input
