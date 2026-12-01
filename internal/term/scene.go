@@ -1,0 +1,138 @@
+package term
+
+import (
+	"image"
+
+	"github.com/ixtenu/gamgee/internal/frame"
+)
+
+// A Scene is everything the terminal has on the screen. A front end paints
+// it; the terminal keeps no picture of its own.
+type Scene struct {
+	Screen  image.Rectangle
+	Windows []Window         // from back to front
+	Menu    *Menu            // the menu that is up, if any
+	Sweep   *image.Rectangle // the rectangle being swept, if any
+	Cursor  Cursor
+}
+
+// A Window is one window of text with its scroll bar.
+type Window struct {
+	R       image.Rectangle
+	Border  int  // width of the border, drawn inside R
+	Current bool // the window that the keyboard types into
+	Command bool // the command window
+	Color   int  // counts up from 0 as windows are made, for varying their backgrounds
+
+	Scroll image.Rectangle // the scroll bar
+	Thumb  image.Rectangle // the part of it that stands for the text in view
+	Mark   image.Rectangle // where a scroll in progress would put Thumb; empty if none
+
+	Text      image.Rectangle
+	Lines     []frame.Line
+	Selection []image.Rectangle // highlighted text
+	Tick      bool              // the selection is empty and shows as a tick
+	TickAt    image.Point       // the top of the tick
+}
+
+// A Menu is a menu on the screen.
+type Menu struct {
+	R      image.Rectangle
+	Border int
+	Items  []MenuItem      // those in view
+	Scroll image.Rectangle // the scroll bar of a long menu; empty if none
+	Thumb  image.Rectangle
+}
+
+// A MenuItem is one line of a menu.
+type MenuItem struct {
+	R        image.Rectangle // the bar that is highlighted when Selected
+	At       image.Point     // the top left of the text
+	Text     string
+	Selected bool
+}
+
+// Scene returns what the terminal shows now. The result shares the
+// terminal's storage and is valid until the next event.
+func (t *Term) Scene() *Scene {
+	s := &Scene{Screen: t.screen, Cursor: t.curnow}
+	for i := len(t.llist) - 1; i >= 0; i-- {
+		l := t.llist[i]
+		if !l.open || l.visible == visNone {
+			continue
+		}
+		w := Window{
+			R:       l.entire,
+			Border:  t.met.Border,
+			Current: l == t.which,
+			Command: l.text == &t.cmd,
+			Color:   l.color,
+			Scroll:  l.scroll,
+			Thumb:   t.thumb(l),
+			Text:    l.f.R,
+		}
+		if w.Current {
+			w.Border = t.met.Margin
+		}
+		if l.marked {
+			w.Mark = l.mark
+		}
+		for j := range l.f.Lines() {
+			w.Lines = append(w.Lines, l.f.Line(j))
+		}
+		p0, p1 := l.f.P0, l.f.P1
+		ticked := p0 == p1
+		if sel, ok := t.mode.(*selectMode); !ok || sel.l != l {
+			p0, p1, ticked = flfp0p1(l)
+		}
+		w.Selection = l.f.SelectionRects(p0, p1)
+		if ticked {
+			w.TickAt = l.f.PointOf(p0)
+			w.Tick = w.TickAt.Y+t.m.LineHeight() <= l.f.R.Max.Y
+		}
+		s.Windows = append(s.Windows, w)
+	}
+	if m := t.menu; m != nil {
+		s.Menu = t.menuscene(m)
+	}
+	if sw := t.sweep; sw != nil && sw.phase == 2 {
+		r := sw.r
+		s.Sweep = &r
+	}
+	return s
+}
+
+func (t *Term) menuscene(m *menuMode) *Menu {
+	sm := &Menu{R: m.rect, Border: t.met.MenuBorder}
+	ih := t.m.LineHeight() + t.met.MenuSpacing
+	for i := range m.nshown {
+		text := m.items[m.off+i]
+		at := image.Pt((m.textr.Min.X+m.textr.Max.X-t.stringwidth(text))/2, m.textr.Min.Y+i*ih)
+		r := image.Rect(m.textr.Min.X, at.Y, m.textr.Max.X, at.Y+ih)
+		inset := t.met.MenuMargin - t.met.MenuBorder
+		r.Min.X -= inset
+		r.Max.X += inset
+		sm.Items = append(sm.Items, MenuItem{R: r, At: at, Text: text, Selected: i == m.hi})
+	}
+	if m.scrolling {
+		sm.Scroll = m.scrollr
+		r := m.scrollr
+		n := len(m.items)
+		r.Min.Y = m.scrollr.Min.Y + m.scrollr.Dy()*m.off/n
+		r.Max.Y = m.scrollr.Min.Y + m.scrollr.Dy()*(m.off+m.nshown)/n
+		if r.Max.Y < r.Min.Y+t.met.MinThumb {
+			r.Max.Y = r.Min.Y + t.met.MinThumb
+		}
+		sm.Thumb = r
+	}
+	return sm
+}
+
+// Tag returns the host's tag for the current file window, the one that
+// commands apply to, and whether there is one.
+func (t *Term) Tag() (int, bool) {
+	if t.work == nil {
+		return 0, false
+	}
+	return t.work.text.tag, true
+}

@@ -1,0 +1,704 @@
+package term
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"slices"
+	"unicode/utf8"
+
+	"github.com/ixtenu/gamgee/internal/proto"
+)
+
+// The wire protocol between the host and the terminal. The terminal sends T
+// messages and receives H messages, each framed as type[1] count[2]
+// data[count].
+//
+// Where the C protocol carries a Text pointer as an opaque 64-bit value (the
+// terminal sends its own pointer in Tstartfile and Tstartnewfile and the host
+// echoes it back in Hbindname), each Text here is given an integer token.
+
+const hsize = 3 // type + short count
+
+// token assigns (if needed) and returns tx's protocol id.
+func (t *Term) token(tx *Text) int64 {
+	if t.texttoken == nil {
+		t.texttoken = make(map[int64]*Text)
+	}
+	if tx.token == 0 {
+		t.nexttoken++
+		tx.token = t.nexttoken
+		t.texttoken[tx.token] = tx
+	}
+	return tx.token
+}
+
+// rcvchar returns the next byte from the host, or -1 if there is none yet.
+func (t *Term) rcvchar() int {
+	if len(t.hostq) == 0 {
+		return -1
+	}
+	c := int(t.hostq[0])
+	t.hostq = t.hostq[1:]
+	if len(t.hostq) == 0 {
+		t.hostq = nil
+	}
+	return c
+}
+
+// rcv interprets the bytes waiting in hostq. It stops early if a message
+// puts the terminal into a mode, leaving the rest for later.
+func (t *Term) rcv() {
+	for t.mode == nil && !t.exiting {
+		if t.rawneed > 0 {
+			n := min(t.rawneed, len(t.hostq))
+			if n == 0 {
+				return
+			}
+			t.rawbuf = append(t.rawbuf, t.hostq[:n]...)
+			t.hostq = t.hostq[n:]
+			if t.rawneed -= n; t.rawneed == 0 {
+				done, buf := t.rawdone, t.rawbuf
+				t.rawdone, t.rawbuf = nil, nil
+				done(buf)
+			}
+			continue
+		}
+		c := t.rcvchar()
+		if c < 0 {
+			return
+		}
+		switch t.rcvstate {
+		case 0:
+			t.h.htype = proto.Hmesg(c)
+			t.rcvstate++
+
+		case 1:
+			t.h.count0 = c
+			t.rcvstate++
+
+		case 2:
+			t.h.count1 = c
+			t.rcvcount = t.h.count0 | (t.h.count1 << 8)
+			t.rcvi = 0
+			if t.rcvcount > DATASIZE {
+				t.rcverrs++
+				t.errs = append(t.errs, fmt.Sprintf("type %d count %d: count exceeds %d", t.h.htype, t.rcvcount, DATASIZE))
+				if t.rcverrs >= 5 {
+					panic("term: host is not speaking the protocol")
+				}
+				t.rcvstate = 0
+				continue
+			}
+			t.indata = t.indata[:t.rcvcount]
+			if t.rcvcount == 0 {
+				t.complete()
+				continue
+			}
+			t.rcvstate++
+
+		case 3:
+			t.indata[t.rcvi] = byte(c)
+			if t.rcvi++; t.rcvi == t.rcvcount {
+				t.complete()
+			}
+		}
+	}
+}
+
+func (t *Term) complete() {
+	t.rcvstate = 0
+	t.rcvcount = 0
+	t.inmesg(t.h.htype)
+}
+
+// wantraw arranges for the next n bytes from the host, which follow a message
+// outside any frame, to be collected and passed to done.
+func (t *Term) wantraw(n int, done func([]byte)) {
+	if n == 0 {
+		done(nil)
+		return
+	}
+	t.rawneed = n
+	t.rawbuf = make([]byte, 0, n)
+	t.rawdone = done
+}
+
+func (t *Term) inmesg(typ proto.Hmesg) {
+	m := t.inshort(0)
+	l := t.inlong(2)
+	switch typ {
+	default:
+		t.errs = append(t.errs, fmt.Sprintf("unknown message type %d", typ))
+
+	case proto.Hversion:
+		t.hversion = m
+
+	case proto.Hbindname:
+		l := t.invlong(2)
+		i := t.whichmenu(m)
+		if i < 0 {
+			break
+		}
+		// in case of a race, a bindname may already have occurred.
+		tx := t.text[i]
+		if tx == nil {
+			tx = t.texttoken[l]
+		} else {
+			// let the old one win; clean up the new one.
+			nw := t.texttoken[l]
+			for nw != nil && nw != tx && nw.nwin > 0 {
+				t.close(&nw.l[nw.front])
+			}
+		}
+		if tx == nil {
+			break
+		}
+		t.text[i] = tx
+		t.text[i].tag = m
+
+	case proto.Hcurrent:
+		if t.whichmenu(m) < 0 {
+			break
+		}
+		tx := t.whichtext(m)
+		if tx == nil || !tx.l[tx.front].open {
+			// The host makes a file current only after the terminal has
+			// opened a window on it.
+			break
+		}
+		i := t.which != nil && t.which.text == &t.cmd && m != t.cmd.tag
+		lp := &tx.l[tx.front]
+		if i {
+			t.flupfront(lp)
+			t.work = lp
+		} else {
+			t.current(lp)
+		}
+
+	case proto.Hmovname:
+		m := t.whichmenu(m)
+		if m < 0 {
+			break
+		}
+		tx := t.text[m]
+		tag := t.tag[m]
+		mod := t.name[m][0]
+		t.text[m] = nil // suppress panic in menudel
+		t.menudel(m)
+		if tx == &t.cmd {
+			m = 0
+		} else {
+			m = cond(len(t.text) > 0 && t.text[0] == &t.cmd, 1, 0)
+			for ; m < len(t.text); m++ {
+				if bytes.Compare(t.indata[2:], t.name[m][1:]) < 0 {
+					break
+				}
+			}
+		}
+		t.menuins(m, t.indata[2:], tx, mod, tag)
+
+	case proto.Hgrow:
+		if t.whichmenu(m) >= 0 {
+			t.hgrow(m, l, t.inlong(6), true)
+		}
+
+	case proto.Hnewname:
+		t.menuins(0, nil, nil, ' ', m)
+
+	case proto.Hcheck0:
+		i := t.whichmenu(m)
+		if i >= 0 {
+			tx := t.text[i]
+			if tx != nil {
+				tx.lock++
+			}
+			t.outTs(proto.Tcheck, m)
+		}
+
+	case proto.Hcheck:
+		i := t.whichmenu(m)
+		if i >= 0 {
+			tx := t.text[i]
+			if tx != nil && tx.lock != 0 {
+				tx.lock--
+			}
+			t.hcheck(m)
+		}
+
+	case proto.Hunlock:
+		t.clrlock()
+
+	case proto.Hdata:
+		if t.havetext(m) {
+			l += t.hdata(m, l, t.indata[6:])
+		}
+		t.checkscroll(m, l)
+
+	case proto.Horigin:
+		if t.havetext(m) {
+			tx := t.whichtext(m)
+			lp := &tx.l[tx.front]
+			if len(tx.origins) > 0 {
+				lp = tx.origins[0]
+				tx.origins = tx.origins[1:]
+			}
+			if lp.open {
+				t.horigin(lp, l)
+			}
+		}
+
+	case proto.Hunlockfile:
+		if t.havetext(m) {
+			if tx := t.whichtext(m); tx.lock != 0 {
+				tx.lock--
+				t.checkscroll(m, -1)
+			}
+		}
+
+	case proto.Hsetdot:
+		if t.havetext(m) {
+			t.hsetdot(m, l, t.inlong(6))
+		}
+
+	case proto.Hgrowdata:
+		if !t.havetext(m) {
+			break
+		}
+		t.hgrow(m, l, t.inlong(6), false)
+		t.whichtext(m).lock++ // fake the request
+		l += t.hdata(m, l, t.indata[10:])
+		t.checkscroll(m, l)
+
+	case proto.Hmoveto:
+		if t.havetext(m) {
+			t.hmoveto(m, l)
+		}
+
+	case proto.Hclean:
+		if mm := t.whichmenu(m); mm >= 0 {
+			t.name[mm][0] = ' '
+		}
+
+	case proto.Hdirty:
+		if mm := t.whichmenu(m); mm >= 0 {
+			t.name[mm][0] = '\''
+		}
+
+	case proto.Hdelname:
+		if mm := t.whichmenu(m); mm >= 0 {
+			t.menudel(mm)
+		}
+
+	case proto.Hcut:
+		if t.havetext(m) {
+			t.hcut(m, l, t.inlong(6))
+		}
+
+	case proto.Hclose:
+		if !t.havetext(m) {
+			break
+		}
+		tx := t.whichtext(m)
+		nw := tx.nwin
+		for i := 0; nw > 0 && i < NL; i++ {
+			if tx.l[i].open {
+				t.close(&tx.l[i])
+				nw--
+			}
+		}
+
+	case proto.Hsetpat:
+		t.setpat(string(t.indata))
+
+	case proto.Hsetsnarf:
+		t.wantraw(m, t.hsetsnarf)
+
+	case proto.Hsnarflen:
+		t.snarflen = t.inlong(0)
+
+	case proto.Hack:
+		t.outT0(proto.Tack)
+
+	case proto.Hexit:
+		t.exiting = true
+		t.outT0(proto.Texit)
+
+	case proto.Hplumb:
+		t.wantraw(m, func([]byte) {})
+
+	case proto.Hsnarf:
+		t.wantraw(t.inlong(0), t.hsnarf)
+	}
+}
+
+// havetext reports whether the file with tag m has a Text, which is to say a
+// window, in the terminal.
+func (t *Term) havetext(m int) bool {
+	i := t.whichmenu(m)
+	return i >= 0 && t.text[i] != nil
+}
+
+func (t *Term) checkscroll(m, l int) {
+	if m == t.cmd.tag {
+		for i := range t.cmd.l {
+			lp := &t.cmd.l[i]
+			if lp.open {
+				t.center(lp, cond(l >= 0, l, lp.p1))
+			}
+		}
+	}
+}
+
+func (t *Term) setlock() {
+	t.hostlock++
+	t.cursor = CursorLock
+	t.setcursor(t.cursor)
+}
+
+func (t *Term) clrlock() {
+	t.hasunlocked = true
+	if t.hostlock > 0 {
+		t.hostlock--
+	}
+	if t.hostlock == 0 {
+		t.cursor = CursorArrow
+		t.setcursor(t.cursor)
+	}
+}
+
+func (t *Term) startfile(tx *Text) {
+	t.outTsv(proto.Tstartfile, tx.tag, t.token(tx))
+	t.setlock()
+}
+
+func (t *Term) startnewfile(typ proto.Tmesg, tx *Text) {
+	tx.tag = Untagged
+	t.outTv(typ, t.token(tx))
+}
+
+// The high bounds reach past len(indata) into its capacity: like the C
+// version, inmesg reads the m and l header fields before switching on the
+// type, even for messages too short to carry them. The stale values go
+// unused.
+func (t *Term) inshort(n int) int {
+	return int(binary.LittleEndian.Uint16(t.indata[n : n+2]))
+}
+
+func (t *Term) inlong(n int) int {
+	return int(binary.LittleEndian.Uint32(t.indata[n : n+4]))
+}
+
+func (t *Term) invlong(n int) int64 {
+	return int64(binary.LittleEndian.Uint64(t.indata[n : n+8]))
+}
+
+func (t *Term) outT0(typ proto.Tmesg) {
+	t.outstart(typ)
+	t.outsend()
+}
+
+func (t *Term) outTs(typ proto.Tmesg, s int) {
+	t.outstart(typ)
+	t.outshort(s)
+	t.outsend()
+}
+
+func (t *Term) outTsll(typ proto.Tmesg, s1, l1, l2 int) {
+	t.outstart(typ)
+	t.outshort(s1)
+	t.outlong(l1)
+	t.outlong(l2)
+	t.outsend()
+}
+
+func (t *Term) outTsl(typ proto.Tmesg, s1, l1 int) {
+	t.outstart(typ)
+	t.outshort(s1)
+	t.outlong(l1)
+	t.outsend()
+}
+
+func (t *Term) outTsv(typ proto.Tmesg, s1 int, v1 int64) {
+	t.outstart(typ)
+	t.outshort(s1)
+	t.outvlong(v1)
+	t.outsend()
+}
+
+func (t *Term) outTv(typ proto.Tmesg, v1 int64) {
+	t.outstart(typ)
+	t.outvlong(v1)
+	t.outsend()
+}
+
+func (t *Term) outTslS(typ proto.Tmesg, s1, l1 int, s []rune) {
+	t.outstart(typ)
+	t.outshort(s1)
+	t.outlong(l1)
+	var buf []byte
+	for _, r := range s {
+		buf = utf8.AppendRune(buf, r)
+	}
+	buf = append(buf, 0)
+	t.outcopy(buf)
+	t.outsend()
+}
+
+func (t *Term) outTsls(typ proto.Tmesg, s1, l1, s2 int) {
+	t.outstart(typ)
+	t.outshort(s1)
+	t.outlong(l1)
+	t.outshort(s2)
+	t.outsend()
+}
+
+func (t *Term) outstart(typ proto.Tmesg) {
+	t.outdata = append(t.outdata[:0], byte(typ), 0, 0)
+}
+
+func (t *Term) outcopy(data []byte) {
+	t.outdata = append(t.outdata, data...)
+}
+
+func (t *Term) outshort(s int) {
+	t.outdata = binary.LittleEndian.AppendUint16(t.outdata, uint16(s))
+}
+
+func (t *Term) outlong(l int) {
+	t.outdata = binary.LittleEndian.AppendUint32(t.outdata, uint32(l))
+}
+
+func (t *Term) outvlong(v int64) {
+	t.outdata = binary.LittleEndian.AppendUint64(t.outdata, uint64(v))
+}
+
+func (t *Term) outsend() {
+	outcount := len(t.outdata) - hsize
+	if outcount > DATASIZE-hsize {
+		panic("term: message too long")
+	}
+	t.outdata[1] = byte(outcount)
+	t.outdata[2] = byte(outcount >> 8)
+	t.send(slices.Clone(t.outdata))
+}
+
+func (t *Term) hsetdot(m, p0, p1 int) {
+	tx := t.whichtext(m)
+	l := &tx.l[tx.front]
+	t.flushtyping(true)
+	t.flsetselect(l, p0, p1)
+}
+
+// horigin makes p0 the first position shown in l.
+func (t *Term) horigin(l *Flayer, p0 int) {
+	tx := l.text
+	if !t.flprepare(l) {
+		l.origin = p0
+		return
+	}
+	a := p0 - l.origin
+	if a >= 0 && a < l.f.NumChars {
+		l.f.Delete(0, a)
+	} else if a < 0 && -a < l.f.NumChars {
+		r := t.load(&tx.rasp, p0, l.origin)
+		l.f.Insert(r, 0)
+	} else {
+		l.f.Delete(0, l.f.NumChars)
+	}
+	l.origin = p0
+	t.hcheck(tx.tag)
+}
+
+func (t *Term) hmoveto(m, p0 int) {
+	tx := t.whichtext(m)
+	l := &tx.l[tx.front]
+	if p0 < l.origin || p0-l.origin > l.f.NumChars*9/10 {
+		t.outorigin(l, p0, 2)
+	}
+}
+
+// hcheck fills the windows of the file with tag m from the rasp, and asks the
+// host for the first piece of text that is missing.
+func (t *Term) hcheck(m int) {
+	if m == Untagged {
+		return
+	}
+	if !t.havetext(m) {
+		return
+	}
+	tx := t.whichtext(m)
+	reqd := false
+	for i := range tx.l {
+		l := &tx.l[i]
+		if !l.open || !t.flprepare(l) {
+			continue
+		}
+		a := l.origin
+		n := tx.rasp.contig(a, a+l.f.NumChars, true)
+		if n < l.f.NumChars {
+			// text missing in middle of screen
+			a += n
+		} else {
+			// text missing at end of screen?
+			for {
+				if l.f.LastLineFull {
+					goto Checksel // all's well
+				}
+				a = l.origin + l.f.NumChars
+				n = tx.rasp.nrunes - a
+				if n == 0 {
+					goto Checksel
+				}
+				if n > TBLOCKSIZE {
+					n = TBLOCKSIZE
+				}
+				n = tx.rasp.contig(a, a+n, true)
+				if n <= 0 {
+					break
+				}
+				r := t.load(&tx.rasp, a, a+n)
+				nl := l.f.NumChars
+				t.flinsert(l, r, l.origin+nl)
+				if nl == l.f.NumChars { // made no progress
+					goto Checksel
+				}
+			}
+		}
+		if !reqd {
+			n = tx.rasp.contig(a, a+TBLOCKSIZE, false)
+			if n <= 0 {
+				panic("hcheck request==0")
+			}
+			t.outTsls(proto.Trequest, m, a, n)
+			t.outTs(proto.Tcheck, m)
+			tx.lock++ // for the Trequest
+			tx.lock++ // for the Tcheck
+			reqd = true
+		}
+	Checksel:
+		t.flsetselect(l, l.p0, l.p1)
+	}
+}
+
+func (t *Term) flnewlyvisible(l *Flayer) {
+	t.hcheck(l.text.tag)
+}
+
+func (t *Term) hgrow(m, a, new int, req bool) {
+	if new <= 0 {
+		panic("hgrow")
+	}
+	tx := t.whichtext(m)
+	tx.rasp.resize(a, 0, new)
+	for i := range tx.l {
+		l := &tx.l[i]
+		if !l.open {
+			continue
+		}
+		o := l.origin
+		b := a - o - tx.rasp.missing(o, a)
+		if a < o {
+			l.origin += new
+		}
+		if a < l.p0 {
+			l.p0 += new
+		}
+		if a < l.p1 {
+			l.p1 += new
+		}
+		// must prevent b temporarily becoming unsigned
+		if !req || a < o || (b > 0 && b > l.f.NumChars) ||
+			(l.f.NumChars == 0 && a-o > 0) {
+			continue
+		}
+		if new > TBLOCKSIZE {
+			new = TBLOCKSIZE
+		}
+		t.outTsls(proto.Trequest, m, a, new)
+		tx.lock++
+		req = false
+	}
+}
+
+func (t *Term) hdata1(tx *Text, a int, r []rune) int {
+	for i := range tx.l {
+		l := &tx.l[i]
+		if !l.open {
+			continue
+		}
+		o := l.origin
+		b := a - o - tx.rasp.missing(o, a)
+		if a < o || (b > 0 && b > l.f.NumChars) {
+			continue
+		}
+		t.flinsert(l, r, o+b)
+	}
+	tx.rasp.data(a, a+len(r), r)
+	tx.rasp.clean()
+	return len(r)
+}
+
+func (t *Term) hdata(m, a int, s []byte) int {
+	tx := t.whichtext(m)
+	if tx.lock != 0 {
+		tx.lock--
+	}
+	if len(s) == 0 {
+		return 0
+	}
+	r := make([]rune, 0, len(s))
+	for i := 0; i < len(s); {
+		ru, w := utf8.DecodeRune(s[i:])
+		r = append(r, ru)
+		i += w
+	}
+	return t.hdata1(tx, a, r)
+}
+
+func (t *Term) hdatarune(m, a int, r []rune) int {
+	tx := t.whichtext(m)
+	if tx.lock != 0 {
+		tx.lock--
+	}
+	if len(r) == 0 {
+		return 0
+	}
+	return t.hdata1(tx, a, r)
+}
+
+func (t *Term) hcut(m, a, old int) {
+	tx := t.whichtext(m)
+	if tx.lock != 0 {
+		tx.lock--
+	}
+	for i := range tx.l {
+		l := &tx.l[i]
+		if !l.open {
+			continue
+		}
+		o := l.origin
+		b := a - o - tx.rasp.missing(o, a)
+		// must prevent b temporarily becoming unsigned
+		if (b < 0 || b < l.f.NumChars) && a+old >= o {
+			t.fldelete(l, cond(b < 0, o, o+b), a+old-tx.rasp.missing(o, a+old))
+		}
+		if a+old < o {
+			l.origin -= old
+		} else if a <= o {
+			l.origin = a
+		}
+		if a+old < l.p0 {
+			l.p0 -= old
+		} else if a <= l.p0 {
+			l.p0 = a
+		}
+		if a+old < l.p1 {
+			l.p1 -= old
+		} else if a <= l.p1 {
+			l.p1 = a
+		}
+	}
+	tx.rasp.resize(a, old, 0)
+	tx.rasp.clean()
+}

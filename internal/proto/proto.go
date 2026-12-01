@@ -36,6 +36,12 @@ const (
 	Tack
 	Texit
 	Tplumb
+
+	// The messages below are Gamgee's additions to sam's protocol. A host
+	// sends the H messages only in answer to the T messages, so a terminal
+	// that never sends those never sees these.
+	Texportsnarf // send me the snarf buffer, however long (answered by Hsnarf)
+	Timportsnarf // replace the snarf buffer with the n[4] bytes that follow
 )
 
 var tname = [...]string{
@@ -62,6 +68,8 @@ var tname = [...]string{
 	Tack:          "Tack",
 	Texit:         "Texit",
 	Tplumb:        "Tplumb",
+	Texportsnarf:  "Texportsnarf",
+	Timportsnarf:  "Timportsnarf",
 }
 
 func (t Tmesg) String() string {
@@ -101,6 +109,8 @@ const (
 	Hack
 	Hexit
 	Hplumb
+
+	Hsnarf // the snarf buffer: n[4], then n bytes outside the frame
 )
 
 var hname = [...]string{
@@ -130,6 +140,7 @@ var hname = [...]string{
 	Hack:        "Hack",
 	Hexit:       "Hexit",
 	Hplumb:      "Hplumb",
+	Hsnarf:      "Hsnarf",
 }
 
 func (t Hmesg) String() string {
@@ -162,6 +173,15 @@ func ReadHframe(r io.Reader) (*Hframe, error) {
 	var extra []byte
 	if (typ == Hplumb || typ == Hsetsnarf) && len(data) >= 2 {
 		xn := int(binary.LittleEndian.Uint16(data[0:]))
+		raw = slices.Grow(raw, xn)
+		data = raw[3 : 3+n]
+		extra = raw[3+n : 3+n+xn]
+		if _, err := io.ReadFull(r, extra); err != nil {
+			return nil, err
+		}
+	}
+	if typ == Hsnarf && len(data) >= 4 {
+		xn := int(binary.LittleEndian.Uint32(data[0:]))
 		raw = slices.Grow(raw, xn)
 		data = raw[3 : 3+n]
 		extra = raw[3+n : 3+n+xn]
@@ -211,6 +231,12 @@ func (m *Hframe) String() string {
 			snarf = snarf[:1000] + "..."
 		}
 		return fmt.Sprintf("%s %v %q", name, short(d, 0), snarf)
+	case Hsnarf:
+		snarf := string(m.Extra)
+		if len(snarf) > 1000 {
+			snarf = snarf[:1000] + "..."
+		}
+		return fmt.Sprintf("%s %v %q", name, long(d, 0), snarf)
 	case Hcurrent, Hnewname, Hclean, Hdirty, Hdelname, Hclose, Hcheck, Hcheck0, Hunlockfile:
 		return fmt.Sprintf("%s tag=%v", name, short(d, 0))
 	case Hsnarflen:

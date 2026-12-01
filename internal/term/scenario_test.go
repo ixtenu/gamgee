@@ -1,0 +1,419 @@
+package term_test
+
+import (
+	"bytes"
+	"flag"
+	"fmt"
+	"image"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ixtenu/gamgee/internal/cells"
+	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/link"
+	"github.com/ixtenu/gamgee/internal/proto"
+	"github.com/ixtenu/gamgee/internal/term"
+	"github.com/ixtenu/gamgee/internal/testar"
+)
+
+var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sections of testdata/scenario")
+
+// TestScenario runs each testdata/scenario/*.txtar against a terminal joined
+// to a real host, on a screen of character cells, and compares what its
+// script prints with the "want" section.
+//
+// An archive holds a "script" section, a "want" section, and any number of
+// files, which are written to the directory the editor starts in. The script
+// has one command per line:
+//
+//	size W H		the screen, in cells; must come first (default 60 20)
+//	args ARG...		arguments for the editor, such as file names
+//	type TEXT		type TEXT; Go string escapes such as \n and \t apply
+//	key KEY			press a bound key, such as C-a or Escape
+//	mouse X Y [BUTTONS]	move the pointer, holding BUTTONS (digits, as "13")
+//	click B X Y		press and release button B at a point
+//	drag B X1 Y1 X2 Y2	press B at one point, move to another, release
+//	menu B X Y ITEM		raise the menu with button B at a point, move to the
+//				item whose text contains ITEM, and release
+//	wheel up|down X Y	turn the wheel one notch with the pointer at a point
+//	wait MS			let time pass (events are 10 ms apart otherwise)
+//	resize W H		change the screen's size
+//	clipboard TEXT		put TEXT on the system clipboard
+//	command TEXT		run TEXT as a sam command, as a front end may
+//	show			print the screen
+//	showclip		print the system clipboard
+//	trace on|off		print the protocol messages exchanged
+//	# ...			comment
+//
+// The host is given time to finish after every command, so a script never
+// needs to wait for output. The screen is printed at the end of every script.
+func TestScenario(t *testing.T) {
+	files, err := filepath.Glob("testdata/scenario/*.txtar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no testdata/scenario/*.txtar cases")
+	}
+	for _, file := range files {
+		name := strings.TrimSuffix(filepath.Base(file), ".txtar")
+		t.Run(name, func(t *testing.T) {
+			path, err := filepath.Abs(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ar := testar.Open(t, path)
+			dir := t.TempDir()
+			for _, f := range ar.Files {
+				if f.Name == "script" || f.Name == "want" {
+					continue
+				}
+				name := filepath.Join(dir, f.Name)
+				if err := os.MkdirAll(filepath.Dir(name), 0o777); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, f.Data, 0o666); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The host works in the process's directory.
+			t.Chdir(dir)
+			t.Setenv("HOME", dir)
+
+			got := runScenario(t, string(ar.ReadFile("script")))
+			if *updateScenarios {
+				ar.WriteFile("want", []byte(got))
+				ar.Save(t)
+				return
+			}
+			if want := string(ar.ReadFile("want")); got != want {
+				t.Errorf("wrong output (-update-scenarios rewrites it)\nhave:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+// A session is a terminal and a host joined by a link.
+type session struct {
+	t      *testing.T
+	link   *link.Link
+	term   *term.Term
+	out    strings.Builder
+	size   image.Point
+	pt     image.Point
+	msec   uint32
+	trace  bool
+	hostio bytes.Buffer // H bytes not yet decoded for the trace
+	done   chan string
+
+	clipboard []byte
+	clipread  bool // the terminal has asked for the clipboard
+}
+
+func (s *session) Read()             { s.clipread = true }
+func (s *session) Write(text []byte) { s.clipboard = bytes.Clone(text) }
+
+func (s *session) start(args []string) {
+	s.link = link.New(nil)
+	s.done = make(chan string, 1)
+	cfg := core.Config{Files: args}
+	var flags []string
+	for len(cfg.Files) > 0 && strings.HasPrefix(cfg.Files[0], "-") {
+		flags = append(flags, cfg.Files[0])
+		cfg.Files = cfg.Files[1:]
+	}
+	fs := flag.NewFlagSet("gamgee", flag.ContinueOnError)
+	cfg.RegisterFlags(fs)
+	if err := fs.Parse(flags); err != nil {
+		s.t.Fatal(err)
+	}
+	cfg.Line = false
+	s.term = term.New(term.Config{
+		Measurer:  cells.Measurer{},
+		Metrics:   term.CellMetrics,
+		Screen:    image.Rectangle{Max: s.size},
+		Clipboard: s,
+		Send: func(p []byte) {
+			if s.trace {
+				s.traceT(p)
+			}
+			s.link.Send(p)
+		},
+	})
+	go func() {
+		status := core.Run(cfg, s.link.Host(), s.link.Host(), os.Stderr)
+		s.link.Done()
+		s.done <- status
+	}()
+	s.settle()
+}
+
+// settle lets the host and terminal talk until neither has anything to say.
+func (s *session) settle() {
+	for {
+		s.link.WaitIdle()
+		data := s.link.Recv()
+		if len(data) > 0 {
+			if s.trace {
+				s.traceH(data)
+			}
+			s.term.HostData(data)
+			continue
+		}
+		if s.clipread {
+			s.clipread = false
+			s.term.Clipboard(s.clipboard)
+			continue
+		}
+		break
+	}
+	for _, e := range s.term.Errors() {
+		s.t.Errorf("terminal: %s", e)
+	}
+}
+
+func (s *session) stop() {
+	s.link.Close()
+	select {
+	case <-s.done:
+	case <-time.After(10 * time.Second):
+		s.t.Error("host did not exit")
+	}
+}
+
+func (s *session) traceT(p []byte) {
+	if len(p) >= 3 {
+		typ := proto.Tmesg(p[0])
+		n := int(p[1]) | int(p[2])<<8
+		if len(p) == 3+n {
+			fmt.Fprintf(&s.out, "\t-> %v %s\n", typ, traceData(p[3:]))
+			return
+		}
+	}
+	fmt.Fprintf(&s.out, "\t-> raw %q\n", p)
+}
+
+func traceData(d []byte) string {
+	if len(d) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("% x", d)
+}
+
+func (s *session) traceH(p []byte) {
+	s.hostio.Write(p)
+	for {
+		r := bytes.NewReader(s.hostio.Bytes())
+		m, err := proto.ReadHframe(r)
+		if err != nil {
+			return // an incomplete message; wait for the rest
+		}
+		s.hostio.Next(s.hostio.Len() - r.Len())
+		fmt.Fprintf(&s.out, "\t<- %v\n", m)
+	}
+}
+
+func (s *session) mouse(pt image.Point, buttons int) {
+	s.msec += 10
+	s.pt = pt
+	s.term.Mouse(pt, buttons, s.msec)
+	s.settle()
+}
+
+// show prints the screen with a ruler above and row numbers down the side,
+// so that a reader can find the coordinates a script uses.
+func (s *session) show() {
+	sc := s.term.Scene()
+	if sc.Cursor != term.CursorArrow {
+		fmt.Fprintf(&s.out, "cursor %v\n", cursorNames[sc.Cursor])
+	}
+	var tens, ones strings.Builder
+	for x := range s.size.X {
+		if x%10 == 0 {
+			tens.WriteByte(byte('0' + x/10%10))
+		} else {
+			tens.WriteByte(' ')
+		}
+		ones.WriteByte(byte('0' + x%10))
+	}
+	fmt.Fprintf(&s.out, "   %s\n   %s\n", strings.TrimRight(tens.String(), " "), ones.String())
+	rows, marks := cells.Render(sc).Rows()
+	for y, row := range rows {
+		fmt.Fprintf(&s.out, "%s\n", strings.TrimRight(fmt.Sprintf("%2d %s", y, row), " "))
+		if marks[y] != "" {
+			fmt.Fprintf(&s.out, "   %s\n", marks[y])
+		}
+	}
+}
+
+var cursorNames = map[term.Cursor]string{
+	term.CursorArrow: "arrow",
+	term.CursorLock:  "lock",
+	term.CursorPick:  "pick",
+	term.CursorSweep: "sweep",
+	term.CursorWait:  "wait",
+}
+
+func runScenario(t *testing.T, script string) string {
+	s := &session{t: t, size: image.Pt(60, 20), msec: 1000}
+	started := false
+	var args []string
+	defer func() {
+		if started {
+			s.stop()
+		}
+	}()
+	atoi := func(a string) int {
+		n, err := strconv.Atoi(a)
+		if err != nil {
+			t.Fatalf("bad number %q", a)
+		}
+		return n
+	}
+	point := func(x, y string) image.Point { return image.Pt(atoi(x), atoi(y)) }
+	buttons := func(a string) int {
+		b, err := keys.ParseButtons(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	for line := range strings.Lines(script) {
+		line = strings.TrimRight(line, "\n")
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		cmd, rest, _ := strings.Cut(line, " ")
+		f := strings.Fields(rest)
+		need := func(n int) {
+			if len(f) < n {
+				t.Fatalf("%q: too few arguments", line)
+			}
+		}
+		if !started {
+			switch cmd {
+			case "size":
+				need(2)
+				s.size = point(f[0], f[1])
+				continue
+			case "args":
+				args = f
+				continue
+			}
+			started = true
+			s.start(args)
+		}
+		switch cmd {
+		case "type":
+			text, err := strconv.Unquote(`"` + strings.ReplaceAll(rest, `"`, `\"`) + `"`)
+			if err != nil {
+				t.Fatalf("%q: %v", line, err)
+			}
+			// One rune at a time, as from a keyboard.
+			for _, r := range text {
+				s.term.Type(string(r))
+				s.settle()
+			}
+		case "key":
+			need(1)
+			k, err := keys.ParseKey(f[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !s.term.Key(k) {
+				t.Fatalf("%q: key is not bound", line)
+			}
+			s.settle()
+		case "mouse":
+			need(2)
+			b := 0
+			if len(f) > 2 {
+				b = buttons(f[2])
+			}
+			s.mouse(point(f[0], f[1]), b)
+		case "click":
+			need(3)
+			b := buttons(f[0])
+			p := point(f[1], f[2])
+			s.mouse(p, 0)
+			s.mouse(p, b)
+			s.mouse(p, 0)
+		case "drag":
+			need(5)
+			b := buttons(f[0])
+			p, q := point(f[1], f[2]), point(f[3], f[4])
+			s.mouse(p, 0)
+			s.mouse(p, b)
+			s.mouse(q, b)
+			s.mouse(q, 0)
+		case "menu":
+			need(4)
+			b := buttons(f[0])
+			p := point(f[1], f[2])
+			s.mouse(p, 0)
+			s.mouse(p, b)
+			m := s.term.Scene().Menu
+			if m == nil {
+				t.Fatalf("%q: no menu came up", line)
+			}
+			found := false
+			for _, it := range m.Items {
+				if strings.Contains(it.Text, f[3]) {
+					p = it.At
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("%q: no such item in view", line)
+			}
+			s.mouse(p, b)
+			s.mouse(p, 0)
+		case "wheel":
+			need(3)
+			b := keys.B4
+			if f[0] == "down" {
+				b = keys.B5
+			}
+			p := point(f[1], f[2])
+			s.mouse(p, b)
+			s.mouse(p, 0)
+		case "wait":
+			need(1)
+			s.msec += uint32(atoi(f[0]))
+		case "resize":
+			need(2)
+			s.size = point(f[0], f[1])
+			s.term.Resize(image.Rectangle{Max: s.size})
+			s.settle()
+		case "clipboard":
+			text, err := strconv.Unquote(`"` + rest + `"`)
+			if err != nil {
+				t.Fatalf("%q: %v", line, err)
+			}
+			s.clipboard = []byte(text)
+		case "command":
+			s.term.Command(rest)
+			s.settle()
+		case "show":
+			s.show()
+		case "showclip":
+			fmt.Fprintf(&s.out, "clipboard %q\n", s.clipboard)
+		case "trace":
+			s.trace = rest == "on"
+		default:
+			t.Fatalf("unknown command %q", line)
+		}
+	}
+	if !started {
+		started = true
+		s.start(args)
+	}
+	s.show()
+	return s.out.String()
+}

@@ -1,0 +1,780 @@
+// Package term is sam's terminal: the half of the editor that shows windows
+// of text, handles the mouse and keyboard, and tells the host (package core)
+// what the user did, in sam's protocol.
+//
+// It is derived from the Go port of samterm in plan9port, with two changes of
+// shape. It does not draw: a front end asks for a Scene and paints it. And it
+// does not block: where samterm loops reading the mouse (to select text,
+// track a menu, sweep a window or drag the scroll bar), Term enters a mode
+// that the following mouse events feed. Every entry point returns as soon as
+// the event has been dealt with, so a Term can be driven by a test, a
+// graphical toolkit or a terminal emulator alike.
+//
+// A Term is not safe for concurrent use.
+package term
+
+import (
+	"image"
+
+	"github.com/ixtenu/gamgee/internal/frame"
+	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/proto"
+)
+
+// Constants shared with the host (mesg.h).
+const (
+	NL         = 5 // most windows on one file
+	TBLOCKSIZE = 512
+	DATASIZE   = 4*TBLOCKSIZE + 30 // UTFmax*TBLOCKSIZE+30
+	SNARFSIZE  = 32000
+	VERSION    = 2
+
+	Untagged = 65535
+)
+
+// Metrics are the sizes of the things a Term lays out, in the Measurer's
+// units.
+type Metrics struct {
+	Margin      int // between a window's edge and its contents; also the width of the current window's border
+	Border      int // width of the border of a window that is not current
+	ScrollWidth int // width of a scroll bar
+	Gap         int // between the scroll bar and the text
+
+	MinThumb int // least height of a scroll bar's thumb
+
+	MinWidth  int // the smallest window that can be swept
+	MinHeight int
+	Click     int // a sweep no larger than this is a click, which asks for a default window
+
+	MenuMargin      int // between a menu's edge and its text
+	MenuBorder      int // width of a menu's border
+	MenuSpacing     int // extra space between a menu's lines
+	MenuScrollWidth int // width of the scroll bar of a long menu
+	MenuGap         int // between that scroll bar and the text
+}
+
+// PixelMetrics are samterm's sizes, for a display measured in pixels,
+// multiplied by scale.
+func PixelMetrics(scale int) Metrics {
+	scale = max(scale, 1)
+	return Metrics{
+		Margin:          4 * scale,
+		Border:          1 * scale,
+		ScrollWidth:     12 * scale,
+		Gap:             4 * scale,
+		MinThumb:        2 * scale,
+		MinWidth:        100 * scale,
+		MinHeight:       40 * scale,
+		Click:           5 * scale,
+		MenuMargin:      4 * scale,
+		MenuBorder:      2 * scale,
+		MenuSpacing:     2 * scale,
+		MenuScrollWidth: 14 * scale,
+		MenuGap:         4 * scale,
+	}
+}
+
+// CellMetrics are sizes for a display measured in character cells.
+var CellMetrics = Metrics{
+	Margin:          1,
+	Border:          1,
+	ScrollWidth:     1,
+	Gap:             0,
+	MinThumb:        1,
+	MinWidth:        12,
+	MinHeight:       3,
+	Click:           0,
+	MenuMargin:      1,
+	MenuBorder:      1,
+	MenuSpacing:     0,
+	MenuScrollWidth: 1,
+	MenuGap:         0,
+}
+
+// A Clipboard is the system clipboard. Reading is asynchronous because some
+// window systems only deliver the contents later: Read asks for them, and the
+// front end passes them to Term.Clipboard when they arrive.
+type Clipboard interface {
+	Read()
+	Write(text []byte)
+}
+
+// A Config describes the display a Term runs on and its connection to the
+// host.
+type Config struct {
+	Measurer  frame.Measurer
+	Metrics   Metrics
+	Screen    image.Rectangle
+	Send      func(p []byte) // delivers protocol messages to the host
+	Clipboard Clipboard      // may be nil
+	Keys      *keys.Table    // nil means keys.Default()
+
+	// Defaults for files whose options the host has not announced.
+	Tab    int // columns between tab stops; 0 means 8
+	Expand bool
+	Indent bool
+}
+
+// A Text is a file open in the terminal: its rasp and up to NL windows.
+type Text struct {
+	rasp  Rasp
+	nwin  int
+	front int // input window
+	tag   int
+	lock  int
+	l     [NL]Flayer
+	token int64 // stands for this Text in Tstartfile and Hbindname
+
+	tab    int // columns between tab stops
+	expand bool
+	indent bool
+
+	// origins are the windows that asked the host for a new origin, in the
+	// order asked; each Horigin answers the first.
+	origins []*Flayer
+}
+
+// A mode takes over the mouse until the gesture it tracks is finished.
+type mode interface {
+	mouse(t *Term)
+}
+
+// Cursor shapes.
+type Cursor int
+
+const (
+	CursorArrow Cursor = iota
+	CursorLock         // the host is busy
+	CursorPick         // choose a window
+	CursorSweep        // sweep a rectangle
+	CursorWait         // exchanging the snarf buffer
+)
+
+// Term holds all of a terminal's state.
+type Term struct {
+	m      frame.Measurer
+	met    Metrics
+	screen image.Rectangle
+	send   func([]byte)
+	clip   Clipboard
+	keys   *keys.Table
+	deftab int
+	defexp bool
+	defind bool
+
+	// main.c
+	cmd         Text
+	scratch     []rune
+	cursor      Cursor // the cursor between gestures: arrow or lock
+	curnow      Cursor // the cursor now
+	which       *Flayer
+	work        *Flayer
+	flast       *Flayer // the file window Jump left
+	snarflen    int
+	typestart   int
+	typeend     int
+	typeesc     int
+	modified    bool // strange lookahead for menus
+	hostlock    int
+	hasunlocked bool
+
+	// menu.c
+	name      [][]byte // first byte is ' ' or '\'': modified state
+	text      []*Text
+	tag       []int
+	mw        int
+	menu2str  []string
+	menu3str  []string
+	lasthit2  int
+	lasthit2c int
+	lasthit3  int
+
+	// flayer.c
+	llist []*Flayer // front to back
+
+	// mesg.c
+	h        header
+	indata   []byte
+	outdata  []byte
+	hversion int
+	exiting  bool
+	rawneed  int          // bytes of raw data still to come after a message
+	rawbuf   []byte       // the raw data so far
+	rawdone  func([]byte) // called with the raw data when complete
+
+	texttoken map[int64]*Text
+	nexttoken int64
+
+	rcvstate int
+	rcvcount int
+	rcvi     int
+	rcverrs  int
+
+	// input
+	hostq      []byte      // bytes from the host not yet interpreted
+	kbdq       []keystroke // keys not yet handled
+	kbdblocked bool        // keys wait for the host
+	pt         image.Point // the pointer
+	buttons    int         // buttons held, after chords are taken out
+	rawbuttons int         // buttons held, as the front end reported them
+	msec       uint32      // time of the last mouse event
+	chording   bool        // a chord has run; ignore the buttons until all are up
+	untilUp    bool        // ignore the mouse until all buttons are up
+	mode       mode
+	resized    *image.Rectangle // a resize waiting for the host to be ready
+
+	// snarf
+	exporting   int       // answers to Texportsnarf still to come
+	onclipboard []byte    // what the system clipboard held when last in step with the snarf buffer
+	clipq       []clipReq // waiting for the clipboard's contents
+	clipdata    []byte    // contents that have arrived, not yet used
+	cliphave    bool
+	nextcolor   int // Color of the next window made
+
+	menu  *menuMode // the menu on screen, if any
+	sweep *sweepMode
+
+	errs []string // complaints about the protocol, for tests
+}
+
+type header struct {
+	htype  proto.Hmesg
+	count0 int
+	count1 int
+}
+
+// New returns a terminal with a command window, having told the host that it
+// is ready.
+func New(cfg Config) *Term {
+	t := &Term{
+		m:         cfg.Measurer,
+		met:       cfg.Metrics,
+		screen:    cfg.Screen,
+		send:      cfg.Send,
+		clip:      cfg.Clipboard,
+		keys:      cfg.Keys,
+		deftab:    cfg.Tab,
+		defexp:    cfg.Expand,
+		defind:    cfg.Indent,
+		hostlock:  1,
+		typestart: -1,
+		typeend:   -1,
+		typeesc:   -1,
+		indata:    make([]byte, 0, DATASIZE),
+		cursor:    CursorLock,
+		curnow:    CursorLock,
+	}
+	if t.keys == nil {
+		t.keys = keys.Default()
+	}
+	if t.deftab <= 0 {
+		t.deftab = 8
+	}
+	t.menuinit()
+	t.scratch = make([]rune, 100)
+
+	t.inittext(&t.cmd)
+	r := t.screen
+	r.Max.Y = r.Min.Y + r.Dy()/5
+	t.cmd.rasp.init()
+	t.flnew(&t.cmd.l[0], &t.cmd)
+	t.flinit(&t.cmd.l[0], r)
+	t.cmd.nwin = 1
+	t.which = &t.cmd.l[0]
+	t.cmd.tag = Untagged
+	t.outTs(proto.Tversion, VERSION)
+	t.startnewfile(proto.Tstartcmdfile, &t.cmd)
+	return t
+}
+
+func (t *Term) inittext(tx *Text) {
+	tx.tab = t.deftab
+	tx.expand = t.defexp
+	tx.indent = t.defind
+	for i := range tx.l {
+		tx.l[i].text = tx
+	}
+}
+
+// Exiting reports whether the host has told the terminal to exit.
+func (t *Term) Exiting() bool { return t.exiting }
+
+// Errors returns and clears the complaints the terminal has about what the
+// host sent.
+func (t *Term) Errors() []string {
+	e := t.errs
+	t.errs = nil
+	return e
+}
+
+// HostData gives the terminal bytes the host has written.
+func (t *Term) HostData(p []byte) {
+	t.hostq = append(t.hostq, p...)
+	t.pump()
+}
+
+// Resize tells the terminal that the display has a new size.
+func (t *Term) Resize(r image.Rectangle) {
+	t.resized = &r
+	t.pump()
+}
+
+// pump does whatever work is waiting and can be done now. Bytes from the
+// host come first. Keys wait while a gesture is in progress or the host is
+// busy, as they do in samterm, where the corresponding loops read only the
+// mouse.
+func (t *Term) pump() {
+	for t.mode == nil && !t.exiting {
+		switch {
+		case len(t.hostq) > 0:
+			t.kbdblocked = false
+			t.rcv()
+		case t.resized != nil && t.hasunlocked:
+			r := *t.resized
+			t.resized = nil
+			t.resize(r)
+		case t.cliphave:
+			t.clipboardArrived()
+		case len(t.kbdq) > 0 && !t.kbdblocked:
+			n := len(t.kbdq)
+			if t.which != nil {
+				t.typing(t.which)
+			} else {
+				t.kbdblock()
+			}
+			if len(t.kbdq) == n && !t.kbdblocked && t.mode == nil {
+				// Nothing was consumed and nothing will change until the
+				// next event; do not spin.
+				return
+			}
+		default:
+			return
+		}
+	}
+}
+
+func (t *Term) kbdblock() { t.kbdblocked = true }
+
+// Mouse reports the pointer's position and the buttons held (keys.B1 and so
+// on), with the time of the event in milliseconds.
+func (t *Term) Mouse(pt image.Point, buttons int, msec uint32) {
+	ob := t.rawbuttons
+	t.rawbuttons = buttons
+	if buttons == 0 {
+		t.chording = false
+	}
+	if c, ok := t.keys.Chord(ob, buttons); ok && c.Action.Command != keys.None {
+		t.kbdq = append(t.kbdq, keystroke{
+			iscmd:  true,
+			cmd:    c.Action.Command,
+			arg:    c.Action.Arg,
+			target: c.Target,
+			pt:     pt,
+		})
+		t.chording = true
+	}
+	if t.chording {
+		buttons = 0
+	}
+	t.pt = pt
+	t.buttons = buttons & (keys.B1 | keys.B2 | keys.B3)
+	t.msec = msec
+	if t.mode != nil {
+		t.mode.mouse(t)
+	} else {
+		t.handlemouse()
+	}
+	t.pump()
+}
+
+func (t *Term) handlemouse() {
+	if t.untilUp {
+		if t.buttons == 0 {
+			t.untilUp = false
+		}
+		return
+	}
+	if t.hostlock == 2 || !t.pt.In(t.screen) {
+		return
+	}
+	nwhich := t.flwhich(t.pt)
+	scr := t.which != nil && t.pt.In(t.which.scroll)
+	if t.buttons != 0 {
+		t.flushtyping(true)
+	}
+	switch {
+	case t.buttons&keys.B1 != 0:
+		if nwhich != nil {
+			if nwhich != t.which {
+				t.current(nwhich)
+			} else if scr {
+				t.scroll(t.which, 1)
+			} else {
+				t.flselect(t.which)
+			}
+		}
+	case t.buttons&keys.B2 != 0 && t.which != nil:
+		if scr {
+			t.scroll(t.which, 2)
+		} else {
+			t.menu2hit()
+		}
+	case t.buttons&keys.B3 != 0:
+		if scr {
+			t.scroll(t.which, 3)
+		} else {
+			t.menu3hit()
+		}
+	}
+}
+
+// waitUp makes the terminal ignore the mouse until every button is released,
+// so that the press that ended one gesture does not begin another.
+func (t *Term) waitUp() {
+	t.untilUp = t.buttons != 0
+}
+
+func (t *Term) resize(r image.Rectangle) {
+	t.flresize(r)
+	for _, tx := range t.text {
+		if tx != nil {
+			t.hcheck(tx.tag)
+		}
+	}
+}
+
+func (t *Term) current(nw *Flayer) {
+	if nw != nil {
+		t.flushtyping(true)
+		t.flupfront(nw)
+		t.waitUp()
+		tx := nw.text
+		tx.front = t.windex(tx, nw)
+		if tx != &t.cmd {
+			t.work = nw
+		}
+	}
+	t.which = nw
+}
+
+func (t *Term) close(l *Flayer) {
+	tx := l.text
+	m := t.whichmenu(tx.tag)
+	if m < 0 {
+		return
+	}
+	t.flclose(l)
+	if l == t.which {
+		t.which = nil
+		t.current(t.flfront())
+	}
+	if l == t.work {
+		t.work = nil
+	}
+	if l == t.flast {
+		t.flast = nil
+	}
+	if tx.nwin--; tx.nwin == 0 {
+		tx.rasp.clear()
+		if tx.token != 0 {
+			delete(t.texttoken, tx.token)
+		}
+		t.text[m] = nil
+	} else if l == &tx.l[tx.front] {
+		for i := range tx.l { // find one; any one will do
+			if tx.l[i].open {
+				tx.front = i
+				return
+			}
+		}
+		panic("close")
+	}
+}
+
+func (t *Term) findl(tx *Text) *Flayer {
+	for i := range tx.l {
+		if !tx.l[i].open {
+			return &tx.l[i]
+		}
+	}
+	return nil
+}
+
+func (t *Term) duplicate(l *Flayer, r image.Rectangle, closeit bool) {
+	tx := l.text
+	nl := t.findl(tx)
+	if nl != nil {
+		t.flnew(nl, tx)
+		t.flinit(nl, r)
+		nl.origin = l.origin
+		rp := t.gettext(l, l.f.NumChars)
+		t.flinsert(nl, rp, l.origin)
+		t.flsetselect(nl, l.p0, l.p1)
+		if closeit {
+			t.flclose(l)
+			if l == t.which {
+				t.which = nil
+			}
+			if l == t.work {
+				t.work = nil
+			}
+			if l == t.flast {
+				t.flast = nil
+			}
+		} else {
+			tx.nwin++
+		}
+		t.current(nl)
+		t.hcheck(tx.tag)
+	}
+	t.setcursor(t.cursor)
+}
+
+// defaultRect turns a sweep into the rectangle for a new window. A sweep
+// small enough to be a click asks for the part of the screen above or below
+// the command window. ok is false if the result is too small to use.
+func (t *Term) defaultRect(rp image.Rectangle, swept bool) (image.Rectangle, bool) {
+	if swept && rp.Dx() <= t.met.Click && rp.Dy() <= t.met.Click {
+		p := rp.Min
+		r := t.cmd.l[t.cmd.front].entire
+		rp = t.screen
+		if t.cmd.nwin == 1 {
+			if p.Y <= r.Min.Y {
+				rp.Max.Y = r.Min.Y
+			} else if p.Y >= r.Max.Y {
+				rp.Min.Y = r.Max.Y
+			}
+			if p.X <= r.Min.X {
+				rp.Max.X = r.Min.X
+			} else if p.X >= r.Max.X {
+				rp.Min.X = r.Max.X
+			}
+		}
+	}
+	rp = rp.Intersect(t.screen)
+	return rp, !rp.Empty() && rp.Dx() >= t.met.MinWidth && rp.Dy() >= t.met.MinHeight
+}
+
+// A saveKind says what becomes of text that is cut.
+type saveKind int
+
+const (
+	discard saveKind = iota // it is gone
+	keep                    // it goes to the snarf buffer
+	export                  // it goes to the snarf buffer and the system clipboard
+)
+
+// snarf copies the selection of window w of tx to the snarf buffer.
+func (t *Term) snarf(tx *Text, w int, save saveKind) {
+	l := &tx.l[w]
+	if l.p1 > l.p0 {
+		t.snarflen = l.p1 - l.p0
+		t.outTsll(proto.Tsnarf, tx.tag, l.p0, l.p1)
+		if save == export {
+			t.exportSnarf()
+		}
+	}
+}
+
+func (t *Term) cut(tx *Text, w int, save saveKind, check bool) {
+	l := &tx.l[w]
+	p0 := l.p0
+	p1 := l.p1
+	if p0 == p1 {
+		return
+	}
+	if p0 < 0 {
+		panic("cut")
+	}
+	if save != discard {
+		t.snarf(tx, w, save)
+	}
+	t.outTsll(proto.Tcut, tx.tag, p0, p1)
+	t.flsetselect(l, p0, p0)
+	tx.lock++
+	t.hcut(tx.tag, p0, p1-p0)
+	if check {
+		t.hcheck(tx.tag)
+	}
+}
+
+func (t *Term) paste(tx *Text, w int) {
+	if t.snarflen != 0 {
+		t.cut(tx, w, discard, false)
+		tx.lock++
+		t.outTsl(proto.Tpaste, tx.tag, tx.l[w].p0)
+	}
+}
+
+func (t *Term) scrorigin(l *Flayer, but, p0 int) {
+	switch but {
+	case 1:
+		t.outorigin(l, l.origin, p0)
+	case 2:
+		t.outorigin(l, p0, 1)
+	case 3:
+		t.horigin(l, p0)
+	}
+}
+
+// outorigin asks the host for the origin that puts position p on line n of
+// l. The answer is an Horigin, which carries only the file's tag, so the
+// window is remembered until it comes.
+func (t *Term) outorigin(l *Flayer, p, n int) {
+	tx := l.text
+	tx.origins = append(tx.origins, l)
+	t.outTsll(proto.Torigin, tx.tag, p, n)
+}
+
+func alnum(c rune) bool {
+	// Hard to get absolutely right. Use what we know about ASCII
+	// and assume anything above the Latin control characters is
+	// potentially alphanumeric.
+	if c <= ' ' {
+		return false
+	}
+	if 0x7F <= c && c <= 0xA0 {
+		return false
+	}
+	switch c {
+	case '!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-', '.', '/',
+		':', ';', '<', '=', '>', '?', '@', '[', '\\', ']', '^', '`', '{', '|', '}', '~':
+		return false
+	}
+	return true
+}
+
+// raspc returns the rune at p, or 0 if the terminal does not have it.
+func (t *Term) raspc(r *Rasp, p int) rune {
+	if p < 0 || p >= r.nrunes {
+		return 0
+	}
+	s := t.load(r, p, p+1)
+	if len(s) > 0 {
+		return s[0]
+	}
+	return 0
+}
+
+func (t *Term) ctlw(r *Rasp, o, p int) int {
+	if p--; p < o {
+		return o
+	}
+	if t.raspc(r, p) == '\n' {
+		return p
+	}
+	for ; p >= o; p-- {
+		c := t.raspc(r, p)
+		if alnum(c) {
+			break
+		}
+		if c == '\n' {
+			return p + 1
+		}
+	}
+	for ; p > o && alnum(t.raspc(r, p-1)); p-- {
+	}
+	if p >= o {
+		return p
+	}
+	return o
+}
+
+func (t *Term) ctlu(r *Rasp, o, p int) int {
+	if p--; p < o {
+		return o
+	}
+	if t.raspc(r, p) == '\n' {
+		return p
+	}
+	for p-1 >= o && t.raspc(r, p-1) != '\n' {
+		p--
+	}
+	if p >= o {
+		return p
+	}
+	return o
+}
+
+func (t *Term) center(l *Flayer, a int) bool {
+	tx := l.text
+	if tx.lock == 0 && (a < l.origin || l.origin+l.f.NumChars < a) {
+		if a > tx.rasp.nrunes {
+			a = tx.rasp.nrunes
+		}
+		t.outorigin(l, a, 2)
+		return true
+	}
+	return false
+}
+
+func (t *Term) onethird(l *Flayer, a int) bool {
+	tx := l.text
+	if tx.lock == 0 && (a < l.origin || l.origin+l.f.NumChars < a) {
+		if a > tx.rasp.nrunes {
+			a = tx.rasp.nrunes
+		}
+		lines := (l.f.MaxLines + 1) / 3
+		if lines < 2 {
+			lines = 2
+		}
+		t.outorigin(l, a, lines)
+		return true
+	}
+	return false
+}
+
+func (t *Term) flushtyping(clearesc bool) {
+	if clearesc {
+		t.typeesc = -1
+	}
+	if t.typestart == t.typeend {
+		t.modified = false
+		return
+	}
+	tx := t.which.text
+	if tx != &t.cmd {
+		t.modified = true
+	}
+	s := t.load(&tx.rasp, t.typestart, t.typeend)
+	if tx == &t.cmd && t.typeend == tx.rasp.nrunes && len(s) > 0 && s[len(s)-1] == '\n' {
+		t.setlock()
+		t.outcmd()
+	}
+	t.outTslS(proto.Ttype, tx.tag, t.typestart, s)
+	t.typestart = -1
+	t.typeend = -1
+}
+
+func (t *Term) outcmd() {
+	if t.work != nil {
+		t.outTsll(proto.Tworkfile, t.work.text.tag, t.work.p0, t.work.p1)
+	}
+}
+
+func (t *Term) gettext(l *Flayer, n int) []rune {
+	return t.load(&l.text.rasp, l.origin, l.origin+n)
+}
+
+func (t *Term) scrtotal(l *Flayer) int {
+	return l.text.rasp.nrunes
+}
+
+// windex returns the index of l among its file's windows.
+func (t *Term) windex(tx *Text, l *Flayer) int {
+	for i := range tx.l {
+		if &tx.l[i] == l {
+			return i
+		}
+	}
+	panic("windex")
+}
+
+func (t *Term) setcursor(c Cursor) { t.curnow = c }
+
+func cond[T any](c bool, a, b T) T {
+	if c {
+		return a
+	}
+	return b
+}

@@ -1,0 +1,92 @@
+A snarf or cut puts the text on the system clipboard. A paste takes the
+clipboard if another program has changed it. Text replaced by typing goes
+to the snarf buffer only.
+
+-- script --
+size 40 15
+args f.txt
+# Open f.txt in the default window.
+menu 3 20 8 f.txt
+click 3 20 8
+clipboard other program
+drag 1 2 4 7 4
+key C-c
+showclip
+# Paste at the end of the first line: still "hello".
+click 1 30 4
+key C-v
+show
+# Another program changes the clipboard.
+clipboard EXTERNAL
+click 1 30 5
+key C-v
+show
+showclip
+# Typing over a selection keeps the clipboard, but a paste now brings the
+# replaced text back, as in sam.
+drag 1 2 5 8 5
+type X
+showclip
+click 1 30 5
+key C-v
+-- f.txt --
+hello world
+second line
+-- want --
+clipboard "hello"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello worldhello                     ║
+                ~~~~~
+ 5 ║█second line                          ║
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello worldhello                     ║
+ 5 ║█second lineEXTERNAL                  ║
+                ~~~~~~~~
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+clipboard "EXTERNAL"
+clipboard "EXTERNAL"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello worldhello                     ║
+ 5 ║█X lineEXTERNALsecond                 ║
+                   ~~~~~~
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝

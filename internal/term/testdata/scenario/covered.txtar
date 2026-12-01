@@ -1,0 +1,108 @@
+Windows overlap. A click in a window behind brings it to the front; text
+that arrives for a hidden window is shown when it is uncovered.
+
+-- script --
+size 40 15
+args f.txt g.txt
+# Open f.txt in a swept window, then g.txt in a window that covers it.
+menu 3 20 8 f.txt
+mouse 4 5 3
+mouse 24 11 3
+mouse 24 11
+show
+menu 3 20 8 g.txt
+mouse 2 4 3
+mouse 38 14 3
+mouse 38 14
+show
+# Change f.txt while it is hidden.
+key C-k
+type b f.txt\n
+type 1s/hello/HIDDEN/\n
+# Shrink g.txt's window so that f.txt shows again.
+menu 3 20 8 resize
+click 3 30 12
+mouse 26 5 3
+mouse 39 14 3
+mouse 39 14
+show
+# Click on f.txt's window.
+click 1 10 8
+-- f.txt --
+hello world
+second line
+-- g.txt --
+this is g
+-- want --
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3
+ 4
+ 5     ╔══════════════════╗
+ 6     ║█hello world      ║
+         ^
+ 7     ║█second line      ║
+ 8     ║█                 ║
+ 9     ║█                 ║
+10     ╚══════════════════╝
+11
+12
+13
+14
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. g.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3
+ 4   ╔══════════════════════════════════╗
+ 5   ║█this is g                        ║
+       ^
+ 6   ║█                                 ║
+ 7   ║█                                 ║
+ 8   ║█                                 ║
+ 9   ║█                                 ║
+10   ║█                                 ║
+11   ║█                                 ║
+12   ║█                                 ║
+13   ╚══════════════════════════════════╝
+14
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█1s/hello/HIDDEN/                     │
+ 2 └──────────────────────────────────────┘
+ 3
+ 4
+ 5     ┌──────────────────┐  ╔═══════════╗
+ 6     │█HIDDEN world     │  ║█this is g ║
+         ~~~~~~~~~~~~~~~~~     ^
+ 7     │█second line      │  ║█          ║
+ 8     │█                 │  ║█          ║
+ 9     │█                 │  ║█          ║
+10     └──────────────────┘  ║█          ║
+11                           ║█          ║
+12                           ║█          ║
+13                           ╚═══════════╝
+14
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█1s/hello/HIDDEN/                     │
+ 2 └──────────────────────────────────────┘
+ 3
+ 4
+ 5     ╔══════════════════╗  ┌───────────┐
+ 6     ║█HIDDEN world     ║  │█this is g │
+         ~~~~~~~~~~~~~~~~~     ^
+ 7     ║█second line      ║  │█          │
+ 8     ║█                 ║  │█          │
+ 9     ║█                 ║  │█          │
+10     ╚══════════════════╝  │█          │
+11                           │█          │
+12                           │█          │
+13                           └───────────┘
+14

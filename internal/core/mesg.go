@@ -54,6 +54,8 @@ const (
 	Tack
 	Texit
 	Tplumb
+	Texportsnarf
+	Timportsnarf
 	TMAX
 )
 
@@ -88,6 +90,7 @@ const (
 	Hack
 	Hexit
 	Hplumb
+	Hsnarf
 	HMAX
 )
 
@@ -426,6 +429,23 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		bufreset(&s.snarfbuf)
 		s.bufinsert(&s.snarfbuf, 0, []rune(string(cb)))
 		s.outT0(Hunlock)
+
+	case Texportsnarf:
+		// Unlike Tstartsnarf, this sends the whole buffer and leaves it alone.
+		rp := make([]rune, s.snarfbuf.nc())
+		s.bufread(&s.snarfbuf, 0, rp)
+		c := []byte(string(rp))
+		s.outTl(Hsnarf, Posn(len(c)))
+		s.Write(s.out, c)
+
+	case Timportsnarf:
+		cb := make([]byte, s.inposn())
+		for i := range cb {
+			cb[i] = byte(s.rcvchar())
+		}
+		bufreset(&s.snarfbuf)
+		s.bufinsert(&s.snarfbuf, 0, []rune(string(cb)))
+		s.outTl(Hsnarflen, s.snarfbuf.nc())
 
 	case Tack:
 		s.waitack = false

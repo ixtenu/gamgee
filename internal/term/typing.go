@@ -1,0 +1,467 @@
+package term
+
+import (
+	"image"
+
+	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/proto"
+)
+
+// A keystroke is one thing from the keyboard queue: a rune to insert or a
+// command to run. Chords put commands on the queue too, so that they wait
+// their turn behind what was typed before them.
+type keystroke struct {
+	r      rune
+	iscmd  bool
+	cmd    keys.Command
+	arg    string
+	target keys.Target
+	pt     image.Point // where the pointer was, for target Mouse
+}
+
+// Key reports a key press. It returns false if the key has no binding, in
+// which case the front end should let the key type its character.
+func (t *Term) Key(k keys.Key) bool {
+	a, ok := t.keys.Lookup(k)
+	if !ok {
+		return false
+	}
+	if a.Raw != 0 {
+		t.kbdq = append(t.kbdq, keystroke{r: a.Raw})
+	} else {
+		t.kbdq = append(t.kbdq, keystroke{iscmd: true, cmd: a.Command, arg: a.Arg})
+	}
+	t.pump()
+	return true
+}
+
+// Type reports text typed at the keyboard.
+func (t *Term) Type(s string) {
+	for _, r := range s {
+		if r == '\r' {
+			r = '\n'
+		}
+		t.kbdq = append(t.kbdq, keystroke{r: r})
+	}
+	t.pump()
+}
+
+// Command runs text as a sam command, as if it had been typed on a line of
+// its own in the command window.
+func (t *Term) Command(text string) {
+	t.kbdq = append(t.kbdq, keystroke{iscmd: true, cmd: keys.Send, arg: text})
+	t.pump()
+}
+
+// typing handles what is at the head of the keyboard queue: a run of typed
+// text, or one command. It leaves the queue alone, and blocks the keyboard,
+// if the host or the file is busy.
+func (t *Term) typing(l *Flayer) {
+	tx := l.text
+	if t.hostlock != 0 || tx.lock != 0 {
+		t.kbdblock()
+		return
+	}
+	k := t.kbdq[0]
+	a := l.p0
+	if a != l.p1 && !(k.iscmd && k.target == keys.Mouse) {
+		switch {
+		case !k.iscmd || k.cmd == keys.Tab:
+			// Typing replaces the selection. The key stays queued and is
+			// handled once the host has dealt with the cut.
+			t.flushtyping(true)
+			t.cut(tx, tx.front, keep, true)
+			return
+		case k.cmd == keys.DelBS || k.cmd == keys.Del:
+			// Unlike sam, which goes on to delete one more character.
+			t.kbdq = t.kbdq[1:]
+			t.flushtyping(true)
+			t.cut(tx, tx.front, keep, true)
+			return
+		}
+	}
+
+	var buf []rune
+	for len(t.kbdq) > 0 && len(buf) < 100 {
+		k = t.kbdq[0]
+		if k.iscmd {
+			if k.cmd != keys.Tab || k.target == keys.Mouse || len(buf) > 0 {
+				break
+			}
+			// Turn a tab into the runes it types, now that the text
+			// before it is in place.
+			t.kbdq = append(t.tabrunes(tx, a), t.kbdq[1:]...)
+			continue
+		}
+		t.kbdq = t.kbdq[1:]
+		buf = append(buf, k.r)
+		if k.r == '\n' {
+			break
+		}
+	}
+	if len(buf) > 0 {
+		if t.typestart < 0 {
+			t.typestart = a
+		}
+		if t.typeesc < 0 {
+			t.typeesc = a
+		}
+		t.hgrow(tx.tag, a, len(buf), false)
+		tx.lock++ // pretend we Trequest'ed for hdatarune
+		t.hdatarune(tx.tag, a, buf)
+		a += len(buf)
+		l.p0 = a
+		l.p1 = a
+		t.typeend = a
+		last := buf[len(buf)-1]
+		if tx.indent && last == '\n' && tx != &t.cmd {
+			a = t.autoindent(l, a)
+		}
+		if last == '\n' || t.typeend-t.typestart > 100 {
+			t.flushtyping(false)
+		}
+		t.onethird(l, a)
+		return
+	}
+
+	t.kbdq = t.kbdq[1:]
+	if k.target == keys.Mouse {
+		l = t.flwhich(k.pt)
+		if l == nil || l.text.lock != 0 {
+			return
+		}
+	}
+	t.command(l, k)
+}
+
+// tabrunes returns what a tab typed at a inserts: a tab, or the spaces that
+// reach the next tab stop if the file expands tabs.
+func (t *Term) tabrunes(tx *Text, a int) []keystroke {
+	if !tx.expand {
+		return []keystroke{{r: '\t'}}
+	}
+	bol := a
+	for bol > 0 && t.have(&tx.rasp, bol-1) && t.raspc(&tx.rasp, bol-1) != '\n' {
+		bol--
+	}
+	col := 0
+	for p := bol; p < a; p++ {
+		if t.raspc(&tx.rasp, p) == '\t' {
+			col += tx.tab - col%tx.tab
+		} else {
+			col++
+		}
+	}
+	ks := make([]keystroke, tx.tab-col%tx.tab)
+	for i := range ks {
+		ks[i].r = ' '
+	}
+	return ks
+}
+
+// autoindent, called after a newline has been typed at a-1, types the white
+// space that begins the line before it.
+func (t *Term) autoindent(l *Flayer, a int) int {
+	tx := l.text
+	bol := a - 1
+	for bol > 0 && t.have(&tx.rasp, bol-1) && t.raspc(&tx.rasp, bol-1) != '\n' {
+		bol--
+	}
+	var ws []rune
+	for p := bol; p < a-1 && len(ws) < 100; p++ {
+		c := t.raspc(&tx.rasp, p)
+		if c != ' ' && c != '\t' {
+			break
+		}
+		ws = append(ws, c)
+	}
+	if len(ws) == 0 {
+		return a
+	}
+	t.hgrow(tx.tag, a, len(ws), false)
+	tx.lock++
+	t.hdatarune(tx.tag, a, ws)
+	a += len(ws)
+	l.p0 = a
+	l.p1 = a
+	t.typeend = a
+	return a
+}
+
+// have reports whether the terminal holds the rune at p.
+func (t *Term) have(r *Rasp, p int) bool {
+	return r.contig(p, p+1, true) == 1
+}
+
+// command runs a key or chord command in l, whose file is not locked.
+func (t *Term) command(l *Flayer, k keystroke) {
+	tx := l.text
+	w := t.windex(tx, l)
+	a := l.p0
+	r := &tx.rasp
+	switch k.cmd {
+	case keys.None:
+
+	case keys.ScrollDown:
+		t.flushtyping(false)
+		t.center(l, l.origin+l.f.NumChars+1)
+
+	case keys.ScrollUp:
+		t.flushtyping(false)
+		if l.origin > 0 {
+			t.outorigin(l, l.origin, l.f.MaxLines+1)
+		}
+
+	case keys.ScrollUpLine:
+		t.scrollupline(l)
+
+	case keys.ScrollDownLine:
+		t.scrolldownline(l)
+
+	case keys.CharLeft:
+		t.flushtyping(false)
+		if a == l.p1 && a > 0 {
+			a--
+		}
+		t.moveto(l, a)
+
+	case keys.CharRight:
+		t.flushtyping(false)
+		if a != l.p1 {
+			a = l.p1
+		} else if a < r.nrunes {
+			a++
+		}
+		t.moveto(l, a)
+
+	case keys.Eol:
+		t.flushtyping(true)
+		a = l.p1
+		for a < r.nrunes && t.have(r, a) && t.raspc(r, a) != '\n' {
+			a++
+		}
+		t.moveto(l, a)
+
+	case keys.Bol:
+		t.flushtyping(true)
+		for a > 0 && t.have(r, a-1) && t.raspc(r, a-1) != '\n' {
+			a--
+		}
+		t.moveto(l, a)
+
+	case keys.LineUp:
+		t.flushtyping(true)
+		bol := a
+		for bol > 0 && t.have(r, bol-1) && t.raspc(r, bol-1) != '\n' {
+			bol--
+		}
+		if bol == 0 {
+			t.moveto(l, a)
+			break
+		}
+		if !t.have(r, bol-1) {
+			// The line above has not been loaded; bring it in and let the
+			// user try again.
+			t.scrollupline(l)
+			break
+		}
+		pbol := bol - 1
+		for pbol > 0 && t.have(r, pbol-1) && t.raspc(r, pbol-1) != '\n' {
+			pbol--
+		}
+		t.moveto(l, min(pbol+(a-bol), bol-1))
+
+	case keys.LineDown:
+		t.flushtyping(true)
+		a = l.p1
+		bol := a
+		for bol > 0 && t.have(r, bol-1) && t.raspc(r, bol-1) != '\n' {
+			bol--
+		}
+		col := a - bol
+		eol := a
+		for eol < r.nrunes && t.have(r, eol) && t.raspc(r, eol) != '\n' {
+			eol++
+		}
+		if eol < r.nrunes && t.have(r, eol) {
+			a = eol + 1
+			for ; col > 0 && a < r.nrunes && t.have(r, a) && t.raspc(r, a) != '\n'; col-- {
+				a++
+			}
+		}
+		t.moveto(l, a)
+
+	case keys.Jump:
+		cl := &t.cmd.l[t.cmd.front]
+		if t.which == cl {
+			if t.flast != nil && t.flast.open {
+				t.current(t.flast)
+			}
+			break
+		}
+		t.flast = t.which
+		t.current(cl)
+		t.flushtyping(false)
+		t.flsetselect(cl, t.cmd.rasp.nrunes, t.cmd.rasp.nrunes)
+		t.center(cl, t.cmd.rasp.nrunes)
+
+	case keys.Escape:
+		if t.typeesc >= 0 {
+			l.p0 = t.typeesc
+			l.p1 = a
+			t.flushtyping(true)
+		} else {
+			t.flushtyping(false)
+		}
+		for i := range tx.l {
+			if tx.l[i].open {
+				t.flsetselect(&tx.l[i], tx.l[i].p0, tx.l[i].p1)
+			}
+		}
+
+	case keys.DelWord, keys.DelBol, keys.DelBS, keys.Del:
+		p0, p1 := a, a
+		switch k.cmd {
+		case keys.DelBS:
+			p0 = max(a-1, 0)
+		case keys.Del:
+			p1 = min(a+1, r.nrunes)
+		case keys.DelWord:
+			if a > l.origin {
+				p0 = t.ctlw(r, l.origin, a)
+			}
+		case keys.DelBol:
+			if a > l.origin {
+				p0 = t.ctlu(r, l.origin, a)
+			}
+		}
+		l.p0, l.p1 = p0, p1
+		if p0 != p1 {
+			// cut locally if possible
+			if t.typestart >= 0 && t.typestart <= p0 && p1 <= t.typeend {
+				tx.lock++ // to call hcut
+				t.hcut(tx.tag, p0, p1-p0)
+				// hcheck is local because we know rasp is contiguous
+				t.hcheck(tx.tag)
+			} else {
+				t.flushtyping(false)
+				t.cut(tx, w, discard, true)
+			}
+		}
+		if t.typeesc >= l.p0 {
+			t.typeesc = l.p0
+		}
+		if t.typestart >= 0 {
+			if t.typestart >= l.p0 {
+				t.typestart = l.p0
+			}
+			t.typeend = l.p0
+			if t.typestart == t.typeend {
+				t.typestart = -1
+				t.typeend = -1
+				t.modified = false
+			}
+		}
+
+	case keys.Snarf:
+		t.flushtyping(false)
+		t.snarf(tx, w, export)
+
+	case keys.Cut:
+		t.flushtyping(false)
+		t.cut(tx, w, export, true)
+
+	case keys.Paste:
+		t.flushtyping(false)
+		t.startpaste(tx, w)
+
+	case keys.Exchange:
+		t.flushtyping(false)
+		t.startexchange(tx, w)
+
+	case keys.Send, keys.Cmd:
+		t.flushtyping(false)
+		t.sendcmd(k.arg)
+
+	case keys.Look:
+		t.flushtyping(false)
+		t.outTsll(proto.Tlook, tx.tag, l.p0, l.p1)
+		t.setlock()
+
+	case keys.Search:
+		t.flushtyping(false)
+		if tx != &t.cmd && t.haspat() {
+			t.outcmd()
+			t.outT0(proto.Tsearch)
+			t.setlock()
+		}
+
+	case keys.Write:
+		t.flushtyping(false)
+		if tx != &t.cmd {
+			t.outTs(proto.Twrite, tx.tag)
+			t.setlock()
+		}
+	}
+}
+
+// moveto puts the cursor at a in l, scrolls it into view and tells the host.
+func (t *Term) moveto(l *Flayer, a int) {
+	t.flsetselect(l, a, a)
+	t.show(l, a)
+	if l.text != &t.cmd {
+		t.outcmd()
+	}
+}
+
+// show scrolls l, if need be, so that position a can be seen.
+func (t *Term) show(l *Flayer, a int) {
+	if l.text.lock != 0 {
+		return
+	}
+	end := l.origin + l.f.NumChars
+	switch {
+	case a < l.origin:
+		// Put its line at the top.
+		t.outorigin(l, a, 1)
+	case a < end || a == end && !l.f.LastLineFull:
+		// in view
+	default:
+		// Put its line two thirds of the way down, which leaves room for
+		// long lines above it to wrap.
+		t.outorigin(l, min(a, l.text.rasp.nrunes), max(2*l.f.MaxLines/3, 2))
+	}
+}
+
+func (t *Term) scrollupline(l *Flayer) {
+	if l.origin > 0 {
+		t.outorigin(l, l.origin, 2)
+	}
+}
+
+func (t *Term) scrolldownline(l *Flayer) {
+	p := l.origin + l.f.LineStart(1)
+	if p >= l.text.rasp.nrunes || p == l.origin {
+		return
+	}
+	t.horigin(l, p)
+}
+
+// sendcmd types text and a newline at the end of the command window and has
+// the host run it.
+func (t *Term) sendcmd(text string) {
+	if t.cmd.tag == Untagged {
+		return
+	}
+	cl := &t.cmd.l[t.cmd.front]
+	r := []rune(text + "\n")
+	a := t.cmd.rasp.nrunes
+	t.hgrow(t.cmd.tag, a, len(r), false)
+	t.cmd.lock++
+	t.hdatarune(t.cmd.tag, a, r)
+	t.flsetselect(cl, a+len(r), a+len(r))
+	t.setlock()
+	t.outcmd()
+	t.outTslS(proto.Ttype, t.cmd.tag, a, r)
+	t.center(cl, a+len(r))
+}
