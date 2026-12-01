@@ -12,6 +12,7 @@ import (
 
 	"github.com/ixtenu/gamgee/internal/config"
 	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/keys"
 )
 
 func main() {
@@ -20,7 +21,18 @@ func main() {
 
 // hidden lists flags that exist for testing and debugging and are left out
 // of the usage message.
-var hidden = map[string]bool{"R": true}
+var hidden = map[string]bool{"R": true, "debug-input": true}
+
+// A guiConfig is what the graphical interface needs to start.
+type guiConfig struct {
+	core     core.Config
+	file     *config.Config
+	logInput bool
+}
+
+// startGUI runs the graphical interface. It is a variable so that tests can
+// stand in for it; the real one does not return.
+var startGUI = rungui
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var cfg core.Config
@@ -30,6 +42,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	configPath := flags.String("config", "", "read the configuration from `file` instead of the default location")
 	proto := flags.Bool("R", false, "speak the terminal protocol on standard input and output")
 	version := flags.Bool("version", false, "print the version and exit")
+	logInput := flags.Bool("debug-input", false, "print the window system's input events")
 	flags.Usage = func() {
 		fmt.Fprintf(stderr, "usage: gamgee [options] [file ...]\n")
 		flags.VisitAll(func(f *flag.Flag) {
@@ -59,13 +72,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "gamgee: -d and -R are mutually exclusive\n")
 		return 2
 	}
-	if !cfg.Line && !*proto {
-		fmt.Fprintf(stderr, "gamgee: the graphical interface is not built yet; use -d for line-editor mode\n")
-		return 2
-	}
-	if err := loadConfig(*configPath, &cfg, stderr); err != nil {
+	file, err := loadConfig(*configPath, &cfg, stderr)
+	if err != nil {
 		fmt.Fprintf(stderr, "gamgee: %v\n", err)
 		return 2
+	}
+	if !cfg.Line && !*proto {
+		return startGUI(guiConfig{core: cfg, file: file, logInput: *logInput}, stderr)
 	}
 
 	if status := core.Run(cfg, stdin, stdout, stderr); status != "0" && status != "" {
@@ -74,33 +87,35 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// loadConfig applies the configuration file to cfg. With no path it reads
-// the default file, which need not exist; a default file that cannot be
-// used is reported on stderr but does not stop the editor from starting.
-func loadConfig(path string, cfg *core.Config, stderr io.Writer) error {
+// loadConfig reads the configuration file, applies what it says about the
+// host to cfg, and returns it. With no path it reads the default file, which
+// need not exist; a default file that cannot be used is reported on stderr
+// but does not stop the editor from starting.
+func loadConfig(path string, cfg *core.Config, stderr io.Writer) (*config.Config, error) {
+	none := &config.Config{Keys: keys.Default()}
 	explicit := path != ""
 	if !explicit {
 		var err error
 		if path, err = config.Path(); err != nil {
-			return nil // no home directory, so no configuration
+			return none, nil // no home directory, so no configuration
 		}
 	}
 	file, warnings, err := config.Load(path)
 	if err != nil {
 		if explicit {
-			return err
+			return nil, err
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
 			fmt.Fprintf(stderr, "gamgee: %v\n", err)
 		}
-		return nil
+		return none, nil
 	}
 	for _, w := range warnings {
 		fmt.Fprintf(stderr, "gamgee: %s\n", w)
 	}
 	cfg.Options = file.Options
 	cfg.Shell = file.Shell
-	return nil
+	return file, nil
 }
 
 func buildVersion() string {

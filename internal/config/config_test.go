@@ -2,11 +2,15 @@ package config
 
 import (
 	"errors"
+	"image/color"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ixtenu/gamgee/internal/keys"
 )
 
 func write(t *testing.T, text string) string {
@@ -79,8 +83,8 @@ colour = "blue"
 tab = 2
 tabs = 4
 
-[keys]
-"C-s" = "write"
+[font]
+weight = "bold"
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +92,7 @@ tabs = 4
 	if cfg.Options.Tab == nil || *cfg.Options.Tab != 2 {
 		t.Errorf("known key next to unknown ones was not applied: %+v", cfg.Options)
 	}
-	for _, key := range []string{`"colour"`, `"options.tabs"`, `"keys.C-s"`} {
+	for _, key := range []string{`"colour"`, `"options.tabs"`, `"font.weight"`} {
 		found := false
 		for _, w := range warnings {
 			if strings.Contains(w, "unknown key "+key) {
@@ -111,6 +115,22 @@ func TestLoadErrors(t *testing.T) {
 		{"tab too big", "[options]\ntab = 99\n", "tab width must be between 1 and 32"},
 		{"no such shell", `shell = "/no/such/shell"`, "shell:"},
 		{"empty shell", `shell = ""`, "shell:"},
+		{"font size", "[font]\nsize = 1\n", "size 1 is not between"},
+		{"colour name", `colors = { foreground = "octarine" }`, `unknown colour "octarine"`},
+		{"colour hex", `colors = { border = "#12345" }`, `bad colour "#12345"`},
+		{"colour type", `colors = { background = 7 }`, "want a colour or a list"},
+		{"colour list", `colors = { background = ["white", 7] }`, "7 is not a colour"},
+		{"key name", `keys = { "C-bogus" = "bol" }`, `unknown key name "bogus"`},
+		{"key modifier", `keys = { "X-a" = "bol" }`, `unknown modifier "X"`},
+		{"key command", `keys = { "C-a" = "fly" }`, `keys: C-a: unknown command "fly"`},
+		{"key send needs text", `keys = { "C-a" = "send" }`, `unknown command "send"`},
+		{"key table", `keys = { "C-a" = { type = "x" } }`, "want { send"},
+		{"key value", `keys = { "C-a" = 3 }`, "3 is not a command"},
+		{"chord buttons", "[[chord]]\nfrom = \"9\"\nto = \"1\"\ncommand = \"cut\"\n", "buttons are numbered 1 to 5"},
+		{"chord no to", "[[chord]]\nfrom = \"1\"\ncommand = \"cut\"\n", `chord 1: no "to"`},
+		{"chord same", "[[chord]]\nfrom = \"1\"\nto = \"1\"\ncommand = \"cut\"\n", "are the same"},
+		{"chord no command", "[[chord]]\nfrom = \"1\"\nto = \"12\"\n", "chord 1: no command"},
+		{"chord target", "[[chord]]\nfrom = \"1\"\nto = \"12\"\ncommand = \"cut\"\ntarget = \"moon\"\n", `unknown target "moon"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -122,6 +142,99 @@ func TestLoadErrors(t *testing.T) {
 				t.Errorf("error = %q, want it to contain %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestLoadDisplay(t *testing.T) {
+	cfg, warnings, err := Load(write(t, `
+[font]
+family = "Cascadia Mono, monospace"
+size = 11.5
+
+[colors]
+foreground = "white"
+background = ["black", "#102030", "#abc"]
+border = "Light Gray"
+
+[keys]
+"C-a" = "eol"
+"C-S-s" = { send = "X w" }
+"A-x" = { cmd = "u" }
+"C-e" = "unbound"
+"F5" = "none"
+
+[[chord]]
+from = "1"
+to = "12"
+command = "snarf"
+
+[[chord]]
+from = "3"
+to = ""
+command = { send = "w" }
+target = "mouse"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %q, want none", warnings)
+	}
+	if cfg.Font.Family != "Cascadia Mono, monospace" || cfg.Font.Size != 11.5 {
+		t.Errorf("Font = %+v", cfg.Font)
+	}
+	white := color.NRGBA{0xFF, 0xFF, 0xFF, 0xFF}
+	if cfg.Colors.Foreground == nil || *cfg.Colors.Foreground != white {
+		t.Errorf("Foreground = %v, want %v", cfg.Colors.Foreground, white)
+	}
+	wantBG := []color.NRGBA{{0, 0, 0, 0xFF}, {0x10, 0x20, 0x30, 0xFF}, {0xAA, 0xBB, 0xCC, 0xFF}}
+	if !slices.Equal(cfg.Colors.Background, wantBG) {
+		t.Errorf("Background = %v, want %v", cfg.Colors.Background, wantBG)
+	}
+	if want := (color.NRGBA{0xD3, 0xD3, 0xD3, 0xFF}); cfg.Colors.Border == nil || *cfg.Colors.Border != want {
+		t.Errorf("Border = %v, want %v", cfg.Colors.Border, want)
+	}
+
+	binding := func(name string) (keys.Action, bool) {
+		k, err := keys.ParseKey(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.Keys.Lookup(k)
+	}
+	for name, want := range map[string]keys.Action{
+		"C-a":   {Command: keys.Eol},
+		"C-S-s": {Command: keys.Send, Arg: "X w"},
+		"A-x":   {Command: keys.Cmd, Arg: "u"},
+		"F5":    {Command: keys.None},
+		"C-u":   {Command: keys.DelBol}, // a default the file leaves alone
+	} {
+		if got, ok := binding(name); !ok || got != want {
+			t.Errorf("%s is bound to %+v, %v; want %+v", name, got, ok, want)
+		}
+	}
+	if got, ok := binding("C-e"); ok {
+		t.Errorf("C-e is bound to %+v, want it unbound", got)
+	}
+
+	if c, ok := cfg.Keys.Chord(keys.B1, keys.B1|keys.B2); !ok || c.Action.Command != keys.Snarf || c.Target != keys.Current {
+		t.Errorf("chord 1 -> 12 = %+v, %v; want snarf in the current window", c, ok)
+	}
+	if c, ok := cfg.Keys.Chord(keys.B3, 0); !ok || c.Action != (keys.Action{Command: keys.Send, Arg: "w"}) || c.Target != keys.Mouse {
+		t.Errorf("chord 3 -> none = %+v, %v; want send w under the pointer", c, ok)
+	}
+	if c, ok := cfg.Keys.Chord(keys.B1, keys.B1|keys.B3); !ok || c.Action.Command != keys.Paste {
+		t.Errorf("default chord 1 -> 13 = %+v, %v; want paste", c, ok)
+	}
+}
+
+func TestLoadOneBackground(t *testing.T) {
+	cfg, _, err := Load(write(t, `colors = { background = "seashell" }`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []color.NRGBA{{0xFF, 0xF5, 0xEE, 0xFF}}; !slices.Equal(cfg.Colors.Background, want) {
+		t.Errorf("Background = %v, want %v", cfg.Colors.Background, want)
 	}
 }
 

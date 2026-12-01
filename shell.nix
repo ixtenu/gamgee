@@ -4,5 +4,24 @@ pkgs.mkShell {
   packages = with pkgs; [
     go
     plan9port # the reference sam, used as a test oracle
+
+    # What Gio, the toolkit of the graphical interface, builds against.
+    pkg-config
+    wayland
+    libxkbcommon
+    libx11
+    libxcb
+    libxcursor
+    libxfixes
+    libGL
+    vulkan-headers
   ];
+
+  # And what it loads when it runs.
+  LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (with pkgs; [
+    libGL
+    vulkan-loader
+    wayland
+    libxkbcommon
+  ]);
 }

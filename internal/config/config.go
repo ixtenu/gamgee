@@ -4,24 +4,74 @@ package config
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/BurntSushi/toml"
+	"golang.org/x/image/colornames"
 
 	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/keys"
 )
 
 // A Config is the contents of a configuration file.
 type Config struct {
 	// Shell is the program that runs shell commands, as an absolute path.
 	// It is empty if the file does not set one.
-	Shell string `toml:"shell"`
+	Shell string
 
 	// Options are the default editing options for every file.
+	Options core.OptionSet
+
+	// Font is the font for text. An empty family or a zero size means the
+	// built-in default.
+	Font Font
+
+	// Colors are the colours the file sets; those it does not are nil.
+	Colors Colors
+
+	// Keys are the key bindings and mouse chords: the built-in ones as
+	// changed by the file.
+	Keys *keys.Table
+}
+
+// A Font names a font.
+type Font struct {
+	Family string  `toml:"family"` // typefaces in order of preference, separated by commas
+	Size   float64 `toml:"size"`   // in points
+}
+
+// Colors are the colours of the display.
+type Colors struct {
+	Foreground *color.NRGBA  // text
+	Background []color.NRGBA // windows, taken in turn
+	Border     *color.NRGBA
+}
+
+// file is the configuration file as written.
+type file struct {
+	Shell   string         `toml:"shell"`
 	Options core.OptionSet `toml:"options"`
+	Font    Font           `toml:"font"`
+	Colors  struct {
+		Foreground string `toml:"foreground"`
+		Background any    `toml:"background"` // a colour or a list of them
+		Border     string `toml:"border"`
+	} `toml:"colors"`
+	Keys  map[string]any `toml:"keys"`
+	Chord []struct {
+		From    string  `toml:"from"`
+		To      *string `toml:"to"`
+		Command any     `toml:"command"`
+		Target  string  `toml:"target"`
+	} `toml:"chord"`
 }
 
 // Path returns the default location of the configuration file:
@@ -41,8 +91,8 @@ func Path() (string, error) {
 // file may be shared with a newer version; they are returned as warnings.
 // A missing file is an error that satisfies errors.Is(err, fs.ErrNotExist).
 func Load(path string) (cfg *Config, warnings []string, err error) {
-	cfg = new(Config)
-	md, err := toml.DecodeFile(path, cfg)
+	var f file
+	md, err := toml.DecodeFile(path, &f)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil, err
@@ -54,19 +104,167 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 		return nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	for _, key := range md.Undecoded() {
+		// The decoder cannot see into values whose type is left open, and
+		// reports what is inside them. Those are checked below.
+		if key[0] == "keys" || len(key) > 2 && key[0] == "chord" && key[1] == "command" {
+			continue
+		}
 		warnings = append(warnings, fmt.Sprintf("%s: unknown key %q", path, key.String()))
 	}
+	fail := func(what string, err error) (*Config, []string, error) {
+		return nil, nil, fmt.Errorf("%s: %s: %w", path, what, err)
+	}
+	cfg = &Config{Shell: f.Shell, Options: f.Options, Font: f.Font, Keys: keys.Default()}
+
 	if err := cfg.Options.Validate(); err != nil {
-		return nil, nil, fmt.Errorf("%s: options: %w", path, err)
+		return fail("options", err)
 	}
 	if md.IsDefined("shell") {
 		shell, err := exec.LookPath(cfg.Shell)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: shell: %w", path, err)
+			return fail("shell", err)
 		}
 		if cfg.Shell, err = filepath.Abs(shell); err != nil {
-			return nil, nil, fmt.Errorf("%s: shell: %w", path, err)
+			return fail("shell", err)
 		}
 	}
+	if md.IsDefined("font", "size") && (cfg.Font.Size < 4 || cfg.Font.Size > 200) {
+		return fail("font", fmt.Errorf("size %v is not between 4 and 200", cfg.Font.Size))
+	}
+
+	if f.Colors.Foreground != "" {
+		c, err := parseColor(f.Colors.Foreground)
+		if err != nil {
+			return fail("colors: foreground", err)
+		}
+		cfg.Colors.Foreground = &c
+	}
+	if f.Colors.Border != "" {
+		c, err := parseColor(f.Colors.Border)
+		if err != nil {
+			return fail("colors: border", err)
+		}
+		cfg.Colors.Border = &c
+	}
+	switch bg := f.Colors.Background.(type) {
+	case nil:
+	case string:
+		c, err := parseColor(bg)
+		if err != nil {
+			return fail("colors: background", err)
+		}
+		cfg.Colors.Background = []color.NRGBA{c}
+	case []any:
+		for _, v := range bg {
+			name, ok := v.(string)
+			if !ok {
+				return fail("colors: background", fmt.Errorf("%v is not a colour", v))
+			}
+			c, err := parseColor(name)
+			if err != nil {
+				return fail("colors: background", err)
+			}
+			cfg.Colors.Background = append(cfg.Colors.Background, c)
+		}
+	default:
+		return fail("colors: background", errors.New("want a colour or a list of colours"))
+	}
+
+	// In a fixed order, so that the same file always gives the same error.
+	for _, name := range slices.Sorted(maps.Keys(f.Keys)) {
+		k, err := keys.ParseKey(name)
+		if err != nil {
+			return fail("keys", err)
+		}
+		if f.Keys[name] == "unbound" {
+			cfg.Keys.Unbind(k)
+			continue
+		}
+		a, err := parseAction(f.Keys[name])
+		if err != nil {
+			return fail("keys: "+name, err)
+		}
+		cfg.Keys.Bind(k, a)
+	}
+	for i, c := range f.Chord {
+		what := fmt.Sprintf("chord %d", i+1)
+		var ch keys.Chord
+		if ch.From, err = keys.ParseButtons(c.From); err != nil {
+			return fail(what, err)
+		}
+		if c.To == nil {
+			return fail(what, errors.New("no \"to\""))
+		}
+		if ch.To, err = keys.ParseButtons(*c.To); err != nil {
+			return fail(what, err)
+		}
+		if ch.From == ch.To {
+			return fail(what, errors.New("\"from\" and \"to\" are the same"))
+		}
+		if ch.Action, err = parseAction(c.Command); err != nil {
+			return fail(what, err)
+		}
+		switch c.Target {
+		case "", "current":
+			ch.Target = keys.Current
+		case "mouse":
+			ch.Target = keys.Mouse
+		default:
+			return fail(what, fmt.Errorf("unknown target %q", c.Target))
+		}
+		cfg.Keys.BindChord(ch)
+	}
 	return cfg, warnings, nil
+}
+
+// parseAction interprets what a key or chord is bound to: the name of a
+// command, or a table holding the text for the send or cmd command.
+func parseAction(v any) (keys.Action, error) {
+	switch v := v.(type) {
+	case nil:
+		return keys.Action{}, errors.New("no command")
+	case string:
+		c, ok := keys.ParseCommand(v)
+		if !ok {
+			return keys.Action{}, fmt.Errorf("unknown command %q", v)
+		}
+		return keys.Action{Command: c}, nil
+	case map[string]any:
+		if len(v) == 1 {
+			for name, arg := range v {
+				text, ok := arg.(string)
+				if !ok {
+					break
+				}
+				switch name {
+				case "send":
+					return keys.Action{Command: keys.Send, Arg: text}, nil
+				case "cmd":
+					return keys.Action{Command: keys.Cmd, Arg: text}, nil
+				}
+			}
+		}
+		return keys.Action{}, errors.New(`want { send = "text" } or { cmd = "text" }`)
+	}
+	return keys.Action{}, fmt.Errorf("%v is not a command", v)
+}
+
+// parseColor interprets a colour written as "#rrggbb", "#rgb" or an SVG
+// colour name such as "seashell".
+func parseColor(s string) (color.NRGBA, error) {
+	if hex, ok := strings.CutPrefix(s, "#"); ok {
+		if len(hex) == 3 {
+			hex = string([]byte{hex[0], hex[0], hex[1], hex[1], hex[2], hex[2]})
+		}
+		n, err := strconv.ParseUint(hex, 16, 32)
+		if err != nil || len(hex) != 6 {
+			return color.NRGBA{}, fmt.Errorf("bad colour %q", s)
+		}
+		return color.NRGBA{R: uint8(n >> 16), G: uint8(n >> 8), B: uint8(n), A: 0xFF}, nil
+	}
+	name := strings.ToLower(strings.ReplaceAll(s, " ", ""))
+	if c, ok := colornames.Map[name]; ok {
+		return color.NRGBA{R: c.R, G: c.G, B: c.B, A: 0xFF}, nil
+	}
+	return color.NRGBA{}, fmt.Errorf("unknown colour %q", s)
 }

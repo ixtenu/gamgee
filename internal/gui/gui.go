@@ -1,0 +1,435 @@
+//go:build !nogui
+
+// Package gui is the graphical front end: a window, drawn with Gio, on a
+// terminal (package term) that talks to a host (package core) in the same
+// process.
+package gui
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"io"
+	"math"
+	"os"
+	"strings"
+	"time"
+	"unicode"
+
+	"gioui.org/app"
+	"gioui.org/font"
+	"gioui.org/font/gofont"
+	"gioui.org/io/clipboard"
+	"gioui.org/io/event"
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/io/system"
+	"gioui.org/io/transfer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/text"
+	"gioui.org/unit"
+	"golang.org/x/image/math/fixed"
+
+	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/link"
+	"github.com/ixtenu/gamgee/internal/term"
+)
+
+// Options configure the editor's window.
+type Options struct {
+	Core  core.Config // for the host
+	Keys  *keys.Table // nil means keys.Default()
+	Theme *Theme      // nil means DefaultTheme()
+
+	FontFamily string  // a typeface, or several separated by commas; "" means Go Mono
+	FontSize   float32 // in points; 0 means 12
+
+	// LogInput prints every pointer and key event the window system
+	// delivers to standard error, for working out what a mouse or a key
+	// sends.
+	LogInput bool
+}
+
+const (
+	defaultFontFamily = "Go Mono"
+	defaultFontSize   = 12
+
+	// How far the wheel turns, in Gio's units, to scroll one line. A notch
+	// of an ordinary wheel is about 100.
+	scrollUnit = 33
+
+	// How long to wait for the window system to produce the clipboard.
+	clipboardTimeout = 500 * time.Millisecond
+)
+
+// Main opens the editor's window and runs until the editor exits. It does
+// not return.
+func Main(o Options) {
+	go func() {
+		status := run(o)
+		os.Exit(status)
+	}()
+	app.Main()
+}
+
+// ui is the state of the window.
+type ui struct {
+	o      Options
+	w      *app.Window
+	link   *link.Link
+	term   *term.Term
+	done   chan string // receives the host's exit status
+	shaper *text.Shaper
+	font   *Font
+	paint  Painter
+
+	size     image.Point
+	metric   unit.Metric
+	focused  bool // the window has the keyboard
+	keyFocus bool // and Gio is sending the keys to us
+
+	wheel        float32 // scrolling not yet turned into lines
+	suppressText bool    // the key just handled also arrives as text; drop it
+
+	// Clipboard requests from the terminal, carried out at the end of the
+	// frame, when Gio will take commands.
+	clipWrite []byte
+	clipRead  bool
+	clipAsked time.Time // when the clipboard was asked for; zero if not waiting
+}
+
+func (u *ui) Read()             { u.clipRead = true }
+func (u *ui) Write(text []byte) { u.clipWrite = bytes.Clone(text) }
+
+func run(o Options) int {
+	u := &ui{o: o, w: new(app.Window), done: make(chan string, 1)}
+	u.w.Option(app.Title("gamgee"), app.Size(900, 700))
+	u.link = link.New(u.w.Invalidate)
+	u.shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
+	u.paint.Theme = DefaultTheme()
+	if o.Theme != nil {
+		u.paint.Theme = *o.Theme
+	}
+
+	var ops op.Ops
+	for {
+		switch e := u.w.Event().(type) {
+		case app.DestroyEvent:
+			if e.Err != nil {
+				fmt.Fprintf(os.Stderr, "gamgee: %v\n", e.Err)
+			}
+			return u.shutdown(e.Err)
+		case app.ConfigEvent:
+			u.focused = e.Config.Focused
+		case app.FrameEvent:
+			gtx := app.NewContext(&ops, e)
+			u.frame(gtx)
+			e.Frame(gtx.Ops)
+		}
+	}
+}
+
+// shutdown is called when the window has gone. It lets the host finish, which
+// includes saving what it can if the window was closed with changes unsaved.
+func (u *ui) shutdown(err error) int {
+	if u.term == nil {
+		if err != nil {
+			return 1
+		}
+		return 0
+	}
+	u.link.Close()
+	select {
+	case status := <-u.done:
+		if status != "" && status != "0" {
+			return 1
+		}
+	case <-time.After(5 * time.Second):
+		return 1
+	}
+	if err != nil {
+		return 1
+	}
+	return 0
+}
+
+// start makes the terminal and host, once the first frame has told us how
+// big the window is.
+func (u *ui) start() {
+	u.term = term.New(term.Config{
+		Measurer:  u.font,
+		Metrics:   term.PixelMetrics(u.paint.Scale),
+		Screen:    image.Rectangle{Max: u.size},
+		Send:      u.link.Send,
+		Clipboard: u,
+		Keys:      u.o.Keys,
+	})
+	cfg := u.o.Core
+	cfg.Line = false
+	go func() {
+		status := core.Run(cfg, u.link.Host(), u.link.Host(), os.Stderr)
+		u.link.Done()
+		u.done <- status
+	}()
+}
+
+// setMetric sizes the font and the fixed parts of the display for the
+// screen's density.
+func (u *ui) setMetric(m unit.Metric) {
+	u.metric = m
+	u.paint.Scale = max(int(math.Round(float64(m.PxPerDp))), 1)
+	family := u.o.FontFamily
+	if family == "" {
+		family = defaultFontFamily
+	}
+	size := u.o.FontSize
+	if size <= 0 {
+		size = defaultFontSize
+	}
+	// A point is 1/72 inch and Gio's scaled pixel 1/96.
+	px := m.Sp(unit.Sp(size * 96 / 72))
+	face := font.Font{Typeface: font.Typeface(family)}
+	if u.font == nil {
+		u.font = NewFont(u.shaper, face, fixed.I(px))
+		u.paint.Font = u.font
+	} else {
+		u.font.Set(face, fixed.I(px))
+	}
+	if u.term != nil {
+		u.term.SetMetrics(term.PixelMetrics(u.paint.Scale))
+	}
+}
+
+func (u *ui) frame(gtx layout.Context) {
+	size := gtx.Constraints.Max
+	if gtx.Metric != u.metric || u.font == nil {
+		u.setMetric(gtx.Metric)
+		u.size = image.Point{} // lay everything out again
+	}
+	if u.term == nil {
+		u.size = size
+		u.start()
+	} else if size != u.size {
+		u.size = size
+		u.term.Resize(image.Rectangle{Max: size})
+	}
+
+	if data := u.link.Recv(); len(data) > 0 {
+		u.term.HostData(data)
+	}
+	u.input(gtx)
+	if !u.clipAsked.IsZero() {
+		if wait := clipboardTimeout - gtx.Now.Sub(u.clipAsked); wait <= 0 {
+			// The window system had nothing to give.
+			u.clipAsked = time.Time{}
+			u.term.Clipboard(nil)
+		} else {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(wait)})
+		}
+	}
+	u.commands(gtx)
+	if !u.keyFocus {
+		// Gio gives the keyboard only to something that was in the last
+		// frame, so on the first frame this has no effect; ask again.
+		gtx.Execute(key.FocusCmd{Tag: u})
+		gtx.Execute(op.InvalidateCmd{})
+	}
+
+	if u.term.Exiting() || u.link.Finished() {
+		u.w.Perform(system.ActionClose)
+	}
+
+	scene := u.term.Scene()
+	u.paint.Paint(gtx.Ops, scene)
+
+	// The whole window takes the pointer and the keyboard.
+	area := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
+	event.Op(gtx.Ops, u)
+	cursors[scene.Cursor].Add(gtx.Ops)
+	area.Pop()
+}
+
+var cursors = map[term.Cursor]pointer.Cursor{
+	term.CursorArrow: pointer.CursorDefault,
+	term.CursorLock:  pointer.CursorProgress,
+	term.CursorPick:  pointer.CursorPointer,
+	term.CursorSweep: pointer.CursorCrosshair,
+	term.CursorWait:  pointer.CursorWait,
+}
+
+// commands carries out what the terminal asked of the clipboard during this
+// frame.
+func (u *ui) commands(gtx layout.Context) {
+	if u.clipWrite != nil {
+		gtx.Execute(clipboard.WriteCmd{
+			Type: "application/text",
+			Data: io.NopCloser(bytes.NewReader(u.clipWrite)),
+		})
+		u.clipWrite = nil
+	}
+	if u.clipRead {
+		u.clipRead = false
+		u.clipAsked = gtx.Now
+		gtx.Execute(clipboard.ReadCmd{Tag: u})
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(clipboardTimeout)})
+	}
+}
+
+const allMods = key.ModCtrl | key.ModCommand | key.ModShift | key.ModAlt | key.ModSuper
+
+// input hands the terminal the events that have arrived since the last
+// frame.
+func (u *ui) input(gtx layout.Context) {
+	big := math.MaxInt32 / 2
+	filters := []event.Filter{
+		pointer.Filter{
+			Target:  u,
+			Kinds:   pointer.Press | pointer.Release | pointer.Move | pointer.Drag | pointer.Scroll,
+			ScrollY: pointer.ScrollRange{Min: -big, Max: big},
+		},
+		key.FocusFilter{Target: u},
+		key.Filter{Focus: u, Optional: allMods},
+		// Tab moves the focus unless it is asked for by name.
+		key.Filter{Focus: u, Name: key.NameTab, Optional: allMods},
+		transfer.TargetFilter{Target: u, Type: "application/text"},
+	}
+	for {
+		ev, ok := gtx.Event(filters...)
+		if !ok {
+			break
+		}
+		if u.o.LogInput {
+			fmt.Fprintf(os.Stderr, "gamgee: input: %T %+v\n", ev, ev)
+		}
+		switch e := ev.(type) {
+		case pointer.Event:
+			u.pointer(e)
+		case key.Event:
+			if e.State == key.Press {
+				u.key(e)
+			}
+		case key.EditEvent:
+			if u.suppressText {
+				u.suppressText = false
+				break
+			}
+			u.term.Type(e.Text)
+		case key.FocusEvent:
+			u.keyFocus = e.Focus
+		case transfer.DataEvent:
+			u.clipAsked = time.Time{}
+			var data []byte
+			if r := e.Open(); r != nil {
+				data, _ = io.ReadAll(r)
+				r.Close()
+			}
+			u.term.Clipboard(data)
+		}
+	}
+}
+
+func (u *ui) pointer(e pointer.Event) {
+	pt := image.Pt(int(e.Position.X), int(e.Position.Y))
+	msec := uint32(e.Time / time.Millisecond)
+	if msec == 0 {
+		msec = 1
+	}
+	b := 0
+	if e.Buttons.Contain(pointer.ButtonPrimary) {
+		b |= keys.B1
+	}
+	if e.Buttons.Contain(pointer.ButtonTertiary) {
+		b |= keys.B2
+	}
+	if e.Buttons.Contain(pointer.ButtonSecondary) {
+		// Shift turns the right button into the middle one, for mice and
+		// touch pads that have only two.
+		if e.Modifiers.Contain(key.ModShift) {
+			b |= keys.B2
+		} else {
+			b |= keys.B3
+		}
+	}
+	if e.Kind == pointer.Scroll {
+		u.wheel += e.Scroll.Y
+		for ; u.wheel >= scrollUnit; u.wheel -= scrollUnit {
+			u.term.Mouse(pt, b|keys.B5, msec)
+			u.term.Mouse(pt, b, msec)
+		}
+		for ; u.wheel <= -scrollUnit; u.wheel += scrollUnit {
+			u.term.Mouse(pt, b|keys.B4, msec)
+			u.term.Mouse(pt, b, msec)
+		}
+		return
+	}
+	u.term.Mouse(pt, b, msec)
+}
+
+// keyNames gives the names used in bindings for Gio's keys that are not
+// simply a character.
+var keyNames = map[key.Name]string{
+	key.NameLeftArrow:      "Left",
+	key.NameRightArrow:     "Right",
+	key.NameUpArrow:        "Up",
+	key.NameDownArrow:      "Down",
+	key.NameReturn:         "Return",
+	key.NameEnter:          "Return",
+	key.NameEscape:         "Escape",
+	key.NameHome:           "Home",
+	key.NameEnd:            "End",
+	key.NameDeleteBackward: "Backspace",
+	key.NameDeleteForward:  "Delete",
+	key.NamePageUp:         "PageUp",
+	key.NamePageDown:       "PageDown",
+	key.NameTab:            "Tab",
+	key.NameSpace:          "Space",
+	key.NameF1:             "F1",
+	key.NameF2:             "F2",
+	key.NameF3:             "F3",
+	key.NameF4:             "F4",
+	key.NameF5:             "F5",
+	key.NameF6:             "F6",
+	key.NameF7:             "F7",
+	key.NameF8:             "F8",
+	key.NameF9:             "F9",
+	key.NameF10:            "F10",
+	key.NameF11:            "F11",
+	key.NameF12:            "F12",
+}
+
+func (u *ui) key(e key.Event) {
+	u.suppressText = false
+	name, named := keyNames[e.Name]
+	if !named {
+		name = strings.ToUpper(string(e.Name))
+		if len([]rune(name)) != 1 {
+			return // a modifier on its own, or a key with no use here
+		}
+	}
+	var k keys.Key
+	k.Name = name
+	if e.Modifiers.Contain(key.ModCtrl) {
+		k.Mods |= keys.Ctrl
+	}
+	if e.Modifiers.Contain(key.ModAlt) {
+		k.Mods |= keys.Alt
+	}
+	if e.Modifiers.Contain(key.ModShift) {
+		k.Mods |= keys.Shift
+	}
+	bound := u.term.Key(k)
+	if !bound && k.Mods&keys.Shift != 0 && !named && !unicode.IsLetter([]rune(name)[0]) {
+		// A shifted character already says so in its name: Shift and / is
+		// "?". Let a binding name it without the modifier.
+		k.Mods &^= keys.Shift
+		bound = u.term.Key(k)
+	}
+	// A key that types a character sends that as text as well. If it ran a
+	// command instead, the text must not follow.
+	types := e.Modifiers&(key.ModCtrl|key.ModAlt|key.ModSuper|key.ModCommand) == 0 &&
+		(!named || e.Name == key.NameSpace)
+	u.suppressText = bound && types
+}

@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ixtenu/gamgee/internal/keys"
 )
 
 // gamgee runs the command in dir with the given arguments and input.
@@ -40,10 +44,63 @@ func TestLineMode(t *testing.T) {
 	}
 }
 
-func TestNoGUI(t *testing.T) {
-	code, _, stderr := gamgee(t, t.TempDir(), "")
-	if code != 2 || !strings.Contains(stderr, "use -d") {
-		t.Errorf("gamgee = %d, %q; want 2 and a pointer to -d", code, stderr)
+// TestStartsGUI checks that without -d the command starts the graphical
+// interface, handing it the files, the options and the configuration file's
+// settings for the display.
+func TestStartsGUI(t *testing.T) {
+	var got guiConfig
+	started := 0
+	real := startGUI
+	startGUI = func(c guiConfig, stderr io.Writer) int {
+		got = c
+		started++
+		return 0
+	}
+	defer func() { startGUI = real }()
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "config", "gamgee", "config.toml"), `
+[options]
+indent = true
+
+[font]
+family = "Go"
+size = 14
+
+[colors]
+background = "seashell"
+
+[keys]
+"C-a" = "eol"
+`)
+	code, _, stderr := gamgee(t, dir, "", "-o", "tab=4", "a.txt", "b.txt")
+	if code != 0 || stderr != "" || started != 1 {
+		t.Fatalf("gamgee = %d, %q, started %d times; want 0, no complaint, once", code, stderr, started)
+	}
+	if !slices.Equal(got.core.Files, []string{"a.txt", "b.txt"}) {
+		t.Errorf("files = %q", got.core.Files)
+	}
+	if got.core.Options.Indent == nil || !*got.core.Options.Indent {
+		t.Errorf("the file's options did not arrive: %+v", got.core.Options)
+	}
+	if got.file.Font.Family != "Go" || got.file.Font.Size != 14 {
+		t.Errorf("font = %+v", got.file.Font)
+	}
+	if len(got.file.Colors.Background) != 1 {
+		t.Errorf("background = %v", got.file.Colors.Background)
+	}
+	k, _ := keys.ParseKey("C-a")
+	if a, _ := got.file.Keys.Lookup(k); a.Command != keys.Eol {
+		t.Errorf("C-a is bound to %v, want eol", a.Command)
+	}
+
+	// With no configuration file there are still the default bindings.
+	code, _, stderr = gamgee(t, t.TempDir(), "")
+	if code != 0 || stderr != "" || started != 2 {
+		t.Fatalf("gamgee = %d, %q, started %d times", code, stderr, started)
+	}
+	if a, _ := got.file.Keys.Lookup(k); a.Command != keys.Bol {
+		t.Errorf("default C-a is bound to %v, want bol", a.Command)
 	}
 }
 

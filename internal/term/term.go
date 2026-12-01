@@ -319,6 +319,16 @@ func (t *Term) Resize(r image.Rectangle) {
 	t.pump()
 }
 
+// SetMetrics changes the sizes of the fixed parts of the display and lays
+// everything out again. It is also what to call when the Measurer starts
+// giving different answers, as when the font changes.
+func (t *Term) SetMetrics(m Metrics) {
+	t.met = m
+	r := t.screen
+	t.resized = &r
+	t.pump()
+}
+
 // pump does whatever work is waiting and can be done now. Bytes from the
 // host come first. Keys wait while a gesture is in progress or the host is
 // busy, as they do in samterm, where the corresponding loops read only the
