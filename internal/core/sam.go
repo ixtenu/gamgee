@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"bufio"
@@ -20,23 +20,8 @@ type Sam struct {
 
 	// flags / mode (sam.c)
 	downloaded bool
-	dflag      bool
-	Rflag      bool
 	quitok     bool
 
-	// samterm launch (io.c bootterm). termprog is the samterm binary (-t),
-	// default "samterm"; termargs are options passed through to it (-a, -W size).
-	// Set during argument parsing, used by startup.
-	termprog string
-	termargs []string
-
-	// remote operation (io.c connectto). machine (-r) is the host to ssh to;
-	// rsamname (-s, default "sam") is the sam command run there. remotefd0/1 are
-	// the ssh pipes connectto leaves for bootterm to hand to samterm.
-	machine   string
-	rsamname  string
-	remotefd0 *os.File
-	remotefd1 *os.File
 	// compat makes error text match the C sam byte-for-byte (capitalized %r
 	// strings). Off in ordinary use (Go's lowercase errors read better and
 	// match Plan 9); the tests turn it on to compare against the C oracle.

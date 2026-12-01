@@ -1,18 +1,18 @@
-// Package plumb provides routines for sending and receiving messages for the plumber.
-package plumb
+// Package plumbmsg encodes Plan 9 plumbing messages.
+//
+// It is the message-packing half of plan9port's plumb package, kept so that
+// the host's reply to a terminal "plumb" request stays byte-compatible with
+// the recorded protocol tests. It never talks to a plumber.
+package plumbmsg
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
-
-	"9fans.net/go/plan9/client"
 )
 
-// Message represents a message to or from the plumber.
+// Message represents a message to the plumber.
 type Message struct {
 	Src  string     // The source of the message ("acme").
 	Dst  string     // The destination port of the message ("edit").
@@ -27,34 +27,6 @@ type Attribute struct {
 	Name  string // The name of the attribute ("addr").
 	Value string // The value of the attribute ("/long johns/")
 	Next  *Attribute
-}
-
-var (
-	ErrAttribute = errors.New("bad attribute syntax")
-	ErrQuote     = errors.New("bad attribute quoting")
-)
-
-// A Fsys is a connection to the plumber, mounted from the name space in effect
-// when Mount was called. It holds no package-global state, so each Mount yields
-// an independent connection -- in particular, two plumbers in two name spaces
-// (e.g. an in-process test pointing $NAMESPACE at its own plumber) do not share
-// a cached mount.
-type Fsys struct {
-	fsys *client.Fsys
-}
-
-// Mount connects to the plumber in the current name space.
-func Mount() (*Fsys, error) {
-	fsys, err := mountPlumb()
-	if err != nil {
-		return nil, err
-	}
-	return &Fsys{fsys}, nil
-}
-
-// Open opens the named plumbing file (e.g. "send", "edit") with the given open mode.
-func (f *Fsys) Open(name string, mode int) (*client.Fid, error) {
-	return f.fsys.Open(name, uint8(mode))
 }
 
 // Send writes the message to the writer. The message will be sent with
@@ -100,158 +72,4 @@ func quoteAttribute(s string) string {
 	}
 	b = append(b, quote)
 	return string(b)
-}
-
-// Recv reads a message from the reader and stores it in the Message.
-// Since encoded messages are properly delimited, Recv will not read
-// any data beyond the message itself.
-func (m *Message) Recv(r io.ByteReader) error {
-	reader := newReader(r)
-	m.Src = reader.readLine()
-	m.Dst = reader.readLine()
-	m.Dir = reader.readLine()
-	m.Type = reader.readLine()
-	m.Attr = reader.readAttr()
-	if reader.err != nil {
-		return reader.err
-	}
-	n, err := strconv.Atoi(reader.readLine())
-	if err != nil {
-		return err
-	}
-	m.Data = make([]byte, n)
-	reader.read(m.Data)
-	return reader.err
-}
-
-type reader struct {
-	r    io.ByteReader
-	buf  []byte
-	attr *Attribute
-	err  error
-}
-
-func newReader(r io.ByteReader) *reader {
-	return &reader{
-		r:   r,
-		buf: make([]byte, 128),
-	}
-}
-
-func (r *reader) readLine() string {
-	r.buf = r.buf[:0]
-	var c byte
-	for r.err == nil {
-		c, r.err = r.r.ReadByte()
-		if c == '\n' {
-			break
-		}
-		r.buf = append(r.buf, c)
-	}
-	return string(r.buf)
-}
-
-func (r *reader) read(p []byte) {
-	rr, ok := r.r.(io.Reader)
-	if r.err == nil && ok {
-		_, r.err = io.ReadFull(rr, p)
-		return
-	}
-	for i := range p {
-		if r.err != nil {
-			break
-		}
-		p[i], r.err = r.r.ReadByte()
-	}
-}
-
-func (r *reader) readAttr() *Attribute {
-	r.buf = r.buf[:0]
-	var c byte
-	quoting := false
-Loop:
-	for r.err == nil {
-		c, r.err = r.r.ReadByte()
-		if quoting && c == quote {
-			r.buf = append(r.buf, c)
-			c, r.err = r.r.ReadByte()
-			if c != quote {
-				quoting = false
-			}
-		}
-		if !quoting {
-			switch c {
-			case '\n':
-				break Loop
-			case quote:
-				quoting = true
-			case ' ':
-				r.newAttr()
-				r.buf = r.buf[:0]
-				continue Loop // Don't add the space.
-			}
-		}
-		r.buf = append(r.buf, c)
-	}
-	if len(r.buf) > 0 && r.err == nil {
-		r.newAttr()
-	}
-	// Attributes are ordered so reverse the list.
-	var next, rattr *Attribute
-	for a := r.attr; a != nil; a = next {
-		next = a.Next
-		a.Next = rattr
-		rattr = a
-	}
-	return rattr
-}
-
-func (r *reader) newAttr() {
-	equals := bytes.IndexByte(r.buf, '=')
-	if equals < 0 {
-		r.err = ErrAttribute
-		return
-	}
-	str := string(r.buf)
-	r.attr = &Attribute{
-		Name: str[:equals],
-		Next: r.attr,
-	}
-	r.attr.Value, r.err = unquoteAttribute(str[equals+1:])
-}
-
-// unquoteAttribute unquotes the attribute value, if necessary, and returns the result.
-func unquoteAttribute(s string) (string, error) {
-	if !strings.Contains(s, "'") {
-		return s, nil
-	}
-	if len(s) < 2 || s[0] != quote || s[len(s)-1] != quote {
-		return s, ErrQuote
-	}
-	s = s[1 : len(s)-1]
-	b := make([]byte, 0, len(s))
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c == quote { // Must be doubled.
-			if i == len(s)-1 || s[i+1] != quote {
-				return s, ErrQuote
-			}
-			i++
-		}
-		b = append(b, c)
-	}
-	return string(b), nil
-}
-
-// LookupAttr returns the value associated with the named attribute.
-// If the attribute is missing, LookupAttr returns an empty string.
-// To distinguish an empty present attribute from a missing attribute,
-// walk the m.Attr list directly instead of using LookupAttr.
-func (m *Message) LookupAttr(name string) string {
-	for a := m.Attr; a != nil; a = a.Next {
-		if a.Name == name {
-			return a.Value
-		}
-	}
-	return ""
 }

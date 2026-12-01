@@ -1,4 +1,4 @@
-package main
+package core
 
 // The rasp routines inform the terminal of changes to the file.
 //

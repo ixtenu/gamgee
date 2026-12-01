@@ -1,5 +1,5 @@
-// Package sam defines the wire protocol shared by sam and samterm.
-package sam
+// Package proto defines the wire protocol between the host (package core) and a terminal.
+package proto
 
 import (
 	"encoding/binary"
@@ -9,7 +9,7 @@ import (
 	"strconv"
 )
 
-// A Tmesg is a type for a message sent by the terminal (samterm).
+// A Tmesg is a type for a message sent by the terminal.
 type Tmesg int
 
 const (
@@ -71,7 +71,7 @@ func (t Tmesg) String() string {
 	return fmt.Sprintf("Ttype(%d)", int(t))
 }
 
-// An Hmesg is a type for a message sent by the host (sam -R).
+// An Hmesg is a type for a message sent by the host.
 type Hmesg int
 
 const (

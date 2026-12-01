@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"encoding/binary"
@@ -8,18 +8,18 @@ import (
 	"testing/synctest"
 	"time"
 
-	"9fans.net/plan9port/internal/sam"
+	"github.com/ixtenu/gamgee/internal/proto"
 )
 
 // ScriptTerm is a fake script-based samterm connected to a real sam.
 type ScriptTerm struct {
 	r          io.Reader
 	w          io.WriteCloser
-	read       chan *sam.Hframe // messages received from sam
-	cmdtag     int              // tag for command window (~~sam~~)
-	cmdend     int              // end position of command window
-	raw        []byte           // concatenated raw Hmesg bytes, in order
-	transcript []string         // human-readable rendering
+	read       chan *proto.Hframe // messages received from sam
+	cmdtag     int                // tag for command window (~~sam~~)
+	cmdend     int                // end position of command window
+	raw        []byte             // concatenated raw Hmesg bytes, in order
+	transcript []string           // human-readable rendering
 }
 
 // New starts a terminal on the given streams (r = host stdout, w = host stdin).
@@ -27,7 +27,7 @@ func NewTerm(r io.Reader, w io.WriteCloser) *ScriptTerm {
 	t := &ScriptTerm{
 		r:      r,
 		w:      w,
-		read:   make(chan *sam.Hframe, 64),
+		read:   make(chan *proto.Hframe, 64),
 		cmdtag: -1,
 	}
 	go t.reader()
@@ -37,7 +37,7 @@ func NewTerm(r io.Reader, w io.WriteCloser) *ScriptTerm {
 // reader reads messages and sends them on t.read.
 func (t *ScriptTerm) reader() {
 	for {
-		m, err := sam.ReadHframe(t.r)
+		m, err := proto.ReadHframe(t.r)
 		if err != nil {
 			close(t.read)
 			return
@@ -58,7 +58,7 @@ func (t *ScriptTerm) Transcript() string {
 }
 
 // Send sends a protocol message to sam.
-func (t *ScriptTerm) Send(typ sam.Tmesg, args ...any) {
+func (t *ScriptTerm) Send(typ proto.Tmesg, args ...any) {
 	b := make([]byte, 3)
 	b[0] = byte(typ)
 	for _, x := range args {
@@ -81,7 +81,7 @@ func (t *ScriptTerm) Send(typ sam.Tmesg, args ...any) {
 	binary.LittleEndian.PutUint16(b[1:], uint16(len(b)-3))
 	t.w.Write(b)
 
-	if typ == sam.Ttype && len(args) >= 3 && args[0] == uint16(t.cmdtag) {
+	if typ == proto.Ttype && len(args) >= 3 && args[0] == uint16(t.cmdtag) {
 		t.cmdend += len([]rune(args[2].(string)))
 	}
 }
@@ -94,7 +94,7 @@ func (t *ScriptTerm) WriteRaw(b []byte) error {
 
 // Cmd adds text to the command window.
 func (t *ScriptTerm) Cmd(text string) {
-	t.Send(sam.Ttype, uint16(t.cmdtag), uint32(t.cmdend), text)
+	t.Send(proto.Ttype, uint16(t.cmdtag), uint32(t.cmdend), text)
 }
 
 // Shutdown closes the writer connected to sam.
@@ -161,27 +161,27 @@ func (t *ScriptTerm) ExpectEOF() []string {
 }
 
 // update updates t's metadata based on receiving m from the host.
-func (t *ScriptTerm) update(m *sam.Hframe) {
+func (t *ScriptTerm) update(m *proto.Hframe) {
 	t.raw = append(t.raw, m.Raw...)
 	t.transcript = append(t.transcript, m.String())
 	switch m.Typ {
-	case sam.Hbindname:
+	case proto.Hbindname:
 		if vlong(m.Data, 2) == CmdFile {
 			t.cmdtag = short(m.Data, 0)
 		}
-	case sam.Hgrow:
+	case proto.Hgrow:
 		tag := short(m.Data, 0)
 		n := long(m.Data, 6)
 		if tag == t.cmdtag {
 			t.cmdend += n
 		}
-	case sam.Hgrowdata:
+	case proto.Hgrowdata:
 		tag := short(m.Data, 0)
 		n := long(m.Data, 6)
 		if tag == t.cmdtag {
 			t.cmdend += n
 		}
-	case sam.Hcut:
+	case proto.Hcut:
 		tag := short(m.Data, 0)
 		n := long(m.Data, 6)
 		if tag == t.cmdtag {

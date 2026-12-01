@@ -1,0 +1,124 @@
+package core
+
+import (
+	"bufio"
+	"flag"
+	"io"
+)
+
+// Config describes one editing session.
+type Config struct {
+	// Line selects line-editor mode (sam -d): commands are read from the
+	// input and results are printed, with no terminal attached. When false,
+	// the session speaks the terminal protocol on its input and output.
+	Line bool
+
+	// Files are the files to open, in order.
+	Files []string
+}
+
+// RegisterFlags adds the session flags to fs, so that the command and the
+// test harness accept the same spelling.
+func (c *Config) RegisterFlags(fs *flag.FlagSet) {
+	fs.BoolVar(&c.Line, "d", false, "line-editor mode: edit with the command language only")
+}
+
+// If compatMode is true, every Sam created by Run sets s.compat (Unix C-style error formatting).
+// The flag stays false in the real binary; the test binary sets it via an init in a _test.go file.
+var compatMode bool
+
+// newSam constructs a Sam with fresh state, wired to the given streams.
+func newSam(in io.Reader, out, err io.Writer) *Sam {
+	s := &Sam{
+		in:     in,
+		out:    out,
+		err:    err,
+		quitok: true,
+		compat: compatMode,
+	}
+	s.inbr = bufio.NewReader(in)
+	s.line = make([]rune, BLOCKSIZE)
+	s.termline = make([]rune, BLOCKSIZE)
+	s.cmdstr = nil
+	s.lastpat = nil
+	s.lastregexp = nil
+	s.genstr = nil
+	s.rhs = nil
+	s.curwd = nil
+	s.shellcmd = nil
+	s.reginit()
+	s.mesginit()
+	return s
+}
+
+// Run executes one session over the given streams, returning the exit
+// status string ("0" on success).
+func Run(cfg Config, in io.Reader, out, err io.Writer) (status string) {
+	s := newSam(in, out, err)
+	return s.run(cfg)
+}
+
+func (s *Sam) run(cfg Config) (status string) {
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(samExit); ok {
+				status = e.status
+				return
+			}
+			// untested
+			panic(r)
+		}
+	}()
+
+	files := cfg.Files
+	if !cfg.Line {
+		s.startup()
+	}
+	s.getcurwd()
+
+	for _, arg := range files {
+		s.protect(func() {
+			s.genstr = []rune(arg)
+			s.genstr = s.fixname(s.genstr)
+			s.logsetname(s.newfile(), s.genstr)
+		})
+	}
+	if len(files) == 0 && !s.downloaded {
+		s.newfile()
+	}
+	s.seq++
+	if len(s.file) > 0 {
+		s.current(s.file[0])
+	}
+
+	for {
+		if s.protect(func() {
+			s.cmdloop()
+			s.trytoquit() // if we already q'ed, quitok will be TRUE
+		}) {
+			break
+		}
+	}
+	return "0"
+}
+
+// protect runs body at the command-loop boundary (C's setjmp(mainloop)). An
+// error deep in body calls s.error -> s.hiccough, which rolls the command back
+// in place and then panics mainloopJump to unwind here -- C's
+// longjmp(mainloop, 1) returning nonzero into setjmp. protect catches it and
+// reports completed=false so the caller re-runs; it returns true if body
+// completed normally. samExit and other panics propagate to run's recover.
+func (s *Sam) protect(body func()) (completed bool) {
+	defer func() {
+		switch r := recover().(type) {
+		case nil:
+			// body completed normally
+		case mainloopJump:
+			completed = false
+		default:
+			panic(r)
+		}
+	}()
+	body()
+	return true
+}

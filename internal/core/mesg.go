@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"bytes"
@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"9fans.net/plan9port/internal/sam"
-	"9fans.net/plan9port/plumb"
+	"github.com/ixtenu/gamgee/internal/plumbmsg"
+	"github.com/ixtenu/gamgee/internal/proto"
 )
 
 // Sam terminal message protocol.
@@ -27,7 +27,7 @@ const (
 )
 
 // Tmesg is a message type originating at the terminal (mesg.h enum Tmesg).
-type Tmesg = sam.Tmesg
+type Tmesg = proto.Tmesg
 
 // Tmesg values (mesg.h enum Tmesg).
 const (
@@ -58,7 +58,7 @@ const (
 )
 
 // Hmesg is a message type originating at the host (mesg.h enum Hmesg).
-type Hmesg = sam.Hmesg
+type Hmesg = proto.Hmesg
 
 // Hmesg values (mesg.h enum Hmesg).
 const (
@@ -448,7 +448,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		if i := strings.LastIndexByte(wdir, '/'); i >= 0 {
 			wdir = wdir[:i]
 		}
-		var attr *plumb.Attribute
+		var attr *plumbmsg.Attribute
 		if p1 <= p0 {
 			// A click, not a sweep: expand to the surrounding white-space-
 			// delimited word and record where in it the click fell.
@@ -465,13 +465,13 @@ func (s *Sam) inmesg(typ Tmesg) int {
 				}
 				p1++
 			}
-			attr = &plumb.Attribute{Name: "click", Value: fmt.Sprintf("%d", p-p0)}
+			attr = &plumbmsg.Attribute{Name: "click", Value: fmt.Sprintf("%d", p-p0)}
 		}
 		if p0 == p1 || p1-p0 >= BLOCKSIZE {
 			break
 		}
 		s.setgenstr(f, p0, p1)
-		m := &plumb.Message{
+		m := &plumbmsg.Message{
 			Src:  "sam",
 			Dir:  wdir,
 			Type: "text",

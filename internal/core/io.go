@@ -1,10 +1,8 @@
-package main
+package core
 
 import (
-	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"unicode/utf8"
 )
 
@@ -170,119 +168,9 @@ func (s *Sam) closeio(p Posn) {
 	}
 }
 
-func (s *Sam) startup(machine string, Rflag bool, termargs, files []string) {
-	if machine != "" {
-		s.connectto(machine, files)
-	}
-	if !Rflag {
-		s.bootterm(machine)
-	}
+// startup attaches the terminal: from here on the session speaks the
+// terminal protocol on its input and output.
+func (s *Sam) startup() {
 	s.downloaded = true
 	s.outTs(Hversion, VERSION)
-}
-
-// RX is the remote-execution command (unix.c RXNAME). A var so tests can point
-// it at a harmless stand-in instead of a real ssh.
-var RX = "ssh"
-
-// stderrFile returns s.err as an *os.File for a child's Stderr, falling back to
-// os.Stderr when s.err is not a file (e.g. a test buffer).
-func (s *Sam) stderrFile() *os.File {
-	if f, ok := s.err.(*os.File); ok {
-		return f
-	}
-	return os.Stderr
-}
-
-// connectArgv builds the command that runs sam -R on the remote machine
-// (io.c connectto): ssh <machine> <rsamname> -R <files...>.
-func connectArgv(machine, rsamname string, files []string) []string {
-	av := []string{RX, machine, rsamname, "-R"}
-	return append(av, files...)
-}
-
-// connectto starts `ssh machine sam -R files...` and wires a pair of pipes so
-// the protocol can flow to the remote sam: remotefd0 reads ssh's stdout (the
-// remote sam's output) and remotefd1 writes ssh's stdin (io.c connectto).
-// bootterm then hands these to samterm.
-func (s *Sam) connectto(machine string, files []string) {
-	p1r, p1w, err := os.Pipe() // ssh stdout -> us (remotefd0)
-	if err != nil {
-		// untested: os.Pipe does not fail in tests
-		s.dprint("can't pipe\n")
-		s.exits("pipe")
-	}
-	p2r, p2w, err := os.Pipe() // us (remotefd1) -> ssh stdin
-	if err != nil {
-		// untested: os.Pipe does not fail in tests
-		s.dprint("can't pipe\n")
-		s.exits("pipe")
-	}
-	av := connectArgv(machine, s.rsamname, files)
-	cmd := exec.Command(av[0], av[1:]...)
-	cmd.Stdin = p2r
-	cmd.Stdout = p1w
-	cmd.Stderr = s.stderrFile()
-	if err := cmd.Start(); err != nil {
-		s.dprint("can't exec %s\n", RX)
-		s.exits("exec")
-	}
-	// Close our copies of ssh's ends; keep the host ends for samterm.
-	p2r.Close()
-	p1w.Close()
-	go cmd.Wait()
-	s.remotefd0 = p1r
-	s.remotefd1 = p2w
-}
-
-// bootterm launches samterm. In the local case it connects samterm to the
-// in-process sam by a pair of pipes (rewiring s.in/s.out). In the remote case
-// (machine != "") it instead hands samterm the ssh pipes connectto set up and
-// waits for it: the local process is only a launcher, so it exits when samterm
-// does (io.c bootterm).
-func (s *Sam) bootterm(machine string) {
-	prog := s.termprog
-	if prog == "" {
-		prog = "samterm"
-	}
-	if machine != "" {
-		cmd := exec.Command(prog, s.termargs...)
-		cmd.Stdin = s.remotefd0
-		cmd.Stdout = s.remotefd1
-		cmd.Stderr = s.stderrFile()
-		if err := cmd.Start(); err != nil {
-			fmt.Fprintf(s.err, "can't exec %s: %v\n", prog, err)
-			s.exits("damn")
-		}
-		s.remotefd0.Close()
-		s.remotefd1.Close()
-		cmd.Wait()
-		s.exits("0")
-	}
-	h2tR, h2tW, err := os.Pipe() // sam -> samterm
-	if err != nil {
-		// untested: os.Pipe does not fail in tests
-		s.panic("pipe")
-	}
-	t2hR, t2hW, err := os.Pipe() // samterm -> sam
-	if err != nil {
-		// untested: os.Pipe does not fail in tests
-		s.panic("pipe")
-	}
-	cmd := exec.Command(prog, s.termargs...)
-	cmd.Stdin = h2tR
-	cmd.Stdout = t2hW
-	cmd.Stderr = s.stderrFile()
-	if err := cmd.Start(); err != nil {
-		fmt.Fprintf(s.err, "can't exec %s: %v\n", prog, err)
-		s.exits("damn")
-	}
-
-	// Close our copies of the child's ends; keep the host ends.
-	h2tR.Close()
-	t2hW.Close()
-	s.in = t2hR
-	s.out = h2tW
-
-	go cmd.Wait()
 }

@@ -2,7 +2,7 @@
 // sam -d command level (stream_test.go) or the sam wire protocol level (proto_test.go).
 // The tests in this file only cover details that cannot be tested by those end-to-end tests.
 
-package main
+package core
 
 import (
 	"bytes"
@@ -10,8 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -65,101 +63,6 @@ func catchExit(t *testing.T, f func()) (status string) {
 	return
 }
 
-// TestBoottermLocal exercises the local samterm launch.
-func TestBoottermLocal(t *testing.T) {
-	errf, err := os.CreateTemp(t.TempDir(), "err")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer errf.Close()
-
-	s := newSam(strings.NewReader(""), io.Discard, errf)
-	s.termprog = "cat"
-	s.startup("", false, nil, nil)
-	if s.in == nil || s.out == nil {
-		t.Fatal("bootterm did not wire s.in/s.out")
-	}
-	// startup wrote Hversion into the pipe; closing our ends gives cat EOF so it
-	// exits (the go cmd.Wait() reaps it).
-	s.out.(*os.File).Close()
-	s.in.(*os.File).Close()
-}
-
-// TestBoottermDefaultProg covers bootterm's default to "samterm"
-// when termprog is unset, using a fake samterm on $PATH.
-func TestBoottermDefaultProg(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "samterm"), []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	s := newSam(strings.NewReader(""), io.Discard, io.Discard)
-	if s.termprog != "" {
-		t.Fatalf("termprog = %q, want empty so bootterm uses the default", s.termprog)
-	}
-	s.startup("", false, nil, nil)
-	if s.in == nil || s.out == nil {
-		t.Fatal("bootterm did not wire s.in/s.out")
-	}
-	s.out.(*os.File).Close()
-	s.in.(*os.File).Close()
-}
-
-// TestBoottermLocalExecFail covers the local bootterm exec-failure path.
-func TestBoottermLocalExecFail(t *testing.T) {
-	var errb bytes.Buffer
-	s := newSam(strings.NewReader(""), io.Discard, &errb)
-	s.termprog = "/no/such/samterm"
-	if got := catchExit(t, func() { s.startup("", false, nil, nil) }); got != "damn" {
-		t.Errorf("exit = %q, want damn", got)
-	}
-	if !strings.Contains(errb.String(), "can't exec") {
-		t.Errorf("missing exec error on stderr: %q", errb.String())
-	}
-}
-
-// TestConnectRemote exercises the remote path (io.c connectto + bootterm with a
-// machine): RX and termprog are harmless stand-ins that exit immediately, so
-// connectto forks the "ssh" and bootterm forks "samterm", waits for it, and
-// exits(0). s.err is a buffer so stderrFile's fallback branch is covered.
-func TestConnectRemote(t *testing.T) {
-	defer func(old string) { RX = old }(RX)
-	RX = "true"
-	s := newSam(strings.NewReader(""), io.Discard, io.Discard)
-	s.rsamname = "sam"
-	s.termprog = "true"
-	if got := catchExit(t, func() { s.startup("host", false, nil, nil) }); got != "0" {
-		t.Errorf("exit = %q, want 0", got)
-	}
-}
-
-// TestConnectExecFail covers connectto's exec-failure path.
-func TestConnectExecFail(t *testing.T) {
-	defer func(old string) { RX = old }(RX)
-	RX = "/no/such/ssh"
-	var errb bytes.Buffer
-	s := newSam(strings.NewReader(""), io.Discard, &errb)
-	s.rsamname = "sam"
-	if got := catchExit(t, func() { s.connectto("host", nil) }); got != "exec" {
-		t.Errorf("exit = %q, want exec", got)
-	}
-}
-
-// TestBoottermRemoteExecFail covers the remote bootterm exec-failure path: a
-// good connectto (RX exits) followed by a missing samterm.
-func TestBoottermRemoteExecFail(t *testing.T) {
-	var errb bytes.Buffer
-	s := newSam(strings.NewReader(""), io.Discard, &errb)
-	s.termprog = "/no/such/samterm"
-	r0, w0, _ := os.Pipe()
-	r1, w1, _ := os.Pipe()
-	defer func() { r0.Close(); w0.Close(); r1.Close(); w1.Close() }()
-	s.remotefd0, s.remotefd1 = r0, w1
-	if got := catchExit(t, func() { s.bootterm("host") }); got != "damn" {
-		t.Errorf("exit = %q, want damn", got)
-	}
-}
-
 // TestRcvEOFInHeader covers rcv when the connection drops after the type byte,
 // before the 2-byte count is complete: rcv returns 0.
 func TestRcvEOFInHeader(t *testing.T) {
@@ -191,62 +94,6 @@ func TestLoadflistNewline(t *testing.T) {
 	}
 }
 
-// TestParseArgsTermFlags checks that -a and -W accumulate into termargs in
-// order (termFlag.Set): -a is a bool (no value), -W takes the window size.
-func TestParseArgsTermFlags(t *testing.T) {
-	s := newSam(strings.NewReader(""), io.Discard, io.Discard)
-	files := s.parseArgs([]string{"-a", "-W", "100", "file.txt"})
-	if want := []string{"-a", "-W", "100"}; !slices.Equal(s.termargs, want) {
-		t.Errorf("termargs = %v, want %v", s.termargs, want)
-	}
-	if !slices.Equal(files, []string{"file.txt"}) {
-		t.Errorf("files = %v, want [file.txt]", files)
-	}
-}
-
-// TestConnectArgv checks the ssh command connectto builds for remote operation.
-func TestConnectArgv(t *testing.T) {
-	got := connectArgv("host.example", "sam", []string{"a.txt", "b.txt"})
-	want := []string{"ssh", "host.example", "sam", "-R", "a.txt", "b.txt"}
-	if !slices.Equal(got, want) {
-		t.Errorf("connectArgv = %v, want %v", got, want)
-	}
-	// -s overrides the remote sam name; no files.
-	got = connectArgv("h", "mysam", nil)
-	want = []string{"ssh", "h", "mysam", "-R"}
-	if !slices.Equal(got, want) {
-		t.Errorf("connectArgv = %v, want %v", got, want)
-	}
-}
-
-// TestParseArgsRemote checks that -r/-s populate machine/rsamname.
-func TestParseArgsRemote(t *testing.T) {
-	s := newSam(strings.NewReader(""), io.Discard, io.Discard)
-	files := s.parseArgs([]string{"-r", "host", "-s", "mysam", "foo.txt"})
-	if s.machine != "host" {
-		t.Errorf("machine = %q, want host", s.machine)
-	}
-	if s.rsamname != "mysam" {
-		t.Errorf("rsamname = %q, want mysam", s.rsamname)
-	}
-	if s.machineName() != "host" {
-		t.Errorf("machineName = %q, want host", s.machineName())
-	}
-	if !slices.Equal(files, []string{"foo.txt"}) {
-		t.Errorf("files = %v, want [foo.txt]", files)
-	}
-
-	// With no -s, the remote sam name defaults to "sam"; no -r means local.
-	s2 := newSam(strings.NewReader(""), io.Discard, io.Discard)
-	s2.parseArgs([]string{"x.txt"})
-	if s2.rsamname != "sam" {
-		t.Errorf("default rsamname = %q, want sam", s2.rsamname)
-	}
-	if s2.machineName() != "" {
-		t.Errorf("machineName = %q, want empty (local)", s2.machineName())
-	}
-}
-
 // TestPanic drives a fatal panic the way it is actually reachable in practice:
 // a malformed protocol message in -R (downloaded) mode.
 // It covers the panic body, the downloaded ("wasd") branch
@@ -256,7 +103,7 @@ func TestPanic(t *testing.T) {
 	t.Chdir(t.TempDir())
 	var out, errb bytes.Buffer
 	// A message whose type byte is > TMAX makes inmesg call s.panic("inmesg").
-	status := Run([]string{"-R"}, bytes.NewReader([]byte{0xff, 0, 0}), &out, &errb)
+	status := Run(Config{}, bytes.NewReader([]byte{0xff, 0, 0}), &out, &errb)
 	if status != "abort" {
 		t.Errorf("status = %q, want %q", status, "abort")
 	}
@@ -331,26 +178,23 @@ func TestCloseError(t *testing.T) {
 	t.Fatal("Close did not panic")
 }
 
-// TestArgs exercises flag parsing and the startup paths that the txtar cases
-// don't reach (no file argument, samterm-only flags, EARGF flags, unknown
-// flag, "--", and -R startup hitting EOF -> rescue).
-func TestArgs(t *testing.T) {
-	cases := [][]string{
-		{"-d"},                  // no files: opens a nameless file
-		{"-d", "--"},            // end-of-flags marker
-		{"-a", "-d"},            // samterm option, ignored
-		{"-t", "samterm", "-d"}, // EARGF flag (separate arg)
-		{"-ssam", "-d"},         // EARGF flag (attached)
-		{"-r", "host", "-d"},    // machine flag (connect is a no-op here)
-		{"-z", "-d"},            // unknown flag -> usage
-		{"-R"},                  // downloaded startup, then EOF -> rescue
+// TestStartup exercises the startup paths that the txtar cases don't reach:
+// line mode with no file argument, and a terminal session whose input hits
+// EOF at once (-> rescue).
+func TestStartup(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  Config
+	}{
+		{"line", Config{Line: true}}, // no files: opens a nameless file
+		{"term", Config{}},           // downloaded startup, then EOF -> rescue
 	}
-	for _, args := range cases {
-		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			var out, errb bytes.Buffer
-			// Empty stdin: -d reaches EOF immediately; -R rescues on EOF.
-			Run(args, strings.NewReader(""), &out, &errb)
+			// Empty input: line mode reaches EOF immediately; a terminal session rescues on EOF.
+			Run(tc.cfg, strings.NewReader(""), &out, &errb)
 		})
 	}
 }
@@ -365,5 +209,5 @@ func TestCd(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	Run([]string{"-d", "input"}, strings.NewReader("cd\n,p\n"), &out, &errb)
+	Run(Config{Line: true, Files: []string{"input"}}, strings.NewReader("cd\n,p\n"), &out, &errb)
 }

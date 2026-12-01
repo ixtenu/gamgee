@@ -1,6 +1,6 @@
 //go:build unix
 
-package main
+package core
 
 // Unix-specific file metadata and error rendering. Split out (per io.c being
 // system glue) so Windows or Plan 9 can supply their own versions later.

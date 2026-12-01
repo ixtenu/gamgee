@@ -1,10 +1,9 @@
-package main
+package core
 
 import (
 	"bytes"
 	"flag"
 	"io"
-	"log"
 	"maps"
 	"os"
 	"os/exec"
@@ -16,13 +15,12 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"9fans.net/plan9port/internal/llvmcover"
-	"9fans.net/plan9port/internal/testar"
+	"github.com/ixtenu/gamgee/internal/testar"
 )
 
-// Script tests checking sam -d and sam -R behavior.
+// Script tests checking line-editor (-d) and terminal-protocol (-R) behavior.
 //
-// Each testdata/d/*.txtar archive describes a test case.
+// Each testdata/*/*.txtar archive describes a test case.
 //
 //  - The comment documents the point of the case.
 //  - The args file, if present, specifies the command arguments.
@@ -46,45 +44,29 @@ import (
 // See internal/testar for details.
 //
 // The -update flag regenerates the testdata with stdout, stderr, and output files
-// matching the current sam behavior.
+// matching the current behavior.
+//
+// The -oracle flag names another sam (for example -oracle '9 sam') to run each
+// case against as well, checking it against the same expectations. The cases in
+// testdata/d and testdata/r were recorded from plan9port's C sam; the cases in
+// testdata/g cover Gamgee's own features and are never run against an oracle.
 //
 // By convention, the -d tests are in testdata/d/*.txtar and the -R tests are in testdata/r/*.txtar.
 
 var (
-	plan9, _  = filepath.Abs("/usr/local/plan9") // plan9port root
-	oldSam    = flag.String("old", filepath.Join(plan9, "bin/osam"), "test against old sam binary `exe`")
-	update    = flag.Bool("update", false, "regenerate golden files from the old C sam")
-	osamcover = filepath.Join(plan9, "src/cmd/osam/o.osam.cover")
-	cov       = llvmcover.New(osamcover, "")
+	oracle = flag.String("oracle", "", "also run each imported case against this sam `command`")
+	update = flag.Bool("update", false, "regenerate golden files from the current behavior")
 )
 
-// oldExe returns the old sam executable to use:
-// either the -old flag or osamcover if -uncoverc is enabled.
-func oldExe() string {
-	if cov.Enabled() {
-		// TODO: Change -old to default empty and reject use of uncoverc with old.
-		return osamcover
-	}
-	return *oldSam
-}
-
-func TestMain(m *testing.M) {
-	code := m.Run()
-	if err := cov.Finish(); err != nil {
-		log.Fatal(err)
-	}
-	os.Exit(code)
-}
-
 func TestStream(t *testing.T) {
-	runScripts(t, "testdata/d/*.txtar")
+	runScripts(t, "testdata/d/*.txtar", true)
 }
 
 func TestProto2(t *testing.T) {
-	runScripts(t, "testdata/r/*.txtar")
+	runScripts(t, "testdata/r/*.txtar", true)
 }
 
-func runScripts(t *testing.T, glob string) {
+func runScripts(t *testing.T, glob string, imported bool) {
 	files, err := filepath.Glob(glob)
 	if err != nil {
 		t.Fatal(err)
@@ -96,8 +78,8 @@ func runScripts(t *testing.T, glob string) {
 		t.Run(strings.TrimSuffix(filepath.Base(file), ".txtar"), func(t *testing.T) {
 			dir := t.TempDir()
 			raw := runScript(t, dir, file, runLocal, *update, nil)
-			if oldExe() != "" {
-				t.Run("old", func(t *testing.T) {
+			if imported && *oracle != "" {
+				t.Run("oracle", func(t *testing.T) {
 					runScript(t, dir, file, runOld, false, raw)
 				})
 			}
@@ -127,6 +109,9 @@ func runScript(t *testing.T, dir, file string, run func(t *testing.T, dir string
 			continue
 		}
 		args = append(args, f.Name)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, f.Name)), 0777); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(dir, f.Name), f.Data, 0666); err != nil {
 			t.Fatal(err)
 		}
@@ -158,12 +143,12 @@ func runScript(t *testing.T, dir, file string, run func(t *testing.T, dir string
 			inR, inW := io.Pipe()   // term -> host stdin
 			outR, outW := io.Pipe() // host stdout -> term
 			term := NewTerm(outR, inW)
+			_, proto := ar.Find("proto")
+			if proto == nil {
+				t.Fatalf("missing proto file in txtar")
+			}
 			done := make(chan bool, 1)
 			go func() {
-				_, proto := ar.Find("proto")
-				if proto == nil {
-					t.Fatalf("missing proto file in txtar")
-				}
 				runProto(t, term, proto, update)
 				outR.Close()
 				inW.Close()
@@ -189,16 +174,19 @@ func runScript(t *testing.T, dir, file string, run func(t *testing.T, dir string
 		})
 	}
 
-	// Read outputs.
-	infos, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, info := range infos {
-		name := info.Name()
-		data, err := os.ReadFile(filepath.Join(dir, name))
+	// Read outputs: every regular file under dir that is new or changed.
+	// Other sams leave lock files and sockets named .sam.* in $HOME; skip those.
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
-			t.Fatal(err)
+			return err
+		}
+		name, _ := filepath.Rel(dir, path)
+		if !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".sam.") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
 		}
 		if data == nil {
 			data = []byte{}
@@ -206,6 +194,10 @@ func runScript(t *testing.T, dir, file string, run func(t *testing.T, dir string
 		if input := ar.ReadFile(name); input == nil || !bytes.Equal(data, input) {
 			output[name+".out"] = data
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	// Update golden if -update is specified.
@@ -265,7 +257,24 @@ func runLocal(t *testing.T, dir string, args []string, stdin io.Reader, stdout, 
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	Run(args, stdin, stdout, stderr)
+	Run(scriptConfig(t, args), stdin, stdout, stderr)
+}
+
+// scriptConfig turns a case's command line into a session configuration,
+// accepting the flags the gamgee command does plus -R for a terminal session.
+func scriptConfig(t *testing.T, args []string) Config {
+	var cfg Config
+	fs := flag.NewFlagSet("gamgee", flag.ContinueOnError)
+	cfg.RegisterFlags(fs)
+	proto := fs.Bool("R", false, "speak the terminal protocol")
+	if err := fs.Parse(args); err != nil {
+		t.Fatal(err)
+	}
+	if *proto == cfg.Line {
+		t.Fatalf("args %q: want exactly one of -d and -R", args)
+	}
+	cfg.Files = fs.Args()
+	return cfg
 }
 
 func runOld(t *testing.T, dir string, args []string, stdin io.Reader, stdout, stderr io.Writer) {
@@ -286,7 +295,7 @@ func runOld(t *testing.T, dir string, args []string, stdin io.Reader, stdout, st
 	io.Copy(stderr, old.stderr)
 }
 
-// An OldSam is a running instance of an old sam binary.
+// An OldSam is a running instance of the oracle sam.
 type OldSam struct {
 	cmd    *exec.Cmd
 	stdin  *os.File // pipe
@@ -294,11 +303,14 @@ type OldSam struct {
 	stderr *bytes.Buffer
 }
 
-// runOldSam starts an old sam binary in the given directory with the given args.
+// runOldSam starts the oracle sam in the given directory with the given args.
 // The caller must call old.wait and then can access old.stderr.
 func runOldSam(t *testing.T, dir string, args []string) *OldSam {
-	cmd := exec.Command(oldExe(), args...)
-	cmd.Env = append(os.Environ(), cov.Env(t))
+	argv := append(strings.Fields(*oracle), args...)
+	cmd := exec.Command(argv[0], argv[1:]...)
+	// Keep the oracle's temporary files out of dir, where they would be
+	// mistaken for output files.
+	cmd.Env = append(os.Environ(), "TMPDIR="+t.TempDir(), "PWD="+dir)
 	cmd.Dir = dir
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {
