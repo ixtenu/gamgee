@@ -1,0 +1,33 @@
+Dot and the mark stay on the text they were on when w removes white space:
+a position inside removed white space moves to where it was.
+
+-- stdin --
+o trim
+#9k
+#3,#8
+=
+w
+=
+'
+=
+u
+=
+-- input --
+ab   ^J
+cd  ^J
+ef
+-- stdout --
+  ^J
+cd^D
+-- stderr --
+ -. input
+1,2; #3,#8
+input: #9
+1,2; #2,#5
+2; #5
+1,2; #3,#8
+?changed files
+-- input.out --
+ab
+cd
+ef

@@ -106,7 +106,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		s.ioW = stdin
 		s.ioC = nil
 		s.bpipeok = true
-		s.writeio(f)
+		s.writeio(f, nil)
 		s.bpipeok = false
 		stdin.Close()
 		s.ioW = nil

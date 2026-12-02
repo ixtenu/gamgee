@@ -2,13 +2,14 @@ package core
 
 import (
 	"fmt"
-	"github.com/ixtenu/gamgee/internal/proto"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/editorconfig/editorconfig-core-go/v2"
+
+	"github.com/ixtenu/gamgee/internal/proto"
 )
 
 // Options are the editing options in effect for one file.
@@ -21,6 +22,7 @@ type Options struct {
 	Tab    int  // width of a tab stop, in columns
 	Expand bool // typing a tab inserts spaces up to the next tab stop
 	Indent bool // a new line starts with the indentation of the one before
+	Trim   bool // writing the file removes white space from the ends of its lines
 	Reload bool // reload the file when it changes on disk and has no unsaved edits
 }
 
@@ -37,8 +39,8 @@ func (o Options) String() string {
 		}
 		return "no" + name
 	}
-	return fmt.Sprintf("tab=%d %s %s %s", o.Tab,
-		flag(o.Expand, "expand"), flag(o.Indent, "indent"), flag(o.Reload, "reload"))
+	return fmt.Sprintf("tab=%d %s %s %s %s", o.Tab,
+		flag(o.Expand, "expand"), flag(o.Indent, "indent"), flag(o.Trim, "trim"), flag(o.Reload, "reload"))
 }
 
 // An OptionSet holds settings for some of the options. A nil field leaves
@@ -47,6 +49,7 @@ type OptionSet struct {
 	Tab    *int  `toml:"tab"`
 	Expand *bool `toml:"expand"`
 	Indent *bool `toml:"indent"`
+	Trim   *bool `toml:"trim"`
 	Reload *bool `toml:"reload"`
 }
 
@@ -60,6 +63,9 @@ func (set *OptionSet) Merge(over OptionSet) {
 	}
 	if over.Indent != nil {
 		set.Indent = over.Indent
+	}
+	if over.Trim != nil {
+		set.Trim = over.Trim
 	}
 	if over.Reload != nil {
 		set.Reload = over.Reload
@@ -77,6 +83,9 @@ func (set OptionSet) apply(o *Options) {
 	if set.Indent != nil {
 		o.Indent = *set.Indent
 	}
+	if set.Trim != nil {
+		o.Trim = *set.Trim
+	}
 	if set.Reload != nil {
 		o.Reload = *set.Reload
 	}
@@ -91,9 +100,9 @@ func (set OptionSet) Validate() error {
 }
 
 // ParseOptions parses a list of option settings separated by white space,
-// as given to the o command and the -o flag: tab=N, expand, noexpand,
-// indent, noindent, reload, noreload. On error, the returned error's text
-// is the offending word.
+// as given to the o command and the -o flag: tab=N, and expand, indent,
+// trim and reload, each of which may be prefixed with "no". On error, the
+// returned error's text is the offending word.
 func ParseOptions(text string) (OptionSet, error) {
 	var set OptionSet
 	for _, word := range strings.Fields(text) {
@@ -112,6 +121,8 @@ func ParseOptions(text string) (OptionSet, error) {
 			set.Expand = &on
 		case "indent":
 			set.Indent = &on
+		case "trim":
+			set.Trim = &on
 		case "reload":
 			set.Reload = &on
 		default:
@@ -181,6 +192,10 @@ func editorconfigOptions(path string) OptionSet {
 	}
 	if tab >= 1 && tab <= MaxTab {
 		set.Tab = &tab
+	}
+	if def.TrimTrailingWhitespace != nil {
+		trim := *def.TrimTrailingWhitespace
+		set.Trim = &trim
 	}
 	return set
 }

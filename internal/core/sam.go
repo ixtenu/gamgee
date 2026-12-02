@@ -28,6 +28,7 @@ type Sam struct {
 	shellprog    string  // program that runs shell commands
 	diskcheck    bool    // a shell command ran: look for files changed on disk
 	termfeatures uint32  // the protocol additions the terminal understands
+	trims        []trim  // white space removed by w, awaiting trimdone
 
 	// compat makes error text match the C sam byte-for-byte (capitalized %r
 	// strings). Off in ordinary use (Go's lowercase errors read better and
@@ -192,7 +193,7 @@ func (s *Sam) rescue() {
 		fmt.Fprintf(save, "#!/bin/sh\n%s/bin/samsave '%s' $* <<'---%s'\n", root, name, name)
 		s.addr.r.p1 = 0
 		s.addr.r.p2 = f.b.nc()
-		s.writeio(f)
+		s.writeio(f, nil)
 		fmt.Fprintf(save, "\n---%s\n", name)
 	}
 	if save != nil {

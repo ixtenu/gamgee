@@ -12,6 +12,6 @@ o
 hello
 -- stderr --
  -. input
-tab=4 expand noindent reload
-tab=4 expand indent noreload
-tab=2 noexpand indent noreload
+tab=4 expand noindent notrim reload
+tab=4 expand indent notrim noreload
+tab=2 noexpand indent notrim noreload

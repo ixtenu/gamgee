@@ -1,0 +1,15 @@
+With nothing to trim, w with the trim option set changes nothing, and there
+is nothing for u to undo.
+
+-- stdin --
+o trim
+w
+u
+n
+-- input --
+a
+ b
+-- stderr --
+ -. input
+input: #5
+ -. input

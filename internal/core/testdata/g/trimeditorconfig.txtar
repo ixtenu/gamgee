@@ -1,0 +1,32 @@
+EditorConfig's trim_trailing_whitespace sets the trim option, for the files
+it applies to.
+
+-- stdin --
+o
+w
+b b.md
+o
+w
+-- args --
+-d a.txt b.md
+-- .editorconfig --
+root = true
+
+[*]
+trim_trailing_whitespace = true
+
+[*.md]
+trim_trailing_whitespace = false
+-- a.txt --
+one ^J
+-- b.md --
+two  ^J
+-- stderr --
+ -. a.txt
+tab=8 noexpand noindent trim reload
+a.txt: #4
+ -. b.md
+tab=8 noexpand noindent notrim reload
+b.md: #6
+-- a.txt.out --
+one

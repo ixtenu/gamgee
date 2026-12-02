@@ -1,0 +1,33 @@
+Only writing the whole file trims. w with an address writes the lines it is
+given as they are and leaves the text alone; w with another file's name and
+no address trims both, as w does.
+
+-- stdin --
+o trim
+1,2w part
+,p
+w whole
+,p
+-- input --
+a  ^J
+b ^J
+c ^J
+-- stdout --
+a  ^J
+b ^J
+c ^J
+a
+b
+c
+-- stderr --
+ -. input
+part: #7
+whole: #6
+?changed files
+-- part.out --
+a  ^J
+b ^J
+-- whole.out --
+a
+b
+c

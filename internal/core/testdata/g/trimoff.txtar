@@ -1,0 +1,15 @@
+Without the trim option, which is the default, w writes white space at the
+ends of lines as it is.
+
+-- stdin --
+w
+,p
+-- input --
+a  ^J
+b
+-- stdout --
+a  ^J
+b
+-- stderr --
+ -. input
+input: #6

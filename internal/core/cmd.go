@@ -266,6 +266,7 @@ func (s *Sam) cmdloop() {
 		}
 		s.cmdupdate()
 		s.update()
+		s.trimdone()
 		if s.diskcheck {
 			s.diskcheck = false
 			s.checkdisk()

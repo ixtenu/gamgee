@@ -40,7 +40,9 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //	drag B X1 Y1 X2 Y2	press B at one point, move to another, release
 //	menu B X Y ITEM		raise the menu with button B at a point, move to the
 //				item whose text contains ITEM, and release
-//	wheel up|down X Y	turn the wheel one notch with the pointer at a point
+//	wheel up|down X Y [N]	turn the wheel N lines (default 1) with the pointer at
+//				a point, all at once: the host gets no chance to
+//				answer one before the next
 //	wait MS			let time pass (events are 10 ms apart otherwise)
 //	resize W H		change the screen's size
 //	clipboard TEXT		put TEXT on the system clipboard
@@ -49,6 +51,7 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //	focus			tell the editor that its window has the focus again
 //	show			print the screen
 //	showclip		print the system clipboard
+//	showfile FILE		print a file as it is on disk
 //	trace on|off		print the protocol messages exchanged
 //	# ...			comment
 //
@@ -398,8 +401,17 @@ func runScenario(t *testing.T, script string) string {
 				b = keys.B5
 			}
 			p := point(f[1], f[2])
-			s.mouse(p, b)
-			s.mouse(p, 0)
+			n := 1
+			if len(f) > 3 {
+				n = atoi(f[3])
+			}
+			for range n {
+				s.msec += 10
+				s.term.Mouse(p, b, s.msec)
+				s.term.Mouse(p, 0, s.msec)
+			}
+			s.pt = p
+			s.settle()
 		case "wait":
 			need(1)
 			s.msec += uint32(atoi(f[0]))
@@ -437,6 +449,13 @@ func runScenario(t *testing.T, script string) string {
 			s.settle()
 		case "show":
 			s.show()
+		case "showfile":
+			need(1)
+			data, err := os.ReadFile(f[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(&s.out, "%s holds %q\n", f[0], data)
 		case "showclip":
 			fmt.Fprintf(&s.out, "clipboard %q\n", s.clipboard)
 		case "trace":

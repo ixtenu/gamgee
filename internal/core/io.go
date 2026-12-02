@@ -43,9 +43,15 @@ func (s *Sam) writef(f *File) {
 		// untested: writing a file with the append-only attribute set
 		s.error(Eappend)
 	}
-	n := s.writeio(f)
+	// Now that the file is open, and so will be written.
+	whole := s.addr.r.p1 == 0 && s.addr.r.p2 == f.b.nc()
+	var skip []Range
+	if whole && s.options(f).Trim {
+		skip = s.trimtrailing(f)
+	}
+	n := s.writeio(f, skip)
 	if len(f.name) == 0 || samename {
-		if s.addr.r.p1 == 0 && s.addr.r.p2 == f.b.nc() {
+		if whole {
 			f.cleanseq = f.seq
 		}
 		if f.cleanseq == f.seq {
@@ -133,11 +139,22 @@ func (s *Sam) readio(f *File, nulls *bool, setdate, toterm bool) Posn {
 	return nt
 }
 
-func (s *Sam) writeio(f *File) Posn {
+// writeio writes the addressed text of f, leaving out the ranges in skip,
+// which are in order. It returns the number of characters written.
+func (s *Sam) writeio(f *File, skip []Range) Posn {
+	var written Posn
 	p := s.addr.r.p1
 	for p < s.addr.r.p2 {
-		var n Posn
-		n = min(s.addr.r.p2-p, BLOCKSIZE)
+		end := s.addr.r.p2
+		if len(skip) > 0 {
+			if p >= skip[0].p1 {
+				p = max(p, skip[0].p2)
+				skip = skip[1:]
+				continue
+			}
+			end = min(end, skip[0].p1)
+		}
+		n := min(end-p, BLOCKSIZE)
 		s.bufread(&f.b, p, s.genbuf[:n])
 		c := []byte(string(s.genbuf[:n]))
 		// Note: C checked s.Write return value,
@@ -146,8 +163,9 @@ func (s *Sam) writeio(f *File) Posn {
 		// handled, and if so things are already hosed.
 		s.Write(s.ioW, c)
 		p += n
+		written += n
 	}
-	return p - s.addr.r.p1
+	return written
 }
 
 func (s *Sam) closeio(p Posn) {

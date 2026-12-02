@@ -1,0 +1,45 @@
+With the trim option set, w removes the spaces and tabs that end lines,
+from the file on disk and from the text being edited alike. White space
+elsewhere stays. The file is then unmodified; undoing the removal brings the
+white space back and leaves the file modified, since it no longer matches
+what was written.
+
+-- stdin --
+o trim
+o
+w
+,p
+n
+u
+,p
+n
+-- input --
+a  ^J
+b	 ^J
+  c d
+ 	^J
+last  ^D
+-- stdout --
+a
+b
+  c d
+
+lasta  ^J
+b	 ^J
+  c d
+ 	^J
+last  ^D
+-- stderr --
+ -. input
+tab=8 noexpand noindent trim reload
+input: ?warning: last char not newline
+#15
+ -. input
+'-. input
+?changed files
+-- input.out --
+a
+b
+  c d
+
+last^D
