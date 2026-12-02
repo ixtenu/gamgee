@@ -12,12 +12,14 @@ Both halves of sam exist: the command language (`gamgee -d` is a line editor,
 as `sam -d` is) and the graphical interface, with sam's windows, menus and
 mouse.
 
-The graphical interface is new and has not yet been used by a person. It is
-tested by scripts that drive it on a grid of characters, by drawing it off
-screen and checking pixels, and by running the real program under a headless
-Wayland compositor. None of that shows how it feels, or how it behaves with
-your mouse, keyboard and compositor. Expect rough edges, and see
-[Trying the graphical interface](#trying-the-graphical-interface).
+The graphical interface is new. It has had a first look by a person, under
+Wayland and X11, which found typing, chords and the wheel working; it has not
+yet had daily use. Beyond that it is tested by scripts that drive it on a
+grid of characters, by random input, by drawing it off screen and checking
+pixels, and by running the real program under a headless Wayland compositor.
+Expect rough edges, and see
+[Trying the graphical interface](#trying-the-graphical-interface) and
+[TODO.md](TODO.md).
 
 Linux is the only platform tried.
 
@@ -56,8 +58,10 @@ it. In brief:
 - A menu comes up with the item last chosen under the pointer, so a click
   repeats it.
 - **In the scroll bar**, button 1 scrolls back, button 3 scrolls forward, and
-  button 2 jumps to a place in the file. The wheel scrolls about three lines
-  at a notch.
+  button 2 jumps to a place in the file.
+- **The wheel** scrolls three lines at a notch, the same up as down; the
+  `[mouse]` table of the configuration file changes how many. A touch pad
+  scrolls as far as the fingers move.
 - **Chords**: with button 1 held, button 2 cuts and button 3 pastes.
 - Commands are typed in the command window at the top.
 
@@ -92,6 +96,7 @@ The command language is plan9port sam's, with these additions.
 | `tab=N` | width of a tab stop, in columns | 8 |
 | `expand` / `noexpand` | typing a tab inserts spaces | `noexpand` |
 | `indent` / `noindent` | new lines keep the previous line's indentation | `noindent` |
+| `trim` / `notrim` | writing the file removes white space from the ends of its lines | `notrim` |
 | `reload` / `noreload` | reload the file when it changes on disk | `reload` |
 
 The `o` command prints the current file's options, or sets the ones it is
@@ -104,8 +109,13 @@ given:
 A file's options are, from weakest to strongest: the built-in defaults, the
 `[options]` table of the configuration file, the `-o` and `-a` flags, the
 `.editorconfig` files that apply to the file (`indent_style`, `indent_size`,
-`tab_width`), and what `o` has set. A change shows in the file's windows at
-once.
+`tab_width`, `trim_trailing_whitespace`), and what `o` has set. A change
+shows in the file's windows at once.
+
+**Trailing white space.** With `trim` set, `w` (and write in the menu) takes
+the spaces and tabs off the ends of lines, in the file on disk and in the
+text being edited, as one change that `u` undoes. Only writing the whole file
+does this; `w` with an address writes what it is given.
 
 **Reloading.** A file that has changed on disk and has no unsaved edits is
 reloaded, with a notice in the command window. This is checked after every
@@ -131,8 +141,8 @@ command was started from (its shell commands have `GAMGEE_SOCKET` set), or
 else the newest. `EDITOR='gamgee -B'` does not work for programs that wait
 for the editor to finish, since `-B` returns at once.
 
-**Configuration.** Fonts, colours, keys, chords, the shell and default
-options: see [doc/config.example.toml](doc/config.example.toml).
+**Configuration.** Fonts, colours, keys, chords, the wheel, the shell and
+default options: see [doc/config.example.toml](doc/config.example.toml).
 
 **Flags.**
 
@@ -145,21 +155,22 @@ options: see [doc/config.example.toml](doc/config.example.toml).
 
 Remote editing (`-r`) is gone.
 
-[doc/compat.md](doc/compat.md) lists every known difference in behaviour.
+[doc/compat.md](doc/compat.md) lists every known difference in behaviour, and
+[TODO.md](TODO.md) what is known to be wrong or missing.
 
 ## Trying the graphical interface
 
 Things that only a person at the machine can check, roughly in order of how
 likely they are to need attention:
 
-- Chords and the wheel. `gamgee -debug-input` prints every pointer and key
-  event the window system delivers, which shows what a mouse really sends.
+- The wheel's speed on other compositors. `gamgee -debug-input` prints every
+  pointer and key event the window system delivers, which shows what a mouse
+  really sends.
 - Keys that do not arrive, or type something as well as running a command.
 - Text: the font named in the configuration file, fonts that are not
   monospaced, and scripts other than Latin. Each character is drawn on its
   own, so there are no ligatures and a combining mark gets a place of its own.
 - Screens with a scale factor other than 1.
-- X11. Only Wayland has been run.
 
 ## Testing
 

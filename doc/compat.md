@@ -52,6 +52,8 @@ protocol is a different version, so the protocol cases do not apply.
 ## Deliberate differences from plan9port's C sam
 
 - The `o` command, which sam does not have, prints or sets a file's options.
+- With the `trim` option set, writing a whole file removes the spaces and
+  tabs that end its lines.
 - Files changed on disk by a shell command are reloaded if they have no
   unsaved edits. One imported case, `datechange`, asserts the classic
   behaviour (a touched file makes `w` warn) and so runs with `-o noreload`.
@@ -95,7 +97,14 @@ Differences from samterm that are meant:
 - Up and Down keep the cursor's column counted in characters, as deadpixi's
   sam does, not its place across the screen.
 - With button 1 held, button 2 cuts and button 3 pastes, as in deadpixi's
-  sam. The wheel scrolls.
+  sam.
+- The wheel scrolls, by the same number of lines up as down. deadpixi's sam
+  scrolls two lines up for one down: it asks the host for the origin two
+  lines above the character before the top of the window. Lines are counted
+  as the window shows them, so a line that wraps counts once for each row,
+  except when scrolling up into text the terminal has not been sent, where
+  the host counts and a wrapped line counts once.
+- Page Up and Page Down scroll by a window less one line, in the same way.
 - The button 2 menu has `open` in place of `plumb`, and no `<rio>`. The
   exchange with the window system's snarf buffer that `<rio>` did by hand
   happens by itself: see "The clipboard" in the README. The `exchange`

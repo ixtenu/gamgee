@@ -1,0 +1,118 @@
+# To do
+
+What is known to be wrong, missing or unproven in Gamgee, so that it is not
+forgotten. Roughly in order of how much each matters within its section.
+[doc/compat.md](doc/compat.md) lists the differences from sam that are meant.
+
+## Losing work
+
+- **Crash saves need plan9port.** When the host loses its terminal (the
+  window is closed from the window system, or the window's code fails) it
+  writes `~/sam.save`, a shell script that restores the changed files by
+  running plan9port's `samsave`. Without plan9port the text can only be dug
+  out of the script by hand. Replace it with something that needs nothing
+  else: for instance the changed files written whole under
+  `$XDG_STATE_HOME/gamgee/`, with their names, and an offer to restore them
+  when gamgee next starts.
+- **Closing the window is a crash.** The close button should do what `q`
+  does: refuse, with a message, while files have unsaved changes. Gio sends
+  a `ClosingEvent` before the window goes; whether closing can be refused
+  from there has not been tried.
+- **Text typed but not yet sent to the host is not in a crash save.** The
+  terminal passes typing on at each newline, after a hundred characters, and
+  before any other message, so that much is at stake.
+- **Files that are not valid UTF-8 are changed by writing them.** As in sam,
+  NUL bytes and incomplete characters are dropped when a file is read, with a
+  warning, and so are missing when it is written.
+
+## Editing
+
+- **File names with spaces.** `B`, `b`, `e`, `f` and the rest split names at
+  spaces and have no quoting, so such files cannot be opened from the command
+  line of the editor, by `open`, or by `gamgee -B`. deadpixi's sam accepts a
+  backslash before a space.
+- **`{ cmd = "..." }` bindings show their command.** They behave as `send`.
+  Running a command without typing it into the command window needs a new
+  message to the host.
+- **EditorConfig is only partly honoured.** `insert_final_newline`,
+  `end_of_line` and `charset` are ignored, and `indent_size` and `tab_width`
+  are folded into the one `tab` option.
+- **Keys that type cannot be bound in the configuration file.** Return,
+  Control-J and Control-Tab insert a character through built-in bindings;
+  there is no syntax for adding more.
+- **`gamgee -B` cannot be `$EDITOR`.** It returns at once, and programs such
+  as git wait for the editor to finish. It needs a form that waits until the
+  file's window is closed.
+- **Up and Down count characters, not columns**, so the cursor drifts across
+  lines that hold tabs.
+- **Scrolling up through text that has not been loaded counts lines of the
+  file**, not rows of the window, so wrapped lines scroll faster there than
+  elsewhere. The scroll bar's button 1 always does.
+
+## The window
+
+- **What `open` cannot open is reported only on standard error**, which
+  nobody sees when the editor was started from a desktop. It belongs in the
+  command window.
+- **A menu that had to be shifted to fit the screen** still highlights the
+  item last used, though it is no longer under the pointer, and releasing the
+  button without moving chooses it. sam moves the pointer there; a Wayland
+  client cannot. Decide whether such a menu should start with nothing chosen.
+- **The speed of the wheel on Wayland is a guess.** Gio reports a distance,
+  not notches, and the distance for a notch differs between compositors. The
+  editor takes the smallest round distance it has seen to be one notch. That
+  is worked out from Gio's source for the two cases known, 100 and 150; it
+  has not been confirmed on a compositor.
+- **Text is drawn one character at a time.** No ligatures (meant), but also
+  combining marks beside rather than on their letters, no joining in Arabic
+  or Indic scripts, and no right-to-left text.
+- **A font named in the configuration file that is not installed** draws no
+  complaint; some other font is used. What exactly happens has not been
+  looked at.
+- **Fractional display scales** are rounded for borders and margins, and a
+  change of scale while running (moving to another monitor) is untested.
+- **Drawing speed has not been measured.** Every frame repaints everything.
+- **The primary selection** (select to copy, middle button to paste between
+  programs) is not supported; Gio offers only the clipboard.
+- **Insert, F13 and above, the Super key and keys outside ASCII** cannot be
+  bound; Gio does not report them usefully.
+- **Input methods and dead keys** have not been tried.
+
+## Platforms
+
+- **Windows and macOS do not build.** The host's file handling is written
+  for Unix (`internal/core/io_unix.go`), and the window code has only been
+  run on Linux, under Wayland and X11.
+- **A text-mode front end.** `internal/cells` already draws the display in
+  characters for the tests; a terminal front end would need input handling
+  and wide characters.
+
+## Tests
+
+- **The real program is not tested automatically.** It was run by hand under
+  a headless Wayland compositor (`weston --backend=headless`), driving it
+  through the `-B` socket; that found two bugs. Make it a script in the
+  repository. Nothing automatic runs under X11.
+- **The protocol additions have no cases of their own in `internal/core`.**
+  `Hoptions`, `Tcheckdisk` and the snarf messages are exercised only through
+  the terminal's scenarios.
+- **The terminal has not been compared with another samterm.** Its scenarios
+  were written for it. plan9port's Go port has about 180 scripted cases for
+  its samterm, with pictures as the expected results, that could be adapted.
+
+## The code
+
+- **The host is C written in Go**: one struct for all state, panics for
+  errors, names from the C. The plan was to restructure it step by step under
+  the tests (the regular expression engine first); only what new features
+  touched has been.
+- **Text is one slice of runes per file.** Editing a very large file copies
+  much of it for each change.
+- **deadpixi's additions to the command language** are absent: `P`, fuzzy
+  matching in `b`.
+
+## Housekeeping
+
+- `LICENSE` has no copyright line for Gamgee's own author.
+- The module path `github.com/ixtenu/gamgee` and the name itself are
+  provisional.
