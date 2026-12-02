@@ -1,0 +1,149 @@
+The wheel scrolls as many lines up as down, however fast it turns: lines
+asked for while the host is still answering are not lost.
+
+-- script --
+size 40 15
+args f.txt
+menu 3 20 8 f.txt
+click 3 20 8
+wheel down 20 8 7
+show
+wheel up 20 8 3
+show
+# Jump to the end with button 2, where the text above has not been loaded,
+# and come back up.
+click 2 1 13
+wheel up 20 8 5
+show
+wheel up 20 8 3
+wheel down 20 8 3
+-- f.txt --
+line 01
+line 02
+line 03
+line 04
+line 05
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39
+line 40
+line 41
+line 42
+line 43
+line 44
+line 45
+line 46
+line 47
+line 48
+line 49
+line 50
+line 51
+line 52
+line 53
+line 54
+line 55
+line 56
+line 57
+line 58
+line 59
+line 60
+-- want --
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║░line 08                              ║
+ 5 ║█line 09                              ║
+ 6 ║█line 10                              ║
+ 7 ║░line 11                              ║
+ 8 ║░line 12                              ║
+ 9 ║░line 13                              ║
+10 ║░line 14                              ║
+11 ║░line 15                              ║
+12 ║░line 16                              ║
+13 ║░line 17                              ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█line 05                              ║
+ 5 ║█line 06                              ║
+ 6 ║█line 07                              ║
+ 7 ║░line 08                              ║
+ 8 ║░line 09                              ║
+ 9 ║░line 10                              ║
+10 ║░line 11                              ║
+11 ║░line 12                              ║
+12 ║░line 13                              ║
+13 ║░line 14                              ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║░line 50                              ║
+ 5 ║░line 51                              ║
+ 6 ║░line 52                              ║
+ 7 ║░line 53                              ║
+ 8 ║░line 54                              ║
+ 9 ║░line 55                              ║
+10 ║░line 56                              ║
+11 ║░line 57                              ║
+12 ║█line 58                              ║
+13 ║█line 59                              ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║░line 50                              ║
+ 5 ║░line 51                              ║
+ 6 ║░line 52                              ║
+ 7 ║░line 53                              ║
+ 8 ║░line 54                              ║
+ 9 ║░line 55                              ║
+10 ║░line 56                              ║
+11 ║░line 57                              ║
+12 ║█line 58                              ║
+13 ║█line 59                              ║
+14 ╚══════════════════════════════════════╝

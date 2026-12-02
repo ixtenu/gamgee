@@ -238,16 +238,19 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 	case proto.Horigin:
 		if t.havetext(m) {
 			tx := t.whichtext(m)
-			lp := &tx.l[tx.front]
+			req := originReq{l: &tx.l[tx.front]}
 			if len(tx.origins) > 0 {
-				lp = tx.origins[0]
+				req = tx.origins[0]
 				tx.origins = tx.origins[1:]
 			}
-			if lp.open {
+			if req.l.open {
 				// The host worked the origin out from the file as it was
 				// when it was asked. If text has been cut since, it may lie
 				// beyond the end.
-				t.horigin(lp, min(l, tx.rasp.nrunes))
+				t.horigin(req.l, min(l, tx.rasp.nrunes))
+				if req.scroll {
+					t.scrolled(req.l)
+				}
 			}
 		}
 

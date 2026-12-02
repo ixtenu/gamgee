@@ -16,6 +16,7 @@ shell = "/bin/sh"
 tab = 8          # width of a tab stop, in columns (1 to 32)
 expand = false   # typing a tab inserts spaces up to the next tab stop
 indent = false   # a new line starts with the indentation of the one before
+trim = false     # writing a file removes spaces and tabs from the ends of its lines
 reload = true    # reload a file that changes on disk and has no unsaved edits
 
 # The font for all text. family is an installed typeface; commas separate
@@ -23,6 +24,9 @@ reload = true    # reload a file that changes on disk and has no unsaved edits
 [font]
 family = "Go Mono"
 size = 12        # in points
+
+[mouse]
+wheel = 3        # lines scrolled by one notch of the wheel
 
 # Colours are SVG names ("seashell") or "#rrggbb". With none set, Gamgee uses
 # sam's colours: pale yellow windows, a pale blue command window, green menus.

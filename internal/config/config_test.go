@@ -31,6 +31,7 @@ shell = "/bin/sh"
 [options]
 tab = 4
 expand = true
+trim = true
 reload = false
 `))
 	if err != nil {
@@ -51,6 +52,9 @@ reload = false
 	}
 	if o.Reload == nil || *o.Reload {
 		t.Errorf("Options.Reload = %v, want false", o.Reload)
+	}
+	if o.Trim == nil || !*o.Trim {
+		t.Errorf("Options.Trim = %v, want true", o.Trim)
 	}
 	if o.Indent != nil {
 		t.Errorf("Options.Indent = %v, want unset", *o.Indent)
@@ -118,6 +122,7 @@ func TestLoadErrors(t *testing.T) {
 		{"no such shell", `shell = "/no/such/shell"`, "shell:"},
 		{"empty shell", `shell = ""`, "shell:"},
 		{"font size", "[font]\nsize = 1\n", "size 1 is not between"},
+		{"wheel", "[mouse]\nwheel = 0\n", "wheel = 0 is not between"},
 		{"colour name", `colors = { foreground = "octarine" }`, `unknown colour "octarine"`},
 		{"colour hex", `colors = { border = "#12345" }`, `bad colour "#12345"`},
 		{"colour type", `colors = { background = 7 }`, "want a colour or a list"},
@@ -158,6 +163,9 @@ foreground = "white"
 background = ["black", "#102030", "#abc"]
 border = "Light Gray"
 
+[mouse]
+wheel = 5
+
 [keys]
 "C-a" = "eol"
 "C-S-s" = { send = "X w" }
@@ -184,6 +192,9 @@ target = "mouse"
 	}
 	if cfg.Font.Family != "Cascadia Mono, monospace" || cfg.Font.Size != 11.5 {
 		t.Errorf("Font = %+v", cfg.Font)
+	}
+	if cfg.WheelLines != 5 {
+		t.Errorf("WheelLines = %d, want 5", cfg.WheelLines)
 	}
 	white := color.NRGBA{0xFF, 0xFF, 0xFF, 0xFF}
 	if cfg.Colors.Foreground == nil || *cfg.Colors.Foreground != white {
@@ -270,7 +281,8 @@ func TestExampleFile(t *testing.T) {
 	}
 	o := cfg.Options
 	if cfg.Shell != "/bin/sh" || o.Tab == nil || *o.Tab != 8 ||
-		o.Expand == nil || *o.Expand || o.Indent == nil || *o.Indent || o.Reload == nil || !*o.Reload {
+		o.Expand == nil || *o.Expand || o.Indent == nil || *o.Indent ||
+		o.Trim == nil || *o.Trim || o.Reload == nil || !*o.Reload || cfg.WheelLines != 3 {
 		t.Errorf("example file does not show the defaults: %+v", cfg)
 	}
 

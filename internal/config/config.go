@@ -40,6 +40,10 @@ type Config struct {
 	// Keys are the key bindings and mouse chords: the built-in ones as
 	// changed by the file.
 	Keys *keys.Table
+
+	// WheelLines is how many lines one notch of the mouse wheel scrolls,
+	// or zero if the file does not say.
+	WheelLines int
 }
 
 // A Font names a font.
@@ -65,6 +69,9 @@ type file struct {
 		Background any    `toml:"background"` // a colour or a list of them
 		Border     string `toml:"border"`
 	} `toml:"colors"`
+	Mouse struct {
+		Wheel int `toml:"wheel"`
+	} `toml:"mouse"`
 	Keys  map[string]any `toml:"keys"`
 	Chord []struct {
 		From    string  `toml:"from"`
@@ -130,6 +137,12 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 	}
 	if md.IsDefined("font", "size") && (cfg.Font.Size < 4 || cfg.Font.Size > 200) {
 		return fail("font", fmt.Errorf("size %v is not between 4 and 200", cfg.Font.Size))
+	}
+	if md.IsDefined("mouse", "wheel") {
+		if f.Mouse.Wheel < 1 || f.Mouse.Wheel > 100 {
+			return fail("mouse", fmt.Errorf("wheel = %d is not between 1 and 100", f.Mouse.Wheel))
+		}
+		cfg.WheelLines = f.Mouse.Wheel
 	}
 
 	if f.Colors.Foreground != "" {

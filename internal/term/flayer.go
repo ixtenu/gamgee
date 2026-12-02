@@ -32,6 +32,9 @@ type Flayer struct {
 
 	color int // counts up as windows are made; see Window.Color
 
+	scrolling  bool // scrollby is waiting for the host
+	scrollpend int  // lines to scroll when it answers; negative is up
+
 	visible vis
 	ready   bool            // the frame holds the text it should
 	mark    image.Rectangle // where a scroll in progress would put the bar
@@ -81,6 +84,8 @@ func (t *Term) flinit(l *Flayer, r image.Rectangle) {
 	l.p1 = 0
 	l.click = 0
 	l.marked = false
+	l.scrolling = false
+	l.scrollpend = 0
 	l.f.Init(t.flrect(l, r), t.m, t.tabwidth(l))
 	t.newvisibilities()
 }

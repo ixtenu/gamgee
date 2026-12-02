@@ -51,6 +51,8 @@ type Options struct {
 	FontFamily string  // a typeface, or several separated by commas; "" means Go Mono
 	FontSize   float32 // in points; 0 means 12
 
+	WheelLines int // lines scrolled by one notch of the wheel; 0 means 3
+
 	// LogInput prints every pointer and key event the window system
 	// delivers to standard error, for working out what a mouse or a key
 	// sends.
@@ -61,9 +63,7 @@ const (
 	defaultFontFamily = "Go Mono"
 	defaultFontSize   = 12
 
-	// How far the wheel turns, in Gio's units, to scroll one line. A notch
-	// of an ordinary wheel is about 100.
-	scrollUnit = 33
+	defaultWheelLines = 3
 
 	// How long to wait for the window system to produce the clipboard.
 	clipboardTimeout = 500 * time.Millisecond
@@ -104,7 +104,9 @@ type ui struct {
 	remote *remote.Server // commands from other gamgee processes; nil if it could not be set up
 	opens  []openReq      // things the user asked to open during this frame
 
-	wheel        float32 // scrolling not yet turned into lines
+	x11          bool    // the window system is X11 rather than Wayland
+	wheel        float32 // lines of scrolling not yet passed on
+	notch        float32 // what Wayland reports for one notch of the wheel, once known
 	suppressText bool    // the key just handled also arrives as text; drop it
 
 	// Clipboard requests from the terminal, carried out at the end of the
@@ -174,6 +176,10 @@ func run(o Options) int {
 			u.frame(gtx)
 			e.Frame(gtx.Ops)
 		default:
+			if x11, ok := isX11(e); ok {
+				u.x11 = x11
+				break
+			}
 			// Invalidate woke us, but the window system wants no frame:
 			// the window is hidden or minimised. The host and other
 			// programs must be served all the same.
@@ -486,18 +492,59 @@ func (u *ui) pointer(e pointer.Event) {
 		}
 	}
 	if e.Kind == pointer.Scroll {
-		u.wheel += e.Scroll.Y
-		for ; u.wheel >= scrollUnit; u.wheel -= scrollUnit {
-			u.term.Mouse(pt, b|keys.B5, msec)
-			u.term.Mouse(pt, b, msec)
-		}
-		for ; u.wheel <= -scrollUnit; u.wheel += scrollUnit {
-			u.term.Mouse(pt, b|keys.B4, msec)
+		// The terminal knows the wheel as two buttons, pressed once for
+		// each line.
+		for n := u.wheelLines(e.Scroll.Y); n != 0; {
+			if n > 0 {
+				u.term.Mouse(pt, b|keys.B5, msec)
+				n--
+			} else {
+				u.term.Mouse(pt, b|keys.B4, msec)
+				n++
+			}
 			u.term.Mouse(pt, b, msec)
 		}
 		return
 	}
 	u.term.Mouse(pt, b, msec)
+}
+
+// wheelLines turns a distance scrolled, as Gio reports it, into a number of
+// lines: positive for down. What is left over is kept for next time.
+//
+// Gio's distances are not in the same units from one window system to the
+// next, and a wheel and a touch pad want different treatment: a notch of a
+// wheel should scroll the same few lines everywhere, while a touch pad should
+// move the text as far as the fingers moved.
+func (u *ui) wheelLines(dy float32) int {
+	perNotch := float32(u.o.WheelLines)
+	if perNotch <= 0 {
+		perNotch = defaultWheelLines
+	}
+	mag := dy
+	if mag < 0 {
+		mag = -mag
+	}
+	switch {
+	case u.x11:
+		// X11 has only wheel "buttons". Gio reports ten units when one
+		// goes down and ten more when it comes up: twenty to the notch.
+		u.wheel += dy / 20 * perNotch
+	case mag >= 100 && float32(int(mag/50))*50 == mag:
+		// On Wayland a notch arrives as a round number that depends on
+		// the compositor: 100 from some and 150 from others. The
+		// smallest seen is taken to be one notch.
+		if u.notch == 0 || mag < u.notch {
+			u.notch = mag
+		}
+		u.wheel += dy / u.notch * perNotch
+	default:
+		// A touch pad, in pixels.
+		u.wheel += dy / float32(u.font.LineHeight())
+	}
+	n := int(u.wheel)
+	u.wheel -= float32(n)
+	return n
 }
 
 // keyNames gives the names used in bindings for Gio's keys that are not

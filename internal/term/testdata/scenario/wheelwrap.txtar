@@ -1,0 +1,86 @@
+Where lines are too long for the window and wrap, the wheel still scrolls
+by the lines on the screen, in both directions.
+
+-- script --
+size 40 12
+args f.txt
+menu 3 20 8 f.txt
+click 3 20 8
+show
+wheel down 20 8 4
+show
+wheel up 20 8 1
+show
+wheel up 20 8 3
+-- f.txt --
+paragraph 1 word word word word word word word word word word word word word word end
+paragraph 2 word word word word word word word word word word word word word word end
+paragraph 3 word word word word word word word word word word word word word word end
+paragraph 4 word word word word word word word word word word word word word word end
+paragraph 5 word word word word word word word word word word word word word word end
+paragraph 6 word word word word word word word word word word word word word word end
+paragraph 7 word word word word word word word word word word word word word word end
+paragraph 8 word word word word word word word word word word word word word word end
+paragraph 9 word word word word word word word word word word word word word word end
+paragraph 10 word word word word word word word word word word word word word word end
+paragraph 11 word word word word word word word word word word word word word word end
+paragraph 12 word word word word word word word word word word word word word word end
+-- want --
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌█─────────────────────────────────────┐
+ 1 └──────────────────────────────────────┘
+ 2 ╔══════════════════════════════════════╗
+ 3 ║█paragraph 1 word word word word word ║
+     ^
+ 4 ║█word word word word word word word wo║
+ 5 ║░rd word end                          ║
+ 6 ║░paragraph 2 word word word word word ║
+ 7 ║░word word word word word word word wo║
+ 8 ║░rd word end                          ║
+ 9 ║░paragraph 3 word word word word word ║
+10 ║░word word word word word word word wo║
+11 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌█─────────────────────────────────────┐
+ 1 └──────────────────────────────────────┘
+ 2 ╔══════════════════════════════════════╗
+ 3 ║█word word word word word word word wo║
+ 4 ║█rd word end                          ║
+ 5 ║█paragraph 3 word word word word word ║
+ 6 ║░word word word word word word word wo║
+ 7 ║░rd word end                          ║
+ 8 ║░paragraph 4 word word word word word ║
+ 9 ║░word word word word word word word wo║
+10 ║░rd word end                          ║
+11 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌█─────────────────────────────────────┐
+ 1 └──────────────────────────────────────┘
+ 2 ╔══════════════════════════════════════╗
+ 3 ║█paragraph 2 word word word word word ║
+ 4 ║█word word word word word word word wo║
+ 5 ║█rd word end                          ║
+ 6 ║░paragraph 3 word word word word word ║
+ 7 ║░word word word word word word word wo║
+ 8 ║░rd word end                          ║
+ 9 ║░paragraph 4 word word word word word ║
+10 ║░word word word word word word word wo║
+11 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌█─────────────────────────────────────┐
+ 1 └──────────────────────────────────────┘
+ 2 ╔══════════════════════════════════════╗
+ 3 ║█paragraph 1 word word word word word ║
+     ^
+ 4 ║█word word word word word word word wo║
+ 5 ║░rd word end                          ║
+ 6 ║░paragraph 2 word word word word word ║
+ 7 ║░word word word word word word word wo║
+ 8 ║░rd word end                          ║
+ 9 ║░paragraph 3 word word word word word ║
+10 ║░word word word word word word word wo║
+11 ╚══════════════════════════════════════╝

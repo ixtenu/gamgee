@@ -203,20 +203,19 @@ func (t *Term) command(l *Flayer, k keystroke) {
 	case keys.None:
 
 	case keys.ScrollDown:
+		// By a window, less a line to keep one's place by.
 		t.flushtyping(false)
-		t.center(l, l.origin+l.f.NumChars+1)
+		t.scrollby(l, max(l.f.MaxLines-1, 1))
 
 	case keys.ScrollUp:
 		t.flushtyping(false)
-		if l.origin > 0 {
-			t.outorigin(l, l.origin, l.f.MaxLines+1)
-		}
+		t.scrollby(l, -max(l.f.MaxLines-1, 1))
 
 	case keys.ScrollUpLine:
-		t.scrollupline(l)
+		t.scrollby(l, -1)
 
 	case keys.ScrollDownLine:
-		t.scrolldownline(l)
+		t.scrollby(l, 1)
 
 	case keys.CharLeft:
 		t.flushtyping(true)
@@ -262,7 +261,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		if !t.have(r, bol-1) {
 			// The line above has not been loaded; bring it in and let the
 			// user try again.
-			t.scrollupline(l)
+			t.scrollby(l, -1)
 			break
 		}
 		pbol := bol - 1
@@ -437,20 +436,6 @@ func (t *Term) show(l *Flayer, a int) {
 		// long lines above it to wrap.
 		t.outorigin(l, min(a, l.text.rasp.nrunes), max(2*l.f.MaxLines/3, 2))
 	}
-}
-
-func (t *Term) scrollupline(l *Flayer) {
-	if l.origin > 0 {
-		t.outorigin(l, l.origin, 2)
-	}
-}
-
-func (t *Term) scrolldownline(l *Flayer) {
-	p := l.origin + l.f.LineStart(1)
-	if p >= l.text.rasp.nrunes || p == l.origin {
-		return
-	}
-	t.horigin(l, p)
 }
 
 // sendcmd types text and a newline at the end of the command window and has

@@ -135,9 +135,15 @@ type Text struct {
 	expand bool
 	indent bool
 
-	// origins are the windows that asked the host for a new origin, in the
-	// order asked; each Horigin answers the first.
-	origins []*Flayer
+	// origins are the requests to the host for a new origin that have not
+	// been answered, in the order made; each Horigin answers the first.
+	origins []originReq
+}
+
+// An originReq is a request to the host for a new origin for a window.
+type originReq struct {
+	l      *Flayer
+	scroll bool // made by scrollby, which is waiting for the answer
 }
 
 // A mode takes over the mouse until the gesture it tracks is finished.
@@ -700,8 +706,98 @@ func (t *Term) scrorigin(l *Flayer, but, p0 int) {
 // window is remembered until it comes.
 func (t *Term) outorigin(l *Flayer, p, n int) {
 	tx := l.text
-	tx.origins = append(tx.origins, l)
+	tx.origins = append(tx.origins, originReq{l: l})
 	t.outTsll(proto.Torigin, tx.tag, p, n)
+}
+
+// scrollby scrolls l by n lines: down if n is positive, up if negative.
+//
+// Scrolling down needs only what the frame holds. Scrolling up needs the text
+// above the window. If the terminal has it, it lays it out and goes back
+// exactly n lines as the window would show them. If not, it asks the host,
+// which counts lines of the file, so that a line too long for the window
+// counts as one. That answer takes a moment, and until it comes the window's
+// origin is not what further scrolling should start from; lines asked for in
+// the meantime are added up and scrolled when it arrives, so that none are
+// lost.
+func (t *Term) scrollby(l *Flayer, n int) {
+	if l.scrolling {
+		l.scrollpend += n
+		return
+	}
+	switch {
+	case n > 0:
+		// Not past the last line of the file.
+		for k := min(n, l.f.Lines()); k > 0; k-- {
+			if p := l.origin + l.f.LineStart(k); p < l.text.rasp.nrunes {
+				t.horigin(l, p)
+				break
+			}
+		}
+	case n < 0 && l.origin > 0:
+		if p, ok := t.originabove(l, -n); ok {
+			t.horigin(l, p)
+			break
+		}
+		// The host finds the start of the line -n newlines before the
+		// character at origin-1, which is the newline ending the line
+		// above if the origin is at the start of a line.
+		l.scrolling = true
+		tx := l.text
+		tx.origins = append(tx.origins, originReq{l: l, scroll: true})
+		t.outTsll(proto.Torigin, tx.tag, l.origin-1, -n)
+	}
+}
+
+// scrolled is called when the host has answered a request from scrollby.
+func (t *Term) scrolled(l *Flayer) {
+	l.scrolling = false
+	if n := l.scrollpend; n != 0 {
+		l.scrollpend = 0
+		t.scrollby(l, n)
+	}
+}
+
+// originabove returns the origin that shows n more lines above the top of l,
+// counting lines as the window lays them out. ok is false if the terminal
+// does not hold the text it would need to tell.
+func (t *Term) originabove(l *Flayer, n int) (origin int, ok bool) {
+	const longest = 1 << 14 // look no further back than this for a newline
+	r := &l.text.rasp
+	width := l.f.R.Dx()
+	if width <= 0 {
+		return l.origin, true
+	}
+	// A frame as wide as the window and tall enough for any line.
+	var f frame.Frame
+	f.Init(image.Rect(0, 0, width, t.m.LineHeight()*(longest+1)), t.m, t.tabwidth(l))
+	end := l.origin
+	for n > 0 && end > 0 {
+		// The line that ends at end begins after the newline before it,
+		// not counting the one that may end it.
+		start := end - 1
+		if !t.have(r, start) {
+			return 0, false
+		}
+		for start > 0 && end-start < longest {
+			if !t.have(r, start-1) {
+				return 0, false
+			}
+			if t.raspc(r, start-1) == '\n' {
+				break
+			}
+			start--
+		}
+		f.Clear()
+		f.Insert(t.load(r, start, end), 0)
+		if lines := f.Lines(); lines >= n {
+			return start + f.LineStart(lines-n), true
+		} else {
+			n -= lines
+		}
+		end = start
+	}
+	return end, true
 }
 
 func alnum(c rune) bool {
