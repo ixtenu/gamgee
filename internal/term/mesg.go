@@ -244,7 +244,10 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 				tx.origins = tx.origins[1:]
 			}
 			if lp.open {
-				t.horigin(lp, l)
+				// The host worked the origin out from the file as it was
+				// when it was asked. If text has been cut since, it may lie
+				// beyond the end.
+				t.horigin(lp, min(l, tx.rasp.nrunes))
 			}
 		}
 
@@ -458,7 +461,18 @@ func (t *Term) outTsls(typ proto.Tmesg, s1, l1, s2 int) {
 	t.outsend()
 }
 
+// outstart begins a message to the host.
+//
+// Text that has been typed is in the terminal's copy of the file at once but
+// is reported to the host, with Ttype, only every so often. Until it is, the
+// two disagree about every position after it, and anything the terminal said
+// about such a position would be misunderstood: a request for text would be
+// answered with text from one place along. So whatever else the terminal has
+// to say, it reports the typing first.
 func (t *Term) outstart(typ proto.Tmesg) {
+	if !t.flushing && t.typestart != t.typeend && t.which != nil {
+		t.flushtyping(false)
+	}
 	t.outdata = append(t.outdata[:0], byte(typ), 0, 0)
 }
 
@@ -573,7 +587,9 @@ func (t *Term) hcheck(m int) {
 		if !reqd {
 			n = tx.rasp.contig(a, a+TBLOCKSIZE, false)
 			if n <= 0 {
-				panic("hcheck request==0")
+				// Nothing is missing where the frame ends; there is
+				// nothing to ask for.
+				goto Checksel
 			}
 			t.outTsls(proto.Trequest, m, a, n)
 			t.outTs(proto.Tcheck, m)

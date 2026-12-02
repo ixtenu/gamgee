@@ -161,8 +161,18 @@ func (s *session) start(args []string) {
 }
 
 // settle lets the host and terminal talk until neither has anything to say.
+// An exchange that does not end is a failure; its last messages are printed.
 func (s *session) settle() {
-	for {
+	const limit = 5000
+	for i := 0; ; i++ {
+		if i == limit-40 && !s.trace {
+			// Something is going round in circles. Record how.
+			s.trace = true
+			s.out.Reset()
+		}
+		if i == limit {
+			s.t.Fatalf("the host and terminal are still talking after %d exchanges; the last of them:\n%s", limit, s.out.String())
+		}
 		s.link.WaitIdle()
 		data := s.link.Recv()
 		if len(data) > 0 {

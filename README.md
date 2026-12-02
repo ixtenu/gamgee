@@ -173,6 +173,10 @@ likely they are to need attention:
   with the screens they should produce, drawn in characters. They run the
   terminal against the real host. `go test ./internal/term -update-scenarios`
   rewrites the expected screens; read the diff before keeping it.
+- `TestRandomInput` in `internal/term` throws random mouse and keyboard input
+  at the terminal and host and fails if either breaks or they fall out of
+  step. `-random-seeds` and `-random-events` make it try harder; 1500 and
+  2000 take a few seconds.
 - `go test ./internal/gui -png DIR` saves the pictures that the drawing test
   checks.
 

@@ -181,6 +181,7 @@ type Term struct {
 	typestart   int
 	typeend     int
 	typeesc     int
+	flushing    bool // flushtyping is sending; see outstart
 	modified    bool // strange lookahead for menus
 	hostlock    int
 	hasunlocked bool
@@ -616,11 +617,8 @@ func (t *Term) cut(tx *Text, w int, save saveKind, check bool) {
 	l := &tx.l[w]
 	p0 := l.p0
 	p1 := l.p1
-	if p0 == p1 {
+	if p0 >= p1 || p0 < 0 {
 		return
-	}
-	if p0 < 0 {
-		panic("cut")
 	}
 	if save != discard {
 		t.snarf(tx, w, save)
@@ -812,6 +810,10 @@ func (t *Term) flushtyping(clearesc bool) {
 		t.modified = false
 		return
 	}
+	// The messages sent from here must not set off another flush; see
+	// outstart.
+	t.flushing = true
+	defer func() { t.flushing = false }()
 	tx := t.which.text
 	if tx != &t.cmd {
 		t.modified = true

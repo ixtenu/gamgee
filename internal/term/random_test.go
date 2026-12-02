@@ -1,0 +1,124 @@
+package term_test
+
+import (
+	"flag"
+	"fmt"
+	"image"
+	"math/rand/v2"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/ixtenu/gamgee/internal/keys"
+)
+
+var (
+	randomSeeds  = flag.Int("random-seeds", 200, "how many sequences TestRandomInput tries")
+	randomEvents = flag.Int("random-events", 1000, "how many events are in each")
+)
+
+// TestRandomInput throws random mouse and keyboard input at a terminal joined
+// to a real host and checks that nothing panics, that the two never fall out
+// of step, and that the host is still answering at the end. It is not looking
+// for wrong results, only for input that breaks the editor.
+//
+// What is typed can end up in the command window and be run, so it is drawn
+// from characters that cannot start a shell command or name a file outside
+// the test's directory.
+func TestRandomInput(t *testing.T) {
+	seeds, events := *randomSeeds, *randomEvents
+	alphabet := []rune("abcdefxyz  ,.;:(){}0123\t\n\n")
+	boundKeys := []string{
+		"Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown",
+		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-h",
+		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab",
+	}
+	var text strings.Builder
+	for i := range 80 {
+		fmt.Fprintf(&text, "line %d of the file, with\ta tab and (some brackets)\n", i)
+	}
+	for seed := range uint64(seeds) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("HOME", dir)
+			for _, name := range []string{"a.txt", "b.txt"} {
+				if err := os.WriteFile(name, []byte(text.String()), 0o666); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rng := rand.New(rand.NewPCG(seed, 1))
+			s := &session{t: t, size: image.Pt(50, 24), msec: 1000}
+			var log []string
+			t.Cleanup(func() {
+				if t.Failed() {
+					t.Logf("the events of seed %d:\n%s", seed, strings.Join(log, "\n"))
+				}
+			})
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("panic: %v", r)
+				}
+			}()
+			s.start([]string{"a.txt", "b.txt"})
+			defer s.stop()
+
+			buttons := 0
+			point := func() image.Point {
+				// A little beyond the screen on every side.
+				return image.Pt(rng.IntN(s.size.X+4)-2, rng.IntN(s.size.Y+4)-2)
+			}
+			pt := point()
+			for range events {
+				if s.link.Finished() {
+					return // a random command told the host to quit
+				}
+				switch n := rng.IntN(100); {
+				case n < 30: // move
+					pt = point()
+					log = append(log, fmt.Sprintf("mouse %d %d %d", pt.X, pt.Y, buttons))
+					s.mouse(pt, buttons)
+				case n < 60: // press or release one button
+					buttons ^= 1 << rng.IntN(3)
+					log = append(log, fmt.Sprintf("mouse %d %d %d", pt.X, pt.Y, buttons))
+					s.mouse(pt, buttons)
+				case n < 65: // the wheel
+					b := keys.B4 << rng.IntN(2)
+					log = append(log, fmt.Sprintf("wheel %d", b))
+					s.mouse(pt, buttons|b)
+					s.mouse(pt, buttons)
+				case n < 85:
+					r := alphabet[rng.IntN(len(alphabet))]
+					log = append(log, fmt.Sprintf("type %q", r))
+					s.term.Type(string(r))
+					s.settle()
+				case n < 97:
+					name := boundKeys[rng.IntN(len(boundKeys))]
+					k, err := keys.ParseKey(name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					log = append(log, "key "+name)
+					s.term.Key(k)
+					s.settle()
+				case n < 98:
+					s.size = image.Pt(20+rng.IntN(60), 6+rng.IntN(30))
+					log = append(log, fmt.Sprintf("resize %d %d", s.size.X, s.size.Y))
+					s.term.Resize(image.Rectangle{Max: s.size})
+					s.settle()
+				case n < 99:
+					log = append(log, "focus")
+					s.term.CheckDisk()
+					s.settle()
+				default:
+					s.msec += 2000 // long enough to separate two clicks
+				}
+				// Building the scene walks every window's layout.
+				s.term.Scene()
+			}
+			// Let go of the mouse, and see that the host still answers.
+			s.mouse(pt, 0)
+			s.mouse(image.Pt(-5, -5), 0)
+		})
+	}
+}

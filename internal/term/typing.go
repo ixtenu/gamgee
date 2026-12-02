@@ -219,14 +219,14 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		t.scrolldownline(l)
 
 	case keys.CharLeft:
-		t.flushtyping(false)
+		t.flushtyping(true)
 		if a == l.p1 && a > 0 {
 			a--
 		}
 		t.moveto(l, a)
 
 	case keys.CharRight:
-		t.flushtyping(false)
+		t.flushtyping(true)
 		if a != l.p1 {
 			a = l.p1
 		} else if a < r.nrunes {
@@ -307,8 +307,10 @@ func (t *Term) command(l *Flayer, k keystroke) {
 
 	case keys.Escape:
 		if t.typeesc >= 0 {
-			l.p0 = t.typeesc
-			l.p1 = a
+			// Normally the typing began before the cursor, but be sure:
+			// a selection that runs backwards breaks everything after.
+			l.p0 = min(t.typeesc, a)
+			l.p1 = max(t.typeesc, a)
 			t.flushtyping(true)
 		} else {
 			t.flushtyping(false)

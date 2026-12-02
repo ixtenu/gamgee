@@ -85,6 +85,13 @@ Differences from samterm that are meant:
   was not checked by running it.
 - Left and Right with text selected put the cursor at that end of the
   selection without moving further.
+- Moving the cursor with a key ends the run of typing that Escape selects.
+  In samterm and in deadpixi's sam the left and right keys do not, so typing,
+  moving left past where the typing began and pressing Escape gives a
+  selection that runs backwards.
+- Text that has been typed is reported to the host before anything else is
+  said to it. samterm can ask the host about positions that lie after typing
+  it has not reported yet, and the answer is then for the wrong place.
 - Up and Down keep the cursor's column counted in characters, as deadpixi's
   sam does, not its place across the screen.
 - With button 1 held, button 2 cuts and button 3 pastes, as in deadpixi's

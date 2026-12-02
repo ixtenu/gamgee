@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -138,6 +139,20 @@ func run(o Options) int {
 	if o.Theme != nil {
 		u.paint.Theme = *o.Theme
 	}
+
+	// If anything here goes wrong, the host still holds the user's work. Let
+	// it save what it can, as it does when a terminal is lost, before the
+	// process dies.
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Fprintf(os.Stderr, "gamgee: internal error: %v\n%s", r, debug.Stack())
+			if u.term != nil {
+				fmt.Fprintf(os.Stderr, "gamgee: saving changed files to ~/sam.save\n")
+				u.shutdown(nil)
+			}
+			os.Exit(2)
+		}
+	}()
 
 	var ops op.Ops
 	for {
