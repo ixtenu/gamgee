@@ -13,11 +13,19 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // The test binary compares the in-process Go sam against the C sam, so it
 // formats errors the C way (capitalized %r). The real binary leaves this off.
 func init() { compatMode = true }
+
+// Saves are named after a time and a process; make the names the same each
+// time.
+func init() {
+	rescueTime = func() time.Time { return time.Date(2026, 12, 2, 14, 30, 5, 0, time.UTC) }
+	rescuePid = func() int { return 4711 }
+}
 
 // TestOSErr covers oserr in both modes and all fallback branches; these are
 // not reachable from the differential cases alone.

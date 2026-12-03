@@ -21,6 +21,7 @@ func gamgee(t *testing.T, dir, stdin string, args ...string) (code int, stdout, 
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_STATE_HOME", "")
 	var out, errb bytes.Buffer
 	code = run(args, strings.NewReader(stdin), &out, &errb)
 	return code, out.String(), errb.String()
@@ -83,6 +84,11 @@ background = "seashell"
 	}
 	if got.core.Options.Indent == nil || !*got.core.Options.Indent {
 		t.Errorf("the file's options did not arrive: %+v", got.core.Options)
+	}
+	// Unwritten changes are saved in the state directory, and the window
+	// opens again what was saved there.
+	if want := filepath.Join(dir, ".local", "state", "gamgee"); got.core.SaveDir != want || !got.core.Restore {
+		t.Errorf("SaveDir, Restore = %q, %v; want %q, true", got.core.SaveDir, got.core.Restore, want)
 	}
 	if got.file.Font.Family != "Go" || got.file.Font.Size != 14 {
 		t.Errorf("font = %+v", got.file.Font)

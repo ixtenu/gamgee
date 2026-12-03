@@ -62,6 +62,13 @@ protocol is a different version, so the protocol cases do not apply.
   modification times exactly rather than to the second, so it also catches a
   change made within a second of the last read.
 - Remote mode (`-r`, `-s`, `-t`) is gone.
+- When the session ends with changes unwritten, the files are saved whole
+  under `$XDG_STATE_HOME/gamgee` (`~/.local/state/gamgee`), one directory to
+  a save, instead of in `~/sam.save`, and the next session opens them again,
+  as changes to what is on disk. A fault in the host (a Go runtime error, not
+  only sam's own `panic`) saves them too. With `-R`, where the host serves a
+  sam terminal, it still writes `sam.save`, which is what the recorded cases
+  `rescuesave`, `rescuenameless`, `eofrescue` and `panicrescue` assert.
 
 ## Other differences from plan9port's C sam
 
@@ -121,7 +128,11 @@ Differences from samterm that are meant:
   combining mark is given a place of its own rather than sitting on the letter
   before it.
 - Closing the window from the window system ends the session as a lost
-  terminal does in sam: the host saves what it can to `~/sam.save`. Use `q`.
+  terminal does in sam: the host saves the files with unwritten changes, in
+  Gamgee's state directory. Use `q`.
+- SIGHUP, SIGINT and SIGTERM end the session in the same way, and a shell
+  command still running is killed so that the host can save. sam saves on
+  SIGHUP and ignores SIGINT. A broken pipe on standard error is ignored.
 
 Not done yet:
 

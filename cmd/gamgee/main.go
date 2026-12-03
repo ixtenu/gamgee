@@ -17,6 +17,7 @@ import (
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/remote"
+	"github.com/ixtenu/gamgee/internal/rescue"
 )
 
 func main() {
@@ -93,7 +94,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "gamgee: %v\n", err)
 		return 2
 	}
+	if !*proto {
+		// Unwritten changes are saved in gamgee's state directory, and the
+		// window opens them again. -R is sam's host for a sam terminal, so
+		// it saves them in sam.save, as sam does.
+		cfg.SaveDir, _ = rescue.Dir()
+	}
 	if !cfg.Line && !*proto {
+		cfg.Restore = true
 		return startGUI(guiConfig{core: cfg, file: file, logInput: *logInput}, stderr)
 	}
 

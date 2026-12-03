@@ -124,6 +124,18 @@ the focus. The reload is one undo step. A file with unsaved edits is never
 reloaded; the change is reported once, and `w` still warns before overwriting
 it.
 
+**Unwritten changes.** If gamgee ends while files have changes that have not
+been written, because the window was closed from the window system, a
+signal ended it (the terminal it was started from went away, Control-C
+there, or the session ended) or it failed, it saves those files whole under
+`$XDG_STATE_HOME/gamgee` (`~/.local/state/gamgee`), each under its full name
+in a directory of its own, and says where on standard error. The next gamgee
+started opens them again, marked changed, and lists them in the command
+window: `w` puts a file back, `D` twice drops it, and `u` shows what is on
+disk now. If a file has changed on disk since, the first `w` warns. A save is
+kept for two weeks after it is opened, in `restored`. sam writes
+`~/sam.save` instead, a script that needs plan9port to run.
+
 **The clipboard.** Cut and snarf put the text on the system clipboard. Paste
 takes the clipboard if another program has changed it since. Text that is
 replaced by typing over a selection goes to sam's snarf buffer only, so the

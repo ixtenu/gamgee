@@ -1,0 +1,230 @@
+package rescue
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+)
+
+var when = time.Date(2026, 12, 2, 14, 30, 5, 0, time.UTC)
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func perm(t *testing.T, path string) os.FileMode {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi.Mode().Perm()
+}
+
+// TestWriteRead checks that what is written is read back as it was, and
+// that the texts are where the description of the format says, byte for
+// byte and readable by no one else.
+func TestWriteRead(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "gamgee")
+	disk := &Disk{Dev: 2049, Ino: 1234, Mtime: when.Add(-time.Hour), Size: 6}
+	bufs := []Buffer{
+		// No newline at the end, and a line that ended sam.save's here-documents.
+		{Name: "/home/u/notes.txt", Text: []rune("---/home/u/notes.txt\nlast"), Disk: disk},
+		{Text: []rune("scratch\n")},
+		{Text: []rune("more scratch\n")},
+		{Name: "/home/u/αβγ", Text: []rune("ünïcode\n")},
+	}
+	dir, err := Write(base, when, 4711, bufs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(base, "saved", "20261202-143005-4711"); dir != want {
+		t.Fatalf("dir = %q, want %q", dir, want)
+	}
+	for path, want := range map[string]string{
+		"files/home/u/notes.txt": "---/home/u/notes.txt\nlast",
+		"nameless/1":             "scratch\n",
+		"nameless/2":             "more scratch\n",
+		"files/home/u/αβγ":       "ünïcode\n",
+	} {
+		if got := readFile(t, filepath.Join(dir, path)); got != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+		if p := perm(t, filepath.Join(dir, path)); p != 0600 {
+			t.Errorf("%s has mode %v, want 0600", path, p)
+		}
+	}
+	for _, d := range []string{base, filepath.Join(base, "saved"), dir} {
+		if p := perm(t, d); p != 0700 {
+			t.Errorf("%s has mode %v, want 0700", d, p)
+		}
+	}
+
+	s, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Time.Equal(when) || s.Dir != dir || len(s.Files) != len(bufs) {
+		t.Fatalf("Read = %+v", s)
+	}
+	for i, f := range s.Files {
+		b := bufs[i]
+		if f.Name != b.Name || (f.Disk == nil) != (b.Disk == nil) {
+			t.Errorf("file %d = %+v, want %+v", i, f, b)
+		}
+		if got := readFile(t, s.TextPath(f)); got != string(b.Text) {
+			t.Errorf("file %d's text = %q, want %q", i, got, string(b.Text))
+		}
+	}
+	if d := s.Files[0].Disk; d.Dev != disk.Dev || d.Ino != disk.Ino || d.Size != disk.Size || !d.Mtime.Equal(disk.Mtime) {
+		t.Errorf("disk = %+v, want %+v", d, disk)
+	}
+}
+
+// TestWriteClash checks that two files whose texts cannot both go where
+// their names say are still both saved.
+func TestWriteClash(t *testing.T) {
+	bufs := []Buffer{
+		{Name: "/a/b", Text: []rune("first\n")},
+		{Name: "/a/b", Text: []rune("second\n")},  // the same name
+		{Name: "/a/b/c", Text: []rune("third\n")}, // a name below a file
+	}
+	dir, err := Write(t.TempDir(), when, 1, bufs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for _, f := range s.Files {
+		texts = append(texts, f.Text+": "+readFile(t, s.TextPath(f)))
+	}
+	want := []string{"files/a/b: first\n", "other/2: second\n", "other/3: third\n"}
+	if !slices.Equal(texts, want) {
+		t.Errorf("texts = %q, want %q", texts, want)
+	}
+}
+
+// TestReadCutOff checks that of a save whose index ends partway through a
+// line, the files before that line are read.
+func TestReadCutOff(t *testing.T) {
+	dir, err := Write(t.TempDir(), when, 1, []Buffer{{Text: []rune("one\n")}, {Text: []rune("two\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(dir, "index")
+	data := readFile(t, index)
+	if err := os.WriteFile(index, []byte(data[:len(data)-5]), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Files) != 1 || s.Files[0].Text != "nameless/1" {
+		t.Errorf("files = %+v, want only nameless/1", s.Files)
+	}
+}
+
+// TestClaim checks that Claim takes every complete save, and one that was
+// cut off once it has been left long enough, and that a save is taken once.
+func TestClaim(t *testing.T) {
+	base := t.TempDir()
+	saved := filepath.Join(base, "saved")
+	if _, err := Write(base, when.Add(time.Minute), 2, []Buffer{{Text: []rune("later\n")}}); err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := Write(base, when, 1, []Buffer{{Text: []rune("earlier\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A save cut off long ago, and one that may still be being written.
+	old := time.Now().Add(-time.Hour)
+	for _, name := range []string{".20261202-142000-3.part", ".20261202-143010-4.part"} {
+		if err := os.Rename(earlier, filepath.Join(saved, name)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Write(base, when, 1, []Buffer{{Text: []rune("earlier\n")}}); err != nil {
+			t.Fatal(err)
+		}
+		if name == ".20261202-142000-3.part" {
+			os.Chtimes(filepath.Join(saved, name, "index"), old, old)
+		}
+	}
+
+	dirs, err := Claim(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(base, "restored")
+	want := []string{
+		filepath.Join(restored, "20261202-142000-3"),
+		filepath.Join(restored, "20261202-143005-1"),
+		filepath.Join(restored, "20261202-143105-2"),
+	}
+	if !slices.Equal(dirs, want) {
+		t.Errorf("Claim = %q, want %q", dirs, want)
+	}
+	left, _ := os.ReadDir(saved)
+	if len(left) != 1 || left[0].Name() != ".20261202-143010-4.part" {
+		t.Errorf("left in saved: %v", left)
+	}
+	if s, err := Read(dirs[2]); err != nil || len(s.Files) != 1 {
+		t.Errorf("Read(%s) = %+v, %v", dirs[2], s, err)
+	}
+
+	if dirs, err := Claim(base); err != nil || len(dirs) != 0 {
+		t.Errorf("second Claim = %q, %v; want nothing", dirs, err)
+	}
+	if dirs, err := Claim(t.TempDir()); err != nil || len(dirs) != 0 {
+		t.Errorf("Claim with no saves = %q, %v; want nothing", dirs, err)
+	}
+}
+
+// TestPrune checks that saves restored long ago are deleted, and that the
+// time counts from when they were restored, not from when they were made.
+func TestPrune(t *testing.T) {
+	base := t.TempDir()
+	for _, pid := range []int{1, 2} {
+		if _, err := Write(base, when.Add(-30*24*time.Hour), pid, []Buffer{{Text: []rune("x\n")}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dirs, err := Claim(base)
+	if err != nil || len(dirs) != 2 {
+		t.Fatalf("Claim = %q, %v", dirs, err)
+	}
+	old := time.Now().Add(-Keep - time.Hour)
+	os.Chtimes(dirs[0], old, old)
+	if err := Prune(base, Keep); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dirs[0]); !os.IsNotExist(err) {
+		t.Errorf("%s was not pruned", dirs[0])
+	}
+	if _, err := os.Stat(dirs[1]); err != nil {
+		t.Errorf("%s was pruned: %v", dirs[1], err)
+	}
+}
+
+func TestDir(t *testing.T) {
+	t.Setenv("HOME", "/home/u")
+	t.Setenv("XDG_STATE_HOME", "/state")
+	if dir, _ := Dir(); dir != "/state/gamgee" {
+		t.Errorf("Dir = %q, want /state/gamgee", dir)
+	}
+	// A relative $XDG_STATE_HOME is to be ignored.
+	t.Setenv("XDG_STATE_HOME", "state")
+	if dir, _ := Dir(); dir != "/home/u/.local/state/gamgee" {
+		t.Errorf("Dir = %q, want /home/u/.local/state/gamgee", dir)
+	}
+}

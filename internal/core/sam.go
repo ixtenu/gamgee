@@ -24,11 +24,13 @@ type Sam struct {
 	quitok     bool
 
 	// session settings (Config)
-	defaults     Options // options for a file that sets none of its own
-	shellprog    string  // program that runs shell commands
-	diskcheck    bool    // a shell command ran: look for files changed on disk
-	termfeatures uint32  // the protocol additions the terminal understands
-	trims        []trim  // white space removed by w, awaiting trimdone
+	defaults     Options         // options for a file that sets none of its own
+	shellprog    string          // program that runs shell commands
+	savedir      string          // where rescue saves files; "" for sam.save
+	stop         <-chan struct{} // closed when the terminal has gone
+	diskcheck    bool            // a shell command ran: look for files changed on disk
+	termfeatures uint32          // the protocol additions the terminal understands
+	trims        []trim          // white space removed by w, awaiting trimdone
 
 	// compat makes error text match the C sam byte-for-byte (capitalized %r
 	// strings). Off in ordinary use (Go's lowercase errors read better and
@@ -145,9 +147,10 @@ func (s *Sam) exits(status string) {
 	panic(samExit{status})
 }
 
-// rescue writes every unsaved, dirty, non-empty file to $HOME/sam.save as a
-// shell script that pipes each file's contents back through $PLAN9/bin/samsave,
-// then marks the files unusable (sam.c rescue()).
+// rescue saves every unsaved, dirty, non-empty file, then marks the files
+// unusable (sam.c rescue()). With a save directory they are saved there
+// (savefiles); otherwise, as sam does, to $HOME/sam.save as a shell script
+// that pipes each file's contents back through $PLAN9/bin/samsave.
 func (s *Sam) rescue() {
 	if s.rescuing != 0 {
 		// untested
@@ -159,6 +162,10 @@ func (s *Sam) rescue() {
 	}
 	// C sets io = -1 here, abandoning any in-progress I/O.
 	s.ioR, s.ioW, s.ioC = nil, nil, nil
+	if s.savedir != "" {
+		s.savefiles()
+		return
+	}
 	var save *os.File
 	nblank := 0
 	for _, f := range s.file {

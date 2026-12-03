@@ -12,9 +12,12 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/signal"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -67,6 +70,10 @@ const (
 
 	// How long to wait for the window system to produce the clipboard.
 	clipboardTimeout = 500 * time.Millisecond
+
+	// How long to wait, when the editor is ending, for the host to save
+	// the files with unwritten changes and finish.
+	stopTimeout = 30 * time.Second
 )
 
 // Main opens the editor's window and runs until the editor exits. It does
@@ -85,7 +92,6 @@ type ui struct {
 	w      *app.Window
 	link   *link.Link
 	term   *term.Term
-	done   chan string // receives the host's exit status
 	shaper *text.Shaper
 	font   *Font
 	paint  Painter
@@ -114,6 +120,15 @@ type ui struct {
 	clipWrite []byte
 	clipRead  bool
 	clipAsked time.Time // when the clipboard was asked for; zero if not waiting
+
+	// The host's life. Both the window's goroutine and the one that
+	// handles signals may end it.
+	hostMu      sync.Mutex
+	hostStarted bool          // start has set the host running
+	hostStopped bool          // stopHost has been called; start must not
+	stop        chan struct{} // closed by stopHost
+	hostDone    chan struct{} // closed when the host has finished
+	hostStatus  string        // what the host returned, once hostDone is closed
 }
 
 // An openReq is some text to open, and the file it was found in.
@@ -123,7 +138,7 @@ func (u *ui) Read()             { u.clipRead = true }
 func (u *ui) Write(text []byte) { u.clipWrite = bytes.Clone(text) }
 
 func run(o Options) int {
-	u := &ui{o: o, w: new(app.Window), done: make(chan string, 1)}
+	u := &ui{o: o, w: new(app.Window), stop: make(chan struct{}), hostDone: make(chan struct{})}
 	u.w.Option(app.Title("gamgee"), app.Size(900, 700))
 	u.kick = make(chan struct{}, 1)
 	go u.kicker()
@@ -136,6 +151,7 @@ func run(o Options) int {
 		// So that commands run from here reach this window.
 		os.Setenv(remote.EnvSocket, srv.Path)
 	}
+	go u.signals()
 	u.shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
 	u.paint.Theme = DefaultTheme()
 	if o.Theme != nil {
@@ -148,10 +164,7 @@ func run(o Options) int {
 	defer func() {
 		if r := recover(); r != nil {
 			fmt.Fprintf(os.Stderr, "gamgee: internal error: %v\n%s", r, debug.Stack())
-			if u.term != nil {
-				fmt.Fprintf(os.Stderr, "gamgee: saving changed files to ~/sam.save\n")
-				u.shutdown(nil)
-			}
+			u.stopHost()
 			os.Exit(2)
 		}
 	}()
@@ -255,25 +268,54 @@ func (u *ui) serve() bool {
 // shutdown is called when the window has gone. It lets the host finish, which
 // includes saving what it can if the window was closed with changes unsaved.
 func (u *ui) shutdown(err error) int {
-	if u.term == nil {
-		if err != nil {
-			return 1
-		}
-		return 0
-	}
-	u.link.Close()
-	select {
-	case status := <-u.done:
-		if status != "" && status != "0" {
-			return 1
-		}
-	case <-time.After(5 * time.Second):
-		return 1
-	}
-	if err != nil {
+	status, finished := u.stopHost()
+	if !finished || err != nil || status != "" && status != "0" {
 		return 1
 	}
 	return 0
+}
+
+// stopHost ends the host, which saves the files with unwritten changes, and
+// waits for it to finish. It returns the host's exit status, "" if the host
+// never ran, and whether it finished in time. It may be called from any
+// goroutine, and more than once.
+func (u *ui) stopHost() (status string, finished bool) {
+	u.hostMu.Lock()
+	started := u.hostStarted
+	if !u.hostStopped {
+		u.hostStopped = true
+		close(u.stop) // kills a shell command the host may be waiting for
+		u.link.Close()
+	}
+	u.hostMu.Unlock()
+	if !started {
+		return "", true
+	}
+	select {
+	case <-u.hostDone:
+		return u.hostStatus, true
+	case <-time.After(stopTimeout):
+		fmt.Fprintf(os.Stderr, "gamgee: gave up waiting for unwritten changes to be saved\n")
+		return "", false
+	}
+}
+
+// signals ends the editor as closing the window does when it is told to
+// stop by a signal: from the terminal it was started from going away, from
+// Control-C there, or from the session ending.
+func (u *ui) signals() {
+	// A write to standard error that has become a broken pipe must fail,
+	// not end the process.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+	sig := <-c
+	fmt.Fprintf(os.Stderr, "gamgee: %v\n", sig)
+	u.stopHost()
+	if u.remote != nil {
+		u.remote.Close()
+	}
+	os.Exit(1)
 }
 
 // start makes the terminal and host, once the first frame has told us how
@@ -292,10 +334,17 @@ func (u *ui) start() {
 	})
 	cfg := u.o.Core
 	cfg.Line = false
+	cfg.Stop = u.stop
+	u.hostMu.Lock()
+	defer u.hostMu.Unlock()
+	if u.hostStopped {
+		return // the editor is ending
+	}
+	u.hostStarted = true
 	go func() {
-		status := core.Run(cfg, u.link.Host(), u.link.Host(), os.Stderr)
+		u.hostStatus = core.Run(cfg, u.link.Host(), u.link.Host(), os.Stderr)
 		u.link.Done()
-		u.done <- status
+		close(u.hostDone)
 	}()
 }
 

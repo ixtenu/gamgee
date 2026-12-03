@@ -26,6 +26,21 @@ type Config struct {
 	// "shell -c command". The default is DefaultShell.
 	Shell string
 
+	// SaveDir is where files with unwritten changes are saved if the
+	// session ends without them being written, as package rescue
+	// describes. If it is empty they are saved as sam saves them, in a
+	// shell script, $HOME/sam.save, that needs plan9port's samsave.
+	SaveDir string
+
+	// Restore opens again, at the start of the session, the files saved
+	// in SaveDir by sessions that ended with changes unwritten.
+	Restore bool
+
+	// Stop, if not nil, is closed when the terminal has gone. A shell
+	// command still running then is killed, so that the host comes to
+	// the end of its input and saves the files.
+	Stop <-chan struct{}
+
 	flagOptions OptionSet // from -o and -a
 }
 
@@ -101,7 +116,9 @@ func (s *Sam) run(cfg Config) (status string) {
 				status = e.status
 				return
 			}
-			// untested
+			// A fault in the editor itself. Save the user's work, if the
+			// state it is in allows, before the process dies of it.
+			s.rescuefault()
 			panic(r)
 		}
 	}()
@@ -110,6 +127,8 @@ func (s *Sam) run(cfg Config) (status string) {
 	if cfg.Shell != "" {
 		s.shellprog = cfg.Shell
 	}
+	s.savedir = cfg.SaveDir
+	s.stop = cfg.Stop
 	files := cfg.Files
 	if !cfg.Line {
 		s.startup()
@@ -129,6 +148,9 @@ func (s *Sam) run(cfg Config) (status string) {
 	s.seq++
 	if len(s.file) > 0 {
 		s.current(s.file[0])
+	}
+	if cfg.Restore && s.savedir != "" {
+		s.restoresaves()
 	}
 
 	for {

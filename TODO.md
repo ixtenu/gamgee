@@ -6,14 +6,20 @@ forgotten. Roughly in order of how much each matters within its section.
 
 ## Losing work
 
-- **Crash saves need plan9port.** When the host loses its terminal (the
-  window is closed from the window system, or the window's code fails) it
-  writes `~/sam.save`, a shell script that restores the changed files by
-  running plan9port's `samsave`. Without plan9port the text can only be dug
-  out of the script by hand. Replace it with something that needs nothing
-  else: for instance the changed files written whole under
-  `$XDG_STATE_HOME/gamgee/`, with their names, and an offer to restore them
-  when gamgee next starts.
+- **Nothing is saved when the process is killed outright**: SIGKILL, the
+  out-of-memory killer, a power cut. Saving happens only as the editor ends;
+  there is no saving as one goes.
+- **A host that is busy, other than with a shell command, is waited for
+  thirty seconds** when the window closes or a signal arrives (`stopTimeout`
+  in `internal/gui/gui.go`), and then nothing is saved. A long `x` loop or
+  search is enough. A shell command is killed, along with the pipes to
+  anything it started, so it does not hold the host up.
+- **In line-editor mode (`-d`) a signal still ends gamgee without saving.**
+  Only the window handles signals.
+- **On X11, losing the display probably saves nothing.** Xlib's default
+  handler exits the process when the connection to the X server breaks, and
+  Gio installs no other. Untested. On Wayland Gio sends a `DestroyEvent` and
+  the host saves.
 - **Closing the window is a crash.** The close button should do what `q`
   does: refuse, with a message, while files have unsaved changes. Gio sends
   a `ClosingEvent` before the window goes; whether closing can be refused
@@ -91,8 +97,11 @@ forgotten. Roughly in order of how much each matters within its section.
 
 - **The real program is not tested automatically.** It was run by hand under
   a headless Wayland compositor (`weston --backend=headless`), driving it
-  through the `-B` socket; that found two bugs. Make it a script in the
-  repository. Nothing automatic runs under X11.
+  through the `-B` socket; that found two bugs. Saving on SIGHUP, SIGINT and
+  SIGTERM, and opening the saves again, were checked the same way. Make it a
+  script in the repository. Nothing automatic runs under X11, and closing the
+  window from the window system has not been tried since saves moved out of
+  `sam.save`.
 - **The protocol additions have no cases of their own in `internal/core`.**
   `Hoptions`, `Tcheckdisk` and the snarf messages are exercised only through
   the terminal's scenarios.

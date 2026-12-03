@@ -1,0 +1,372 @@
+package core
+
+// Saving unwritten changes in a save directory, and opening them again.
+// These are Go tests rather than cases in testdata/g because a save records
+// absolute names and the identity of files on disk, which differ from run
+// to run.
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/ixtenu/gamgee/internal/rescue"
+	"github.com/ixtenu/gamgee/internal/testar"
+)
+
+// saveDir makes a directory to work in, the home directory too, and
+// returns it with the save directory that rescue.Dir gives there.
+func saveDir(t *testing.T) (dir, base string) {
+	t.Helper()
+	dir = t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_STATE_HOME", "")
+	base, err := rescue.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, base
+}
+
+func writeFile(t *testing.T, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(name, []byte(text), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// replay runs a recorded terminal session from testdata/r against a host
+// configured by cfg, and returns what the host wrote to standard error.
+// Only the terminal's side of the recording is sent; what the host answers
+// is not checked.
+func replay(t *testing.T, name string, cfg Config) string {
+	t.Helper()
+	ar := testar.Open(t, filepath.Join(testdataDir(t), "r", name+".txtar"))
+	_, proto := ar.Find("proto")
+	for _, f := range ar.Files {
+		if f.Name != "proto" && f.Name != "stderr" && !strings.HasSuffix(f.Name, ".out") {
+			writeFile(t, f.Name, string(f.Data))
+			cfg.Files = append(cfg.Files, f.Name)
+		}
+	}
+	var stderr bytes.Buffer
+	synctest.Test(t, func(t *testing.T) {
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+		term := NewTerm(outR, inW)
+		done := make(chan bool)
+		go func() {
+			runProto(t, term, &testar.File{Data: bytes.Clone(proto.Data)}, true)
+			outR.Close()
+			inW.Close()
+			done <- true
+		}()
+		Run(cfg, inR, outW, &stderr)
+		outW.Close()
+		inR.Close()
+		<-done
+	})
+	return stderr.String()
+}
+
+var wd, _ = os.Getwd()
+
+func testdataDir(t *testing.T) string {
+	return filepath.Join(wd, "testdata")
+}
+
+// checkSave reads the one save under base and checks that it holds the
+// named files with the given texts, in that order.
+func checkSave(t *testing.T, base string, names, texts []string) *rescue.Save {
+	t.Helper()
+	dir := filepath.Join(base, "saved", "20261202-143005-4711")
+	s, err := rescue.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Files) != len(names) {
+		t.Fatalf("saved %+v, want %q", s.Files, names)
+	}
+	for i, f := range s.Files {
+		if f.Name != names[i] {
+			t.Errorf("file %d is named %q, want %q", i, f.Name, names[i])
+		}
+		if got := readFile(t, s.TextPath(f)); got != texts[i] {
+			t.Errorf("text of %q = %q, want %q", f.Name, got, texts[i])
+		}
+	}
+	return s
+}
+
+// TestSaveOnEOF replays the recorded case in which the terminal goes away
+// with a file changed, as when the window is closed, with a save directory.
+func TestSaveOnEOF(t *testing.T) {
+	dir, base := saveDir(t)
+	stderr := replay(t, "rescuesave", Config{SaveDir: base})
+
+	if want := "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/20261202-143005-4711\n"; stderr != want {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+	// The text exactly, where sam.save adds a newline.
+	s := checkSave(t, base, []string{filepath.Join(dir, "input")}, []string{"beta\ngamma\n"})
+	di, _ := statfile("input")
+	if d := s.Files[0].Disk; d == nil || d.Dev != uint64(di.dev) || d.Ino != di.qid || d.Size != di.size || !d.Mtime.Equal(di.mtime) {
+		t.Errorf("disk = %+v, want %+v", d, di)
+	}
+	if _, err := os.Stat("sam.save"); !os.IsNotExist(err) {
+		t.Errorf("sam.save was written")
+	}
+}
+
+func TestSaveNameless(t *testing.T) {
+	_, base := saveDir(t)
+	replay(t, "rescuenameless", Config{SaveDir: base})
+	s := checkSave(t, base, []string{""}, []string{"hello\n"})
+	if s.Files[0].Text != "nameless/1" || s.Files[0].Disk != nil {
+		t.Errorf("file = %+v", s.Files[0])
+	}
+}
+
+// TestSavePanic replays the recorded case in which a malformed message
+// makes the host panic.
+func TestSavePanic(t *testing.T) {
+	dir, base := saveDir(t)
+	stderr := replay(t, "panicrescue", Config{SaveDir: base})
+	if !strings.Contains(stderr, "sam: panic: inmesg\n") || !strings.Contains(stderr, "gamgee: unwritten changes saved in") {
+		t.Errorf("stderr = %q", stderr)
+	}
+	checkSave(t, base, []string{filepath.Join(dir, "input")}, []string{"beta\ngamma\n"})
+}
+
+// TestSaveAfterCd checks that a file is saved under its full name after cd
+// has made the name it is shown by relative to another directory, and that
+// text without a newline at the end is saved as it is.
+func TestSaveAfterCd(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "input", "alpha\n---input")
+	s := newSam(strings.NewReader("$a/\\nomega/\ncd ..\n"), io.Discard, io.Discard)
+	s.run(Config{Line: true, Files: []string{"input"}, SaveDir: base})
+	if got, want := string(s.file[0].name), filepath.Base(dir)+"/input"; got != want {
+		t.Fatalf("name after cd = %q, want %q", got, want)
+	}
+	s.rescue()
+	checkSave(t, base, []string{filepath.Join(dir, "input")}, []string{"alpha\n---input\nomega"})
+}
+
+// panicReader gives text, then panics as a fault in the host would.
+type panicReader struct{ text string }
+
+func (r *panicReader) Read(p []byte) (int, error) {
+	if r.text == "" {
+		panic("fault")
+	}
+	n := copy(p, r.text)
+	r.text = r.text[n:]
+	return n, nil
+}
+
+// TestSaveFault checks that a fault in the host saves the files before the
+// panic goes on.
+func TestSaveFault(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "input", "alpha\n")
+	var stderr bytes.Buffer
+	func() {
+		defer func() {
+			if r := recover(); r != "fault" {
+				t.Errorf("recovered %v, want the fault", r)
+			}
+		}()
+		Run(Config{Line: true, Files: []string{"input"}, SaveDir: base}, &panicReader{"$a/beta\\n/\n"}, io.Discard, &stderr)
+	}()
+	checkSave(t, base, []string{filepath.Join(dir, "input")}, []string{"alpha\nbeta\n"})
+	if !strings.Contains(stderr.String(), "gamgee: unwritten changes saved in") {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+}
+
+// TestKillOnStop checks that a shell command running when the terminal goes
+// away is not waited for, even when a process it started holds on to the
+// pipes the host reads and writes.
+//
+// The window sends a command's standard output and error to files, as the
+// line editor does to its own when they are files, so they are files here
+// too. The line editor collects the error output of < and | through a pipe,
+// which the window does not; the commands send it elsewhere.
+func TestKillOnStop(t *testing.T) {
+	for _, cmd := range []string{
+		"!sleep 20; echo x",
+		",<{ sleep 20; echo x; } 2>/dev/null",
+		",|{ sleep 20; cat; } 2>/dev/null",
+		",>sleep 20; cat",
+	} {
+		t.Run(strings.TrimPrefix(cmd, ",")[:1], func(t *testing.T) {
+			dir, _ := saveDir(t)
+			writeFile(t, "input", "alpha\n")
+			out, err := os.Create(filepath.Join(dir, "out"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer out.Close()
+			stop := make(chan struct{})
+			time.AfterFunc(200*time.Millisecond, func() { close(stop) })
+			start := time.Now()
+			Run(Config{Line: true, Files: []string{"input"}, Stop: stop}, strings.NewReader(cmd+"\n"), out, out)
+			if d := time.Since(start); d > 10*time.Second {
+				t.Errorf("the command was waited for: %v", d)
+			}
+		})
+	}
+}
+
+// restoreRun runs a session that opens again what was saved under base,
+// with the given files and commands, and returns its output.
+func restoreRun(t *testing.T, base, commands string, files ...string) (stdout, stderr string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	Run(Config{Line: true, Files: files, SaveDir: base, Restore: true}, strings.NewReader(commands), &out, &errb)
+	return out.String(), errb.String()
+}
+
+// stat returns how a save records the file on disk.
+func stat(t *testing.T, name string) *rescue.Disk {
+	t.Helper()
+	di, ok := statfile(name)
+	if !ok {
+		t.Fatalf("cannot stat %s", name)
+	}
+	return &rescue.Disk{Dev: uint64(di.dev), Ino: di.qid, Mtime: di.mtime, Size: di.size}
+}
+
+// TestRestore checks that the files saved are opened again: a file named on
+// the command line takes its saved text, the others get buffers of their
+// own, all marked changed, and the save is not opened a second time.
+func TestRestore(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "a", "one\ntwo\nthree\n")
+	writeFile(t, "b", "bee\n")
+	_, err := rescue.Write(base, rescueTime(), rescuePid(), []rescue.Buffer{
+		{Name: filepath.Join(dir, "a"), Text: []rune("one\nTWO\nthree\n"), Disk: stat(t, "a")},
+		{Name: filepath.Join(dir, "b"), Text: []rune("bee\nmore\n"), Disk: stat(t, "b")},
+		{Name: filepath.Join(dir, "new"), Text: []rune("new\n")},
+		{Text: []rune("scratch\n")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr := restoreRun(t, base, "=\n,p\nX/./=\nX/ (a|b|new)$/w\nq\n", "a")
+	// Dot is on what changed. q refuses while the nameless file is changed.
+	wantErr := "changes not written when gamgee stopped on Wed Dec  2 14:30:\n" +
+		"'-. a\n" +
+		"'-  b\n" +
+		"'-  new\n" +
+		"'-  \n" +
+		"2; #4,#7\n" +
+		"1; #0,#8\n" +
+		"1,3; #0,#14\n" +
+		"2; #4,#9\n" +
+		"1; #0,#4\n" +
+		"a: #14\n" +
+		"b: #9\n" +
+		"new: (new file) #4\n" +
+		"?changed files\n"
+	if stderr != wantErr {
+		t.Errorf("stderr = %q, want %q", stderr, wantErr)
+	}
+	if want := "one\nTWO\nthree\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+	for name, want := range map[string]string{"a": "one\nTWO\nthree\n", "b": "bee\nmore\n", "new": "new\n"} {
+		if got := readFile(t, name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+
+	// Taken once.
+	if entries, _ := os.ReadDir(filepath.Join(base, "saved")); len(entries) != 0 {
+		t.Errorf("left in saved: %v", entries)
+	}
+	if _, err := os.Stat(filepath.Join(base, "restored", "20261202-143005-4711", "index")); err != nil {
+		t.Error(err)
+	}
+	if _, stderr := restoreRun(t, base, "", "a"); stderr != " -. a\n" {
+		t.Errorf("second session's stderr = %q", stderr)
+	}
+}
+
+// TestRestoreUndo checks that undoing the restored change goes back to
+// what is on disk, and that the file is then unchanged.
+func TestRestoreUndo(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "a", "one\ntwo\n")
+	if _, err := rescue.Write(base, rescueTime(), rescuePid(), []rescue.Buffer{
+		{Name: filepath.Join(dir, "a"), Text: []rune("one\nTWO\n"), Disk: stat(t, "a")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr := restoreRun(t, base, "b a\nu\n,p\nf\n")
+	if stdout != "one\ntwo\n" || !strings.HasSuffix(stderr, " -. a\n") {
+		t.Errorf("stdout, stderr = %q, %q", stdout, stderr)
+	}
+}
+
+// TestRestoreChangedOnDisk checks that a restored file whose version on
+// disk has changed since it was saved is not written over without warning.
+func TestRestoreChangedOnDisk(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "a", "one\n")
+	disk := stat(t, "a")
+	if _, err := rescue.Write(base, rescueTime(), rescuePid(), []rescue.Buffer{
+		{Name: filepath.Join(dir, "a"), Text: []rune("saved\n"), Disk: disk},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, "a", "changed since\n")
+	later := disk.Mtime.Add(time.Minute)
+	os.Chtimes("a", later, later)
+
+	_, stderr := restoreRun(t, base, "w\n", "a")
+	if !strings.Contains(stderr, "?warning: write might change good version of `a'\n") {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if got := readFile(t, "a"); got != "changed since\n" {
+		t.Errorf("a = %q; it was written", got)
+	}
+	_, stderr = restoreRun(t, base, "w\nw\n", "a") // nothing left to restore
+	if got := readFile(t, "a"); got != "changed since\n" {
+		t.Errorf("a = %q; the save was restored twice", got)
+	}
+}
+
+// TestRestoreTwice checks that two saves of one file are both opened.
+func TestRestoreTwice(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "a", "one\n")
+	for pid, text := range []string{"first\n", "second\n"} {
+		if _, err := rescue.Write(base, rescueTime(), pid, []rescue.Buffer{
+			{Name: filepath.Join(dir, "a"), Text: []rune(text), Disk: stat(t, "a")},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stdout, stderr := restoreRun(t, base, "X/a/,p\n", "a")
+	if stdout != "first\nsecond\n" || !strings.Contains(stderr, "?warning: duplicate file name `a'") {
+		t.Errorf("stdout, stderr = %q, %q", stdout, stderr)
+	}
+}

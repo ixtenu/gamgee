@@ -87,7 +87,11 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			c.Stdout = s.out
 			c.Stderr = s.err
 		}
-		_ = c.Run()
+		if c.Start() == nil {
+			done := s.killonstop(c)
+			_ = c.Wait()
+			done()
+		}
 		retcode = exitcode(c)
 
 	case '>':
@@ -103,6 +107,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			// untested: fork/exec of /bin/sh does not fail in tests
 			s.error(Efork)
 		}
+		defer s.killonstop(c, stdin)()
 		s.ioW = stdin
 		s.ioC = nil
 		s.bpipeok = true
@@ -123,8 +128,10 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			c.Stderr = &cstderr
 		}
 		stdout, _ := c.StdoutPipe()
+		closers := []io.Closer{stdout}
 		if typ == '|' {
 			stdin, _ := c.StdinPipe()
+			closers = append(closers, stdin)
 			// Snapshot the piped text now, on this goroutine: C forks a separate
 			// process to feed the pipe, but a Go goroutine would share s.genbuf
 			// and the snarf buffers with the readio below. Collecting the bytes
@@ -142,6 +149,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			// untested: fork/exec of /bin/sh does not fail in tests
 			s.error(Efork)
 		}
+		defer s.killonstop(c, closers...)()
 		var nulls bool
 		if s.downloaded && s.addr.r.p1 != s.addr.r.p2 {
 			s.outTl(Hsnarflen, s.addr.r.p2-s.addr.r.p1)
@@ -220,6 +228,29 @@ func (s *Sam) pipeplan9buf(w io.Writer) {
 		io.WriteString(w, c)
 		l += m
 	}
+}
+
+// killonstop kills c, which has been started, if the terminal goes away
+// before it finishes, and closes the host's ends of the pipes to it, which
+// a process that c started may still hold: the host can then come to the
+// end of its input and save the files. It returns a function to call once
+// c has finished.
+func (s *Sam) killonstop(c *exec.Cmd, pipes ...io.Closer) (finished func()) {
+	if s.stop == nil {
+		return func() {}
+	}
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-s.stop:
+			c.Process.Kill()
+			for _, p := range pipes {
+				p.Close()
+			}
+		case <-done:
+		}
+	}()
+	return func() { close(done) }
 }
 
 func exitcode(c *exec.Cmd) int {
