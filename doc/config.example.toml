@@ -18,6 +18,8 @@ expand = false   # typing a tab inserts spaces up to the next tab stop
 indent = false   # a new line starts with the indentation of the one before
 trim = false     # writing a file removes spaces and tabs from the ends of its lines
 reload = true    # reload a file that changes on disk and has no unsaved edits
+crlf = false     # write lines ending in CR LF; a file read from disk instead
+                 # keeps the ending that most of its lines had
 
 # The font for all text. family is an installed typeface; commas separate
 # fallbacks. The Go fonts ("Go Mono", "Go") are built in.

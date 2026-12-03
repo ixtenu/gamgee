@@ -16,14 +16,16 @@ import (
 //
 // Each file's options are worked out in layers, later layers overriding
 // earlier ones: built-in defaults, the configuration file, the command
-// line, the file's .editorconfig, and finally whatever the o command has
-// set for that file.
+// line, what the file's text showed when it was read (its line endings),
+// the file's .editorconfig, and finally whatever the o command has set for
+// that file.
 type Options struct {
 	Tab    int  // width of a tab stop, in columns
 	Expand bool // typing a tab inserts spaces up to the next tab stop
 	Indent bool // a new line starts with the indentation of the one before
 	Trim   bool // writing the file removes white space from the ends of its lines
 	Reload bool // reload the file when it changes on disk and has no unsaved edits
+	CRLF   bool // writing the file ends its lines in CR LF
 }
 
 // MaxTab is the widest tab stop that can be set.
@@ -39,8 +41,9 @@ func (o Options) String() string {
 		}
 		return "no" + name
 	}
-	return fmt.Sprintf("tab=%d %s %s %s %s", o.Tab,
-		flag(o.Expand, "expand"), flag(o.Indent, "indent"), flag(o.Trim, "trim"), flag(o.Reload, "reload"))
+	return fmt.Sprintf("tab=%d %s %s %s %s %s", o.Tab,
+		flag(o.Expand, "expand"), flag(o.Indent, "indent"), flag(o.Trim, "trim"), flag(o.Reload, "reload"),
+		flag(o.CRLF, "crlf"))
 }
 
 // An OptionSet holds settings for some of the options. A nil field leaves
@@ -51,6 +54,7 @@ type OptionSet struct {
 	Indent *bool `toml:"indent"`
 	Trim   *bool `toml:"trim"`
 	Reload *bool `toml:"reload"`
+	CRLF   *bool `toml:"crlf"`
 }
 
 // Merge copies the options that over sets into set.
@@ -69,6 +73,9 @@ func (set *OptionSet) Merge(over OptionSet) {
 	}
 	if over.Reload != nil {
 		set.Reload = over.Reload
+	}
+	if over.CRLF != nil {
+		set.CRLF = over.CRLF
 	}
 }
 
@@ -89,6 +96,9 @@ func (set OptionSet) apply(o *Options) {
 	if set.Reload != nil {
 		o.Reload = *set.Reload
 	}
+	if set.CRLF != nil {
+		o.CRLF = *set.CRLF
+	}
 }
 
 // Validate reports whether every option that set sets has a legal value.
@@ -101,7 +111,7 @@ func (set OptionSet) Validate() error {
 
 // ParseOptions parses a list of option settings separated by white space,
 // as given to the o command and the -o flag: tab=N, and expand, indent,
-// trim and reload, each of which may be prefixed with "no". On error, the
+// trim, reload and crlf, each of which may be prefixed with "no". On error, the
 // returned error's text is the offending word.
 func ParseOptions(text string) (OptionSet, error) {
 	var set OptionSet
@@ -125,6 +135,8 @@ func ParseOptions(text string) (OptionSet, error) {
 			set.Trim = &on
 		case "reload":
 			set.Reload = &on
+		case "crlf":
+			set.CRLF = &on
 		default:
 			return OptionSet{}, optionError(word)
 		}
@@ -139,19 +151,27 @@ func (e optionError) Error() string { return string(e) }
 
 // options returns the options in effect for f.
 func (s *Sam) options(f *File) Options {
+	return s.optionsnamed(f, f.name)
+}
+
+// optionsnamed returns the options that would be in effect for f if it had
+// the given name, which decides the .editorconfig files that apply.
+func (s *Sam) optionsnamed(f *File, name []rune) Options {
 	o := s.defaults
-	s.editorconfig(f).apply(&o)
+	f.found.apply(&o)
+	s.editorconfig(f, name).apply(&o)
 	f.opts.apply(&o)
 	return o
 }
 
-// editorconfig returns the options that .editorconfig files set for f.
-// The lookup is repeated only when the file's absolute path changes.
-func (s *Sam) editorconfig(f *File) OptionSet {
-	if len(f.name) == 0 {
+// editorconfig returns the options that .editorconfig files set for f if it
+// has the given name. The lookup is repeated only when the absolute path
+// changes.
+func (s *Sam) editorconfig(f *File, name []rune) OptionSet {
+	if len(name) == 0 {
 		return OptionSet{}
 	}
-	path := string(f.name)
+	path := string(name)
 	if !filepath.IsAbs(path) {
 		wd, err := os.Getwd()
 		if err != nil {
@@ -196,6 +216,15 @@ func editorconfigOptions(path string) OptionSet {
 	if def.TrimTrailingWhitespace != nil {
 		trim := *def.TrimTrailingWhitespace
 		set.Trim = &trim
+	}
+	// Lines that end in CR alone are not provided for; "cr" is ignored.
+	switch def.EndOfLine {
+	case editorconfig.EndOfLineLf:
+		off := false
+		set.CRLF = &off
+	case editorconfig.EndOfLineCrLf:
+		on := true
+		set.CRLF = &on
 	}
 	return set
 }

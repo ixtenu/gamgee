@@ -51,11 +51,16 @@ func (s *Sam) checkdisk() {
 		if err != nil {
 			continue
 		}
+		// The line endings may have changed though the text has not, as
+		// when dos2unix has been run on the file: what w writes follows them.
+		var ends lineends
+		text = ends.all(text)
+		f.found = ends.found()
 		if slices.Equal(text, f.b.c) {
 			f.setdisk(di)
 			continue
 		}
-		reloaded = append(reloaded, s.reload(f, text, nulls, di))
+		reloaded = append(reloaded, s.reload(f, text, nulls, &ends, di))
 	}
 	if len(reloaded) == 0 {
 		return
@@ -101,9 +106,10 @@ func (r *reloaded) move(p Posn) Posn {
 }
 
 // reload logs the change that replaces f's text with text, the contents of
-// version di of the file on disk. Only the part that differs is changed, so
-// that the terminal's view of the rest of the file is undisturbed.
-func (s *Sam) reload(f *File, text []rune, nulls bool, di diskInfo) reloaded {
+// version di of the file on disk, whose line endings ends counted. Only the
+// part that differs is changed, so that the terminal's view of the rest of
+// the file is undisturbed.
+func (s *Sam) reload(f *File, text []rune, nulls bool, ends *lineends, di diskInfo) reloaded {
 	old := f.b.c
 	oldn, newn := Posn(len(old)), Posn(len(text))
 	var pre, suf Posn // lengths of the common prefix and suffix
@@ -136,12 +142,13 @@ func (s *Sam) reload(f *File, text []rune, nulls bool, di diskInfo) reloaded {
 	}
 	f.setdisk(di)
 	s.dprint("%s: reloaded\n", string(f.name))
+	s.warneol(f, f.name, ends)
 	return r
 }
 
 // readrunes reads the named file as readio does: NUL bytes are dropped,
 // as is an incomplete character at the end, and nulls reports whether
-// either happened.
+// either happened. Line endings are left as they are.
 func readrunes(name string) (text []rune, nulls bool, err error) {
 	data, err := os.ReadFile(name)
 	if err != nil {

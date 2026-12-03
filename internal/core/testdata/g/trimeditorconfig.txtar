@@ -23,10 +23,10 @@ one ^J
 two  ^J
 -- stderr --
  -. a.txt
-tab=8 noexpand noindent trim reload
+tab=8 noexpand noindent trim reload nocrlf
 a.txt: #4
  -. b.md
-tab=8 noexpand noindent notrim reload
+tab=8 noexpand noindent notrim reload nocrlf
 b.md: #6
 -- a.txt.out --
 one

@@ -38,9 +38,10 @@ import (
 //    when sam finishes.
 //  - Other files name input files to write before starting sam.
 //
-// The files are lightly encoded in the txtar format: ^@ for a NUL byte, ^J to mark
-// an end of a line actually ending in space or tab (to avoid losing them in editors),
-// and ^D at the end of the last line if the output does not end in a newline.
+// The files are lightly encoded in the txtar format: ^@ for a NUL byte, ^M for a
+// carriage return, ^J to mark an end of a line actually ending in space or tab
+// (to avoid losing them in editors), and ^D at the end of the last line if the
+// output does not end in a newline.
 // See internal/testar for details.
 //
 // The -update flag regenerates the testdata with stdout, stderr, and output files

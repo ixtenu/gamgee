@@ -54,9 +54,10 @@ func bufreset(b *Buffer) { b.c = b.c[:0] }
 // bufclose releases b's storage.
 func bufclose(b *Buffer) { b.c = nil }
 
-// bufload reads all of r, converts it to runes (eliding NULs), inserts the
-// result at q0, and returns the number of runes inserted (C bufload).
-func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, nulls *bool) Posn {
+// bufload reads all of r, converts it to runes (eliding NULs, and with ends,
+// if not nil, converting line endings), inserts the result at q0, and
+// returns the number of runes inserted (C bufload).
+func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, nulls *bool, ends *lineends) Posn {
 	if q0 > b.nc() {
 		// unreachable
 		s.panic("internal error: bufload")
@@ -68,6 +69,9 @@ func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, nulls *bool) Posn {
 	}
 	runes := make([]rune, 0, len(data))
 	cvttorunes(data, len(data), &runes, nulls)
+	if ends != nil {
+		runes = ends.all(runes)
+	}
 	s.bufinsert(b, q0, runes)
 	return Posn(len(runes))
 }

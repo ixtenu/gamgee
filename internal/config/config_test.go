@@ -282,7 +282,8 @@ func TestExampleFile(t *testing.T) {
 	o := cfg.Options
 	if cfg.Shell != "/bin/sh" || o.Tab == nil || *o.Tab != 8 ||
 		o.Expand == nil || *o.Expand || o.Indent == nil || *o.Indent ||
-		o.Trim == nil || *o.Trim || o.Reload == nil || !*o.Reload || cfg.WheelLines != 3 {
+		o.Trim == nil || *o.Trim || o.Reload == nil || !*o.Reload ||
+		o.CRLF == nil || *o.CRLF || cfg.WheelLines != 3 {
 		t.Errorf("example file does not show the defaults: %+v", cfg)
 	}
 

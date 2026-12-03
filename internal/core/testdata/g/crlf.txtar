@@ -1,0 +1,30 @@
+A file whose lines end in CR LF is edited without the CRs: they are not
+printed, and $ in a pattern matches before the line's end. The crlf option
+is set, and writing the file ends every line, old or new, in CR LF again.
+
+-- stdin --
+,p
+/two$/p
+o
+$a
+four
+.
+w
+-- input --
+one^M
+two^M
+three^M
+-- stdout --
+one
+two
+three
+two^D
+-- stderr --
+ -. input
+tab=8 noexpand noindent notrim reload crlf
+input: #19
+-- input.out --
+one^M
+two^M
+three^M
+four^M

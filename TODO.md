@@ -40,9 +40,19 @@ forgotten. Roughly in order of how much each matters within its section.
 - **`{ cmd = "..." }` bindings show their command.** They behave as `send`.
   Running a command without typing it into the command window needs a new
   message to the host.
-- **EditorConfig is only partly honoured.** `insert_final_newline`,
-  `end_of_line` and `charset` are ignored, and `indent_size` and `tab_width`
-  are folded into the one `tab` option.
+- **EditorConfig is only partly honoured.** `insert_final_newline` and
+  `charset` are ignored, as is `end_of_line = cr`, and `indent_size` and
+  `tab_width` are folded into the one `tab` option.
+- **Undoing `e` keeps the line endings of the file `e` read.** The `crlf`
+  that reading sets is not part of the undo log, so after `e other` and `u`
+  the first file would be written with `other`'s line endings. (`w` warns
+  first that the file on disk has changed, since the disk version is not
+  undone either.)
+- **Text pasted from the system clipboard keeps its CRs**, so text copied
+  from a program that puts CR LF on the clipboard shows them. Only reading
+  files converts line endings; the terminal could do the same on paste.
+- **Lines that end in CR alone**, as on old Macs, are not recognised: the
+  file reads as one line with CRs in it.
 - **Keys that type cannot be bound in the configuration file.** Return,
   Control-J and Control-Tab insert a character through built-in bindings;
   there is no syntax for adding more.

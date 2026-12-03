@@ -15,7 +15,7 @@ text
 -- stderr --
  -. a.c
  -  b.c
-tab=4 expand noindent notrim reload
-tab=8 expand noindent notrim reload
+tab=4 expand noindent notrim reload nocrlf
+tab=8 expand noindent notrim reload nocrlf
  -  notes
-tab=8 noexpand noindent notrim reload
+tab=8 noexpand noindent notrim reload nocrlf

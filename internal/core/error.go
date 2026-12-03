@@ -130,6 +130,8 @@ const (
 	Wnotnewline
 	Wbadstatus
 	Wreload
+	Wtocrlf
+	Wtolf
 )
 
 var wmsg = []string{
@@ -146,6 +148,9 @@ var wmsg = []string{
 	Wbadstatus:  "exit status not 0",
 	// warn_S
 	Wreload: "not reloading modified file",
+	// warn
+	Wtocrlf: "lines that end in LF will be written with CR LF",
+	Wtolf:   "lines that end in CR LF will be written with LF",
 }
 
 // mainloopJump is panicked by hiccough to unwind to the command-loop boundary

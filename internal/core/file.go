@@ -41,6 +41,7 @@ type File struct {
 	opts   OptionSet // options set explicitly with the o command
 	ec     OptionSet // options from .editorconfig for ecpath
 	ecpath string    // absolute path that ec was looked up for
+	found  OptionSet // options the text showed when last read from disk: crlf
 
 	diskseen   time.Time // when disk was recorded
 	diskwarned diskInfo
@@ -386,12 +387,12 @@ func (s *Sam) fileunsetmark(f *File, delta *[]Undo, mark Range) {
 	})
 }
 
-func (s *Sam) fileload(f *File, p0 Posn, r io.Reader, nulls *bool) Posn {
+func (s *Sam) fileload(f *File, p0 Posn, r io.Reader, nulls *bool, ends *lineends) Posn {
 	if f.seq > 0 {
 		// unreachable
 		s.panic("undo in file.load unimplemented")
 	}
-	return s.bufload(&f.b, p0, r, nulls)
+	return s.bufload(&f.b, p0, r, nulls, ends)
 }
 
 func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {

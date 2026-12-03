@@ -1,0 +1,28 @@
+A reload reads the file's line endings again. When only they have changed,
+as after dos2unix, there is nothing to reload, but w writes the new ones.
+
+-- stdin --
+o
+!printf 'one\r\ntwo\r\n' > input
+o
+,p
+!printf 'one\ntwo\n' > input
+o
+w
+-- input --
+one
+-- stdout --
+one
+two
+-- stderr --
+ -. input
+tab=8 noexpand noindent notrim reload nocrlf
+!
+input: reloaded
+tab=8 noexpand noindent notrim reload crlf
+!
+tab=8 noexpand noindent notrim reload nocrlf
+input: #8
+-- input.out --
+one
+two

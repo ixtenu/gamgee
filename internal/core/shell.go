@@ -111,7 +111,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		s.ioW = stdin
 		s.ioC = nil
 		s.bpipeok = true
-		s.writeio(f, nil)
+		s.writeio(f, nil, false)
 		s.bpipeok = false
 		stdin.Close()
 		s.ioW = nil
@@ -159,7 +159,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		s.ioR = stdout
 		s.ioC = nil
 		f.tdot.p1 = -1
-		f.ndot.r.p2 = s.addr.r.p2 + s.readio(f, &nulls, false, false)
+		f.ndot.r.p2 = s.addr.r.p2 + s.readio(f, &nulls, false, false, nil)
 		f.ndot.r.p1 = s.addr.r.p2
 		s.ioR = nil
 		_ = c.Wait()

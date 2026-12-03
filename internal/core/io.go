@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"unicode/utf8"
@@ -45,11 +46,12 @@ func (s *Sam) writef(f *File) {
 	}
 	// Now that the file is open, and so will be written.
 	whole := s.addr.r.p1 == 0 && s.addr.r.p2 == f.b.nc()
+	opts := s.options(f)
 	var skip []Range
-	if whole && s.options(f).Trim {
+	if whole && opts.Trim {
 		skip = s.trimtrailing(f)
 	}
-	n := s.writeio(f, skip)
+	n := s.writeio(f, skip, opts.CRLF)
 	if len(f.name) == 0 || samename {
 		if whole {
 			f.cleanseq = f.seq
@@ -75,13 +77,17 @@ func (s *Sam) writef(f *File) {
 	}
 }
 
-func (s *Sam) readio(f *File, nulls *bool, setdate, toterm bool) Posn {
+// readio reads s.ioR into f at the end of the address. If ends is not nil,
+// what is read is a file, whose CR LF line endings are made LF and counted
+// in ends; text from a shell command is read as it is. With setdate, what is
+// read is the version of the file on disk that f now holds.
+func (s *Sam) readio(f *File, nulls *bool, setdate, toterm bool, ends *lineends) Posn {
 	nt := Posn(0)
 	p := s.addr.r.p2
 
 	*nulls = false
 	if f.unread {
-		nt = s.fileload(f, 0, s.ioR, nulls)
+		nt = s.fileload(f, 0, s.ioR, nulls, ends)
 		if toterm {
 			s.raspload(f)
 		}
@@ -119,8 +125,17 @@ func (s *Sam) readio(f *File, nulls *bool, setdate, toterm bool) Posn {
 			}
 			b = n - i
 			copy(buf, buf[i:n])
+			if ends != nil {
+				runes = ends.convert(runes)
+			}
 			s.loginsert(f, p, runes)
 			nt += Posn(len(runes))
+		}
+		if ends != nil {
+			if cr := ends.finish(); cr != nil {
+				s.loginsert(f, p, cr)
+				nt += Posn(len(cr))
+			}
 		}
 		if b != 0 {
 			// TODO: Why does this set nulls?
@@ -129,6 +144,10 @@ func (s *Sam) readio(f *File, nulls *bool, setdate, toterm bool) Posn {
 	}
 	if *nulls {
 		s.warn(Wnulls)
+	}
+	if setdate && ends != nil {
+		f.found = ends.found()
+		s.warneol(f, s.genstr, ends)
 	}
 	if setdate {
 		if di, ok := statfd(s.ioR); ok {
@@ -140,8 +159,9 @@ func (s *Sam) readio(f *File, nulls *bool, setdate, toterm bool) Posn {
 }
 
 // writeio writes the addressed text of f, leaving out the ranges in skip,
-// which are in order. It returns the number of characters written.
-func (s *Sam) writeio(f *File, skip []Range) Posn {
+// which are in order, and with each LF made CR LF if crlf is set. It
+// returns the number of characters of f written.
+func (s *Sam) writeio(f *File, skip []Range, crlf bool) Posn {
 	var written Posn
 	p := s.addr.r.p1
 	for p < s.addr.r.p2 {
@@ -157,6 +177,9 @@ func (s *Sam) writeio(f *File, skip []Range) Posn {
 		n := min(end-p, BLOCKSIZE)
 		s.bufread(&f.b, p, s.genbuf[:n])
 		c := []byte(string(s.genbuf[:n]))
+		if crlf {
+			c = bytes.ReplaceAll(c, []byte("\n"), []byte("\r\n"))
+		}
 		// Note: C checked s.Write return value,
 		// but the only way it can return short is if
 		// there is already a different I/O error being

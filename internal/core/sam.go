@@ -200,7 +200,7 @@ func (s *Sam) rescue() {
 		fmt.Fprintf(save, "#!/bin/sh\n%s/bin/samsave '%s' $* <<'---%s'\n", root, name, name)
 		s.addr.r.p1 = 0
 		s.addr.r.p2 = f.b.nc()
-		s.writeio(f, nil)
+		s.writeio(f, nil, false)
 		fmt.Fprintf(save, "\n---%s\n", name)
 	}
 	if save != nil {
@@ -426,7 +426,8 @@ func (s *Sam) edit(f *File, cmd rune) {
 	s.ioR = fd
 	s.ioC = fd
 	var nulls bool
-	p := s.readio(f, &nulls, empty, true)
+	var ends lineends
+	p := s.readio(f, &nulls, empty, true, &ends)
 	if cmd == 'e' || cmd == 'I' {
 		s.closeio(-1)
 	} else {

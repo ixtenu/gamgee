@@ -1,0 +1,32 @@
+r reads a file's CR LF line endings as LF, as reading the file to edit it
+does, but does not change the line endings the file is written with. Text
+that a shell command gives keeps its CRs, and is written as it is.
+
+-- args --
+-d input
+-- stdin --
+$r dos.txt
+$<printf 'x\r\ny\r\n'
+,p
+o
+w
+-- input --
+unix
+-- dos.txt --
+dos^M
+-- stdout --
+unix
+dos
+x^M
+y^M
+-- stderr --
+ -. input
+#4
+!
+tab=8 noexpand noindent notrim reload nocrlf
+input: #15
+-- input.out --
+unix
+dos
+x^M
+y^M

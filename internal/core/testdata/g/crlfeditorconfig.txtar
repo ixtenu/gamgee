@@ -1,0 +1,53 @@
+EditorConfig's end_of_line decides the line endings a file is written with,
+over the ones it had when read; reading such a file warns that its lines
+will change. end_of_line = cr is ignored.
+
+-- args --
+-d a.txt b.bat c.mac
+-- stdin --
+o
+w
+b b.bat
+o
+w
+b c.mac
+o
+w
+-- .editorconfig --
+root = true
+
+[*.txt]
+end_of_line = lf
+
+[*.bat]
+end_of_line = crlf
+
+[*.mac]
+end_of_line = cr
+-- a.txt --
+one^M
+two^M
+-- b.bat --
+one
+two
+-- c.mac --
+one^M
+two^M
+-- stderr --
+ -. a.txt
+?warning: lines that end in CR LF will be written with LF
+tab=8 noexpand noindent notrim reload nocrlf
+a.txt: #8
+ -. b.bat
+?warning: lines that end in LF will be written with CR LF
+tab=8 noexpand noindent notrim reload crlf
+b.bat: #8
+ -. c.mac
+tab=8 noexpand noindent notrim reload crlf
+c.mac: #8
+-- a.txt.out --
+one
+two
+-- b.bat.out --
+one^M
+two^M

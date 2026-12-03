@@ -54,6 +54,12 @@ protocol is a different version, so the protocol cases do not apply.
 - The `o` command, which sam does not have, prints or sets a file's options.
 - With the `trim` option set, writing a whole file removes the spaces and
   tabs that end its lines.
+- Reading a file (at start-up, `B`, `e`, `r`, or a reload) turns each CR LF
+  into LF; sam keeps the CRs in the text. A file most of whose lines ended in
+  CR LF gets the `crlf` option, and writing it turns each LF into CR LF. Two
+  new warnings say when writing will change line endings that were read:
+  `lines that end in LF will be written with CR LF` and `lines that end in CR
+  LF will be written with LF`. No recorded case has a CR in it.
 - Files changed on disk by a shell command are reloaded if they have no
   unsaved edits. One imported case, `datechange`, asserts the classic
   behaviour (a touched file makes `w` warn) and so runs with `-o noreload`.

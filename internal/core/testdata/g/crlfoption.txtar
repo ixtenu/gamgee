@@ -1,0 +1,39 @@
+The o command sets crlf or nocrlf for a file, over what it had when read.
+The -o flag gives the default, which a file read with line endings of its
+own does not take but a new file does.
+
+-- args --
+-d -o crlf dos.txt unix.txt
+-- stdin --
+o nocrlf
+w
+b unix.txt
+o
+w
+B new.txt
+a
+new
+.
+o
+w
+-- dos.txt --
+one^M
+two^M
+-- unix.txt --
+one
+two
+-- stderr --
+ -. dos.txt
+dos.txt: #8
+ -. unix.txt
+tab=8 noexpand noindent notrim reload nocrlf
+unix.txt: #8
+ -. new.txt
+?can't open "new.txt": No such file or directory
+tab=8 noexpand noindent notrim reload crlf
+new.txt: (new file) #4
+-- dos.txt.out --
+one
+two
+-- new.txt.out --
+new^M

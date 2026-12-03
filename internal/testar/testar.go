@@ -34,6 +34,7 @@ func Open(t *testing.T, path string) *Archive {
 			data = data[:len(data)-len("^D\n")]
 		}
 		data = bytes.ReplaceAll(data, []byte("^@"), []byte{0})
+		data = bytes.ReplaceAll(data, []byte("^M"), []byte{'\r'})
 		data = bytes.ReplaceAll(data, []byte("^J\n"), []byte("\n"))
 		if data == nil {
 			data = []byte{}
@@ -45,6 +46,7 @@ func Open(t *testing.T, path string) *Archive {
 
 func Encode(data []byte) []byte {
 	data = bytes.ReplaceAll(data, []byte{0}, []byte("^@")) // always copies data
+	data = bytes.ReplaceAll(data, []byte{'\r'}, []byte("^M"))
 	data = bytes.ReplaceAll(data, []byte(" \n"), []byte(" ^J\n"))
 	data = bytes.ReplaceAll(data, []byte("\t\n"), []byte("	^J\n"))
 	if len(data) > 0 && data[len(data)-1] != '\n' {

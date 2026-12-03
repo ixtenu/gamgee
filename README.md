@@ -98,6 +98,7 @@ The command language is plan9port sam's, with these additions.
 | `indent` / `noindent` | new lines keep the previous line's indentation | `noindent` |
 | `trim` / `notrim` | writing the file removes white space from the ends of its lines | `notrim` |
 | `reload` / `noreload` | reload the file when it changes on disk | `reload` |
+| `crlf` / `nocrlf` | writing the file ends its lines in CR LF | what the file had, else `nocrlf` |
 
 The `o` command prints the current file's options, or sets the ones it is
 given:
@@ -108,9 +109,20 @@ given:
 
 A file's options are, from weakest to strongest: the built-in defaults, the
 `[options]` table of the configuration file, the `-o` and `-a` flags, the
-`.editorconfig` files that apply to the file (`indent_style`, `indent_size`,
-`tab_width`, `trim_trailing_whitespace`), and what `o` has set. A change
+line endings the file had when it was read, the `.editorconfig` files that
+apply to the file (`indent_style`, `indent_size`, `tab_width`,
+`trim_trailing_whitespace`, `end_of_line`), and what `o` has set. A change
 shows in the file's windows at once.
+
+**Line endings.** Reading a file turns each CR LF into a plain newline, so
+the CRs are not shown and `$` in a pattern matches before them. If most of
+the file's lines ended in CR LF, its `crlf` option is set, and writing it
+ends every line in CR LF again. A CR that is not followed by a newline is
+kept, so a file whose lines all end in CR LF is written back exactly as it
+was. If writing a file will change some of its line endings, because it
+mixes the two kinds or `.editorconfig` asks for the other kind, a warning
+says so when it is read. Text from shell commands (`<`, `|`) is not
+converted, nor is text sent to them.
 
 **Trailing white space.** With `trim` set, `w` (and write in the menu) takes
 the spaces and tabs off the ends of lines, in the file on disk and in the

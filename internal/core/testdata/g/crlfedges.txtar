@@ -1,0 +1,24 @@
+Only a CR right before an LF is part of a line ending. Other CRs, among them
+one before a CR LF and one that ends the file, are kept, so the file is
+written back as it was read. So it is when e reads it again.
+
+-- stdin --
+,p
+e
+,p
+w
+-- input --
+a^M^M
+b^Mc^M
+d^M^D
+-- stdout --
+a^M
+b^Mc
+d^Ma^M
+b^Mc
+d^M^D
+-- stderr --
+ -. input
+ -. input
+input: ?warning: last char not newline
+#9
