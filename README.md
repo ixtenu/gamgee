@@ -134,10 +134,18 @@ the focus. The reload is one undo step. A file with unsaved edits is never
 reloaded; the change is reported once, and `w` still warns before overwriting
 it.
 
+**Closing the window.** The window's close button does what `q` does: if no
+file has unwritten changes, gamgee ends; if some do, the window stays and the
+command window says `?changed files`. Pressed again with nothing changed in
+between, it ends gamgee all the same, but where a second `q` throws the
+changes away, the close button keeps them, as below. If gamgee is busy, it
+answers once it is done; pressing the button again before then closes the
+window at once and stops any shell command that is running.
+
 **Unwritten changes.** If gamgee ends while files have changes that have not
-been written, because the window was closed from the window system, a
-signal ended it (the terminal it was started from went away, Control-C
-there, or the session ended) or it failed, it saves those files whole under
+been written, because the close button was pressed twice, a signal ended it
+(the terminal it was started from went away, Control-C there, or the session
+ended) or it failed, it saves those files whole under
 `$XDG_STATE_HOME/gamgee` (`~/.local/state/gamgee`), each under its full name
 in a directory of its own, and says where on standard error. The next gamgee
 started opens them again, marked changed, and lists them in the command

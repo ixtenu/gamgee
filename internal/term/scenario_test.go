@@ -49,6 +49,8 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //	command TEXT		run TEXT as a sam command, as a front end may
 //	write FILE TEXT		write TEXT to FILE behind the editor's back
 //	focus			tell the editor that its window has the focus again
+//	quit			ask the host to end, as the window's close button does,
+//				and print its status if it does
 //	show			print the screen
 //	showclip		print the system clipboard
 //	showfile FILE		print a file as it is on disk
@@ -115,6 +117,7 @@ type session struct {
 	trace  bool
 	hostio bytes.Buffer // H bytes not yet decoded for the trace
 	done   chan string
+	ended  bool // the host's status has been taken from done
 
 	clipboard []byte
 	clipread  bool // the terminal has asked for the clipboard
@@ -199,6 +202,9 @@ func (s *session) settle() {
 
 func (s *session) stop() {
 	s.link.Close()
+	if s.ended {
+		return
+	}
 	select {
 	case <-s.done:
 	case <-time.After(10 * time.Second):
@@ -447,6 +453,13 @@ func runScenario(t *testing.T, script string) string {
 		case "focus":
 			s.term.CheckDisk()
 			s.settle()
+		case "quit":
+			s.term.Quit()
+			s.settle()
+			if s.link.Finished() {
+				fmt.Fprintf(&s.out, "the host ended with status %q\n", <-s.done)
+				s.ended = true
+			}
 		case "show":
 			s.show()
 		case "showfile":
@@ -470,4 +483,39 @@ func runScenario(t *testing.T, script string) string {
 	}
 	s.show()
 	return s.out.String()
+}
+
+// TestQuitBusy checks what the window relies on to tell whether the host
+// has answered a request to end: the terminal is busy from the request
+// until the answer comes.
+func TestQuitBusy(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("hello\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	s := &session{t: t, size: image.Pt(40, 10), msec: 1000, future: time.Now()}
+	s.start([]string{"f.txt"})
+	defer s.stop()
+	s.term.Command("1d")
+	s.settle()
+	for i, want := range []string{"", "unwritten"} {
+		s.term.Quit()
+		if !s.term.Busy() {
+			t.Errorf("request %d: not busy before the host answered", i+1)
+		}
+		s.settle()
+		if s.link.Finished() != (want != "") {
+			t.Fatalf("request %d: the host ended: %v", i+1, s.link.Finished())
+		}
+		if want != "" {
+			s.ended = true
+			if status := <-s.done; status != want {
+				t.Errorf("request %d: status %q, want %q", i+1, status, want)
+			}
+		} else if s.term.Busy() {
+			t.Errorf("request %d: still busy after the host answered", i+1)
+		}
+	}
 }

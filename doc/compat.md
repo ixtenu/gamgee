@@ -133,9 +133,13 @@ Differences from samterm that are meant:
 - Each character is shaped and drawn on its own. There are no ligatures, and a
   combining mark is given a place of its own rather than sitting on the letter
   before it.
-- Closing the window from the window system ends the session as a lost
-  terminal does in sam: the host saves the files with unwritten changes, in
-  Gamgee's state directory. Use `q`.
+- The window's close button asks the host to end as `q` does, and it warns
+  in the same way. Where a second `q` throws unwritten changes away, a second
+  close saves them in Gamgee's state directory, as a lost terminal does. If
+  the host is busy, the request waits for it; a second request while it
+  waits closes the window at once, and the host saves what it can. Closing
+  samterm's window ends the session as a lost terminal, which saves to
+  `sam.save`.
 - SIGHUP, SIGINT and SIGTERM end the session in the same way, and a shell
   command still running is killed so that the host can save. sam saves on
   SIGHUP and ignores SIGINT. A broken pipe on standard error is ignored.
@@ -165,6 +169,7 @@ for them, so the 84 recorded protocol cases are unaffected.
 | `Tfeatures` bits[4] | Which additions the terminal understands. Bit 0: send `Hoptions`. |
 | `Hoptions` tag[2] tab[2] flags[2] | A file's tab width, and whether it expands tabs (bit 0) and indents (bit 1). |
 | `Tcheckdisk` | Look for files that have changed on disk. |
+| `Tquit` | End as `q` would, but save files with unwritten changes, as on losing the terminal, rather than throw them away. |
 
 `Tstartsnarf` and `Tsetsnarf`, which exchange at most 32000 bytes, still work
 but Gamgee's terminal does not use them.

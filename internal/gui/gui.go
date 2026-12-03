@@ -103,6 +103,7 @@ type ui struct {
 
 	checkDisk bool // the window has just gained the focus
 	closing   bool // the window has been told to close
+	quitting  bool // the host has been asked to end and has not answered
 
 	pending atomic.Bool   // wake has been called since serve last ran
 	kick    chan struct{} // tells the kicker that pending is set
@@ -177,6 +178,8 @@ func run(o Options) int {
 				fmt.Fprintf(os.Stderr, "gamgee: %v\n", e.Err)
 			}
 			return u.shutdown(e.Err)
+		case *app.ClosingEvent:
+			u.closeRequested(e)
 		case app.ConfigEvent:
 			if e.Config.Focused && !u.focused {
 				// Back from another program, which may have changed files.
@@ -262,7 +265,29 @@ func (u *ui) serve() bool {
 		u.closing = true
 		u.w.Perform(system.ActionClose)
 	}
+	if u.quitting && !u.term.Busy() {
+		u.quitting = false // the host has said why it goes on
+	}
 	return busy
+}
+
+// closeRequested answers the window system's request to close the window,
+// which the user makes with its close button. The window stays, and the
+// host is asked to end, as q would ask it, with one difference: where a
+// second q throws away unwritten changes, a second close saves them for the
+// next session. A request that comes while the host has yet to answer the
+// last one closes the window there and then, and stopping the host saves
+// what it can.
+func (u *ui) closeRequested(e *app.ClosingEvent) {
+	if u.closing || u.term == nil || u.link.Finished() {
+		return // the editor is ending already, or never started
+	}
+	if u.quitting {
+		return // the host is busy, perhaps stuck
+	}
+	e.Abort()
+	u.quitting = true
+	u.term.Quit()
 }
 
 // shutdown is called when the window has gone. It lets the host finish, which

@@ -17,6 +17,7 @@ type keystroke struct {
 	arg    string
 	target keys.Target
 	pt     image.Point // where the pointer was, for target Mouse
+	quit   bool        // in place of cmd: ask the host to end; see Quit
 }
 
 // Key reports a key press. It returns false if the key has no binding, in
@@ -51,6 +52,24 @@ func (t *Term) Type(s string) {
 func (t *Term) Command(text string) {
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, cmd: keys.Send, arg: text})
 	t.pump()
+}
+
+// Quit asks the host to end, as a front end does when the user closes its
+// window. The host ends as it does for q, unless files have unwritten
+// changes: the first time, it says so in the command window and goes on; if
+// asked again with nothing changed since, it saves them under the state
+// directory, to be opened again next time, and ends. Either way the request
+// waits behind what was typed before it, so that the host knows of all of
+// it, and is sent once the host is free.
+func (t *Term) Quit() {
+	t.kbdq = append(t.kbdq, keystroke{iscmd: true, quit: true})
+	t.pump()
+}
+
+// Busy reports whether the terminal has input it has not yet been able to
+// pass on, or is waiting for the host to finish with what it has.
+func (t *Term) Busy() bool {
+	return len(t.kbdq) > 0 || t.hostlock != 0
 }
 
 // typing handles what is at the head of the keyboard queue: a run of typed
@@ -199,6 +218,12 @@ func (t *Term) command(l *Flayer, k keystroke) {
 	w := t.windex(tx, l)
 	a := l.p0
 	r := &tx.rasp
+	if k.quit {
+		t.flushtyping(false)
+		t.outT0(proto.Tquit)
+		t.setlock()
+		return
+	}
 	switch k.cmd {
 	case keys.None:
 

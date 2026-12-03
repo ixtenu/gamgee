@@ -85,6 +85,12 @@ until it is quit, so it is not a way to check a change. Instead:
   `remote.Send` sends any sam commands to the running editor, where `-B` only
   opens files.
 
+  For X11, start Xwayland (nixpkgs' `xwayland`) on that compositor,
+  `WAYLAND_DISPLAY=wl-gg Xwayland :77 &`, and run the editor with
+  `DISPLAY=:77` and `WAYLAND_DISPLAY` unset. There is no window manager
+  there; to press the close button, send the window a `WM_PROTOCOLS` client
+  message holding `WM_DELETE_WINDOW` with `XSendEvent`, as one would.
+
 ## Architecture
 
 sam is two programs, a host that edits and a terminal that displays, which

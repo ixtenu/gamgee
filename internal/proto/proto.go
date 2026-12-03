@@ -44,6 +44,7 @@ const (
 	Timportsnarf // replace the snarf buffer with the n[4] bytes that follow
 	Tfeatures    // bits[4]: the additions this terminal understands
 	Tcheckdisk   // see whether any file has changed on disk
+	Tquit        // end as q does, but save unwritten changes rather than lose them
 )
 
 // Bits of Tfeatures.
@@ -79,6 +80,7 @@ var tname = [...]string{
 	Timportsnarf:  "Timportsnarf",
 	Tfeatures:     "Tfeatures",
 	Tcheckdisk:    "Tcheckdisk",
+	Tquit:         "Tquit",
 }
 
 func (t Tmesg) String() string {

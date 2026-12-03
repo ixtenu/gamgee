@@ -14,13 +14,6 @@ New items go in the section that fits, with a word on why.
 
 ## Next
 
-- **Closing the window is a crash.** The close button should do what `q`
-  does: refuse, with a message, while files have unsaved changes. Gio v0.10.3
-  allows it: on Wayland and X11 a `ClosingEvent` comes before the window
-  goes, and the window stays if `Abort` is called while handling it. The
-  terminal knows which files are changed from `Hdirty` and `Hclean`, so it
-  can decide there and then. The close button is in daily use, and this is
-  the cheapest fix of real value on the list. Small.
 - **Files that are not valid UTF-8 are changed by writing them, without
   warning.** Each byte that is not part of a valid character, a character
   cut short at the end of the file included, becomes U+FFFD when the file is
@@ -34,12 +27,14 @@ New items go in the section that fits, with a word on why.
 - **The real program is not tested automatically.** It was run by hand under
   a headless Wayland compositor (`weston --backend=headless`), driving it
   through the `-B` socket; that found two bugs. Saving on SIGHUP, SIGINT and
-  SIGTERM, and opening the saves again, were checked the same way. Make it a
-  script in the repository. Nothing automatic runs under X11, and closing the
-  window from the window system has not been tried since saves moved out of
-  `sam.save`. The code that saves work is the riskiest in the program and is
-  checked only by hand, and the item below, and the others about losing
-  work, each need such a test. The steps are in `AGENTS.md`. Medium.
+  SIGTERM, and opening the saves again, were checked the same way, and so was
+  the close button under X11, with Xwayland running on that compositor and a
+  `WM_DELETE_WINDOW` message sent as a window manager sends it. A Wayland
+  compositor's request to close has not been tried, since headless weston
+  cannot be made to send one. Make it a script in the repository. The code
+  that saves work is the riskiest in the program and is checked only by
+  hand, and the item below, and the others about losing work, each need such
+  a test. The steps are in `AGENTS.md`. Medium.
 - **Nothing is saved when the process is killed outright**: SIGKILL, the
   out-of-memory killer, a power cut. Saving happens only as the editor ends;
   there is no saving as one goes. This is the largest gap left. Writing
@@ -85,8 +80,9 @@ New items go in the section that fits, with a word on why.
 ## When convenient
 
 - **A host that is busy, other than with a shell command, is waited for
-  thirty seconds** when the window closes or a signal arrives (`stopTimeout`
-  in `internal/gui/gui.go`), and then nothing is saved. A long `x` loop or
+  thirty seconds** when the close button is pressed a second time before it
+  has answered the first, or a signal arrives (`stopTimeout` in
+  `internal/gui/gui.go`), and then nothing is saved. A long `x` loop or
   search is enough. A shell command is killed, along with the pipes to
   anything it started, so it does not hold the host up. Once there is saving
   as one goes, only the last few seconds are at stake; to end it outright,

@@ -50,13 +50,13 @@ func readFile(t *testing.T, name string) string {
 	return string(data)
 }
 
-// replay runs a recorded terminal session from testdata/r against a host
-// configured by cfg, and returns what the host wrote to standard error.
-// Only the terminal's side of the recording is sent; what the host answers
-// is not checked.
-func replay(t *testing.T, name string, cfg Config) string {
+// replay runs a recorded terminal session, such as "r/rescuesave" from
+// testdata, against a host configured by cfg, and returns what the host
+// wrote to standard error and the status it ended with. Only the terminal's
+// side of the recording is sent; what the host answers is not checked.
+func replay(t *testing.T, name string, cfg Config) (stderr, status string) {
 	t.Helper()
-	ar := testar.Open(t, filepath.Join(testdataDir(t), "r", name+".txtar"))
+	ar := testar.Open(t, filepath.Join(testdataDir(t), name+".txtar"))
 	_, proto := ar.Find("proto")
 	for _, f := range ar.Files {
 		if f.Name != "proto" && f.Name != "stderr" && !strings.HasSuffix(f.Name, ".out") {
@@ -64,7 +64,7 @@ func replay(t *testing.T, name string, cfg Config) string {
 			cfg.Files = append(cfg.Files, f.Name)
 		}
 	}
-	var stderr bytes.Buffer
+	var errb bytes.Buffer
 	synctest.Test(t, func(t *testing.T) {
 		inR, inW := io.Pipe()
 		outR, outW := io.Pipe()
@@ -76,12 +76,12 @@ func replay(t *testing.T, name string, cfg Config) string {
 			inW.Close()
 			done <- true
 		}()
-		Run(cfg, inR, outW, &stderr)
+		status = Run(cfg, inR, outW, &errb)
 		outW.Close()
 		inR.Close()
 		<-done
 	})
-	return stderr.String()
+	return errb.String(), status
 }
 
 var wd, _ = os.Getwd()
@@ -117,7 +117,7 @@ func checkSave(t *testing.T, base string, names, texts []string) *rescue.Save {
 // with a file changed, as when the window is closed, with a save directory.
 func TestSaveOnEOF(t *testing.T) {
 	dir, base := saveDir(t)
-	stderr := replay(t, "rescuesave", Config{SaveDir: base})
+	stderr, _ := replay(t, "r/rescuesave", Config{SaveDir: base})
 
 	if want := "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/20261202-143005-4711\n"; stderr != want {
 		t.Errorf("stderr = %q, want %q", stderr, want)
@@ -135,7 +135,7 @@ func TestSaveOnEOF(t *testing.T) {
 
 func TestSaveNameless(t *testing.T) {
 	_, base := saveDir(t)
-	replay(t, "rescuenameless", Config{SaveDir: base})
+	replay(t, "r/rescuenameless", Config{SaveDir: base})
 	s := checkSave(t, base, []string{""}, []string{"hello\n"})
 	if s.Files[0].Text != "nameless/1" || s.Files[0].Disk != nil {
 		t.Errorf("file = %+v", s.Files[0])
@@ -146,11 +146,36 @@ func TestSaveNameless(t *testing.T) {
 // makes the host panic.
 func TestSavePanic(t *testing.T) {
 	dir, base := saveDir(t)
-	stderr := replay(t, "panicrescue", Config{SaveDir: base})
+	stderr, _ := replay(t, "r/panicrescue", Config{SaveDir: base})
 	if !strings.Contains(stderr, "sam: panic: inmesg\n") || !strings.Contains(stderr, "gamgee: unwritten changes saved in") {
 		t.Errorf("stderr = %q", stderr)
 	}
 	checkSave(t, base, []string{filepath.Join(dir, "input")}, []string{"beta\ngamma\n"})
+}
+
+// TestQuit checks how the host ends when the window's close button asks it
+// to: with status 0 and nothing saved when no file is changed, and with the
+// changed files saved and a status that is not 0 when the request is
+// repeated after a warning.
+func TestQuit(t *testing.T) {
+	t.Run("clean", func(t *testing.T) {
+		_, base := saveDir(t)
+		stderr, status := replay(t, "g/quit", Config{SaveDir: base})
+		if status != "0" || stderr != "" {
+			t.Errorf("status %q, stderr %q; want 0 and nothing", status, stderr)
+		}
+		if _, err := os.Stat(base); !os.IsNotExist(err) {
+			t.Errorf("something was saved: %v", err)
+		}
+	})
+	t.Run("dirty", func(t *testing.T) {
+		dir, base := saveDir(t)
+		stderr, status := replay(t, "g/quitdirty", Config{SaveDir: base})
+		if status == "0" || !strings.Contains(stderr, "gamgee: unwritten changes saved in") {
+			t.Errorf("status %q, stderr %q", status, stderr)
+		}
+		checkSave(t, base, []string{filepath.Join(dir, "input")}, []string{"xbeta\ngamma\n"})
+	})
 }
 
 // TestSaveAfterCd checks that a file is saved under its full name after cd

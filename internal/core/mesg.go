@@ -58,6 +58,7 @@ const (
 	Timportsnarf
 	Tfeatures
 	Tcheckdisk
+	Tquit
 	TMAX
 )
 
@@ -474,6 +475,20 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			// Bring what was said about it into view.
 			s.moveto(s.cmd, Range{end, end})
 		}
+
+	case Tquit:
+		// The window's close button. As q, it warns once while files have
+		// unwritten changes; asked again, it keeps them, as the end of a
+		// lost terminal does, rather than throwing them away.
+		s.termlocked++
+		s.trytoquit()
+		for _, f := range s.file {
+			if f != s.cmd && fileisdirty(f) {
+				s.rescue()
+				s.exits("unwritten")
+			}
+		}
+		s.exits("0")
 
 	case Tack:
 		s.waitack = false
