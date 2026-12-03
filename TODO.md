@@ -186,8 +186,3 @@ New items go in the section that fits, with a word on why.
 
 - `LICENSE` has no copyright line for Gamgee's own author. Small, but only
   the author can write it.
-- The module path `github.com/ixtenu/gamgee` and the name itself are
-  provisional. Better settled before anyone else uses the program: the name
-  is in the configuration directory, the state directory that holds the
-  saves, and the path of the `-B` socket, so changing it later means moving
-  those, saves included.

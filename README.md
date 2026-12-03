@@ -4,8 +4,6 @@ Gamgee is a variant of the [sam](https://en.wikipedia.org/wiki/Sam_(text_editor)
 text editor, written in Go as a single executable with no dependency on
 Plan 9 from User Space.
 
-The name is provisional.
-
 ## Status
 
 Both halves of sam exist: the command language (`gamgee -d` is a line editor,
