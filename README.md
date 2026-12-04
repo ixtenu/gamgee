@@ -97,6 +97,7 @@ The command language is plan9port sam's, with these additions.
 | `trim` / `notrim` | writing the file removes white space from the ends of its lines | `notrim` |
 | `reload` / `noreload` | reload the file when it changes on disk | `reload` |
 | `crlf` / `nocrlf` | writing the file ends its lines in CR LF | what the file had, else `nocrlf` |
+| `rescue` / `norescue` | save the file's unwritten changes if gamgee ends (below) | `rescue` |
 
 The `o` command prints the current file's options, or sets the ones it is
 given:
@@ -163,6 +164,16 @@ window: `w` puts a file back, `D` twice drops it, and `u` shows what is on
 disk now. If a file has changed on disk since, the first `w` warns. A save is
 kept for two weeks after it is opened, in `restored`. sam writes
 `~/sam.save` instead, a script that needs plan9port to run.
+
+A file with the `norescue` option is never saved there: if gamgee ends with
+it changed, the changes are lost, and gamgee says only how many such files
+there were, not their names. This is for text that must not be copied out of
+where it is kept, such as a file on an encrypted mount (gocryptfs, EncFS,
+VeraCrypt) or the decrypted copy that a tool like `gpgedit` hands an editor.
+`o norescue` covers one file, `gamgee -o norescue` one session, and
+`rescue = false` in the configuration file every session. A session started
+with `norescue` as its default also leaves the saves of earlier sessions
+alone, for the next gamgee to open.
 
 **The clipboard.** Cut and snarf put the text on the system clipboard. Paste
 takes the clipboard if another program has changed it since. Text that is

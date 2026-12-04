@@ -21,11 +21,18 @@ var (
 	rescuePid  = os.Getpid
 )
 
-// savefiles is rescue for a session with a save directory.
+// savefiles is rescue for a session with a save directory. A file with
+// norescue is not saved, and only how many there were is said, since the
+// name of a secret can be a secret too.
 func (s *Sam) savefiles() {
 	var bufs []rescue.Buffer
+	unsaved := 0
 	for _, f := range s.file {
 		if f == s.cmd || f.b.nc() == 0 || !fileisdirty(f) {
+			continue
+		}
+		if !s.options(f).Rescue {
+			unsaved++
 			continue
 		}
 		b := rescue.Buffer{Text: encode(nil, f.b.c)}
@@ -37,15 +44,20 @@ func (s *Sam) savefiles() {
 		}
 		bufs = append(bufs, b)
 	}
-	if len(bufs) == 0 {
-		return
+	if len(bufs) != 0 {
+		dir, err := rescue.Write(s.savedir, rescueTime(), rescuePid(), bufs)
+		if dir != "" {
+			fmt.Fprintf(s.err, "gamgee: unwritten changes saved in %s\n", s.tilde(dir))
+		}
+		if err != nil {
+			fmt.Fprintf(s.err, "gamgee: saving unwritten changes: %v\n", err)
+		}
 	}
-	dir, err := rescue.Write(s.savedir, rescueTime(), rescuePid(), bufs)
-	if dir != "" {
-		fmt.Fprintf(s.err, "gamgee: unwritten changes saved in %s\n", s.tilde(dir))
-	}
-	if err != nil {
-		fmt.Fprintf(s.err, "gamgee: saving unwritten changes: %v\n", err)
+	switch {
+	case unsaved == 1:
+		fmt.Fprintf(s.err, "gamgee: unwritten changes to 1 file not saved (norescue)\n")
+	case unsaved > 1:
+		fmt.Fprintf(s.err, "gamgee: unwritten changes to %d files not saved (norescue)\n", unsaved)
 	}
 }
 

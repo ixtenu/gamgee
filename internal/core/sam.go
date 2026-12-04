@@ -150,7 +150,8 @@ func (s *Sam) exits(status string) {
 // rescue saves every unsaved, dirty, non-empty file, then marks the files
 // unusable (sam.c rescue()). With a save directory they are saved there
 // (savefiles); otherwise, as sam does, to $HOME/sam.save as a shell script
-// that pipes each file's contents back through $PLAN9/bin/samsave.
+// that pipes each file's contents back through $PLAN9/bin/samsave. Either
+// way a file whose rescue option is off is left out.
 func (s *Sam) rescue() {
 	if s.rescuing != 0 {
 		// untested
@@ -169,7 +170,7 @@ func (s *Sam) rescue() {
 	var save *os.File
 	nblank := 0
 	for _, f := range s.file {
-		if f == s.cmd || f.b.nc() == 0 || !fileisdirty(f) {
+		if f == s.cmd || f.b.nc() == 0 || !fileisdirty(f) || !s.options(f).Rescue {
 			continue
 		}
 		if save == nil {

@@ -16,7 +16,7 @@ first
 second
 -- stderr --
  -. a
-tab=4 expand indent notrim reload nocrlf
-tab=2 expand noindent notrim reload nocrlf
+tab=4 expand indent notrim reload nocrlf rescue
+tab=2 expand noindent notrim reload nocrlf rescue
  -. b
-tab=4 expand indent notrim reload nocrlf
+tab=4 expand indent notrim reload nocrlf rescue

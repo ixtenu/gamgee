@@ -48,7 +48,7 @@ type Config struct {
 // test harness accept the same spelling.
 func (c *Config) RegisterFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&c.Line, "d", false, "line-editor mode: edit with the command language only")
-	fs.Func("o", "set default `options`, as the o command does: tab=N [no]expand [no]indent [no]trim [no]reload [no]crlf", func(text string) error {
+	fs.Func("o", "set default `options`, as the o command does: tab=N [no]expand [no]indent [no]trim [no]reload [no]crlf [no]rescue", func(text string) error {
 		set, err := ParseOptions(text)
 		if err != nil {
 			return fmt.Errorf("bad option %q", err.Error())
@@ -149,7 +149,10 @@ func (s *Sam) run(cfg Config) (status string) {
 	if len(s.file) > 0 {
 		s.current(s.file[0])
 	}
-	if cfg.Restore && s.savedir != "" {
+	// A session that saves nothing unless told to opens no saves either:
+	// one started to edit a secret, by gpgedit say, should neither take the
+	// files of other sessions nor throw their changes away when it ends.
+	if cfg.Restore && s.savedir != "" && s.defaults.Rescue {
 		s.restoresaves()
 	}
 

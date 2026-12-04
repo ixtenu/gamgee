@@ -26,11 +26,11 @@ two
  -. dos.txt
 dos.txt: #8
  -. unix.txt
-tab=8 noexpand noindent notrim reload nocrlf
+tab=8 noexpand noindent notrim reload nocrlf rescue
 unix.txt: #8
  -. new.txt
 ?can't open "new.txt": No such file or directory
-tab=8 noexpand noindent notrim reload crlf
+tab=8 noexpand noindent notrim reload crlf rescue
 new.txt: (new file) #4
 -- dos.txt.out --
 one

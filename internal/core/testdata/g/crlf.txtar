@@ -21,7 +21,7 @@ three
 two^D
 -- stderr --
  -. input
-tab=8 noexpand noindent notrim reload crlf
+tab=8 noexpand noindent notrim reload crlf rescue
 input: #19
 -- input.out --
 one^M

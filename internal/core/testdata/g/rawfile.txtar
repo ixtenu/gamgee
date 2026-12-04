@@ -43,7 +43,7 @@ two
 ?warning: 4 bytes that are not UTF-8 text are shown as �
 latin1: #24
  -. crlf
-tab=8 noexpand noindent notrim reload crlf
+tab=8 noexpand noindent notrim reload crlf rescue
 crlf: #10
  -. fffd
 -- crlf.out --

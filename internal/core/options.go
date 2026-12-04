@@ -26,12 +26,13 @@ type Options struct {
 	Trim   bool // writing the file removes white space from the ends of its lines
 	Reload bool // reload the file when it changes on disk and has no unsaved edits
 	CRLF   bool // writing the file ends its lines in CR LF
+	Rescue bool // if the editor ends with the file's changes unwritten, they are saved to open again
 }
 
 // MaxTab is the widest tab stop that can be set.
 const MaxTab = 32
 
-var defaultOptions = Options{Tab: 8, Reload: true}
+var defaultOptions = Options{Tab: 8, Reload: true, Rescue: true}
 
 // String formats o in the syntax that ParseOptions accepts.
 func (o Options) String() string {
@@ -41,9 +42,9 @@ func (o Options) String() string {
 		}
 		return "no" + name
 	}
-	return fmt.Sprintf("tab=%d %s %s %s %s %s", o.Tab,
+	return fmt.Sprintf("tab=%d %s %s %s %s %s %s", o.Tab,
 		flag(o.Expand, "expand"), flag(o.Indent, "indent"), flag(o.Trim, "trim"), flag(o.Reload, "reload"),
-		flag(o.CRLF, "crlf"))
+		flag(o.CRLF, "crlf"), flag(o.Rescue, "rescue"))
 }
 
 // An OptionSet holds settings for some of the options. A nil field leaves
@@ -55,6 +56,7 @@ type OptionSet struct {
 	Trim   *bool `toml:"trim"`
 	Reload *bool `toml:"reload"`
 	CRLF   *bool `toml:"crlf"`
+	Rescue *bool `toml:"rescue"`
 }
 
 // Merge copies the options that over sets into set.
@@ -76,6 +78,9 @@ func (set *OptionSet) Merge(over OptionSet) {
 	}
 	if over.CRLF != nil {
 		set.CRLF = over.CRLF
+	}
+	if over.Rescue != nil {
+		set.Rescue = over.Rescue
 	}
 }
 
@@ -99,6 +104,9 @@ func (set OptionSet) apply(o *Options) {
 	if set.CRLF != nil {
 		o.CRLF = *set.CRLF
 	}
+	if set.Rescue != nil {
+		o.Rescue = *set.Rescue
+	}
 }
 
 // Validate reports whether every option that set sets has a legal value.
@@ -111,8 +119,8 @@ func (set OptionSet) Validate() error {
 
 // ParseOptions parses a list of option settings separated by white space,
 // as given to the o command and the -o flag: tab=N, and expand, indent,
-// trim, reload and crlf, each of which may be prefixed with "no". On error, the
-// returned error's text is the offending word.
+// trim, reload, crlf and rescue, each of which may be prefixed with "no". On
+// error, the returned error's text is the offending word.
 func ParseOptions(text string) (OptionSet, error) {
 	var set OptionSet
 	for _, word := range strings.Fields(text) {
@@ -137,6 +145,8 @@ func ParseOptions(text string) (OptionSet, error) {
 			set.Reload = &on
 		case "crlf":
 			set.CRLF = &on
+		case "rescue":
+			set.Rescue = &on
 		default:
 			return OptionSet{}, optionError(word)
 		}

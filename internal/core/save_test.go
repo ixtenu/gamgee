@@ -212,6 +212,86 @@ func TestSaveRaw(t *testing.T) {
 	}
 }
 
+// TestSaveNoRescue checks that a file whose rescue option is off is not
+// saved, whether o or the session's default turned it off, and that what is
+// said about it names no file.
+func TestSaveNoRescue(t *testing.T) {
+	off := false
+	saved := "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/20261202-143005-4711\n"
+	for _, c := range []struct {
+		name     string
+		defaults OptionSet
+		cmds     string
+		saved    []string // the files saved
+		stderr   string   // how what rescue says ends
+	}{
+		{"o", OptionSet{}, "b secret\no norescue\n", []string{"public"},
+			saved + "gamgee: unwritten changes to 1 file not saved (norescue)\n"},
+		{"default", OptionSet{Rescue: &off}, "", nil,
+			"gamgee: unwritten changes to 2 files not saved (norescue)\n"},
+		{"o over default", OptionSet{Rescue: &off}, "b public\no rescue\n", []string{"public"},
+			saved + "gamgee: unwritten changes to 1 file not saved (norescue)\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir, base := saveDir(t)
+			writeFile(t, "public", "one\n")
+			writeFile(t, "secret", "two\n")
+			var stderr bytes.Buffer
+			cmds := "b public\n$a/more\\n/\nb secret\n$a/more\\n/\n" + c.cmds
+			s := newSam(strings.NewReader(cmds), io.Discard, &stderr)
+			s.run(Config{Line: true, Files: []string{"public", "secret"}, SaveDir: base, Options: c.defaults})
+			stderr.Reset()
+			s.rescue()
+			if got := stderr.String(); got != c.stderr {
+				t.Errorf("stderr = %q, want %q", got, c.stderr)
+			}
+			if c.saved == nil {
+				if _, err := os.Stat(base); !os.IsNotExist(err) {
+					t.Errorf("something was saved: %v", err)
+				}
+				return
+			}
+			checkSave(t, base, []string{filepath.Join(dir, "public")}, []string{"one\nmore\n"})
+		})
+	}
+}
+
+// TestSamSaveNoRescue checks that sam.save, written when there is no save
+// directory, leaves out a file with norescue too.
+func TestSamSaveNoRescue(t *testing.T) {
+	saveDir(t)
+	off := false
+	replay(t, "r/rescuesave", Config{Options: OptionSet{Rescue: &off}})
+	if _, err := os.Stat("sam.save"); !os.IsNotExist(err) {
+		t.Errorf("sam.save was written: %v", err)
+	}
+}
+
+// TestRestoreNoRescue checks that a session whose files are not saved by
+// default leaves the saves of other sessions where they are, for the next
+// session that saves to open.
+func TestRestoreNoRescue(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "a", "one\n")
+	if _, err := rescue.Write(base, rescueTime(), rescuePid(), []rescue.Buffer{
+		{Name: filepath.Join(dir, "a"), Text: []byte("ONE\n"), Disk: stat(t, "a")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	var out, errb bytes.Buffer
+	Run(Config{Line: true, SaveDir: base, Restore: true, Options: OptionSet{Rescue: &off}}, strings.NewReader("X/a/,p\n"), &out, &errb)
+	if out.String() != "" || errb.String() != " -. \n" {
+		t.Errorf("with norescue: stdout, stderr = %q, %q; want only the nameless file", out.String(), errb.String())
+	}
+	if entries, _ := os.ReadDir(filepath.Join(base, "saved")); len(entries) != 1 {
+		t.Errorf("saved holds %v, want the save", entries)
+	}
+	if stdout, _ := restoreRun(t, base, "X/a/,p\n"); stdout != "ONE\n" {
+		t.Errorf("next session: stdout = %q, want the save opened", stdout)
+	}
+}
+
 // panicReader gives text, then panics as a fault in the host would.
 type panicReader struct{ text string }
 

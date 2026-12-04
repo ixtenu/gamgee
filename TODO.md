@@ -20,7 +20,8 @@ New items go in the section that fits, with a word on why.
   changed files to the state directory, in the form the saves already take,
   whenever the host has been idle for a few seconds would close it, and would
   turn the thirty-second wait, the lost X11 display and `-d`'s signals (all
-  below) from losing everything into losing the last few seconds. The test
+  below) from losing everything into losing the last few seconds. It must
+  leave out files with `norescue`, as the save at the end does. The test
   belongs in `cmd/gamgee/window_test.go`: kill an editor that has changes
   with SIGKILL, start another, and look for them. Medium to large.
 
@@ -57,6 +58,14 @@ New items go in the section that fits, with a word on why.
 - **What `open` cannot open is reported only on standard error**, which
   nobody sees when the editor was started from a desktop. It belongs in the
   command window. Small.
+- **`norescue` cannot be set by where a file is.** A file on an encrypted
+  mount, opened in an ordinary session by name or with `-B`, is saved in
+  plain text in the state directory if the session ends with it changed,
+  unless `o norescue` was given for it; `rescue = false` in the
+  configuration file prevents that only by turning saving off for every
+  file. A pattern in the configuration file with options for the files it
+  matches, or an EditorConfig property of Gamgee's own, would let the
+  mount's files be named once. Small to medium.
 
 ## When convenient
 

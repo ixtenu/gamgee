@@ -195,11 +195,11 @@ func TestConfigLayers(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), "[options]\ntab = 4\nexpand = true\n")
 
 	_, _, stderr := gamgee(t, dir, "o\n", "-d")
-	if want := " -. \ntab=4 expand noindent notrim reload nocrlf\n"; stderr != want {
+	if want := " -. \ntab=4 expand noindent notrim reload nocrlf rescue\n"; stderr != want {
 		t.Errorf("with config file: stderr = %q, want %q", stderr, want)
 	}
 	_, _, stderr = gamgee(t, dir, "o\n", "-d", "-o", "tab=2", "-a")
-	if want := " -. \ntab=2 expand indent notrim reload nocrlf\n"; stderr != want {
+	if want := " -. \ntab=2 expand indent notrim reload nocrlf rescue\n"; stderr != want {
 		t.Errorf("with config file and flags: stderr = %q, want %q", stderr, want)
 	}
 }

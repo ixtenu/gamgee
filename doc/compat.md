@@ -90,6 +90,8 @@ protocol is a different version, so the protocol cases do not apply.
   only sam's own `panic`) saves them too. With `-R`, where the host serves a
   sam terminal, it still writes `sam.save`, which is what the recorded cases
   `rescuesave`, `rescuenameless`, `eofrescue` and `panicrescue` assert.
+  Either way a file with the `norescue` option is left out, and a session
+  whose default is `norescue` opens no saves.
 
 ## Other differences from plan9port's C sam
 

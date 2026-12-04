@@ -23,7 +23,7 @@ y^M
  -. input
 #4
 !
-tab=8 noexpand noindent notrim reload nocrlf
+tab=8 noexpand noindent notrim reload nocrlf rescue
 input: #15
 -- input.out --
 unix

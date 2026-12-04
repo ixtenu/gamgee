@@ -609,6 +609,45 @@ func TestWindowSignals(t *testing.T) {
 	}
 }
 
+// TestWindowNoRescue checks an editor started as gpgedit might start it, to
+// edit a secret: with -o norescue a signal ends it without saving the file,
+// and it leaves alone what another editor saved.
+func TestWindowNoRescue(t *testing.T) {
+	wl := waylandSocket(t)
+	home := t.TempDir()
+	other := filepath.Join(home, "other.txt")
+	if _, err := rescue.Write(filepath.Join(home, "state", "gamgee"), time.Now(), 1, []rescue.Buffer{
+		{Name: other, Text: []byte("other\n")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(home, "secret.txt")
+	writeFile(t, secret, "one\n")
+
+	e := startEditor(t, home, onWayland(wl), "-o", "norescue", "secret.txt")
+	e.send(",x/one/c/ONE/")
+	e.sync()
+	e.cmd.Process.Signal(syscall.SIGTERM)
+	if code := e.wait(); code != 1 {
+		t.Errorf("gamgee exited with status %d on SIGTERM, want 1", code)
+	}
+	out := e.output.String()
+	if !strings.Contains(out, "gamgee: unwritten changes to 1 file not saved (norescue)\n") ||
+		strings.Contains(out, "saved in") || strings.Contains(out, "secret") {
+		t.Errorf("gamgee wrote %q; want that one file was not saved, unnamed", out)
+	}
+	if got := readFile(t, secret); got != "one\n" {
+		t.Errorf("secret.txt holds %q, want it untouched", got)
+	}
+	saved, restored := saves(t, home)
+	if len(saved) != 1 || len(restored) != 0 {
+		t.Fatalf("saves %q and opened %q, want only the other editor's, not opened", saved, restored)
+	}
+	if s, err := rescue.Read(saved[0]); err != nil || len(s.Files) != 1 || s.Files[0].Name != other {
+		t.Errorf("the save holds %+v (%v), want only other.txt", s, err)
+	}
+}
+
 // TestWindowCloseX11 checks the close button on X11: with nothing changed it
 // ends the editor; with a file changed the first press only warns, as q
 // does, and a second saves the changes and ends it.
