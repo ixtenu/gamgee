@@ -1,0 +1,78 @@
+A backslash before a space, a tab or another backslash makes it part of a
+file name, in the commands that take one name (e, r, w, f, cd) and in those
+that take a list (B, b, D), the list a command prints included. Any other
+backslash is part of the name, as in sam. Names are printed as they are,
+without backslashes.
+
+-- args --
+-d
+-- stdin --
+B a\ b c\ d
+n
+b a\ b
+,p
+b <echo c\\ d
+,p
+r sub\ dir/inner
+w x\ y
+f lit\x
+w
+f back\\slash
+w
+B tab\	x
+n
+D back\\slash tab\	x
+D x\ y
+n
+b a\ b
+cd sub\ dir
+e inner
+,p
+cd ..
+n
+-- a b --
+one
+-- c d --
+two
+-- sub dir/inner --
+inner
+-- stdout --
+one
+two
+inner
+-- stderr --
+ -. ^J
+ -. c d
+ -  ^J
+ -  a b
+ -. c d
+ -. a b
+!
+ -. c d
+#6
+x y: #6
+'-. lit\x
+lit\x: (new file) #6
+'-. back\slash
+back\slash: (new file) #6
+ -. tab	x
+?can't open "tab	x": No such file or directory
+ -  ^J
+ -  a b
+ -  back\slash
+ -. tab	x
+?warning: no such file `x y'
+ -  ^J
+ -  a b
+ -. a b
+!
+ -. inner
+!
+ -  ^J
+ -. sub dir/inner
+-- back\slash.out --
+inner
+-- lit\x.out --
+inner
+-- x y.out --
+inner

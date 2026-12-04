@@ -139,6 +139,12 @@ the spaces and tabs off the ends of lines, in the file on disk and in the
 text being edited, as one change that `u` undoes. Only writing the whole file
 does this; `w` with an address writes what it is given.
 
+**File names with spaces.** In a file name given to a command (`B`, `b`,
+`D`, `e`, `r`, `w`, `f`, `cd`), a backslash before a space, a tab or
+another backslash makes it part of the name: `B my\ notes.txt` opens
+`my notes.txt`. Any other backslash is part of the name, as in sam. Names are
+shown without the backslashes; `open` and `gamgee -B` add them themselves.
+
 **Reloading.** A file that has changed on disk and has no unsaved edits is
 reloaded, with a notice in the command window. This is checked after every
 shell command (`!`, `<`, `>`, `|`) and whenever the editor's window regains

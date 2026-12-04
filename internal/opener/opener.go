@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ixtenu/gamgee/internal/core"
 )
 
 // An Action is what to do with a piece of text.
@@ -68,12 +70,11 @@ func Resolve(text, base string) (Action, error) {
 	if fi.IsDir() || !fi.Mode().IsRegular() || !isText(path) {
 		return Action{External: path}, nil
 	}
-	if strings.ContainsAny(path, " \t") {
-		// sam's B command takes names separated by spaces and has no way
-		// to quote one.
-		return Action{}, fmt.Errorf("%s: cannot open a file whose name contains a space", path)
+	if strings.ContainsRune(path, '\n') {
+		// A command ends at a newline, and no quoting gets past one.
+		return Action{}, fmt.Errorf("%q: cannot open a file whose name contains a newline", path)
 	}
-	a := Action{Commands: []string{"B " + path}}
+	a := Action{Commands: []string{"B " + core.QuoteName(path)}}
 	if line != "" {
 		a.Commands = append(a.Commands, line)
 	}

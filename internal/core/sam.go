@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ixtenu/gamgee/internal/rescue"
@@ -482,10 +483,7 @@ func (s *Sam) getname(f *File, t []rune, save bool) Posn {
 		for i < len(t) && (t[i] == ' ' || t[i] == '\t') {
 			i++
 		}
-		for i < len(t) && t[i] > ' ' {
-			s.genstr = s.appendString(s.genstr, t[i])
-			i++
-		}
+		s.genstr, i = scanname(t, i, func(c rune) bool { return c <= ' ' })
 		if i < len(t) {
 			// untested
 			s.error(Enewline)
@@ -504,6 +502,49 @@ func (s *Sam) getname(f *File, t []rune, save bool) Posn {
 	}
 	s.genc = string(s.genstr)
 	return Posn(len(s.genstr)) // strlen(name)
+}
+
+// scanname reads a file name from t, starting at i and ending before the
+// first rune for which end is true, and returns it with the index after it.
+// A backslash before a space, a tab or another backslash makes that rune part
+// of the name; any other backslash is itself part of the name. sam has no way
+// to give a name with a space in it; deadpixi's sam takes a backslash before
+// any rune.
+func scanname(t []rune, i int, end func(rune) bool) ([]rune, int) {
+	var name []rune
+	for i < len(t) {
+		c := t[i]
+		if c == '\\' && i+1 < len(t) && quotedname(t[i+1]) {
+			i++
+			c = t[i]
+		} else if end(c) {
+			break
+		}
+		name = append(name, c)
+		i++
+	}
+	return name, i
+}
+
+func quotedname(c rune) bool {
+	return c == ' ' || c == '\t' || c == '\\'
+}
+
+// QuoteName returns name as it is given to a command that takes file names,
+// such as B or w: with a backslash before each space, tab and backslash. A
+// name with a newline in it cannot be given at all.
+func QuoteName(name string) string {
+	if !strings.ContainsAny(name, " \t\\") {
+		return name
+	}
+	var b strings.Builder
+	for _, c := range name {
+		if quotedname(c) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
 }
 
 func (s *Sam) filename(f *File) {
@@ -668,7 +709,7 @@ func (s *Sam) readflist(readall, delete bool) *File {
 	t = nil
 
 	i := Posn(0)
-	nameend := Posn(-1)
+	var typed []rune // the last name read, before fixname
 	for f == nil || readall || delete {
 		s.genstr = slices.Delete(s.genstr, 0, int(i))
 		for i = 0; i < Posn(len(s.genstr)); i++ {
@@ -681,20 +722,15 @@ func (s *Sam) readflist(readall, delete bool) *File {
 			break
 		}
 		s.genstr = slices.Delete(s.genstr, 0, int(i))
-		for i = 0; i < Posn(len(s.genstr)); i++ {
-			c := s.genstr[i]
-			if c == ' ' || c == '\t' || c == '\n' {
-				break
-			}
-		}
+		var n int
+		typed, n = scanname(s.genstr, 0, func(c rune) bool { return c == ' ' || c == '\t' || c == '\n' })
+		i = Posn(n)
 		if i == 0 {
 			// unreachable: the preceding blank skip+delete leaves a non-blank
 			// first char, so the name scan always advances past 0
 			break
 		}
-		nameend = i
-		t = slices.Clone(s.genstr[:i])
-		t = s.fixname(t)
+		t = s.fixname(slices.Clone(typed))
 		f = s.lookfile(t)
 		if delete {
 			if f == nil {
@@ -712,9 +748,10 @@ func (s *Sam) readflist(readall, delete bool) *File {
 	}
 	// The C code wrote a NUL over the matched name's separating blank, so a
 	// later read of genstr (e.g. via filename) yielded just that name. Without
-	// NULs, truncate genstr to the matched name in the single-file case.
-	if !readall && !delete && nameend >= 0 {
-		s.genstr = s.genstr[:nameend]
+	// NULs, make genstr the matched name in the single-file case: as typed,
+	// but without the backslashes that quoted it.
+	if !readall && !delete && typed != nil {
+		s.genstr = typed
 	}
 	t = nil
 	return f

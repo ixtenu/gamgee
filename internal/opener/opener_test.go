@@ -6,13 +6,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ixtenu/gamgee/internal/core"
 )
 
 func TestResolve(t *testing.T) {
 	dir := t.TempDir()
-	if strings.ContainsAny(dir, " \t") {
-		t.Skip("the temporary directory's name contains a space")
-	}
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	write := func(name string, data []byte) {
@@ -30,10 +29,15 @@ func TestResolve(t *testing.T) {
 	write("pic.png", []byte{0x89, 'P', 'N', 'G', 0, 0, 0})
 	write("latin1.txt", []byte{'c', 'a', 'f', 0xE9, '\n'})
 	write("my file.txt", []byte("text\n"))
+	write(`back\slash`, []byte("text\n"))
+	write("two\nlines/x.txt", []byte("text\n"))
 	write("empty", nil)
 	// Valid UTF-8 that is cut in the middle of a rune by the 8192-byte look.
 	write("long.txt", []byte(strings.Repeat("x", 8191)+"é and more\n"))
 	in := func(name string) string { return filepath.Join(dir, name) }
+	// B is the command that opens the file name in dir, whose name may
+	// have spaces in it as well.
+	B := func(name string) string { return "B " + core.QuoteName(in(name)) }
 
 	tests := []struct {
 		text, base string
@@ -41,19 +45,19 @@ func TestResolve(t *testing.T) {
 		external   string
 		err        string
 	}{
-		{text: "main.go", cmds: []string{"B " + in("main.go")}},
-		{text: "  main.go:7  ", cmds: []string{"B " + in("main.go"), "7"}},
-		{text: "main.go:7:3:", cmds: []string{"B " + in("main.go"), "7"}},
-		{text: "./main.go", cmds: []string{"B " + in("main.go")}},
-		{text: in("main.go"), cmds: []string{"B " + in("main.go")}},
-		{text: "~/main.go", cmds: []string{"B " + in("main.go")}},
-		{text: "util.c:3", base: "src/lib/other.c", cmds: []string{"B " + in("src/lib/util.c"), "3"}},
-		{text: "../../main.go", base: in("src/lib/other.c"), cmds: []string{"B " + in("main.go")}},
-		{text: "main.go.", cmds: []string{"B " + in("main.go")}},
-		{text: "main.go:7),", cmds: []string{"B " + in("main.go"), "7"}},
-		{text: "odd:12", cmds: []string{"B " + in("odd:12")}},
-		{text: "empty", cmds: []string{"B " + in("empty")}},
-		{text: "long.txt", cmds: []string{"B " + in("long.txt")}},
+		{text: "main.go", cmds: []string{B("main.go")}},
+		{text: "  main.go:7  ", cmds: []string{B("main.go"), "7"}},
+		{text: "main.go:7:3:", cmds: []string{B("main.go"), "7"}},
+		{text: "./main.go", cmds: []string{B("main.go")}},
+		{text: in("main.go"), cmds: []string{B("main.go")}},
+		{text: "~/main.go", cmds: []string{B("main.go")}},
+		{text: "util.c:3", base: "src/lib/other.c", cmds: []string{B("src/lib/util.c"), "3"}},
+		{text: "../../main.go", base: in("src/lib/other.c"), cmds: []string{B("main.go")}},
+		{text: "main.go.", cmds: []string{B("main.go")}},
+		{text: "main.go:7),", cmds: []string{B("main.go"), "7"}},
+		{text: "odd:12", cmds: []string{B("odd:12")}},
+		{text: "empty", cmds: []string{B("empty")}},
+		{text: "long.txt", cmds: []string{B("long.txt")}},
 		{text: "pic.png", external: in("pic.png")},
 		{text: "latin1.txt", external: in("latin1.txt")},
 		{text: "src", external: in("src")},
@@ -61,7 +65,10 @@ func TestResolve(t *testing.T) {
 		{text: "mailto:someone@example.com", external: "mailto:someone@example.com"},
 		{text: "nothere.go:3", err: "nothere.go: no such file"},
 		{text: "nothere", err: "nothere: no such file"},
-		{text: "my file.txt", err: "contains a space"},
+		{text: "my file.txt", cmds: []string{B("my file.txt")}},
+		{text: "my file.txt:3", cmds: []string{B("my file.txt"), "3"}},
+		{text: `back\slash`, cmds: []string{B(`back\slash`)}},
+		{text: "x.txt", base: in("two\nlines/other.txt"), err: "contains a newline"},
 		{text: "   ", err: "nothing to open"},
 		{text: "a\nb", err: "spans lines"},
 	}

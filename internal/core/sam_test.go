@@ -207,6 +207,40 @@ func TestStartup(t *testing.T) {
 	}
 }
 
+// TestQuoteName checks that the commands that take file names take back the
+// name QuoteName gives, whatever blanks and backslashes are in it: B and b
+// (readflist), w (getname), and D (readflist again).
+func TestQuoteName(t *testing.T) {
+	names := []string{
+		"plain", "a b", "two  spaces", "tab\tx", " lead", "trail ",
+		`back\slash`, `end\`, `\`, `\ already`, `a\\ b`, "dé jà",
+	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			if err := os.WriteFile(name, []byte("old\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			q := QuoteName(name)
+			in := "B " + q + "\n,p\nb " + q + "\n,c\nnew\n.\nw " + q + "\nD " + q + "\nn\n"
+			var out, errb bytes.Buffer
+			Run(Config{Line: true}, strings.NewReader(in), &out, &errb)
+			if got, err := os.ReadFile(name); err != nil || string(got) != "new\n" {
+				t.Errorf("w %s wrote %q, %v; want %q", q, got, err, "new\n")
+			}
+			want := " -. \n" + // the nameless file at the start
+				" -. " + name + "\n" + // B
+				" -. " + name + "\n" + // b
+				name + ": #4\n" + // w
+				" -  \n" // n, after D
+			if out.String() != "old\n" || errb.String() != want {
+				t.Errorf("for %q, %q printed\n%q on standard output and\n%q on standard error; want\n%q and\n%q",
+					name, in, out.String(), errb.String(), "old\n", want)
+			}
+		})
+	}
+}
+
 // TestCd exercises a bare cd (which targets $HOME) deterministically by making
 // $HOME the current directory, so the working directory does not actually move.
 func TestCd(t *testing.T) {

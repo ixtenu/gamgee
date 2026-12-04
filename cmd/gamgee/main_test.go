@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/remote"
 )
@@ -116,9 +117,6 @@ background = "seashell"
 // open the named files.
 func TestRemoteOpen(t *testing.T) {
 	dir := t.TempDir()
-	if strings.ContainsAny(dir, " \t") {
-		t.Skip("the temporary directory's name contains a space")
-	}
 	// A socket's path must be short; the test's directory may not be.
 	run, err := os.MkdirTemp("/tmp", "gg")
 	if err != nil {
@@ -140,14 +138,18 @@ func TestRemoteOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	code, _, stderr = gamgee(t, dir, "", "-B", "a.go:12", "new.txt", "odd:7")
+	code, _, stderr = gamgee(t, dir, "", "-B", "a.go:12", "new.txt", "odd:7", "my file.txt:3", `back\slash`)
 	if code != 0 || stderr != "" {
 		t.Fatalf("gamgee -B = %d, %q; want 0 and no complaint", code, stderr)
 	}
+	// The directory's name may have spaces in it too.
+	B := func(name string) string { return "B " + core.QuoteName(filepath.Join(dir, name)) }
 	want := []string{
-		"B " + filepath.Join(dir, "a.go"), "12",
-		"B " + filepath.Join(dir, "new.txt"),
-		"B " + filepath.Join(dir, "odd:7"),
+		B("a.go"), "12",
+		B("new.txt"),
+		B("odd:7"),
+		B("my file.txt"), "3",
+		B(`back\slash`),
 	}
 	var got []string
 	for {
@@ -161,7 +163,7 @@ func TestRemoteOpen(t *testing.T) {
 		t.Errorf("the editor was sent %q, want %q", got, want)
 	}
 
-	for _, args := range [][]string{{"-B"}, {"-B", "-d", "a.go"}, {"-B", "two words"}} {
+	for _, args := range [][]string{{"-B"}, {"-B", "-d", "a.go"}, {"-B", "two\nlines"}} {
 		if code, _, stderr := gamgee(t, dir, "", args...); code == 0 || stderr == "" {
 			t.Errorf("gamgee %q = %d, %q; want a failure and an explanation", args, code, stderr)
 		}

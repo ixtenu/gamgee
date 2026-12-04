@@ -79,6 +79,15 @@ protocol is a different version, so the protocol cases do not apply.
   unsaved edits. One imported case, `datechange`, asserts the classic
   behaviour (a touched file makes `w` warn) and so runs with `-o noreload`.
   The others that run against Gamgee pass with reload on.
+- In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f` or `cd`, a
+  backslash before a space, a tab or another backslash makes that character
+  part of the name, so `B my\ notes` opens `my notes`. In sam a name ends at
+  the first blank and a backslash is always part of it; before any other
+  character it still is. deadpixi's sam takes a backslash before any
+  character, and its `e`, `r`, `w` and `f` take the rest of the line. Names
+  are printed as they are, without backslashes. `-B` and `open` add the
+  backslashes to the commands they give. A name with a newline in it still
+  cannot be given. No recorded case has a backslash in a name.
 - The write-time check ("write might change good version") compares
   modification times exactly rather than to the second, so it also catches a
   change made within a second of the last read.
@@ -173,8 +182,6 @@ Not done yet:
 
 - The `cmd` binding, which in deadpixi's sam runs a command without showing
   it, behaves as `send`.
-- File names that contain spaces cannot be opened with `open` or `-B`, since
-  the `B` command has no way to quote them.
 - Reloading is checked when the window regains the focus and after shell
   commands, not as soon as a file changes.
 - A message about something that could not be opened goes to standard error,

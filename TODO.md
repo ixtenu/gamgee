@@ -28,12 +28,6 @@ New items go in the section that fits, with a word on why.
   file's window is closed. The largest gap for daily use: commit messages,
   `crontab -e`, `sudoedit`. Until then plain `gamgee`, which opens a window
   of its own and waits, will do. Medium.
-- **File names with spaces.** `B`, `b`, `e`, `f` and the rest split names at
-  spaces and have no quoting, so such files cannot be opened from the command
-  line of the editor, by `open`, or by `gamgee -B`. deadpixi's sam accepts a
-  backslash before a space; that would do for the command line, and `-B` and
-  `open` would then add the backslashes when they build commands. Small to
-  medium.
 - **Up and Down count characters, not columns**, so the cursor drifts across
   lines that hold tabs. Felt all the time in code indented with tabs, Go
   among it. Small to medium.

@@ -196,10 +196,11 @@ func openCommands(name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if strings.ContainsAny(path, " \t\n") {
-		return nil, fmt.Errorf("%s: cannot open a file whose name contains a space", path)
+	if strings.ContainsRune(path, '\n') {
+		// A command ends at a newline, and no quoting gets past one.
+		return nil, fmt.Errorf("%q: cannot open a file whose name contains a newline", path)
 	}
-	cmds := []string{"B " + path}
+	cmds := []string{"B " + core.QuoteName(path)}
 	if line != "" {
 		cmds = append(cmds, line)
 	}
