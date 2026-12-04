@@ -55,13 +55,6 @@ New items go in the section that fits, with a word on why.
   client cannot. Decide whether such a menu should start with nothing chosen.
   It probably should: as it is, a click can choose `close` or `write` from
   the button-3 menu with neither under the pointer. Small once decided.
-- **EditorConfig is only partly honoured.** `insert_final_newline` and
-  `charset` are ignored, as is `end_of_line = cr`, and `indent_size` and
-  `tab_width` are folded into the one `tab` option. `insert_final_newline` is
-  set in many projects and is the part worth doing; `charset` would need
-  other encodings to be shown, which is not planned (their bytes are kept
-  and shown as �), and `cr` waits on the item about CR alone below. Small
-  for `insert_final_newline`, medium for splitting `tab`.
 - **Text pasted from the system clipboard keeps its CRs**, so text copied
   from a program that puts CR LF on the clipboard shows them. Only reading
   files converts line endings; the terminal could do the same on paste.

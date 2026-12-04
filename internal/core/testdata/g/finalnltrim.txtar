@@ -1,0 +1,29 @@
+With both the trim and finalnl options set, w takes the white space off the
+end of the last line before it adds the newline. With trim alone, a last
+line of nothing but white space is taken away, and w does not warn, since
+what it writes ends with a newline.
+
+-- stdin --
+o trim finalnl
+w
+b b.txt
+o trim
+w
+-- args --
+-d a.txt b.txt
+-- a.txt --
+a  ^J
+last 	^D
+-- b.txt --
+b
+  ^D
+-- stderr --
+ -. a.txt
+a.txt: #7
+ -. b.txt
+b.txt: #2
+-- a.txt.out --
+a
+last
+-- b.txt.out --
+b

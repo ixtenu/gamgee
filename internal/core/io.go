@@ -47,10 +47,24 @@ func (s *Sam) writef(f *File) {
 	whole := s.addr.r.p1 == 0 && s.addr.r.p2 == f.b.nc()
 	opts := s.options(f)
 	var skip []Range
-	if whole && opts.Trim {
-		skip = s.trimtrailing(f)
+	nl := false
+	if whole {
+		skip, nl = s.tidy(f, opts)
+	}
+	// What the file will end in, once what skip says is left out.
+	end := s.addr.r.p2
+	if len(skip) > 0 && skip[len(skip)-1].p2 == end {
+		end = skip[len(skip)-1].p1
 	}
 	n := s.writeio(f, skip, opts.CRLF)
+	if nl {
+		if opts.CRLF {
+			s.Write(s.ioW, []byte("\r\n"))
+		} else {
+			s.Write(s.ioW, []byte("\n"))
+		}
+		n++
+	}
 	if len(f.name) == 0 || samename {
 		if whole {
 			f.cleanseq = f.seq
@@ -64,7 +78,7 @@ func (s *Sam) writef(f *File) {
 	if newfile {
 		s.dprint("(new file) ")
 	}
-	if s.addr.r.p2 > 0 && filereadc(f, s.addr.r.p2-1) != '\n' {
+	if !nl && end > 0 && filereadc(f, end-1) != '\n' {
 		s.warn(Wnotnewline)
 	}
 	s.closeio(n)

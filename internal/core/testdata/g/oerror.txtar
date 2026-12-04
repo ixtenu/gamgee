@@ -20,5 +20,5 @@ hello
 ?bad option "tab=x"
 ?bad option "tab="
 ?bad option "bogus"
-tab=8 noexpand noindent notrim reload nocrlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue
 ?command takes no address

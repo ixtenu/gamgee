@@ -41,7 +41,7 @@ type Sam struct {
 	stop         <-chan struct{} // closed when the terminal has gone
 	diskcheck    bool            // a shell command ran: look for files changed on disk
 	termfeatures uint32          // the protocol additions the terminal understands
-	trims        []trim          // white space removed by w, awaiting trimdone
+	tidies       []tidy          // changes made by w, awaiting tidydone
 
 	// compat makes error text match the C sam byte-for-byte (capitalized %r
 	// strings). Off in ordinary use (Go's lowercase errors read better and

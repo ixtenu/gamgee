@@ -22,13 +22,14 @@ import (
 // the file's .editorconfig, and finally whatever the o command has set for
 // that file.
 type Options struct {
-	Tab    int  // width of a tab stop, in columns
-	Expand bool // typing a tab inserts spaces up to the next tab stop
-	Indent bool // a new line starts with the indentation of the one before
-	Trim   bool // writing the file removes white space from the ends of its lines
-	Reload bool // reload the file when it changes on disk and has no unsaved edits
-	CRLF   bool // writing the file ends its lines in CR LF
-	Rescue bool // the file's unwritten changes are saved, as the editor goes and if it ends, to open again
+	Tab     int  // width of a tab stop, in columns
+	Expand  bool // typing a tab inserts spaces up to the next tab stop
+	Indent  bool // a new line starts with the indentation of the one before
+	Trim    bool // writing the file removes white space from the ends of its lines
+	FinalNL bool // writing the file ends its last line with a newline if it has none
+	Reload  bool // reload the file when it changes on disk and has no unsaved edits
+	CRLF    bool // writing the file ends its lines in CR LF
+	Rescue  bool // the file's unwritten changes are saved, as the editor goes and if it ends, to open again
 }
 
 // MaxTab is the widest tab stop that can be set.
@@ -44,21 +45,22 @@ func (o Options) String() string {
 		}
 		return "no" + name
 	}
-	return fmt.Sprintf("tab=%d %s %s %s %s %s %s", o.Tab,
-		flag(o.Expand, "expand"), flag(o.Indent, "indent"), flag(o.Trim, "trim"), flag(o.Reload, "reload"),
-		flag(o.CRLF, "crlf"), flag(o.Rescue, "rescue"))
+	return fmt.Sprintf("tab=%d %s %s %s %s %s %s %s", o.Tab,
+		flag(o.Expand, "expand"), flag(o.Indent, "indent"), flag(o.Trim, "trim"), flag(o.FinalNL, "finalnl"),
+		flag(o.Reload, "reload"), flag(o.CRLF, "crlf"), flag(o.Rescue, "rescue"))
 }
 
 // An OptionSet holds settings for some of the options. A nil field leaves
 // that option as it was.
 type OptionSet struct {
-	Tab    *int  `toml:"tab"`
-	Expand *bool `toml:"expand"`
-	Indent *bool `toml:"indent"`
-	Trim   *bool `toml:"trim"`
-	Reload *bool `toml:"reload"`
-	CRLF   *bool `toml:"crlf"`
-	Rescue *bool `toml:"rescue"`
+	Tab     *int  `toml:"tab"`
+	Expand  *bool `toml:"expand"`
+	Indent  *bool `toml:"indent"`
+	Trim    *bool `toml:"trim"`
+	FinalNL *bool `toml:"finalnl"`
+	Reload  *bool `toml:"reload"`
+	CRLF    *bool `toml:"crlf"`
+	Rescue  *bool `toml:"rescue"`
 }
 
 // Merge copies the options that over sets into set.
@@ -74,6 +76,9 @@ func (set *OptionSet) Merge(over OptionSet) {
 	}
 	if over.Trim != nil {
 		set.Trim = over.Trim
+	}
+	if over.FinalNL != nil {
+		set.FinalNL = over.FinalNL
 	}
 	if over.Reload != nil {
 		set.Reload = over.Reload
@@ -100,6 +105,9 @@ func (set OptionSet) apply(o *Options) {
 	if set.Trim != nil {
 		o.Trim = *set.Trim
 	}
+	if set.FinalNL != nil {
+		o.FinalNL = *set.FinalNL
+	}
 	if set.Reload != nil {
 		o.Reload = *set.Reload
 	}
@@ -121,8 +129,8 @@ func (set OptionSet) Validate() error {
 
 // ParseOptions parses a list of option settings separated by white space,
 // as given to the o command and the -o flag: tab=N, and expand, indent,
-// trim, reload, crlf and rescue, each of which may be prefixed with "no". On
-// error, the returned error's text is the offending word.
+// trim, finalnl, reload, crlf and rescue, each of which may be prefixed with
+// "no". On error, the returned error's text is the offending word.
 func ParseOptions(text string) (OptionSet, error) {
 	var set OptionSet
 	for _, word := range strings.Fields(text) {
@@ -143,6 +151,8 @@ func ParseOptions(text string) (OptionSet, error) {
 			set.Indent = &on
 		case "trim":
 			set.Trim = &on
+		case "finalnl":
+			set.FinalNL = &on
 		case "reload":
 			set.Reload = &on
 		case "crlf":
@@ -249,6 +259,12 @@ func editorconfigOptions(path string) OptionSet {
 	if def.TrimTrailingWhitespace != nil {
 		trim := *def.TrimTrailingWhitespace
 		set.Trim = &trim
+	}
+	// false leaves the end of the file as it is, as trim_trailing_whitespace
+	// = false leaves white space: a final newline is never taken away.
+	if def.InsertFinalNewline != nil {
+		nl := *def.InsertFinalNewline
+		set.FinalNL = &nl
 	}
 	// Lines that end in CR alone are not provided for; "cr" is ignored.
 	switch def.EndOfLine {

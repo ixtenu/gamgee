@@ -29,6 +29,7 @@ tab = 8          # width of a tab stop, in columns (1 to 32)
 expand = false   # typing a tab inserts spaces up to the next tab stop
 indent = false   # a new line starts with the indentation of the one before
 trim = false     # writing a file removes spaces and tabs from the ends of its lines
+finalnl = false  # writing a file ends its last line with a newline if it has none
 reload = true    # reload a file that changes on disk and has no unsaved edits
 crlf = false     # write lines ending in CR LF; a file read from disk instead
                  # keeps the ending that most of its lines had

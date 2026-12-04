@@ -1,0 +1,15 @@
+The newline that the finalnl option adds is written as CR LF in a file
+whose crlf option is set.
+
+-- stdin --
+o finalnl
+w
+-- input --
+a^M
+b^D
+-- stderr --
+ -. input
+input: #4
+-- input.out --
+a^M
+b^M

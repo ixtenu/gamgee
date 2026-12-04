@@ -16,12 +16,12 @@ one
 two
 -- stderr --
  -. input
-tab=8 noexpand noindent notrim reload nocrlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue
 !
 input: reloaded
-tab=8 noexpand noindent notrim reload crlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload crlf rescue
 !
-tab=8 noexpand noindent notrim reload nocrlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue
 input: #8
 -- input.out --
 one

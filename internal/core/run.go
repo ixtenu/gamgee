@@ -69,7 +69,7 @@ type Config struct {
 // test harness accept the same spelling.
 func (c *Config) RegisterFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&c.Line, "d", false, "line-editor mode: edit with the command language only")
-	fs.Func("o", "set default `options`, as the o command does: tab=N [no]expand [no]indent [no]trim [no]reload [no]crlf [no]rescue", func(text string) error {
+	fs.Func("o", "set default `options`, as the o command does: tab=N [no]expand [no]indent [no]trim [no]finalnl [no]reload [no]crlf [no]rescue", func(text string) error {
 		set, err := ParseOptions(text)
 		if err != nil {
 			return fmt.Errorf("bad option %q", err.Error())

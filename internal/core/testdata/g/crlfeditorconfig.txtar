@@ -36,14 +36,14 @@ two^M
 -- stderr --
  -. a.txt
 ?warning: lines that end in CR LF will be written with LF
-tab=8 noexpand noindent notrim reload nocrlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue
 a.txt: #8
  -. b.bat
 ?warning: lines that end in LF will be written with CR LF
-tab=8 noexpand noindent notrim reload crlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload crlf rescue
 b.bat: #8
  -. c.mac
-tab=8 noexpand noindent notrim reload crlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload crlf rescue
 c.mac: #8
 -- a.txt.out --
 one

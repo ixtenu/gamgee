@@ -343,12 +343,12 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		}
 		s.genstr = slices.Clone(f.name)
 		s.writef(f)
-		if len(s.trims) > 0 {
+		if len(s.tidies) > 0 {
 			// No command is running to apply the change when it ends.
 			if s.fileupdate(f, false, true) {
 				s.seq++
 			}
-			s.trimdone()
+			s.tidydone()
 		}
 
 	case Tclose:

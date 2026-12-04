@@ -313,11 +313,11 @@ func TestConfigLayers(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), "[options]\ntab = 4\nexpand = true\n")
 
 	_, _, stderr := gamgee(t, dir, "o\n", "-d")
-	if want := " -. \ntab=4 expand noindent notrim reload nocrlf rescue\n"; stderr != want {
+	if want := " -. \ntab=4 expand noindent notrim nofinalnl reload nocrlf rescue\n"; stderr != want {
 		t.Errorf("with config file: stderr = %q, want %q", stderr, want)
 	}
 	_, _, stderr = gamgee(t, dir, "o\n", "-d", "-o", "tab=2", "-a")
-	if want := " -. \ntab=2 expand indent notrim reload nocrlf rescue\n"; stderr != want {
+	if want := " -. \ntab=2 expand indent notrim nofinalnl reload nocrlf rescue\n"; stderr != want {
 		t.Errorf("with config file and flags: stderr = %q, want %q", stderr, want)
 	}
 }
@@ -354,7 +354,7 @@ func TestConfigProblems(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), "[options]\ntab = 99\n")
 	code, _, stderr = gamgee(t, dir, "o\n", "-d")
 	if code != 0 || !strings.Contains(stderr, "tab width must be between 1 and 32; the file is not used\n") ||
-		!strings.Contains(stderr, "tab=8 noexpand noindent notrim reload nocrlf rescue\n") {
+		!strings.Contains(stderr, "tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") {
 		t.Errorf("invalid default file: %d, %q; want 0, the reason, and default options", code, stderr)
 	}
 
@@ -376,8 +376,8 @@ func TestConfigProblems(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "Private/a"), "a\n")
 		writeFile(t, filepath.Join(dir, "b"), "b\n")
 		code, _, stderr = gamgee(t, dir, "b Private/a\no\nb b\no\n", "-d", "Private/a", "b")
-		want := " -. Private/a\ntab=8 noexpand noindent notrim reload nocrlf " + c.private + "\n" +
-			" -. b\ntab=8 noexpand noindent notrim reload nocrlf " + c.public + "\n"
+		want := " -. Private/a\ntab=8 noexpand noindent notrim nofinalnl reload nocrlf " + c.private + "\n" +
+			" -. b\ntab=8 noexpand noindent notrim nofinalnl reload nocrlf " + c.public + "\n"
 		if code != 0 || !strings.Contains(stderr, c.warning) || !strings.HasSuffix(stderr, want) {
 			t.Errorf("%s: %d, %q; want 0, %q, and to end %q", c.name, code, stderr, c.warning, want)
 		}

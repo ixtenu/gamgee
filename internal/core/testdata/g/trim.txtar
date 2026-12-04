@@ -31,7 +31,7 @@ b	 ^J
 last  ^D
 -- stderr --
  -. input
-tab=8 noexpand noindent trim reload nocrlf rescue
+tab=8 noexpand noindent trim nofinalnl reload nocrlf rescue
 input: ?warning: last char not newline
 #15
  -. input

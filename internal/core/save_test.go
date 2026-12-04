@@ -271,11 +271,11 @@ func TestSaveNoRescuePattern(t *testing.T) {
 	s := newSam(strings.NewReader(cmds), io.Discard, &stderr)
 	s.run(Config{Line: true, Files: []string{"public", "Private/secret"}, SaveDir: base, NoRescue: []string{"~/Private"}})
 	want := " -. public\n" +
-		"tab=8 noexpand noindent notrim reload nocrlf rescue\n" +
+		"tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n" +
 		" -. Private/secret\n" +
-		"tab=8 noexpand noindent notrim reload nocrlf norescue\n" +
+		"tab=8 noexpand noindent notrim nofinalnl reload nocrlf norescue\n" +
 		"?warning: norescue in the configuration file covers this file\n" +
-		"tab=8 noexpand noindent notrim reload nocrlf norescue\n" +
+		"tab=8 noexpand noindent notrim nofinalnl reload nocrlf norescue\n" +
 		"?changed files\n"
 	if got := stderr.String(); !strings.HasSuffix(got, want) {
 		t.Errorf("stderr = %q, want it to end %q", got, want)

@@ -1,0 +1,39 @@
+With the finalnl option set, w ends a file whose last line has no newline
+with one, on disk and in the text being edited, and does not warn that the
+last character is not a newline. Dot stays on the text it was on, before
+the newline. The file is then unmodified; undoing the addition takes the
+newline away and leaves the file modified, since it no longer matches what
+was written.
+
+-- stdin --
+o finalnl
+o
+$
+=
+w
+=
+,p
+n
+u
+,p
+n
+-- input --
+a
+last^D
+-- stdout --
+a
+last
+a
+last^D
+-- stderr --
+ -. input
+tab=8 noexpand noindent notrim finalnl reload nocrlf rescue
+2; #6
+input: #7
+2; #6
+ -. input
+'-. input
+?changed files
+-- input.out --
+a
+last

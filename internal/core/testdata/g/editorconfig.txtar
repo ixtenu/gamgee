@@ -55,18 +55,18 @@ plain
 -- stderr --
  -. Makefile
  -. a.go
-tab=6 noexpand noindent notrim reload nocrlf rescue
+tab=6 noexpand noindent notrim nofinalnl reload nocrlf rescue
  -. b.py
-tab=4 expand noindent notrim reload nocrlf rescue
+tab=4 expand noindent notrim nofinalnl reload nocrlf rescue
  -. sub/c.txt
-tab=2 expand noindent notrim reload nocrlf rescue
+tab=2 expand noindent notrim nofinalnl reload nocrlf rescue
  -. Makefile
-tab=4 noexpand noindent notrim reload nocrlf rescue
+tab=4 noexpand noindent notrim nofinalnl reload nocrlf rescue
  -. plain
-tab=8 noexpand noindent notrim reload nocrlf rescue
-tab=3 noexpand noindent notrim reload nocrlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue
+tab=3 noexpand noindent notrim nofinalnl reload nocrlf rescue
 '-. other.go
-tab=3 noexpand noindent notrim reload nocrlf rescue
+tab=3 noexpand noindent notrim nofinalnl reload nocrlf rescue
 '-. other.py
-tab=3 expand noindent notrim reload nocrlf rescue
+tab=3 expand noindent notrim nofinalnl reload nocrlf rescue
 ?changed files

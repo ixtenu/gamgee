@@ -1,0 +1,40 @@
+EditorConfig's insert_final_newline sets the finalnl option, for the files
+it applies to. Set to false, it leaves the end of a file as it is: a final
+newline that is missing is not added, and one that is there is kept.
+
+-- stdin --
+o
+w
+b b.md
+o
+w
+b c.md
+w
+-- args --
+-d a.txt b.md c.md
+-- .editorconfig --
+root = true
+
+[*]
+insert_final_newline = true
+
+[*.md]
+insert_final_newline = false
+-- a.txt --
+one^D
+-- b.md --
+two^D
+-- c.md --
+three
+-- stderr --
+ -. a.txt
+tab=8 noexpand noindent notrim finalnl reload nocrlf rescue
+a.txt: #4
+ -. b.md
+tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue
+b.md: ?warning: last char not newline
+#3
+ -. c.md
+c.md: #6
+-- a.txt.out --
+one

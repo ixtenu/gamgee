@@ -96,6 +96,7 @@ The command language is plan9port sam's, with these additions.
 | `expand` / `noexpand` | typing a tab inserts spaces | `noexpand` |
 | `indent` / `noindent` | new lines keep the previous line's indentation | `noindent` |
 | `trim` / `notrim` | writing the file removes white space from the ends of its lines | `notrim` |
+| `finalnl` / `nofinalnl` | writing the file ends its last line with a newline | `nofinalnl` |
 | `reload` / `noreload` | reload the file when it changes on disk | `reload` |
 | `crlf` / `nocrlf` | writing the file ends its lines in CR LF | what the file had, else `nocrlf` |
 | `rescue` / `norescue` | save the file's unwritten changes for the next gamgee (below) | `rescue` |
@@ -111,9 +112,13 @@ A file's options are, from weakest to strongest: the built-in defaults, the
 `[options]` table of the configuration file, the `-o` and `-a` flags, the
 line endings the file had when it was read, the `.editorconfig` files that
 apply to the file (`indent_style`, `indent_size`, `tab_width`,
-`trim_trailing_whitespace`, `end_of_line`), and what `o` has set; above
-them all, a `norescue` pattern of the configuration file (below). A change
-shows in the file's windows at once.
+`trim_trailing_whitespace`, `insert_final_newline`, `end_of_line`), and
+what `o` has set; above them all, a `norescue` pattern of the configuration
+file (below). A change shows in the file's windows at once. `indent_size`
+and `tab_width` both set `tab`; given both, it is the indent size with
+`indent_style = space` and the tab width otherwise. `charset` and
+`end_of_line = cr` are ignored, and `insert_final_newline = false` leaves
+a file's end as it is.
 
 **Line endings.** Reading a file turns each CR LF into a plain newline, so
 the CRs are not shown and `$` in a pattern matches before them. If most of
@@ -139,6 +144,11 @@ and the system clipboard gets � in their place.
 the spaces and tabs off the ends of lines, in the file on disk and in the
 text being edited, as one change that `u` undoes. Only writing the whole file
 does this; `w` with an address writes what it is given.
+
+**Final newline.** With `finalnl` set, writing the whole file adds a newline
+at its end if its last line has none, in the file on disk and in the text
+being edited, as one change that `u` undoes (with the white space that
+`trim` takes off, if both are set). An empty file stays empty.
 
 **File names with spaces.** In a file name given to a command (`B`, `b`,
 `D`, `e`, `r`, `w`, `f`, `cd`), a backslash before a space, a tab or

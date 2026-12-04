@@ -32,10 +32,10 @@ four
  -. a.txt
  -. b.txt
 ?search
-tab=8 noexpand noindent notrim reload crlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload crlf rescue
  -. b.txt
-tab=8 noexpand noindent notrim reload nocrlf rescue
-tab=8 noexpand noindent notrim reload crlf rescue
-tab=8 noexpand noindent notrim reload nocrlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload crlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue
 ?warning: write might change good version of `a.txt'
 a.txt: #8

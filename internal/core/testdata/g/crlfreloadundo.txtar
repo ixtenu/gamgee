@@ -14,6 +14,6 @@ one^M
  -. input
 !
 input: reloaded
-tab=8 noexpand noindent notrim reload nocrlf rescue
-tab=8 noexpand noindent notrim reload crlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue
+tab=8 noexpand noindent notrim nofinalnl reload crlf rescue
 input: #4

@@ -56,6 +56,8 @@ protocol is a different version, so the protocol cases do not apply.
 - The `o` command, which sam does not have, prints or sets a file's options.
 - With the `trim` option set, writing a whole file removes the spaces and
   tabs that end its lines.
+- With the `finalnl` option set, writing a whole file whose last line has no
+  newline adds one, and so does not warn `last char not newline`.
 - Reading a file (at start-up, `B`, `e`, `r`, or a reload) turns each CR LF
   into LF; sam keeps the CRs in the text. A file most of whose lines ended in
   CR LF gets the `crlf` option, and writing it turns each LF into CR LF. Two

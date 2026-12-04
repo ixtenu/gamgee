@@ -1,0 +1,86 @@
+With the finalnl option set, writing a file whose last line has no newline
+adds one, in the window as on disk, and the cursor stays where it was.
+Typing at the end of the file then starts a new line. Undoing the write
+takes the newline away again.
+
+-- script --
+size 40 15
+args f.txt
+menu 3 20 8 f.txt
+click 3 20 8
+key C-k
+type o finalnl\n
+key C-k
+# The end of the last line, which is the end of the file.
+click 1 30 5
+key C-s
+show
+showfile f.txt
+# Below the text: the end of the file, now after the newline.
+click 1 20 9
+type x
+show
+key C-k
+type u\nu\n
+key C-k
+click 1 20 9
+type y
+-- f.txt --
+one
+two^D
+-- want --
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█o finalnl                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█one                                  ║
+ 5 ║█two                                  ║
+        ^
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+f.txt holds "one\ntwo\n"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█o finalnl                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█one                                  ║
+ 5 ║█two                                  ║
+ 6 ║█x                                    ║
+      ^
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█u                                    │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█one                                  ║
+ 5 ║█twoy                                 ║
+         ^
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
