@@ -16,7 +16,8 @@ shell = "/bin/sh"
 # files use (*, **, ?, [...], {a,b}) and starts with /, with ~ for the home
 # directory, or with **. It is matched against a file's full name and every
 # directory above it, so a directory covers everything in it. Symbolic links
-# are followed.
+# are followed. A mistake elsewhere in the file does not stop the patterns
+# being used, and if they cannot be read, nothing is saved.
 norescue = []
 # norescue = ["~/Private", "/dev/shm", "/media/*/vault"]
 

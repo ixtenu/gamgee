@@ -58,13 +58,6 @@ New items go in the section that fits, with a word on why.
 - **What `open` cannot open is reported only on standard error**, which
   nobody sees when the editor was started from a desktop. It belongs in the
   command window. Small.
-- **A configuration file that cannot be used is ignored whole, `norescue`
-  patterns and all.** A mistake anywhere in the default file, a colour
-  misspelt say, is reported only on standard error, and gamgee starts with
-  the built-in settings; a file on an encrypted mount is then saved in
-  plain text if the session ends with it changed. Keeping the patterns when
-  the file parses but another setting is wrong, and saying in the command
-  window that the file was not used, would narrow it. Small.
 
 ## When convenient
 

@@ -264,6 +264,50 @@ func TestLoadMissing(t *testing.T) {
 	}
 }
 
+// TestRescue checks what is read of a file that cannot be used about
+// saving unwritten changes.
+func TestRescue(t *testing.T) {
+	off := false
+	for _, c := range []struct {
+		name, text string
+		patterns   []string
+		option     *bool
+		known      bool
+	}{
+		{"mistake elsewhere", "norescue = [\"~/Private\"]\n[options]\ntab = 99\nrescue = false\n[colors]\nforeground = \"octarine\"\n",
+			[]string{"~/Private"}, &off, true},
+		{"wrong type elsewhere", "norescue = [\"~/Private\"]\n[options]\ntab = \"wide\"\n", []string{"~/Private"}, nil, true},
+		{"nothing about rescue", "[options]\ntab = 99\n", nil, nil, true},
+		{"syntax, no rescue", "[options\ntab = 4\n", nil, nil, true},
+		{"syntax, rescue", "[options]\nrescue = false\n[colors\n", nil, nil, false},
+		{"syntax, norescue", "norescue = [\"~/Private\"\n", nil, nil, false},
+		{"syntax, rescue in a comment", "# norescue is for later\n[options\n", nil, nil, false},
+		{"norescue type", "norescue = \"~/Private\"\n", nil, nil, false},
+		{"rescue type", "[options]\nrescue = \"no\"\n", nil, nil, false},
+		{"bad pattern", "norescue = [\"~/Private\", \"Secret\"]\n", nil, nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			patterns, option, known := Rescue(write(t, c.text))
+			if !slices.Equal(patterns, c.patterns) || (option == nil) != (c.option == nil) ||
+				option != nil && *option != *c.option || known != c.known {
+				t.Errorf("Rescue = %q, %v, %v; want %q, %v, %v", patterns, option, known, c.patterns, c.option, c.known)
+			}
+		})
+	}
+
+	// A file that cannot be read may say anything.
+	path := write(t, "[options]\ntab = 4\n")
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(path); err == nil {
+		t.Skip("the file can be read without permission; running as root?")
+	}
+	if _, _, known := Rescue(path); known {
+		t.Errorf("Rescue of a file that cannot be read: known")
+	}
+}
+
 func TestPath(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "/somewhere")
 	path, err := Path()

@@ -208,6 +208,13 @@ for the editor to finish, since `-B` returns at once.
 
 **Configuration.** Fonts, colours, keys, chords, the wheel, the shell and
 default options: see [doc/config.example.toml](doc/config.example.toml).
+Problems with the file are reported in the command window as gamgee starts.
+If the default file has a mistake in it, gamgee starts with the built-in
+settings, but keeps what the file says about saving unwritten changes
+(`norescue`, and `rescue` in `[options]`); if it cannot read that, as when
+the file cannot be parsed and has the word `rescue` in it, it saves nothing
+that session, nor opens earlier saves. A file named by `-config` that has a
+mistake in it stops gamgee from starting.
 
 **Flags.**
 

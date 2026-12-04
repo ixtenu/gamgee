@@ -89,7 +89,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "gamgee: -d and -R are mutually exclusive\n")
 		return 2
 	}
-	file, err := loadConfig(*configPath, &cfg, stderr)
+	file, err := loadConfig(*configPath, &cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "gamgee: %v\n", err)
 		return 2
@@ -113,9 +113,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // loadConfig reads the configuration file, applies what it says about the
 // host to cfg, and returns it. With no path it reads the default file, which
-// need not exist; a default file that cannot be used is reported on stderr
-// but does not stop the editor from starting.
-func loadConfig(path string, cfg *core.Config, stderr io.Writer) (*config.Config, error) {
+// need not exist. A default file that cannot be used does not stop the
+// editor from starting; what it says about saving unwritten changes is
+// still used, and if that cannot be read, nothing is saved. Problems with
+// the file go in cfg.Warnings, for the command window.
+func loadConfig(path string, cfg *core.Config) (*config.Config, error) {
 	none := &config.Config{Keys: keys.Default()}
 	explicit := path != ""
 	if !explicit {
@@ -129,14 +131,26 @@ func loadConfig(path string, cfg *core.Config, stderr io.Writer) (*config.Config
 		if explicit {
 			return nil, err
 		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			fmt.Fprintf(stderr, "gamgee: %v\n", err)
+		if errors.Is(err, fs.ErrNotExist) {
+			return none, nil
+		}
+		// Not knowing which files must never be saved, save none.
+		patterns, option, known := config.Rescue(path)
+		switch {
+		case !known:
+			off := false
+			cfg.Options.Rescue = &off
+			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("%v; the file is not used", err),
+				"as it may name files never to save, unwritten changes are not saved this session")
+		case len(patterns) != 0 || option != nil:
+			cfg.NoRescue, cfg.Options.Rescue = patterns, option
+			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("%v; only its rescue settings are used", err))
+		default:
+			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("%v; the file is not used", err))
 		}
 		return none, nil
 	}
-	for _, w := range warnings {
-		fmt.Fprintf(stderr, "gamgee: %s\n", w)
-	}
+	cfg.Warnings = append(cfg.Warnings, warnings...)
 	cfg.Options = file.Options
 	cfg.NoRescue = file.NoRescue
 	cfg.Shell = file.Shell

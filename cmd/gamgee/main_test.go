@@ -235,8 +235,34 @@ func TestConfigProblems(t *testing.T) {
 	// A broken default file is reported, and editing goes ahead without it.
 	writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), "[options]\ntab = 99\n")
 	code, _, stderr = gamgee(t, dir, "o\n", "-d")
-	if code != 0 || !strings.Contains(stderr, "tab width") || !strings.Contains(stderr, "tab=8 noexpand") {
+	if code != 0 || !strings.Contains(stderr, "tab width must be between 1 and 32; the file is not used\n") ||
+		!strings.Contains(stderr, "tab=8 noexpand noindent notrim reload nocrlf rescue\n") {
 		t.Errorf("invalid default file: %d, %q; want 0, the reason, and default options", code, stderr)
+	}
+
+	// But not what it says about saving unwritten changes, if that can be
+	// read; and if it cannot, nothing is saved.
+	for _, c := range []struct {
+		name, text, warning, private, public string
+	}{
+		{"mistake elsewhere", "norescue = [\"~/Private\"]\n[options]\ntab = 99\n",
+			"; only its rescue settings are used\n", "norescue", "rescue"},
+		{"cannot be parsed", "norescue = [\"~/Private\"\n",
+			"; the file is not used\n?warning: as it may name files never to save, unwritten changes are not saved this session\n",
+			"norescue", "norescue"},
+		{"bad pattern", "norescue = [\"Private\"]\n",
+			"; the file is not used\n?warning: as it may name files never to save, unwritten changes are not saved this session\n",
+			"norescue", "norescue"},
+	} {
+		writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), c.text)
+		writeFile(t, filepath.Join(dir, "Private/a"), "a\n")
+		writeFile(t, filepath.Join(dir, "b"), "b\n")
+		code, _, stderr = gamgee(t, dir, "b Private/a\no\nb b\no\n", "-d", "Private/a", "b")
+		want := " -. Private/a\ntab=8 noexpand noindent notrim reload nocrlf " + c.private + "\n" +
+			" -. b\ntab=8 noexpand noindent notrim reload nocrlf " + c.public + "\n"
+		if code != 0 || !strings.Contains(stderr, c.warning) || !strings.HasSuffix(stderr, want) {
+			t.Errorf("%s: %d, %q; want 0, %q, and to end %q", c.name, code, stderr, c.warning, want)
+		}
 	}
 
 	// Unknown keys are reported and the rest of the file is used.

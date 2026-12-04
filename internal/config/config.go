@@ -98,6 +98,35 @@ func Path() (string, error) {
 	return filepath.Join(dir, "gamgee", "config.toml"), nil
 }
 
+// Rescue reads what the configuration file at path says about saving
+// unwritten changes, for when the file cannot be used as a whole: its
+// norescue patterns, and its rescue option, which is nil if not set. A
+// mistake elsewhere in the file does not matter. known is false if what
+// the file says about them cannot be read: if the file cannot be read, if
+// it cannot be parsed and has "rescue" in it anywhere, or if either setting
+// is wrong.
+func Rescue(path string) (patterns []string, option *bool, known bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, false
+	}
+	var f struct {
+		NoRescue []string `toml:"norescue"`
+		Options  struct {
+			Rescue *bool `toml:"rescue"`
+		} `toml:"options"`
+	}
+	if _, err := toml.Decode(string(data), &f); err != nil {
+		return nil, nil, !strings.Contains(string(data), "rescue")
+	}
+	for _, p := range f.NoRescue {
+		if rescue.CheckPattern(p) != nil {
+			return nil, nil, false
+		}
+	}
+	return f.NoRescue, f.Options.Rescue, true
+}
+
 // Load reads the configuration file at path.
 //
 // Keys the file sets that Gamgee does not know are not an error, since a

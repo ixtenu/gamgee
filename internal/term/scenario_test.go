@@ -33,6 +33,9 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //
 //	size W H		the screen, in cells; must come first (default 60 20)
 //	args ARG...		arguments for the editor, such as file names
+//	warning TEXT		a warning for the host to give as it starts, as for a
+//				configuration file it could not use; must come before
+//				any command but size and args
 //	type TEXT		type TEXT; Go string escapes such as \n and \t apply
 //	key KEY			press a bound key, such as C-a or Escape
 //	mouse X Y [BUTTONS]	move the pointer, holding BUTTONS (digits, as "13")
@@ -123,6 +126,8 @@ type session struct {
 	clipread  bool // the terminal has asked for the clipboard
 
 	future time.Time // modification time for the next file written
+
+	warnings []string // for the host to say as it starts
 }
 
 func (s *session) Read()             { s.clipread = true }
@@ -131,7 +136,7 @@ func (s *session) Write(text []byte) { s.clipboard = bytes.Clone(text) }
 func (s *session) start(args []string) {
 	s.link = link.New(nil)
 	s.done = make(chan string, 1)
-	cfg := core.Config{Files: args}
+	cfg := core.Config{Files: args, Warnings: s.warnings}
 	var flags []string
 	for len(cfg.Files) > 0 && strings.HasPrefix(cfg.Files[0], "-") {
 		flags = append(flags, cfg.Files[0])
@@ -326,6 +331,9 @@ func runScenario(t *testing.T, script string) string {
 			case "size":
 				need(2)
 				s.size = point(f[0], f[1])
+				continue
+			case "warning":
+				s.warnings = append(s.warnings, rest)
 				continue
 			case "args":
 				args = f

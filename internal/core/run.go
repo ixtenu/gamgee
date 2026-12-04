@@ -45,6 +45,11 @@ type Config struct {
 	// the end of its input and saves the files.
 	Stop <-chan struct{}
 
+	// Warnings are said at the start of the session, each as a ?warning
+	// line in the command window, or on standard error in line-editor
+	// mode: problems with the configuration file, say.
+	Warnings []string
+
 	flagOptions OptionSet // from -o and -a
 }
 
@@ -139,6 +144,9 @@ func (s *Sam) run(cfg Config) (status string) {
 		s.startup()
 	}
 	s.getcurwd()
+	for _, w := range cfg.Warnings {
+		s.dprint("?warning: %s\n", w)
+	}
 
 	for _, arg := range files {
 		s.protect(func() {

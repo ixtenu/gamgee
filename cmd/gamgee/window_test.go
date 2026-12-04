@@ -651,28 +651,46 @@ func TestWindowNoRescue(t *testing.T) {
 // TestWindowNoRescuePattern checks that a file that a norescue pattern in
 // the configuration file names is not saved when a signal ends the editor,
 // though the other files are, whether it was named at the start or opened
-// later.
+// later; that this holds when there is a mistake elsewhere in the file;
+// and that nothing is saved when the patterns cannot be read.
 func TestWindowNoRescuePattern(t *testing.T) {
 	wl := waylandSocket(t)
-	home := t.TempDir()
-	writeFile(t, filepath.Join(home, "config", "gamgee", "config.toml"), "norescue = [\"~/Private\"]\n")
-	for _, name := range []string{"a.txt", "Private/b.txt", "Private/c.txt"} {
-		writeFile(t, filepath.Join(home, name), "one\n")
-	}
+	for _, c := range []struct {
+		name, config string
+		saved        bool // whether a.txt is saved
+		unsaved      string
+	}{
+		{"good", "norescue = [\"~/Private\"]\n", true, "2 files"},
+		{"mistake elsewhere", "norescue = [\"~/Private\"]\n[colors]\nforeground = \"octarine\"\n", true, "2 files"},
+		{"cannot be parsed", "norescue = [\"~/Private\"\n", false, "3 files"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			writeFile(t, filepath.Join(home, "config", "gamgee", "config.toml"), c.config)
+			for _, name := range []string{"a.txt", "Private/b.txt", "Private/c.txt"} {
+				writeFile(t, filepath.Join(home, name), "one\n")
+			}
 
-	e := startEditor(t, home, onWayland(wl), "a.txt", "Private/b.txt")
-	e.send("B Private/c.txt", "X/./,x/one/c/ONE/")
-	e.sync()
-	e.cmd.Process.Signal(syscall.SIGTERM)
-	if code := e.wait(); code != 1 {
-		t.Errorf("gamgee exited with status %d on SIGTERM, want 1", code)
+			e := startEditor(t, home, onWayland(wl), "a.txt", "Private/b.txt")
+			e.send("B Private/c.txt", "X/./,x/one/c/ONE/")
+			e.sync()
+			e.cmd.Process.Signal(syscall.SIGTERM)
+			if code := e.wait(); code != 1 {
+				t.Errorf("gamgee exited with status %d on SIGTERM, want 1", code)
+			}
+			out := e.output.String()
+			if strings.Contains(out, "unwritten changes saved in") != c.saved ||
+				!strings.Contains(out, "gamgee: unwritten changes to "+c.unsaved+" not saved (norescue)\n") {
+				t.Errorf("gamgee wrote %q; want a save %v, and %s not saved", out, c.saved, c.unsaved)
+			}
+			if c.saved {
+				checkSave(t, home, filepath.Join(home, "a.txt"), "ONE\n")
+			} else if saved, restored := saves(t, home); len(saved)+len(restored) != 0 {
+				t.Errorf("saves %q and opened %q, want none", saved, restored)
+			}
+		})
 	}
-	out := e.output.String()
-	if !strings.Contains(out, "unwritten changes saved in") ||
-		!strings.Contains(out, "gamgee: unwritten changes to 2 files not saved (norescue)\n") {
-		t.Errorf("gamgee wrote %q; want a save, and two files not saved", out)
-	}
-	checkSave(t, home, filepath.Join(home, "a.txt"), "ONE\n")
 }
 
 // TestWindowCloseX11 checks the close button on X11: with nothing changed it
