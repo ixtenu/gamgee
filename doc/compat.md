@@ -91,6 +91,13 @@ protocol is a different version, so the protocol cases do not apply.
 - The write-time check ("write might change good version") compares
   modification times exactly rather than to the second, so it also catches a
   change made within a second of the last read.
+- A command that fails takes back every change it made. sam misses the last
+  few it made to a file, which it is still merging into one: the next change
+  to that file makes them as well, and a change to another file first makes
+  sam panic (`flushmerge seq mismatch`). With a terminal, sam writes the
+  error message into the command window first, which logs them with the
+  rest, so the fault shows mainly in line-editor mode. The case `errormerge`
+  in `testdata/g` shows both.
 - Remote mode (`-r`, `-s`, `-t`) is gone.
 - When the session ends with changes unwritten, the files are saved whole
   under `$XDG_STATE_HOME/gamgee` (`~/.local/state/gamgee`), one directory to

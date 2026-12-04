@@ -1,0 +1,41 @@
+A command that fails takes back all its changes, including the last few it
+made to a file, which are still being merged into one. sam keeps those: the
+next change to the same file makes them too, so that it prints XYabc here,
+and a change to another file instead panics (flushmerge seq mismatch).
+
+-- args --
+-d a.txt b.txt
+-- stdin --
+{
+0a/X/
+/nomatch/
+}
+0a/Y/
+,p
+w
+{
+0a/X/
+/nomatch/
+}
+b b.txt
+0a/Z/
+,p
+w
+-- a.txt --
+abc
+-- b.txt --
+def
+-- stdout --
+Yabc
+Zdef
+-- stderr --
+ -. a.txt
+?search
+a.txt: #5
+?search
+ -. b.txt
+b.txt: #5
+-- a.txt.out --
+Yabc
+-- b.txt.out --
+Zdef

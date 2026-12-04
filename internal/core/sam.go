@@ -299,6 +299,14 @@ func (s *Sam) hiccough(msg string) {
 			continue
 		}
 		if f.seq == s.seq {
+			if s.merge.f == f {
+				// The changes still being merged go too: left, they would
+				// be logged with the next change to f, or crash the host
+				// at the next change to another file. sam leaves them.
+				s.merge.f = nil
+				s.merge.n = 0
+				s.merge.nbuf = 0
+			}
 			f.epsilon = f.epsilon[:0]
 			f.seq = f.prevseq
 			f.dot.r = f.prevdot
