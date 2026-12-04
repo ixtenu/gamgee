@@ -343,7 +343,7 @@ func (s *Sam) trytoclose(f *File) {
 		f.closeok = true
 		var buf string
 		if len(f.name) != 0 {
-			buf = string(f.name)
+			buf = s.tilde(string(f.name))
 		} else {
 			buf = "nameless file"
 		}
@@ -441,7 +441,7 @@ func (s *Sam) edit(f *File, cmd rune) {
 		if s.curfile != nil && s.curfile.unread {
 			s.curfile.unread = false
 		}
-		s.error_r(Eopen, s.genc, s.oserr(err))
+		s.error_r(Eopen, s.tilde(s.genc), s.oserr(err))
 	}
 	s.ioR = fd
 	s.ioC = fd
@@ -496,7 +496,7 @@ func (s *Sam) getname(f *File, t []rune, save bool) Posn {
 			// untested
 			s.error(Enewline)
 		}
-		s.genstr = s.fixname(s.genstr)
+		s.genstr = s.fixname(s.expandS(s.genstr))
 		if f != nil && (save || len(f.name) == 0) {
 			s.logsetname(f, s.genstr)
 			if runesCompare(f.name, s.genstr) != 0 {
@@ -539,9 +539,13 @@ func quotedname(c rune) bool {
 }
 
 // QuoteName returns name as it is given to a command that takes file names,
-// such as B or w: with a backslash before each space, tab and backslash. A
+// such as B or w: with a backslash before each space, tab and backslash, and
+// with ./ before a ~ that the command would take for the home directory. A
 // name with a newline in it cannot be given at all.
 func QuoteName(name string) string {
+	if name == "~" || strings.HasPrefix(name, "~/") {
+		name = "./" + name
+	}
 	if !strings.ContainsAny(name, " \t\\") {
 		return name
 	}
@@ -569,7 +573,7 @@ func (s *Sam) filename(f *File) {
 	if f == s.curfile {
 		cc = '.'
 	}
-	s.dprint("%c%c%c %s\n", mc, rc, cc, s.genc)
+	s.dprint("%c%c%c %s\n", mc, rc, cc, s.tilde(s.genc))
 }
 
 func (s *Sam) undostep(f *File, isundo bool) {
@@ -738,11 +742,12 @@ func (s *Sam) readflist(readall, delete bool) *File {
 			// first char, so the name scan always advances past 0
 			break
 		}
+		typed = s.expandS(typed)
 		t = s.fixname(slices.Clone(typed))
 		f = s.lookfile(t)
 		if delete {
 			if f == nil {
-				s.warn_S(Wfile, t)
+				s.warn_S(Wfile, s.tildeS(t))
 			} else {
 				s.trytoclose(f)
 			}
@@ -757,7 +762,7 @@ func (s *Sam) readflist(readall, delete bool) *File {
 	// The C code wrote a NUL over the matched name's separating blank, so a
 	// later read of genstr (e.g. via filename) yielded just that name. Without
 	// NULs, make genstr the matched name in the single-file case: as typed,
-	// but without the backslashes that quoted it.
+	// but without the backslashes that quoted it, and with ~ expanded.
 	if !readall && !delete && typed != nil {
 		s.genstr = typed
 	}
@@ -870,6 +875,10 @@ func (s *Sam) settempfile() {
 }
 
 func (s *Sam) home() string {
+	return homedir()
+}
+
+func homedir() string {
 	h := os.Getenv("HOME")
 	if h == "" {
 		// untested

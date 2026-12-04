@@ -14,7 +14,7 @@ func (s *Sam) checkqid(f *File) {
 			continue
 		}
 		if f.disk.dev == g.disk.dev && f.disk.qid == g.disk.qid {
-			s.warn_SS(Wdupfile, f.name, g.name)
+			s.warn_SS(Wdupfile, s.tildeS(f.name), s.tildeS(g.name))
 		}
 	}
 }
@@ -28,17 +28,17 @@ func (s *Sam) writef(f *File) {
 		newfile = true
 	} else if samename && (f.disk.dev != di.dev || f.disk.qid != di.qid || f.disk.mtime.Before(di.mtime)) {
 		f.setdisk(di)
-		s.warn_S(Wdate, s.genstr)
+		s.warn_S(Wdate, s.tildeS(s.genstr))
 		return
 	}
 	s.genc = string(s.genstr)
 	fd, err := os.OpenFile(s.genc, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0666)
 	if err != nil {
-		s.error_r(Ecreate, s.genc, s.oserr(err))
+		s.error_r(Ecreate, s.tilde(s.genc), s.oserr(err))
 	}
 	s.ioW = fd
 	s.ioC = fd
-	s.dprint("%s: ", s.genc)
+	s.dprint("%s: ", s.tilde(s.genc))
 	if fi, statErr := fd.Stat(); statErr == nil && fi.Mode()&fs.ModeAppend != 0 {
 		// untested: writing a file with the append-only attribute set
 		s.error(Eappend)

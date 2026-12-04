@@ -1,0 +1,71 @@
+In a file name given to a command, a ~ that begins it, alone or before a
+slash, stands for the home directory ($HOME, here the directory the case
+starts in). ~user is not expanded. Names are shown with ~ in place of the
+home directory, unless they are in the current directory and so shown
+relative to it, and X matches the name as shown. A name at start-up is
+taken as it is, so ~/lit is a file in a directory called ~, which is shown
+with ./ before it and can be given back so.
+
+-- args --
+-d top ~/lit sub/inner
+-- stdin --
+n
+cd sub
+n
+B ~/other
+,p
+b ~/top
+f
+X/~\/top/ ,p
+w ~/new
+D ~/missing ~/other
+B ~nobody/x
+cd ~
+n
+b ./~/lit
+,p
+cd sub
+cd
+n
+-- top --
+top
+-- ~/lit --
+literal
+-- sub/inner --
+inner
+-- other --
+other
+-- stdout --
+other
+top
+literal
+-- stderr --
+ -. ./~/lit
+ -. ./~/lit
+ -  sub/inner
+ -  top
+!
+ -  inner
+ -  ~/top
+ -. ~/~/lit
+ -. ~/other
+ -. ~/top
+ -. ~/top
+~/new: #4
+?warning: no such file `~/missing'
+ -. ~nobody/x
+?can't open "~nobody/x": No such file or directory
+!
+ -  ./~/lit
+ -  sub/inner
+ -. sub/~nobody/x
+ -  top
+ -. ./~/lit
+!
+!
+ -. ./~/lit
+ -  sub/inner
+ -  sub/~nobody/x
+ -  top
+-- new.out --
+top

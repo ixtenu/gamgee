@@ -171,7 +171,7 @@ func (s *Sam) matchfile(r []rune) *File {
 }
 
 func (s *Sam) filematch(f *File, r []rune) bool {
-	c := string(f.name)
+	c := s.tilde(string(f.name)) // the name as the menu shows it
 	mc := byte(' ')
 	if f.mod {
 		mc = '\''

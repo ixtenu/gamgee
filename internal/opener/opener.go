@@ -81,12 +81,11 @@ func Resolve(text, base string) (Action, error) {
 	return a, nil
 }
 
+// abs returns name as an absolute path. A name that starts with ~ is in the
+// home directory; base, a file's name as the editor shows it, may be too.
 func abs(name, base string) string {
-	if rest, ok := strings.CutPrefix(name, "~/"); ok {
-		if home, err := os.UserHomeDir(); err == nil {
-			name = filepath.Join(home, rest)
-		}
-	}
+	name = core.ExpandName(name)
+	base = core.ExpandName(base)
 	if !filepath.IsAbs(name) && base != "" {
 		name = filepath.Join(filepath.Dir(base), name)
 	}

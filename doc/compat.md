@@ -90,6 +90,20 @@ protocol is a different version, so the protocol cases do not apply.
   are printed as they are, without backslashes. `-B` and `open` add the
   backslashes to the commands they give. A name with a newline in it still
   cannot be given. No recorded case has a backslash in a name.
+- In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f` or `cd`, a `~`
+  that begins it, alone or before a `/`, stands for the home directory
+  (`$HOME`), as in a shell; `~user` does not. sam takes the `~` as part of
+  the name. Names on the command line are taken as they are, since the shell
+  has seen them. A file in the home directory is shown with `~` in its place
+  unless it is in the current directory, where sam already names it relative
+  to that: in the menu (the name in `Hmovname`), in the lines that `b`, `B`,
+  `e`, `f` and `n` print, in what `w` prints, and in messages. `X` and `Y`
+  match the name as it is shown, and the files are in the order of their
+  names as shown, so `n` lists them in the menu's order. A relative name
+  whose first directory is called `~` is shown, as `QuoteName` gives it,
+  with `./` before it. The file's own name is still the path, which is what
+  `$samfile` holds. The recorded cases run with the current directory as
+  the home directory, so none of them shows a name differently.
 - The write-time check ("write might change good version") compares
   modification times exactly rather than to the second, so it also catches a
   change made within a second of the last read.

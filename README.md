@@ -156,6 +156,14 @@ another backslash makes it part of the name: `B my\ notes.txt` opens
 `my notes.txt`. Any other backslash is part of the name, as in sam. Names are
 shown without the backslashes; `open` and `gamgee -B` add them themselves.
 
+**The home directory.** A file name given to a command that begins with `~`,
+alone or before a `/`, is in the home directory, as in a shell: `B
+~/notes.txt`, `cd ~/src`. Files there are shown the same way, in the menu
+of files and in what commands print, unless they are in the current
+directory, whose files are shown relative to it as in sam. `X` matches the
+names as they are shown. `~user` is not expanded, and a file in a directory
+that really is called `~` is shown, and can be given, as `./~/name`.
+
 **Reloading.** A file that has changed on disk and has no unsaved edits is
 reloaded, with a notice in the command window. This is checked after every
 shell command (`!`, `<`, `>`, `|`) and whenever the editor's window regains

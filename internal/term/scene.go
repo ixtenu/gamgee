@@ -130,8 +130,10 @@ func (t *Term) menuscene(m *menuMode) *Menu {
 
 // A File is a file the host has open, as the menu of files shows it.
 type File struct {
-	Tag  int    // the host's tag for it, which stays the same when it is renamed
-	Name string // relative to the host's directory if it lies within it, else absolute
+	Tag int // the host's tag for it, which stays the same when it is renamed
+	// Name is relative to the host's directory if the file lies within
+	// it, else absolute, with ~ for the home directory.
+	Name string
 }
 
 // Files returns the files the host has open, without the command window,

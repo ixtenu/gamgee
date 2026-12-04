@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ixtenu/gamgee/internal/rescue"
@@ -55,15 +54,6 @@ func (s *Sam) savefiles() {
 func (s *Sam) rescuefault() {
 	defer func() { recover() }()
 	s.rescue()
-}
-
-// tilde abbreviates the home directory in name.
-func (s *Sam) tilde(name string) string {
-	home := s.home()
-	if home != "/" && strings.HasPrefix(name, home+"/") {
-		return "~" + name[len(home):]
-	}
-	return name
 }
 
 // restoresaves opens again the files that sessions which ended with changes

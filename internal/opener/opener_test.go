@@ -55,6 +55,9 @@ func TestResolve(t *testing.T) {
 		{text: "~/main.go", cmds: []string{B("main.go")}},
 		{text: "util.c:3", base: "src/lib/other.c", cmds: []string{B("src/lib/util.c"), "3"}},
 		{text: "../../main.go", base: in("src/lib/other.c"), cmds: []string{B("main.go")}},
+		// The editor shows a file in the home directory with ~.
+		{text: "util.c:3", base: "~/src/lib/other.c", cmds: []string{B("src/lib/util.c"), "3"}},
+		{text: "util.c", base: "./~/src/lib/other.c", err: "util.c: no such file"}, // a directory called ~
 		{text: "main.go.", cmds: []string{B("main.go")}},
 		{text: "main.go:7),", cmds: []string{B("main.go"), "7"}},
 		{text: "odd:12", cmds: []string{B("odd:12")}},

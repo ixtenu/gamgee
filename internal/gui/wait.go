@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/remote"
 	"github.com/ixtenu/gamgee/internal/term"
 )
@@ -75,8 +76,9 @@ func (u *ui) checkWaits() {
 }
 
 // findFiles returns the tags of the files with the given names, which are
-// absolute and clean, among files, whose names are relative to dir unless
-// they are absolute.
+// absolute and clean, among files, whose names are as the host shows them:
+// relative to dir unless they are absolute, and with ~ for the home
+// directory.
 func findFiles(files []term.File, dir string, names []string) ([]int, error) {
 	var tags []int
 	for _, name := range names {
@@ -84,7 +86,7 @@ func findFiles(files []term.File, dir string, names []string) ([]int, error) {
 			if f.Name == "" {
 				return false
 			}
-			full := f.Name
+			full := core.ExpandName(f.Name)
 			if !filepath.IsAbs(full) {
 				full = filepath.Join(dir, full)
 			}

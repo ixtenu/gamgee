@@ -115,8 +115,8 @@ type Config struct {
 
 	// Open is called when the user asks to open what some text names: a
 	// file, perhaps with a line number, or a URL. file is the name of the
-	// file the text is in, or empty for the command window. Open must not
-	// call back into the Term. It may be nil.
+	// file the text is in, as the menu shows it, or empty for the command
+	// window. Open must not call back into the Term. It may be nil.
 	Open func(text, file string)
 
 	// Defaults for files whose options the host has not announced.

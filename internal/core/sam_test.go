@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -208,16 +209,25 @@ func TestStartup(t *testing.T) {
 }
 
 // TestQuoteName checks that the commands that take file names take back the
-// name QuoteName gives, whatever blanks and backslashes are in it: B and b
-// (readflist), w (getname), and D (readflist again).
+// name QuoteName gives, whatever blanks, backslashes and tildes are in it: B
+// and b (readflist), w (getname), and D (readflist again). A name that
+// begins with a directory called ~ is shown with ./ before it.
 func TestQuoteName(t *testing.T) {
 	names := []string{
 		"plain", "a b", "two  spaces", "tab\tx", " lead", "trail ",
 		`back\slash`, `end\`, `\`, `\ already`, `a\\ b`, "dé jà",
+		"~", "~/x", "~/a b", "~x", "a~",
 	}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
+			shown := name
+			if name == "~" || strings.HasPrefix(name, "~/") {
+				shown = "./" + name
+			}
+			if err := os.MkdirAll(filepath.Dir(name), 0777); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(name, []byte("old\n"), 0644); err != nil {
 				t.Fatal(err)
 			}
@@ -229,15 +239,54 @@ func TestQuoteName(t *testing.T) {
 				t.Errorf("w %s wrote %q, %v; want %q", q, got, err, "new\n")
 			}
 			want := " -. \n" + // the nameless file at the start
-				" -. " + name + "\n" + // B
-				" -. " + name + "\n" + // b
-				name + ": #4\n" + // w
+				" -. " + shown + "\n" + // B
+				" -. " + shown + "\n" + // b
+				shown + ": #4\n" + // w
 				" -  \n" // n, after D
 			if out.String() != "old\n" || errb.String() != want {
 				t.Errorf("for %q, %q printed\n%q on standard output and\n%q on standard error; want\n%q and\n%q",
 					name, in, out.String(), errb.String(), "old\n", want)
 			}
 		})
+	}
+}
+
+// TestTildeName checks how a file's name is shown and how a typed name is
+// read, with each home directory: what is shown, expanded, names the file.
+func TestTildeName(t *testing.T) {
+	for _, c := range []struct {
+		home, name, shown string
+	}{
+		{"/home/u", "/home/u/a.txt", "~/a.txt"},
+		{"/home/u", "/home/u", "~"},
+		{"/home/u/", "/home/u/a.txt", "~/a.txt"},
+		{"/home/u", "/home/user/a.txt", "/home/user/a.txt"},
+		{"/home/u", "/etc/passwd", "/etc/passwd"},
+		{"/home/u", "a.txt", "a.txt"},
+		{"/home/u", "~", "./~"},
+		{"/home/u", "~/a.txt", "./~/a.txt"},
+		{"/home/u", "~u/a.txt", "~u/a.txt"},
+		{"/home/u", "", ""},
+		{"/", "/etc/passwd", "/etc/passwd"},
+		{"", "/etc/passwd", "/etc/passwd"},
+		{"home", "home/a.txt", "home/a.txt"},
+	} {
+		if got := tildename(c.name, c.home); got != c.shown {
+			t.Errorf("tildename(%q, %q) = %q; want %q", c.name, c.home, got, c.shown)
+		}
+		if got := expandname(c.shown, c.home); c.name != "" && cleanname(got) != c.name {
+			t.Errorf("expandname(%q, %q) = %q; want a path to %q", c.shown, c.home, got, c.name)
+		}
+	}
+	for _, c := range []struct{ home, name, want string }{
+		{"/home/u", "~/", "/home/u"},
+		{"/home/u", "~/a/../b", "/home/u/b"},
+		{"/", "~/a.txt", "/a.txt"},
+		{"/", "~", "/"},
+	} {
+		if got := expandname(c.name, c.home); got != c.want {
+			t.Errorf("expandname(%q, %q) = %q; want %q", c.name, c.home, got, c.want)
+		}
 	}
 }
 

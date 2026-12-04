@@ -286,7 +286,7 @@ func (s *Sam) w_cmd(f *File, cp *Cmd) bool {
 		s.error(Enoname)
 	}
 	if fseq == s.seq {
-		s.error_s(Ewseq, s.genc)
+		s.error_s(Ewseq, s.tilde(s.genc))
 	}
 	s.writef(f)
 	return true

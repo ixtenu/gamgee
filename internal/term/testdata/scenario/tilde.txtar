@@ -1,0 +1,37 @@
+The menu of files names a file in the home directory with ~ in place of it,
+unless the file is in the host's directory and so named relative to that.
+$HOME is the directory the editor starts in.
+
+-- script --
+size 40 15
+args a.txt sub/c.txt
+command cd sub
+command B ~/b.txt
+files
+mouse 20 7 3
+-- a.txt --
+one
+-- b.txt --
+two
+-- sub/c.txt --
+three
+-- want --
+files: 1 "c.txt" 0 "~/a.txt" 3 "~/b.txt"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔═════════════┌───────────┐════════════╗
+ 1 ║█ -. ~/b.txt │    new    │            ║
+ 2 ╚═════════════│   zerox   │════════════╝
+ 3               │  resize   │
+ 4               │   close   │
+ 5               │   write   │
+ 6               │  ~~sam~~  │
+ 7               │ -  c.txt  │
+ 8               │ -  ~/a.txt│
+ 9               │ -  ~/b.txt│
+                  ~~~~~~~~~~~
+10               └───────────┘
+11
+12
+13
+14

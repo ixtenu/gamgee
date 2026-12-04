@@ -37,7 +37,7 @@ func (s *Sam) checkdisk() {
 			// disk, so only a changed stat shows that the disk moved on.
 			if di != f.disk && di != f.diskwarned {
 				f.diskwarned = di
-				s.warn_S(Wreload, f.name)
+				s.warn_S(Wreload, s.tildeS(f.name))
 			}
 			continue
 		}
@@ -138,7 +138,7 @@ func (s *Sam) reload(f *File, text []rune, raw int, ends *lineends, di diskInfo)
 	s.state(f, Clean)
 	f.cleanseq = f.seq
 	f.setdisk(di)
-	s.dprint("%s: reloaded\n", string(f.name))
+	s.dprint("%s: reloaded\n", s.tilde(string(f.name)))
 	s.warnraw(raw)
 	s.warneol(f, f.name, ends)
 	return r
