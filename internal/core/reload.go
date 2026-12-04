@@ -54,8 +54,8 @@ func (s *Sam) checkdisk() {
 		// when dos2unix has been run on the file: what w writes follows them.
 		var ends lineends
 		text = ends.all(text)
-		f.found = ends.found()
 		if slices.Equal(text, f.b.c) {
+			f.found = ends.found()
 			f.setdisk(di)
 			continue
 		}
@@ -129,6 +129,7 @@ func (s *Sam) reload(f *File, text []rune, raw int, ends *lineends, di diskInfo)
 		s.loginsert(f, oldn-suf, text[p:p+n])
 		p += n
 	}
+	s.logfound(f, ends.found())
 
 	// The text now matches the disk, so the file is clean. But undoing the
 	// reload must leave it marked modified, since the old text is no longer

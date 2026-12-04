@@ -14,6 +14,7 @@ const (
 	Filename = 'f'
 	Dot      = 'D'
 	Mark     = 'm'
+	Found    = 'o' // the options the text showed when read; not in sam
 )
 
 const (
@@ -46,8 +47,8 @@ type File struct {
 	nrpath string    // absolute name that nr was worked out for
 
 	diskseen   time.Time // when disk was recorded
-	diskwarned diskInfo
-	toldopts   *Options // the options the terminal was last told, if any  // disk version last warned about, to warn only once
+	diskwarned diskInfo  // disk version last warned about, to warn only once
+	toldopts   *Options  // the options the terminal was last told, if any
 
 	seq      int  // if seq==0, File acts like Buffer
 	cleanseq int  // f.seq at last read/write of file
@@ -102,12 +103,13 @@ func (f *File) setdisk(di diskInfo) {
 // slice consumed LIFO instead. Behavior (sequence grouping, replay chunking)
 // is preserved.
 type Undo struct {
-	typ int  // Delete, Insert, Filename, Dot, Mark
-	mod bool // modify bit at time of change
-	seq int  // sequence number
-	p0  Posn
-	n   Posn   // # runes in buf, or count for Delete/Dot/Mark
-	buf []rune // payload for Insert / Filename
+	typ   int  // Delete, Insert, Filename, Dot, Mark, Found
+	mod   bool // modify bit at time of change
+	seq   int  // sequence number
+	p0    Posn
+	n     Posn      // # runes in buf, or count for Delete/Dot/Mark
+	buf   []rune    // payload for Insert / Filename
+	found OptionSet // payload for Found
 }
 
 // Merge batches adjacent log changes.
@@ -311,6 +313,25 @@ func (s *Sam) logsetname(f *File, str []rune) {
 	}
 }
 
+// logfound records found as the options that f's text showed when it was
+// read from disk. As with a new name, the change is pending until the
+// command's changes to f are applied, and goes with them: an error discards
+// it, and undoing them restores the options found before, so that the text
+// is written with the line endings it was read with. When nothing else in f
+// is changing there is no change to go with, and found is set at once.
+func (s *Sam) logfound(f *File, found OptionSet) {
+	if f.unread || f.seq < s.seq {
+		f.found = found
+		return
+	}
+	f.epsilon = append(f.epsilon, Undo{
+		typ:   Found,
+		mod:   true,
+		seq:   f.seq,
+		found: found,
+	})
+}
+
 func (s *Sam) fileuninsert(f *File, delta *[]Undo, p0 Posn, ns Posn) {
 	// undo an insertion by deleting
 	*delta = append(*delta, Undo{
@@ -366,6 +387,16 @@ func (s *Sam) fileunsetname(f *File, delta *[]Undo) {
 		p0:  0,
 		n:   Posn(len(ss)),
 		buf: slices.Clone(ss),
+	})
+}
+
+func (s *Sam) fileunsetfound(f *File, delta *[]Undo) {
+	// undo a change to the options found by restoring the old ones
+	*delta = append(*delta, Undo{
+		typ:   Found,
+		mod:   f.mod,
+		seq:   f.seq,
+		found: f.found,
 	})
 }
 
@@ -532,6 +563,14 @@ func (s *Sam) fileundo(f *File, isundo, canredo, flag bool) (q0p, q1p Posn) {
 			f.name = append(f.name[:0], u.buf[:u.n]...)
 			f.name = s.fixname(f.name)
 			s.sortname(f)
+
+		case Found:
+			f.seq = u.seq
+			if canredo {
+				s.fileunsetfound(f, epsilon)
+			}
+			f.mod = u.mod
+			f.found = u.found
 
 		case Dot:
 			f.seq = u.seq

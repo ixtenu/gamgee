@@ -12,15 +12,6 @@ last, other platforms, other scripts and large rewrites. Each item ends with
 a guess at the work: small (under a day), medium (a day or two) or large.
 New items go in the section that fits, with a word on why.
 
-## Next
-
-- **Undoing `e` keeps the line endings of the file `e` read.** The `crlf`
-  that reading sets is not part of the undo log, so after `e other` and `u`
-  the first file would be written with `other`'s line endings. (`w` warns
-  first that the file on disk has changed, since the disk version is not
-  undone either.) Rare, but when it happens every line ending in the file
-  changes, and logging `crlf` with the rest is little work. Small.
-
 ## When convenient
 
 - **`gamgee -E` run by one of the editor's own shell commands never

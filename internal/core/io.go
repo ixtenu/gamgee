@@ -128,7 +128,7 @@ func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 	}
 	s.warnraw(raw)
 	if setdate && ends != nil {
-		f.found = ends.found()
+		s.logfound(f, ends.found())
 		s.warneol(f, s.genstr, ends)
 	}
 	if setdate {

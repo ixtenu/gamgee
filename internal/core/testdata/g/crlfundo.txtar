@@ -1,0 +1,41 @@
+An e that fails takes nothing from the file it read, line endings included.
+Undoing e restores the line endings of the file that e replaced, along with
+its text and name, and redoing it brings back those of the file e read, so
+each text is written with the line endings it was read with: a.txt is
+written back as it was. The first w warns, since the version on disk is not
+undone.
+
+-- args --
+-d a.txt
+-- stdin --
+{
+e b.txt
+/nomatch/
+}
+o
+e b.txt
+o
+u
+o
+u-1
+o
+u
+w
+w
+-- a.txt --
+one^M
+two^M
+-- b.txt --
+three
+four
+-- stderr --
+ -. a.txt
+ -. b.txt
+?search
+tab=8 noexpand noindent notrim reload crlf rescue
+ -. b.txt
+tab=8 noexpand noindent notrim reload nocrlf rescue
+tab=8 noexpand noindent notrim reload crlf rescue
+tab=8 noexpand noindent notrim reload nocrlf rescue
+?warning: write might change good version of `a.txt'
+a.txt: #8

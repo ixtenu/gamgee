@@ -74,9 +74,10 @@ func (e *lineends) found() OptionSet {
 
 // warneol warns if writing f, which has just been read as the file name,
 // would change some of the line endings that e saw: if the file mixed the
-// two kinds, or if an option set elsewhere asks for the other kind.
+// two kinds, or if an option set elsewhere asks for the other kind. The
+// name and what e found may not yet be f's: both are logged changes.
 func (s *Sam) warneol(f *File, name []rune, e *lineends) {
-	if s.optionsnamed(f, name).CRLF {
+	if s.optionsnamed(f, name, e.found()).CRLF {
 		if e.lf > 0 {
 			s.warn(Wtocrlf)
 		}

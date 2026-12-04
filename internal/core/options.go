@@ -163,14 +163,15 @@ func (e optionError) Error() string { return string(e) }
 
 // options returns the options in effect for f.
 func (s *Sam) options(f *File) Options {
-	return s.optionsnamed(f, f.name)
+	return s.optionsnamed(f, f.name, f.found)
 }
 
 // optionsnamed returns the options that would be in effect for f if it had
-// the given name, which decides the .editorconfig files that apply.
-func (s *Sam) optionsnamed(f *File, name []rune) Options {
+// the given name, which decides the .editorconfig files that apply, and its
+// text had shown the options found when read.
+func (s *Sam) optionsnamed(f *File, name []rune, found OptionSet) Options {
 	o := s.defaults
-	f.found.apply(&o)
+	found.apply(&o)
 	s.editorconfig(f, name).apply(&o)
 	f.opts.apply(&o)
 	if s.norescued(f, name) {
