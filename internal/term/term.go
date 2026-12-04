@@ -237,6 +237,8 @@ type Term struct {
 	rawbuttons int         // buttons held, as the front end reported them
 	msec       uint32      // time of the last mouse event
 	chording   bool        // a chord has run; ignore the buttons until all are up
+	gesture    int         // counts the gestures that ran chords
+	chordedit  chordEdit   // a cut or paste a chord made, if nothing has happened since
 	untilUp    bool        // ignore the mouse until all buttons are up
 	mode       mode
 	resized    *image.Rectangle // a resize waiting for the host to be ready
@@ -416,12 +418,16 @@ func (t *Term) Mouse(pt image.Point, buttons int, msec uint32) {
 		t.chording = false
 	}
 	if c, ok := t.keys.Chord(ob, buttons); ok && c.Action.Command != keys.None {
+		if !t.chording {
+			t.gesture++
+		}
 		t.kbdq = append(t.kbdq, keystroke{
 			iscmd:  true,
 			cmd:    c.Action.Command,
 			arg:    c.Action.Arg,
 			target: c.Target,
 			pt:     pt,
+			chord:  t.gesture,
 		})
 		t.chording = true
 	}
@@ -628,12 +634,68 @@ func (t *Term) snarf(tx *Text, w int, save saveKind) {
 	}
 }
 
-func (t *Term) cut(tx *Text, w int, save saveKind, check bool) {
+// A chordEdit is a cut or a paste (cmd) that a chord made in window l. The
+// other of the two, as a chord in the same gesture, undoes it rather than
+// cut or paste, as in acme: 1-2-3 copies the selection and leaves the file
+// as it was, and 1-3-2 takes back a paste. The same again does nothing. cut and pasted say what the host
+// was asked to do, which may be nothing: a cut with nothing selected, or a
+// paste with nothing to paste. A paste over a selection does both.
+type chordEdit struct {
+	gesture int
+	l       *Flayer
+	cmd     keys.Command
+	cut     bool
+	pasted  bool
+}
+
+// follows reports whether k is a cut or paste chord in the same gesture as
+// c. If it is the other of the two, it undoes c; if the same, it does
+// nothing, as in acme, and c can still be undone.
+func (c chordEdit) follows(k keystroke) bool {
+	return k.chord != 0 && k.chord == c.gesture && (k.cmd == keys.Cut || k.cmd == keys.Paste)
+}
+
+// chorded records an edit that a chord in gesture made in window w of tx.
+func (t *Term) chorded(gesture int, tx *Text, w int, cmd keys.Command, cut, pasted bool) {
+	if gesture != 0 && tx != &t.cmd { // the host keeps no undo for the command window
+		t.chordedit = chordEdit{gesture, &tx.l[w], cmd, cut, pasted}
+	}
+}
+
+// unchord has the host undo c, the edit a chord made in tx, which it does
+// only if nothing has changed the file since. The text comes back as it
+// was, selected, and the file is marked changed only if it was before.
+func (t *Term) unchord(tx *Text, c chordEdit) {
+	t.chordedit = chordEdit{}
+	bits := 0
+	if c.pasted {
+		bits |= proto.UndoPaste
+	}
+	if c.cut {
+		bits |= proto.UndoCut
+	}
+	if bits == 0 {
+		return
+	}
+	// One message for both, which the host answers before the terminal
+	// says anything more about the file.
+	tx.lock++
+	t.outstart(proto.Tundo)
+	t.outshort(tx.tag)
+	t.outshort(bits)
+	t.outsend()
+}
+
+// cut deletes the selection in window w of tx, saving it as save says, and
+// reports whether there was a selection to delete.
+func (t *Term) cut(tx *Text, w int, save saveKind, check bool) bool {
+	// Only the latest edit can be undone.
+	t.chordedit = chordEdit{}
 	l := &tx.l[w]
 	p0 := l.p0
 	p1 := l.p1
 	if p0 >= p1 || p0 < 0 {
-		return
+		return false
 	}
 	if save != discard {
 		t.snarf(tx, w, save)
@@ -645,14 +707,20 @@ func (t *Term) cut(tx *Text, w int, save saveKind, check bool) {
 	if check {
 		t.hcheck(tx.tag)
 	}
+	return true
 }
 
-func (t *Term) paste(tx *Text, w int) {
-	if t.snarflen != 0 {
-		t.cut(tx, w, discard, false)
-		tx.lock++
-		t.outTsl(proto.Tpaste, tx.tag, tx.l[w].p0)
+// paste replaces the selection in window w of tx with the snarf buffer. If
+// a chord asked for it, chord is its gesture.
+func (t *Term) paste(tx *Text, w int, chord int) {
+	if t.snarflen == 0 {
+		t.chorded(chord, tx, w, keys.Paste, false, false)
+		return
 	}
+	cut := t.cut(tx, w, discard, false)
+	tx.lock++
+	t.outTsl(proto.Tpaste, tx.tag, tx.l[w].p0)
+	t.chorded(chord, tx, w, keys.Paste, cut, true)
 }
 
 // pathrune reports whether c is the sort of rune that file names, line

@@ -576,9 +576,11 @@ func (s *Sam) filename(f *File) {
 	s.dprint("%c%c%c %s\n", mc, rc, cc, s.tilde(s.genc))
 }
 
-func (s *Sam) undostep(f *File, isundo bool) {
+// undostep undoes or redoes f's latest change and returns where the text
+// it touched last now is.
+func (s *Sam) undostep(f *File, isundo bool) (q0, q1 Posn) {
 	mod := f.mod
-	s.fileundo(f, isundo, true, true)
+	q0, q1 = s.fileundo(f, isundo, true, true)
 	f.ndot = f.dot
 	if f.mod {
 		f.closeok = false
@@ -596,6 +598,7 @@ func (s *Sam) undostep(f *File, isundo bool) {
 		}
 		s.state(f, cd)
 	}
+	return q0, q1
 }
 
 func (s *Sam) undo(isundo bool) bool {

@@ -61,7 +61,7 @@ func (t *Term) menu2hit() {
 		case mCut:
 			t.cut(tx, w, export, true)
 		case mPaste:
-			t.startpaste(tx, w)
+			t.startpaste(tx, w, 0)
 		case mSnarf:
 			t.snarf(tx, w, export)
 		case mLook:

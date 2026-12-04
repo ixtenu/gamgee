@@ -173,7 +173,17 @@ Differences from samterm that are meant:
   along the line of the file, not the row of the window, and is the place
   across the screen only in a monospaced font.
 - With button 1 held, button 2 cuts and button 3 pastes, as in deadpixi's
-  sam.
+  sam. As in acme, a paste chord that follows a cut chord in the same
+  window, before every button is let go, undoes the cut instead, and a cut
+  chord after a paste chord undoes the paste. So 1-2-3 copies the selection
+  and 1-3-2 takes back a paste, and either way the file is marked changed
+  only if it was before. In deadpixi's sam 1-2-3 pastes the text back as a
+  change of its own, and 1-3-2 pastes and then cuts what was pasted. With
+  nothing selected 1-2-3 does nothing, and with nothing to paste so does
+  1-3-2. A second cut or paste chord in a row, before every button is let
+  go, does nothing, as in acme, so 1-3-3-2 also takes back the paste. In
+  the command window, which the host keeps no undo for, the chords cut and
+  paste as usual.
 - Control-F completes the file name before the cursor, in any window, as
   in acme; neither sam can. The host works it out, since it has the files
   and the current directory, and the terminal types the answer. Unlike
@@ -238,6 +248,7 @@ for them, so the 84 recorded protocol cases are unaffected.
 | `Tmessage` text[] | Show a line in the command window, where the host's own complaints go, such as why `open` could not open something. The host unlocks the terminal once it has. |
 | `Tcomplete` tag[2] p[4] | Complete the file name that ends at p. Answered by `Hcomplete`, after which the host unlocks the terminal. |
 | `Hcomplete` tag[2] p[4] text[] | What to type at p to complete the name there; nothing if there is nothing to add. |
+| `Tundo` tag[2] bits[2] | Undo the file's last `Tpaste` (bit 0), then its last `Tcut` (bit 1), each only if nothing else has changed the file since: put the text back, selected, and mark the file changed only if it was before. Then tell the terminal the selection and unlock the file with `Hunlockfile`. A paste over a selection is a `Tcut` and a `Tpaste`, so undoing it takes both bits. |
 
 `Tstartsnarf` and `Tsetsnarf`, which exchange at most 32000 bytes, still work
 but Gamgee's terminal does not use them.

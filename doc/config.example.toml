@@ -125,7 +125,10 @@ wheel = 3        # lines scrolled by one notch of the wheel
 # Mouse chords: a command run when the set of held buttons changes from one
 # combination to another. Buttons are numbered 1 to 5; 4 and 5 are the wheel
 # turning up and down, and "" is no buttons. The command applies to the
-# current window or the one under the pointer. The defaults:
+# current window or the one under the pointer. As in acme, a paste chord
+# that follows a cut chord in the same window, before every button is let
+# go, undoes the cut instead, and a cut chord after a paste chord undoes the
+# paste; a second of the same kind in a row does nothing. The defaults:
 [[chord]]
 from = "1"
 to = "12"

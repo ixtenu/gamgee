@@ -484,6 +484,8 @@ func runProtoLine(t *testing.T, term *ScriptTerm, a string) {
 		term.Send(Tcomplete, short(), long())
 	case "Tquit":
 		term.Send(Tquit)
+	case "Tundo":
+		term.Send(Tundo, short(), short())
 	case "Trequest":
 		term.Send(Trequest, short(), long(), long())
 	case "Tsearch":

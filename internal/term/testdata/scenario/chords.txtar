@@ -1,4 +1,11 @@
 With button 1 held, button 2 cuts the selection and button 3 pastes it.
+Both in one press of button 1, the second undoes the first, as in acme. A
+paste after a cut puts the text back, selected and on the clipboard, and a
+cut after a paste takes the paste back, putting back what it replaced;
+either way the file is not marked changed. Letting go of button 1 between
+them makes them an ordinary cut and paste, which change the file. In the
+command window, which has no undo, they are always a cut and a paste. A
+second cut or paste in a row, in one press, does nothing.
 
 -- script --
 size 40 15
@@ -20,6 +27,62 @@ mouse 7 4 1
 mouse 7 4
 show
 showclip
+command f
+show
+# Paste over "world", and take it back.
+wait 1000
+mouse 8 4
+mouse 8 4 1
+mouse 13 4 1
+mouse 13 4 13
+show
+mouse 13 4 1
+mouse 13 4 12
+mouse 13 4 1
+mouse 13 4
+show
+# Paste at a point in the next line, press button 3 again, which does
+# nothing the second time, and take the paste back. The file is still not
+# marked changed.
+wait 1000
+mouse 5 5
+mouse 5 5 1
+mouse 5 5 13
+mouse 5 5 1
+mouse 5 5 13
+show
+mouse 5 5 1
+mouse 5 5 12
+mouse 5 5 1
+mouse 5 5
+command f
+show
+# Cut and let go, then paste at the start of the next line.
+wait 1000
+mouse 2 4
+mouse 2 4 1
+mouse 7 4 1
+mouse 7 4 12
+mouse 7 4
+wait 1000
+mouse 2 5
+mouse 2 5 1
+mouse 2 5 13
+mouse 2 5 1
+mouse 2 5
+command f
+# The host cannot undo a change to the command window, so there the paste
+# pastes.
+click 1 20 1
+wait 1000
+mouse 6 1
+mouse 6 1 1
+mouse 11 1 1
+mouse 11 1 12
+mouse 11 1 1
+mouse 11 1 13
+mouse 11 1 1
+mouse 11 1
 -- f.txt --
 hello world
 second line
@@ -97,3 +160,94 @@ clipboard "hello"
 12 ║█                                     ║
 13 ║█                                     ║
 14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello hello                          ║
+           ~~~~~
+ 5 ║█second line                          ║
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello world                          ║
+           ~~~~~
+ 5 ║█second line                          ║
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello world                          ║
+ 5 ║█sechelloond line                     ║
+        ~~~~~
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello world                          ║
+ 5 ║█second line                          ║
+        ^
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║█'+. f.txt                            ║
+         ~~~~~
+ 2 ╚══════════════════════════════════════╝
+ 3 ┌──────────────────────────────────────┐
+ 4 │█ world                               │
+ 5 │█hellosecond line                     │
+     ~~~~~
+ 6 │█                                     │
+ 7 │█                                     │
+ 8 │█                                     │
+ 9 │█                                     │
+10 │█                                     │
+11 │█                                     │
+12 │█                                     │
+13 │█                                     │
+14 └──────────────────────────────────────┘

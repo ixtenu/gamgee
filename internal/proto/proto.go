@@ -47,11 +47,18 @@ const (
 	Tquit        // end as q does, but save unwritten changes rather than lose them
 	Tmessage     // text[]: a line for the command window, such as a complaint
 	Tcomplete    // tag[2] p[4]: complete the file name that ends at p (answered by Hcomplete)
+	Tundo        // tag[2] bits[2]: undo the last paste, then the last cut, if nothing has changed the file since
 )
 
 // Bits of Tfeatures.
 const (
 	FeatureOptions = 1 << iota // send Hoptions
+)
+
+// Bits of Tundo.
+const (
+	UndoPaste = 1 << iota // undo the file's last Tpaste
+	UndoCut               // then its last Tcut
 )
 
 var tname = [...]string{
@@ -85,6 +92,7 @@ var tname = [...]string{
 	Tquit:         "Tquit",
 	Tmessage:      "Tmessage",
 	Tcomplete:     "Tcomplete",
+	Tundo:         "Tundo",
 }
 
 func (t Tmesg) String() string {

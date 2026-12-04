@@ -61,6 +61,7 @@ const (
 	Tquit
 	Tmessage
 	Tcomplete
+	Tundo
 	TMAX
 )
 
@@ -292,11 +293,35 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		p1 := s.inposn()
 		s.logdelete(f, p0, p1)
 		if s.fileupdate(f, false, false) {
+			f.cutseq = f.seq
 			s.seq++
 		}
 		f.dot.r.p1 = p0
 		f.dot.r.p2 = p0
 		f.tdot = f.dot.r // terminal knows the value of dot already
+
+	case Tundo:
+		// A chord that undoes the one before it, as in acme: a paste
+		// straight after a cut undoes the cut, and a cut after a paste
+		// undoes the paste, with the Tcut that went before it if the
+		// paste replaced a selection. Each is undone only if nothing
+		// else has changed the file since, and undoing it puts back the
+		// file's changed state as well as the text.
+		f := s.whichfile(s.inshort())
+		bits := s.inshort()
+		if bits&proto.UndoPaste != 0 && f.pasteseq != 0 && f.seq == f.pasteseq {
+			f.dot.r.p1, f.dot.r.p2 = s.undostep(f, true)
+			f.pasteseq = 0
+		}
+		if bits&proto.UndoCut != 0 && f.cutseq != 0 && f.seq == f.cutseq {
+			f.dot.r.p1, f.dot.r.p2 = s.undostep(f, true)
+			f.cutseq = 0
+		}
+		// The terminal's selection moved with the text it was told of;
+		// tell it where the selection is, whatever it was told before.
+		f.tdot.p1 = -1
+		s.telldot(f)
+		s.outTs(Hunlockfile, f.tag)
 
 	case Tpaste:
 		f := s.whichfile(s.inshort())
@@ -308,6 +333,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			l += m
 		}
 		if s.fileupdate(f, false, true) {
+			f.pasteseq = f.seq
 			s.seq++
 		}
 		f.dot.r.p1 = p0

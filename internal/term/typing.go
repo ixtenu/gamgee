@@ -18,6 +18,7 @@ type keystroke struct {
 	arg    string
 	target keys.Target
 	pt     image.Point  // where the pointer was, for target Mouse
+	chord  int          // the gesture of the chord that queued cmd; 0 if no chord did
 	quit   bool         // in place of cmd: ask the host to end; see Quit
 	say    bool         // in place of cmd: show arg in the command window; see Message
 	then   func([]File) // in place of cmd: call back; see Then
@@ -112,6 +113,10 @@ func (t *Term) typing(l *Flayer) {
 		return
 	}
 	k := t.kbdq[0]
+	if !t.chordedit.follows(k) {
+		// Anything else in between, and the edit stands.
+		t.chordedit = chordEdit{}
+	}
 	if k.then != nil {
 		// Not a key, and nothing for the host: the host is not locked, so
 		// it has answered all that went before.
@@ -482,13 +487,23 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		t.flushtyping(false)
 		t.snarf(tx, w, export)
 
-	case keys.Cut:
+	case keys.Cut, keys.Paste:
 		t.flushtyping(false)
-		t.cut(tx, w, export, true)
-
-	case keys.Paste:
-		t.flushtyping(false)
-		t.startpaste(tx, w)
+		c := t.chordedit
+		switch {
+		case c.follows(k) && c.l == l && k.cmd == c.cmd:
+			// A second cut or paste in a row in one gesture does
+			// nothing, as in acme.
+		case c.follows(k) && c.l == l:
+			// A paste after a cut leaves what was cut snarfed, as if
+			// copied.
+			t.unchord(tx, c)
+		case k.cmd == keys.Cut:
+			cut := t.cut(tx, w, export, true)
+			t.chorded(k.chord, tx, w, keys.Cut, cut, false)
+		default:
+			t.startpaste(tx, w, k.chord)
+		}
 
 	case keys.Exchange:
 		t.flushtyping(false)

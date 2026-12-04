@@ -61,7 +61,10 @@ it. In brief:
 - **The wheel** scrolls three lines at a notch, the same up as down; the
   `[mouse]` table of the configuration file changes how many. A touch pad
   scrolls as far as the fingers move.
-- **Chords**: with button 1 held, button 2 cuts and button 3 pastes.
+- **Chords**: with button 1 held, button 2 cuts and button 3 pastes. As in
+  acme, with button 1 held throughout, the second of the two undoes the
+  first: 2 and then 3 copies the selection, and 3 and then 2 takes back a
+  paste. Either way the file is left as it was and not marked changed.
 - Commands are typed in the command window at the top.
 
 The default keys:

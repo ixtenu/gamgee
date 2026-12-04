@@ -52,6 +52,8 @@ type File struct {
 
 	seq      int  // if seq==0, File acts like Buffer
 	cleanseq int  // f.seq at last read/write of file
+	cutseq   int  // f.seq of the last Tcut, which Tundo can undo
+	pasteseq int  // f.seq of the last Tpaste, which Tundo can undo
 	mod      bool // file appears modified in menu
 	rescuing bool // sam exiting; this file unusable
 

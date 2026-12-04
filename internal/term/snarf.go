@@ -24,6 +24,7 @@ type clipReq struct {
 	exchange bool // exchange the snarf buffer and clipboard, rather than paste
 	tx       *Text
 	w        int
+	chord    int // the gesture of the chord that asked for a paste, if one did
 }
 
 // exportSnarf asks the host for the snarf buffer, to put on the clipboard.
@@ -58,14 +59,15 @@ func (t *Term) importSnarf(data []byte) {
 }
 
 // startpaste replaces the selection of window w of tx with the snarf buffer,
-// after bringing in the clipboard if it has changed.
-func (t *Term) startpaste(tx *Text, w int) {
+// after bringing in the clipboard if it has changed. If a chord asked for
+// it, chord is its gesture.
+func (t *Term) startpaste(tx *Text, w int, chord int) {
 	if t.clip == nil || t.exporting > 0 {
 		// With an export on its way the clipboard is about to be ours.
-		t.paste(tx, w)
+		t.paste(tx, w, chord)
 		return
 	}
-	t.askclipboard(clipReq{tx: tx, w: w})
+	t.askclipboard(clipReq{tx: tx, w: w, chord: chord})
 }
 
 // startexchange snarfs the selection, puts it on the clipboard, and makes
@@ -117,7 +119,7 @@ func (t *Term) clipboardArrived() {
 	if len(data) > 0 && !bytes.Equal(data, t.onclipboard) {
 		t.importSnarf(data)
 	}
-	t.paste(tx, req.w)
+	t.paste(tx, req.w, req.chord)
 }
 
 // hsetsnarf answers sam's own request to exchange snarf buffers, which a
