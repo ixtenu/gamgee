@@ -32,6 +32,7 @@ Most tests are golden files, one subtest per file, named after it:
     go test -tags nogui ./internal/core -run 'TestGamgee/NAME$'     # testdata/g, Gamgee's own features
     go test -tags nogui ./internal/term -run 'TestScenario/NAME$'   # testdata/scenario
     go test -tags nogui ./internal/term -run 'TestRandomInput/17$'  # one seed of the random test
+    nix-shell --run 'go test ./cmd/gamgee -run TestWindow'          # the program itself, under weston
 
     go test -tags nogui ./internal/term -run TestRandomInput -random-seeds 1500 -random-events 2000
     nix-shell --run 'go test ./internal/gui -run TestPaint -png DIR'   # save what the drawing test draws
@@ -71,28 +72,37 @@ until it is quit, so it is not a way to check a change. Instead:
 
 - For how things are painted, run `TestPaint` with `-png DIR` and look at the
   pictures.
-- For the real program (start-up, the event loop, `-B`), run it under a
-  headless Wayland compositor. Nothing is drawn there, because that
-  compositor never asks for a frame.
+- For the real program (start-up, the event loop, `-B`, signals, the close
+  button, saving and opening saves), use the tests in
+  `cmd/gamgee/window_test.go`. They run the test binary as gamgee under a
+  headless Wayland compositor, weston, and on X11 under Xwayland on that
+  compositor; the nix shell has both, and without them, or with `-short`,
+  the tests are skipped. An `editor` there takes any sam commands through
+  the socket `-B` uses (`send`), waits until they have run (`sync`), and on
+  X11 has its close button pressed as a window manager presses it
+  (`closeWindow`, with the little X11 client in `x11_test.go`). A change to
+  how the program starts, ends or saves gets a test there.
 
-      # after building ./gamgee in the nix shell; run with: nix-shell -p weston --run ./script
+      nix-shell --run 'go test ./cmd/gamgee -run TestWindow -v'
+
+  The compositor asks for frames while its output is awake. Started with
+  `--idle-time=N` it puts the output to sleep after N seconds and logs
+  `entering sleep mode`; from then on it asks for no frames, as for a
+  hidden window (`TestWindowHidden`).
+
+  To try something by hand, the same set-up as a script, in the nix shell:
+
       export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ggXXXXXX)   # a socket's path must be short
       unset DISPLAY GAMGEE_SOCKET
-      weston --backend=headless --socket=wl-gg --idle-time=0 >/dev/null 2>&1 &
+      weston --backend=headless --socket=wl-gg --idle-time=0 --no-config >/dev/null 2>&1 &
       sleep 2
       WAYLAND_DISPLAY=wl-gg ./gamgee a.txt 2>gamgee.err &
       sleep 2
       ./gamgee -B b.txt:2        # exits 0 if the running editor took it
       kill %2 %1; rm -rf "$XDG_RUNTIME_DIR"
 
-  `remote.Send` sends any sam commands to the running editor, where `-B` only
-  opens files.
-
-  For X11, start Xwayland (nixpkgs' `xwayland`) on that compositor,
-  `WAYLAND_DISPLAY=wl-gg Xwayland :77 &`, and run the editor with
-  `DISPLAY=:77` and `WAYLAND_DISPLAY` unset. There is no window manager
-  there; to press the close button, send the window a `WM_PROTOCOLS` client
-  message holding `WM_DELETE_WINDOW` with `XSendEvent`, as one would.
+  For X11, start `WAYLAND_DISPLAY=wl-gg Xwayland :77 &` and run the editor
+  with `DISPLAY=:77` and `WAYLAND_DISPLAY` unset.
 
 ## Architecture
 
@@ -145,9 +155,9 @@ What follows from that:
 - **Gio's event loop has traps** that `gui.go` works around; keep the
   workarounds. `Window.Invalidate` does nothing unless the loop is waiting,
   so `wake` and `kicker` repeat it until `serve` has run. A hidden window
-  gets no frame events, so `serve` runs on every event, not only frames.
-  Text is shaped one character at a time. The wheel reports different units
-  on X11 and Wayland (`wheelLines`).
+  gets no frame events, so `serve` runs on every event, not only frames
+  (`TestWindowHidden`). Text is shaped one character at a time. The wheel
+  reports different units on X11 and Wayland (`wheelLines`).
 
 ### Adding an option
 

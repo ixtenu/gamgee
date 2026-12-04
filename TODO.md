@@ -14,25 +14,15 @@ New items go in the section that fits, with a word on why.
 
 ## Next
 
-- **The real program is not tested automatically.** It was run by hand under
-  a headless Wayland compositor (`weston --backend=headless`), driving it
-  through the `-B` socket; that found two bugs. Saving on SIGHUP, SIGINT and
-  SIGTERM, and opening the saves again, were checked the same way, and so was
-  the close button under X11, with Xwayland running on that compositor and a
-  `WM_DELETE_WINDOW` message sent as a window manager sends it. A Wayland
-  compositor's request to close has not been tried, since headless weston
-  cannot be made to send one. Make it a script in the repository. The code
-  that saves work is the riskiest in the program and is checked only by
-  hand, and the item below, and the others about losing work, each need such
-  a test. The steps are in `AGENTS.md`. Medium.
 - **Nothing is saved when the process is killed outright**: SIGKILL, the
   out-of-memory killer, a power cut. Saving happens only as the editor ends;
   there is no saving as one goes. This is the largest gap left. Writing
   changed files to the state directory, in the form the saves already take,
   whenever the host has been idle for a few seconds would close it, and would
   turn the thirty-second wait, the lost X11 display and `-d`'s signals (all
-  below) from losing everything into losing the last few seconds. Medium to
-  large.
+  below) from losing everything into losing the last few seconds. The test
+  belongs in `cmd/gamgee/window_test.go`: kill an editor that has changes
+  with SIGKILL, start another, and look for them. Medium to large.
 
 ## Soon
 
@@ -42,13 +32,14 @@ New items go in the section that fits, with a word on why.
   first that the file on disk has changed, since the disk version is not
   undone either.) Rare, but when it happens every line ending in the file
   changes, and logging `crlf` with the rest is little work. Small.
-- **On X11, losing the display probably saves nothing.** Xlib's default
-  handler exits the process when the connection to the X server breaks, and
-  Gio installs no other. Untested. On Wayland Gio sends a `DestroyEvent` and
-  the host saves. X11 is one of the two platforms in use. Confirm it first by
-  killing a nested X server (Xephyr or Xvfb) under the editor; if it is so,
-  an I/O error handler installed through cgo could have the host save before
-  the process ends. Medium.
+- **On X11, losing the display saves nothing.** Xlib's default handler
+  exits the process when the connection to the X server breaks, and Gio
+  installs no other: killing the Xwayland under an editor in the window
+  tests ends it with "X connection to :2 broken" and no save. On Wayland Gio
+  sends a `DestroyEvent` and the host saves (`TestWindowLostDisplay`). X11
+  is one of the two platforms in use. An I/O error handler installed through
+  cgo could have the host save before the process ends; the fix should come
+  with an X11 case beside the Wayland one. Medium.
 - **`gamgee -B` cannot be `$EDITOR`.** It returns at once, and programs such
   as git wait for the editor to finish. It needs a form that waits until the
   file's window is closed. The largest gap for daily use: commit messages,
@@ -132,6 +123,11 @@ New items go in the section that fits, with a word on why.
 
 ## Later
 
+- **A Wayland compositor's request to close is checked only by hand.**
+  Under KDE Plasma it behaves as `q` does. Headless weston cannot be made to
+  send one; the code it reaches is the X11 close button's, which
+  `TestWindowCloseX11` presses. sway, run headless (`WLR_BACKENDS=headless`),
+  sends one on `swaymsg kill` and might do for a test.
 - **Text typed but not yet sent to the host is not in a crash save.** The
   terminal passes typing on at each newline, after a hundred characters, and
   before any other message, so that much is at stake: part of one line at

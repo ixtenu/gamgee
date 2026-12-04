@@ -15,6 +15,11 @@ pkgs.mkShell {
     libxfixes
     libGL
     vulkan-headers
+
+    # The tests run the program under a headless compositor, and under an
+    # X server on it.
+    weston
+    xwayland
   ];
 
   # And what it loads when it runs.

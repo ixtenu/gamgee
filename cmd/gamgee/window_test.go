@@ -1,0 +1,683 @@
+//go:build linux && !nogui
+
+package main
+
+// The tests in this file run the program itself, window and all, under a
+// headless Wayland compositor, weston, and for X11 under an X server on
+// that compositor, Xwayland. They drive the editor through the socket that
+// -B sends to, send it signals, and on X11 stand in for the window manager
+// to press the close button. The compositor asks for frames as a real one
+// does while its output is awake; one test lets the output go to sleep,
+// after which it asks for none, as for a window that is hidden.
+//
+// They need weston, and Xwayland for X11, which shell.nix provides. Without
+// them, or with -short, they are skipped.
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"io"
+	"maps"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/ixtenu/gamgee/internal/remote"
+	"github.com/ixtenu/gamgee/internal/rescue"
+)
+
+// runMain, set in the environment, has the test binary run as gamgee, so
+// that a test can start the program as a process of its own.
+const runMain = "GAMGEE_TEST_RUN_MAIN"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(runMain) != "" {
+		os.Unsetenv(runMain)
+		main()
+	}
+	code := m.Run()
+	if shared.c != nil {
+		shared.c.stop()
+	}
+	os.Exit(code)
+}
+
+// How long to wait for what should happen at once, and for an editor to
+// end, which may take the host's thirty seconds to give up on saving.
+const (
+	waitShort = 20 * time.Second
+	waitEnd   = 45 * time.Second
+)
+
+// A compositor is a headless weston.
+type compositor struct {
+	cmd    *exec.Cmd
+	exited chan struct{}
+	log    lockedBuffer
+	dir    string // its XDG_RUNTIME_DIR
+	socket string // the path of its socket, for WAYLAND_DISPLAY
+}
+
+// The compositor that most tests share, which the first to need it starts
+// and TestMain stops. It never lets its output sleep.
+var shared struct {
+	once sync.Once
+	c    *compositor
+	err  error
+}
+
+// waylandSocket returns the path of the shared compositor's socket,
+// starting the compositor if need be.
+func waylandSocket(t *testing.T) string {
+	t.Helper()
+	path := westonPath(t)
+	shared.once.Do(func() { shared.c, shared.err = startCompositor(path, 0) })
+	if shared.err != nil {
+		t.Fatal(shared.err)
+	}
+	return shared.c.socket
+}
+
+// westonPath returns where weston is installed. It skips the test if it is
+// not, or if only short tests are to be run.
+func westonPath(t *testing.T) string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("runs the program under a compositor")
+	}
+	path, err := exec.LookPath("weston")
+	if err != nil {
+		t.Skip("weston is not installed; shell.nix has it")
+	}
+	return path
+}
+
+// startCompositor starts the weston at path. If idle is not 0, its output
+// goes to sleep after that many seconds.
+func startCompositor(path string, idle int) (*compositor, error) {
+	dir, err := shortTempDir()
+	if err != nil {
+		return nil, err
+	}
+	c := &compositor{dir: dir, socket: filepath.Join(dir, "wl"), exited: make(chan struct{})}
+	c.cmd = exec.Command(path, "--backend=headless", "--socket=wl", "--no-config", "--idle-time="+strconv.Itoa(idle))
+	c.cmd.Env = environ(map[string]string{"XDG_RUNTIME_DIR": dir, "HOME": dir})
+	c.cmd.Stdout, c.cmd.Stderr = &c.log, &c.log
+	c.cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	if err := c.cmd.Start(); err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	go func() {
+		c.cmd.Wait()
+		close(c.exited)
+	}()
+	deadline := time.Now().Add(waitShort)
+	for {
+		if conn, err := net.Dial("unix", c.socket); err == nil {
+			conn.Close()
+			return c, nil
+		}
+		select {
+		case <-c.exited:
+			os.RemoveAll(dir)
+			return nil, fmt.Errorf("weston ended at once:\n%s", c.log.String())
+		case <-time.After(10 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			c.stop()
+			return nil, fmt.Errorf("weston did not start:\n%s", c.log.String())
+		}
+	}
+}
+
+func (c *compositor) stop() {
+	stop(c.cmd, c.exited)
+	os.RemoveAll(c.dir)
+}
+
+// stop ends a process that the tests started, and waits for it to exit.
+func stop(cmd *exec.Cmd, exited <-chan struct{}) {
+	cmd.Process.Signal(syscall.SIGTERM)
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		cmd.Process.Kill()
+		<-exited
+	}
+}
+
+// An xserver is an Xwayland.
+type xserver struct {
+	display int
+	cmd     *exec.Cmd
+	exited  chan struct{}
+}
+
+// startXwayland starts an X server on the compositor for the length of the
+// test.
+func startXwayland(t *testing.T, wayland string) *xserver {
+	t.Helper()
+	path, err := exec.LookPath("Xwayland")
+	if err != nil {
+		t.Skip("Xwayland is not installed; shell.nix has it")
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var log lockedBuffer
+	cmd := exec.Command(path, "-displayfd", "3", "-noreset")
+	cmd.ExtraFiles = []*os.File{w}
+	cmd.Env = environ(map[string]string{"WAYLAND_DISPLAY": wayland, "XDG_RUNTIME_DIR": testTempDir(t)})
+	cmd.Stdout, cmd.Stderr = &log, &log
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	err = cmd.Start()
+	w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := &xserver{cmd: cmd, exited: make(chan struct{})}
+	go func() {
+		cmd.Wait()
+		close(x.exited)
+	}()
+	t.Cleanup(func() { stop(cmd, x.exited) })
+
+	// It writes the number of its display once it takes connections.
+	number := make(chan string, 1)
+	go func() {
+		line, _ := bufio.NewReader(r).ReadString('\n')
+		number <- strings.TrimSpace(line)
+	}()
+	select {
+	case s := <-number:
+		if n, err := strconv.Atoi(s); err == nil {
+			x.display = n
+			return x
+		}
+		t.Fatalf("Xwayland did not start:\n%s", log.String())
+	case <-time.After(waitShort):
+		t.Fatalf("Xwayland did not start in time:\n%s", log.String())
+	}
+	return nil
+}
+
+// The environment variables that the tests set for what they start; the
+// test's own are left out.
+var testVars = []string{
+	"HOME", "PWD", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
+	"WAYLAND_DISPLAY", "DISPLAY", remote.EnvSocket, runMain,
+}
+
+// environ returns the test's environment without testVars, with vars added.
+func environ(vars map[string]string) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(testVars, name) {
+			env = append(env, kv)
+		}
+	}
+	for name, value := range vars {
+		env = append(env, name+"="+value)
+	}
+	return env
+}
+
+// shortTempDir makes a directory in /tmp, whose name is short enough for a
+// Unix socket's path, unlike the temporary directories of tests.
+func shortTempDir() (string, error) {
+	return os.MkdirTemp("/tmp", "gg")
+}
+
+// testTempDir is shortTempDir for the length of a test.
+func testTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := shortTempDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+// A lockedBuffer collects what a process writes, for reading at any time.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// onWayland and onX11 give the environment that puts a window on the
+// compositor or on an X server.
+func onWayland(socket string) map[string]string {
+	return map[string]string{"WAYLAND_DISPLAY": socket}
+}
+
+func onX11(display int) map[string]string {
+	return map[string]string{"DISPLAY": ":" + strconv.Itoa(display)}
+}
+
+// An editor is gamgee running with a window.
+type editor struct {
+	t       *testing.T
+	home    string            // its home directory, and its working directory
+	run     string            // its XDG_RUNTIME_DIR, which holds the socket -B sends to
+	display map[string]string // what puts its window on the screen
+	cmd     *exec.Cmd
+	output  lockedBuffer  // its standard output and error
+	exited  chan struct{} // closed when it has exited
+	code    int           // its exit status, once it has exited
+	syncs   int           // calls of sync so far
+}
+
+// startEditor runs gamgee with the given arguments in home, with a window
+// that display puts on a screen. The state directory, where unwritten
+// changes are saved, is home/state/gamgee.
+func startEditor(t *testing.T, home string, display map[string]string, args ...string) *editor {
+	t.Helper()
+	e := &editor{t: t, home: home, run: testTempDir(t), display: display, exited: make(chan struct{})}
+	e.cmd = e.command(args...)
+	e.cmd.Stdout, e.cmd.Stderr = &e.output, &e.output
+	e.cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	if err := e.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		e.cmd.Wait()
+		e.code = e.cmd.ProcessState.ExitCode()
+		close(e.exited)
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-e.exited:
+		default:
+			e.cmd.Process.Kill()
+			<-e.exited
+		}
+		if t.Failed() {
+			t.Logf("what gamgee %s wrote:\n%s", strings.Join(args, " "), e.output.String())
+		}
+	})
+	return e
+}
+
+// command returns a command that runs gamgee with the given arguments, in
+// the editor's environment.
+func (e *editor) command(args ...string) *exec.Cmd {
+	vars := map[string]string{
+		"HOME":            e.home,
+		"PWD":             e.home,
+		"XDG_CONFIG_HOME": filepath.Join(e.home, "config"),
+		"XDG_STATE_HOME":  filepath.Join(e.home, "state"),
+		"XDG_RUNTIME_DIR": e.run,
+		runMain:           "1",
+	}
+	maps.Copy(vars, e.display)
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Dir = e.home
+	cmd.Env = environ(vars)
+	return cmd
+}
+
+// exitedNow reports whether the editor has exited.
+func (e *editor) exitedNow() bool {
+	select {
+	case <-e.exited:
+		return true
+	default:
+		return false
+	}
+}
+
+// waitFor waits until cond holds, failing the test if it does not in time
+// or if the editor exits first.
+func (e *editor) waitFor(what string, cond func() bool) {
+	e.t.Helper()
+	deadline := time.Now().Add(waitShort)
+	for !cond() {
+		if e.exitedNow() {
+			e.t.Fatalf("gamgee exited with status %d while waiting for %s", e.code, what)
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatalf("gave up waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// socket returns the path of the editor's socket, once it has one.
+func (e *editor) socket() string {
+	e.t.Helper()
+	var path string
+	e.waitFor("the editor's socket", func() bool {
+		paths, _ := filepath.Glob(filepath.Join(e.run, "gamgee", "*.sock"))
+		if len(paths) == 1 {
+			path = paths[0]
+		}
+		return path != ""
+	})
+	return path
+}
+
+// send has the editor run sam commands, as if typed in its command window.
+func (e *editor) send(cmds ...string) {
+	e.t.Helper()
+	conn, err := net.Dial("unix", e.socket())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(waitShort))
+	for _, c := range cmds {
+		fmt.Fprintf(conn, "%s\n", c)
+	}
+	conn.(*net.UnixConn).CloseWrite()
+	reply, err := io.ReadAll(conn)
+	if want := fmt.Sprintf("ok %d\n", len(cmds)); err != nil || string(reply) != want {
+		e.t.Fatalf("sending %q: %q, %v; want %q", cmds, reply, err, want)
+	}
+}
+
+// sync waits until the editor has run the commands sent before. The first
+// call also waits for the host to start, which it does on the first frame.
+func (e *editor) sync() {
+	e.t.Helper()
+	e.syncs++
+	mark := filepath.Join(e.run, fmt.Sprintf("sync%d", e.syncs))
+	e.send("!touch " + mark)
+	e.waitFor("the editor to run what it was sent", func() bool {
+		_, err := os.Stat(mark)
+		return err == nil
+	})
+}
+
+// wait waits for the editor to exit and returns its exit status.
+func (e *editor) wait() int {
+	e.t.Helper()
+	select {
+	case <-e.exited:
+		return e.code
+	case <-time.After(waitEnd):
+		e.t.Fatalf("gamgee did not exit")
+		return 0
+	}
+}
+
+// closeWindow does what a window manager does when the user presses the
+// close button of the editor's window on X11.
+func (e *editor) closeWindow(display int) {
+	e.t.Helper()
+	x, err := dialX11(display)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer x.Close()
+	var ws []uint32
+	e.waitFor("the editor's window", func() bool {
+		ws, err = x.closable()
+		return err != nil || len(ws) > 0
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if len(ws) != 1 {
+		e.t.Fatalf("%d windows on display :%d, want 1", len(ws), display)
+	}
+	if err := x.deleteWindow(ws[0]); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// saves returns the saves of unwritten changes in home's state directory
+// that have yet to be opened again, and those that have been.
+func saves(t *testing.T, home string) (saved, restored []string) {
+	t.Helper()
+	base := filepath.Join(home, "state", "gamgee")
+	saved, _ = filepath.Glob(filepath.Join(base, "saved", "*"))
+	restored, _ = filepath.Glob(filepath.Join(base, "restored", "*"))
+	return saved, restored
+}
+
+// checkSave checks that the editor in home saved one file, name, and that
+// what it saved was text.
+func checkSave(t *testing.T, home, name, text string) {
+	t.Helper()
+	saved, _ := saves(t, home)
+	if len(saved) != 1 {
+		t.Fatalf("%d saves, want 1: %q", len(saved), saved)
+	}
+	s, err := rescue.Read(saved[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Files) != 1 || s.Files[0].Name != name {
+		t.Fatalf("saved %+v, want only %s", s.Files, name)
+	}
+	if got := readFile(t, s.TextPath(s.Files[0])); got != text {
+		t.Errorf("saved %q for %s, want %q", got, name, text)
+	}
+}
+
+func checkNoSave(t *testing.T, e *editor) {
+	t.Helper()
+	if saved, restored := saves(t, e.home); len(saved)+len(restored) != 0 {
+		t.Errorf("unexpected saves: %q", append(saved, restored...))
+	}
+	if strings.Contains(e.output.String(), "unwritten changes") {
+		t.Errorf("gamgee spoke of unwritten changes:\n%s", e.output.String())
+	}
+}
+
+// TestWindowRemote checks that gamgee -B opens a file at a line in the
+// editor that is running, and that q ends that editor.
+func TestWindowRemote(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "a.txt"), "one\n")
+	b := filepath.Join(home, "b.txt")
+	writeFile(t, b, "x\ny\nz\n")
+	e := startEditor(t, home, onWayland(wl), "a.txt")
+	e.sync()
+
+	if out, err := e.command("-B", "b.txt:2").CombinedOutput(); err != nil {
+		t.Fatalf("gamgee -B b.txt:2: %v\n%s", err, out)
+	}
+	e.send(`c/TWO\n/`, "w")
+	e.waitFor("b.txt to be written", func() bool { return readFile(t, b) == "x\nTWO\nz\n" })
+
+	e.send("q")
+	if code := e.wait(); code != 0 {
+		t.Errorf("gamgee exited with status %d after q, want 0", code)
+	}
+	checkNoSave(t, e)
+}
+
+// TestWindowHidden checks that an editor whose window is hidden still does
+// what other programs ask. A hidden window gets no frames: Gio wakes the
+// window's loop with other events, and the editor must serve the host and
+// the socket from there. Here the compositor's output goes to sleep after a
+// second, and from then on the compositor asks for no frames.
+func TestWindowHidden(t *testing.T) {
+	t.Parallel()
+	c, err := startCompositor(westonPath(t), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.stop)
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "a.txt"), "one\n")
+	b := filepath.Join(home, "b.txt")
+	writeFile(t, b, "x\ny\nz\n")
+	e := startEditor(t, home, onWayland(c.socket), "a.txt")
+	e.sync()
+	e.waitFor("the compositor's output to sleep", func() bool {
+		return strings.Contains(c.log.String(), "entering sleep mode")
+	})
+
+	// Each of these wakes the loop on its own. Gio may draw one frame for
+	// the first, but then it waits for the compositor, which sends nothing.
+	if out, err := e.command("-B", "b.txt:2").CombinedOutput(); err != nil {
+		t.Fatalf("gamgee -B b.txt:2: %v\n%s", err, out)
+	}
+	e.send(`c/TWO\n/`)
+	e.send("w")
+	e.waitFor("b.txt to be written", func() bool { return readFile(t, b) == "x\nTWO\nz\n" })
+
+	e.send("q")
+	if code := e.wait(); code != 0 {
+		t.Errorf("gamgee exited with status %d after q, want 0", code)
+	}
+	checkNoSave(t, e)
+}
+
+// TestWindowSignals checks that the signals that end the editor from
+// outside save the files with unwritten changes, and that the next editor
+// started opens them again, changed, so that w puts the changes back.
+func TestWindowSignals(t *testing.T) {
+	wl := waylandSocket(t)
+	signals := []struct {
+		name string
+		sig  syscall.Signal
+	}{{"SIGHUP", syscall.SIGHUP}, {"SIGINT", syscall.SIGINT}, {"SIGTERM", syscall.SIGTERM}}
+	for _, s := range signals {
+		sig := s.sig
+		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			a := filepath.Join(home, "a.txt")
+			writeFile(t, a, "one\n")
+			e := startEditor(t, home, onWayland(wl), "a.txt")
+			e.send(",x/one/c/ONE/")
+			e.sync()
+			e.cmd.Process.Signal(sig)
+			if code := e.wait(); code != 1 {
+				t.Errorf("gamgee exited with status %d on %v, want 1", code, sig)
+			}
+			out := e.output.String()
+			if !strings.Contains(out, "gamgee: "+sig.String()+"\n") || !strings.Contains(out, "unwritten changes saved in") {
+				t.Errorf("gamgee wrote %q; want the signal and where it saved the changes", out)
+			}
+			if got := readFile(t, a); got != "one\n" {
+				t.Errorf("a.txt holds %q, want it untouched", got)
+			}
+			checkSave(t, home, a, "ONE\n")
+
+			e = startEditor(t, home, onWayland(wl))
+			e.send("B "+a, "w")
+			e.waitFor("a.txt to be written", func() bool { return readFile(t, a) == "ONE\n" })
+			e.send("q")
+			if code := e.wait(); code != 0 {
+				t.Errorf("gamgee exited with status %d after w and q, want 0", code)
+			}
+			if saved, restored := saves(t, home); len(saved) != 0 || len(restored) != 1 {
+				t.Errorf("saves %q and opened %q, want none and one", saved, restored)
+			}
+		})
+	}
+}
+
+// TestWindowCloseX11 checks the close button on X11: with nothing changed it
+// ends the editor; with a file changed the first press only warns, as q
+// does, and a second saves the changes and ends it.
+func TestWindowCloseX11(t *testing.T) {
+	wl := waylandSocket(t)
+
+	t.Run("unchanged", func(t *testing.T) {
+		t.Parallel()
+		display := startXwayland(t, wl).display
+		home := t.TempDir()
+		writeFile(t, filepath.Join(home, "a.txt"), "one\n")
+		e := startEditor(t, home, onX11(display), "a.txt")
+		e.sync()
+		e.closeWindow(display)
+		if code := e.wait(); code != 0 {
+			t.Errorf("gamgee exited with status %d, want 0", code)
+		}
+		checkNoSave(t, e)
+	})
+
+	t.Run("changed", func(t *testing.T) {
+		t.Parallel()
+		display := startXwayland(t, wl).display
+		home := t.TempDir()
+		a := filepath.Join(home, "a.txt")
+		writeFile(t, a, "one\n")
+		e := startEditor(t, home, onX11(display), "a.txt")
+		e.send(",x/one/c/ONE/")
+		e.sync()
+		e.closeWindow(display)
+		// The request to close almost always reaches the host before
+		// this, but either order is right: a command that changes no
+		// file does not undo the warning, as with q.
+		e.sync()
+		if e.exitedNow() {
+			t.Fatalf("gamgee exited with status %d on the first close", e.code)
+		}
+		e.closeWindow(display)
+		if code := e.wait(); code != 1 {
+			t.Errorf("gamgee exited with status %d on the second close, want 1", code)
+		}
+		if got := readFile(t, a); got != "one\n" {
+			t.Errorf("a.txt holds %q, want it untouched", got)
+		}
+		checkSave(t, home, a, "ONE\n")
+	})
+}
+
+// TestWindowLostDisplay checks that the editor saves the files with
+// unwritten changes when the compositor goes away under it.
+func TestWindowLostDisplay(t *testing.T) {
+	t.Parallel()
+	c, err := startCompositor(westonPath(t), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.stop)
+	home := t.TempDir()
+	a := filepath.Join(home, "a.txt")
+	writeFile(t, a, "one\n")
+	e := startEditor(t, home, onWayland(c.socket), "a.txt")
+	e.send(",x/one/c/ONE/")
+	e.sync()
+	c.cmd.Process.Kill()
+	if code := e.wait(); code != 1 {
+		t.Errorf("gamgee exited with status %d when the compositor went, want 1", code)
+	}
+	if got := readFile(t, a); got != "one\n" {
+		t.Errorf("a.txt holds %q, want it untouched", got)
+	}
+	checkSave(t, home, a, "ONE\n")
+}

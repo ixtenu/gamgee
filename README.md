@@ -215,7 +215,7 @@ likely they are to need attention:
 ## Testing
 
     go test ./...               # in nix-shell
-    go test -tags nogui ./...   # anywhere; leaves out the drawing test
+    go test -tags nogui ./...   # anywhere; leaves out the drawing test and the window
 
 - `internal/core/testdata` holds the cases for the command language, most of
   them recorded from plan9port's C sam. `doc/compat.md` says how to run them
@@ -230,6 +230,12 @@ likely they are to need attention:
   2000 take a few seconds.
 - `go test ./internal/gui -png DIR` saves the pictures that the drawing test
   checks.
+- The tests in `cmd/gamgee` named `TestWindow...` run the program itself,
+  window and all, under a headless Wayland compositor (weston) and an X
+  server on it (Xwayland), which nix-shell provides. They send it commands
+  through the socket that `-B` uses, and signals, press its close button on
+  X11, and check what it writes and saves. `-short` leaves them out, as does
+  a shell without weston.
 
 ## Layout
 
