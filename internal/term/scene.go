@@ -128,6 +128,25 @@ func (t *Term) menuscene(m *menuMode) *Menu {
 	return sm
 }
 
+// A File is a file the host has open, as the menu of files shows it.
+type File struct {
+	Tag  int    // the host's tag for it, which stays the same when it is renamed
+	Name string // relative to the host's directory if it lies within it, else absolute
+}
+
+// Files returns the files the host has open, without the command window,
+// in the order of the menu.
+func (t *Term) Files() []File {
+	var files []File
+	for i, tag := range t.tag {
+		if t.text[i] == &t.cmd || tag == t.cmd.tag {
+			continue
+		}
+		files = append(files, File{Tag: tag, Name: string(t.name[i][1:])})
+	}
+	return files
+}
+
 // Tag returns the host's tag for the current file window, the one that
 // commands apply to, and whether there is one.
 func (t *Term) Tag() (int, bool) {

@@ -34,6 +34,7 @@ type guiConfig struct {
 	core     core.Config
 	file     *config.Config
 	logInput bool
+	commands []string // sam commands to run once the host has started
 }
 
 // startGUI runs the graphical interface. It is a variable so that tests can
@@ -54,6 +55,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	version := flags.Bool("version", false, "print the version and exit")
 	logInput := flags.Bool("debug-input", false, "print the window system's input events")
 	remoteOpen := flags.Bool("B", false, "open the files in a gamgee that is already running; a name may end in :line")
+	waitOpen := flags.Bool("E", false, "as -B, but wait until the editor has closed them, as $EDITOR must; with none running, start one")
 	flags.Usage = func() {
 		fmt.Fprintf(stderr, "usage: gamgee [options] [file ...]\n")
 		flags.VisitAll(func(f *flag.Flag) {
@@ -79,16 +81,30 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "gamgee %s\n", buildVersion())
 		return 0
 	}
-	if *remoteOpen {
+	var startCommands []string
+	if *remoteOpen || *waitOpen {
 		if cfg.Line || *proto {
-			fmt.Fprintf(stderr, "gamgee: -B cannot be used with -d or -R\n")
+			fmt.Fprintf(stderr, "gamgee: -B and -E cannot be used with -d or -R\n")
 			return 2
 		}
-		if err := sendFiles(cfg.Files); err != nil {
-			fmt.Fprintf(stderr, "gamgee: %v\n", err)
-			return 1
+		cmds, names, err := fileCommands(cfg.Files)
+		if err == nil {
+			if *waitOpen {
+				err = remote.SendWait(cmds, names)
+			} else {
+				err = remote.Send(cmds)
+			}
 		}
-		return 0
+		if !*waitOpen || !errors.Is(err, remote.ErrNoEditor) {
+			if err != nil {
+				fmt.Fprintf(stderr, "gamgee: %v\n", err)
+				return 1
+			}
+			return 0
+		}
+		// With no editor to wait for, be one: it opens the files as one
+		// already running would, and ends when the user is done with it.
+		cfg.Files, startCommands = nil, cmds
 	}
 	if cfg.Line && *proto {
 		fmt.Fprintf(stderr, "gamgee: -d and -R are mutually exclusive\n")
@@ -108,7 +124,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if !cfg.Line && !*proto {
 		cfg.Restore = true
 		cfg.SaveIdle = saveIdle
-		return startGUI(guiConfig{core: cfg, file: file, logInput: *logInput}, stderr)
+		return startGUI(guiConfig{core: cfg, file: file, logInput: *logInput, commands: startCommands}, stderr)
 	}
 
 	if status := core.Run(cfg, stdin, stdout, stderr); status != "0" && status != "" {
@@ -163,26 +179,28 @@ func loadConfig(path string, cfg *core.Config) (*config.Config, error) {
 	return file, nil
 }
 
-// sendFiles has a running gamgee open the named files.
-func sendFiles(names []string) error {
-	if len(names) == 0 {
-		return errors.New("-B: no files to open")
+// fileCommands returns the sam commands that have a running gamgee open the
+// files named on the command line, and the files' absolute names.
+func fileCommands(args []string) (cmds, names []string, err error) {
+	if len(args) == 0 {
+		return nil, nil, errors.New("no files to open")
 	}
-	var cmds []string
-	for _, name := range names {
-		c, err := openCommands(name)
+	for _, arg := range args {
+		c, name, err := openCommands(arg)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		cmds = append(cmds, c...)
+		names = append(names, name)
 	}
-	return remote.Send(cmds)
+	return cmds, names, nil
 }
 
 // openCommands returns the sam commands that open a file named on the
 // command line: an absolute path, since the other process has its own
-// directory, and the line to go to if the name ends in one.
-func openCommands(name string) ([]string, error) {
+// directory, and the line to go to if the name ends in one. It returns the
+// absolute path as well.
+func openCommands(name string) (cmds []string, path string, err error) {
 	line := ""
 	if _, err := os.Stat(name); err != nil {
 		// name:12 means line 12 of name, unless a file has that very name.
@@ -192,19 +210,19 @@ func openCommands(name string) ([]string, error) {
 			}
 		}
 	}
-	path, err := filepath.Abs(name)
+	path, err = filepath.Abs(name)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if strings.ContainsRune(path, '\n') {
 		// A command ends at a newline, and no quoting gets past one.
-		return nil, fmt.Errorf("%q: cannot open a file whose name contains a newline", path)
+		return nil, "", fmt.Errorf("%q: cannot open a file whose name contains a newline", path)
 	}
-	cmds := []string{"B " + core.QuoteName(path)}
+	cmds = []string{"B " + core.QuoteName(path)}
 	if line != "" {
 		cmds = append(cmds, line)
 	}
-	return cmds, nil
+	return cmds, path, nil
 }
 
 func buildVersion() string {

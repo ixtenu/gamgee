@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -414,6 +415,20 @@ func (e *editor) sync() {
 	})
 }
 
+// waitOpen waits until the editor has the file name open, as when another
+// gamgee has had it opened.
+func (e *editor) waitOpen(name string) {
+	e.t.Helper()
+	e.syncs++
+	mark := filepath.Join(e.run, fmt.Sprintf("open%d", e.syncs))
+	e.waitFor(name+" to be open", func() bool {
+		e.send(fmt.Sprintf("X/ %s$/ !touch %s", regexp.QuoteMeta(name), mark))
+		e.sync()
+		_, err := os.Stat(mark)
+		return err == nil
+	})
+}
+
 // wait waits for the editor to exit and returns its exit status.
 func (e *editor) wait() int {
 	e.t.Helper()
@@ -530,6 +545,144 @@ func TestWindowRemote(t *testing.T) {
 	e.send("q")
 	if code := e.wait(); code != 0 {
 		t.Errorf("gamgee exited with status %d after q, want 0", code)
+	}
+	checkNoSave(t, e)
+}
+
+// A client is a gamgee that sends to an editor, run as another program
+// runs its editor.
+type client struct {
+	t      *testing.T
+	args   []string
+	cmd    *exec.Cmd
+	output lockedBuffer
+	exited chan struct{}
+	code   int
+}
+
+// start runs gamgee with the given arguments, in the editor's environment,
+// for the length of the test.
+func (e *editor) start(args ...string) *client {
+	e.t.Helper()
+	c := &client{t: e.t, args: args, exited: make(chan struct{})}
+	c.cmd = e.command(args...)
+	c.cmd.Stdout, c.cmd.Stderr = &c.output, &c.output
+	c.cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	if err := c.cmd.Start(); err != nil {
+		e.t.Fatal(err)
+	}
+	go func() {
+		c.cmd.Wait()
+		c.code = c.cmd.ProcessState.ExitCode()
+		close(c.exited)
+	}()
+	e.t.Cleanup(func() {
+		c.cmd.Process.Kill()
+		<-c.exited
+	})
+	return c
+}
+
+// running fails the test if the client has exited.
+func (c *client) running() {
+	c.t.Helper()
+	select {
+	case <-c.exited:
+		c.t.Fatalf("gamgee %q exited with status %d too soon:\n%s", c.args, c.code, c.output.String())
+	default:
+	}
+}
+
+// wait waits for the client to exit and returns its exit status and what
+// it wrote.
+func (c *client) wait() (int, string) {
+	c.t.Helper()
+	select {
+	case <-c.exited:
+		return c.code, c.output.String()
+	case <-time.After(waitShort):
+		c.t.Fatalf("gamgee %q did not exit", c.args)
+		return 0, ""
+	}
+}
+
+// TestWindowEdit checks gamgee -E, as a program that waits for its editor
+// runs it: it opens the file in the editor that is running and returns only
+// once the file has been closed there, though it was renamed in between;
+// with two files, once both have been; and when the editor ends, at once,
+// with 0 if it was told to quit and 1 if it was killed.
+func TestWindowEdit(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "a.txt"), "one\n")
+	msg := filepath.Join(home, "msg.txt")
+	writeFile(t, msg, "# comment\n")
+	for _, name := range []string{"b.txt", "c.txt", "d.txt"} {
+		writeFile(t, filepath.Join(home, name), name+"\n")
+	}
+	e := startEditor(t, home, onWayland(wl), "a.txt")
+	e.sync()
+
+	c := e.start("-E", "msg.txt")
+	e.waitOpen("msg.txt")
+	e.send("B msg.txt", `0a/subject\n/`, "w")
+	e.waitFor("msg.txt to be written", func() bool { return readFile(t, msg) == "subject\n# comment\n" })
+	e.send("f renamed.txt", "w")
+	e.sync()
+	c.running()
+	e.send("D renamed.txt")
+	if code, out := c.wait(); code != 0 || out != "" {
+		t.Errorf("gamgee -E exited with %d, %q once the file was closed; want 0 and nothing", code, out)
+	}
+
+	c = e.start("-E", "b.txt", "c.txt")
+	e.waitOpen("c.txt") // opened after b.txt
+	e.send("D b.txt")
+	e.sync()
+	c.running()
+	e.send("D c.txt")
+	if code, out := c.wait(); code != 0 || out != "" {
+		t.Errorf("gamgee -E with two files exited with %d, %q once both were closed; want 0 and nothing", code, out)
+	}
+
+	c = e.start("-E", "d.txt")
+	e.waitOpen("d.txt")
+	c.running()
+	e.send("q")
+	if code, out := c.wait(); code != 0 || out != "" {
+		t.Errorf("gamgee -E exited with %d, %q when the editor quit; want 0 and nothing", code, out)
+	}
+	if code := e.wait(); code != 0 {
+		t.Errorf("gamgee exited with status %d after q, want 0", code)
+	}
+	checkNoSave(t, e)
+
+	e = startEditor(t, home, onWayland(wl))
+	e.sync()
+	c = e.start("-E", "d.txt")
+	e.waitOpen("d.txt")
+	c.running()
+	e.cmd.Process.Kill()
+	if code, out := c.wait(); code != 1 || !strings.Contains(out, "ended before") {
+		t.Errorf("gamgee -E exited with %d, %q when the editor was killed; want 1 and why", code, out)
+	}
+}
+
+// TestWindowEditAlone checks that gamgee -E with no editor running is the
+// editor, and opens the file at the line given.
+func TestWindowEditAlone(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	home := t.TempDir()
+	a := filepath.Join(home, "a.txt")
+	writeFile(t, a, "x\ny\nz\n")
+	e := startEditor(t, home, onWayland(wl), "-E", "a.txt:2")
+	e.send(`c/TWO\n/`, "w")
+	e.waitFor("a.txt to be written", func() bool { return readFile(t, a) == "x\nTWO\nz\n" })
+	e.send("q")
+	if code := e.wait(); code != 0 {
+		t.Errorf("gamgee -E exited with status %d after q, want 0", code)
 	}
 	checkNoSave(t, e)
 }

@@ -17,9 +17,10 @@ type keystroke struct {
 	cmd    keys.Command
 	arg    string
 	target keys.Target
-	pt     image.Point // where the pointer was, for target Mouse
-	quit   bool        // in place of cmd: ask the host to end; see Quit
-	say    bool        // in place of cmd: show arg in the command window; see Message
+	pt     image.Point  // where the pointer was, for target Mouse
+	quit   bool         // in place of cmd: ask the host to end; see Quit
+	say    bool         // in place of cmd: show arg in the command window; see Message
+	then   func([]File) // in place of cmd: call back; see Then
 }
 
 // Key reports a key press. It returns false if the key has no binding, in
@@ -86,6 +87,15 @@ func (t *Term) Message(text string) {
 	t.pump()
 }
 
+// Then calls fn once the host has run every command queued before it and
+// the terminal has read what came of them, and before anything queued after
+// it is sent. fn is given the files open at that point. It must not call
+// back into the Term. It is not called if the host ends first.
+func (t *Term) Then(fn func(files []File)) {
+	t.kbdq = append(t.kbdq, keystroke{iscmd: true, then: fn})
+	t.pump()
+}
+
 // Busy reports whether the terminal has input it has not yet been able to
 // pass on, or is waiting for the host to finish with what it has.
 func (t *Term) Busy() bool {
@@ -102,6 +112,13 @@ func (t *Term) typing(l *Flayer) {
 		return
 	}
 	k := t.kbdq[0]
+	if k.then != nil {
+		// Not a key, and nothing for the host: the host is not locked, so
+		// it has answered all that went before.
+		t.kbdq = t.kbdq[1:]
+		k.then(t.Files())
+		return
+	}
 	if !k.iscmd || k.cmd != keys.LineUp && k.cmd != keys.LineDown {
 		// Typing, or any other key, sets a new column for Up and Down.
 		l.goalat = -1

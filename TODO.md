@@ -21,16 +21,17 @@ New items go in the section that fits, with a word on why.
   undone either.) Rare, but when it happens every line ending in the file
   changes, and logging `crlf` with the rest is little work. Small.
 
-## Soon
-
-- **`gamgee -B` cannot be `$EDITOR`.** It returns at once, and programs such
-  as git wait for the editor to finish. It needs a form that waits until the
-  file's window is closed. The largest gap for daily use: commit messages,
-  `crontab -e`, `sudoedit`. Until then plain `gamgee`, which opens a window
-  of its own and waits, will do. Medium.
-
 ## When convenient
 
+- **`gamgee -E` run by one of the editor's own shell commands never
+  returns**, as when `!git commit` runs `$EDITOR`: the host waits for the
+  command before it runs the `B` that `-E` sent, and the command waits for
+  `-E`. Closing the window twice ends it, saving the changes for the next
+  session. `-E` could start an editor of its own instead, as it does when
+  none is running, if it knew the editor was waiting for it: say the host
+  gave each shell command a token in its environment and told the window
+  which one it was waiting for, and `-E` sent the token with its request.
+  Small to medium.
 - **On X11, losing the display skips the save at the end.** Xlib's default
   handler exits the process when the connection to the X server breaks, and
   Gio installs no other: killing the Xwayland under an editor in the window

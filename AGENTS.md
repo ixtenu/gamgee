@@ -80,8 +80,10 @@ until it is quit, so it is not a way to check a change. Instead:
   the tests are skipped. An `editor` there takes any sam commands through
   the socket `-B` uses (`send`), waits until they have run (`sync`), and on
   X11 has its close button pressed as a window manager presses it
-  (`closeWindow`, with the little X11 client in `x11_test.go`). A change to
-  how the program starts, ends or saves gets a test there.
+  (`closeWindow`, with the little X11 client in `x11_test.go`). It can run
+  another gamgee beside it, as `-B` or `-E` is run (`start`), and wait
+  until that one has had a file opened (`waitOpen`). A change to how the
+  program starts, ends or saves gets a test there.
 
       nix-shell --run 'go test ./cmd/gamgee -run TestWindow -v'
 

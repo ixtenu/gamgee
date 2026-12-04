@@ -1,0 +1,79 @@
+The terminal can say which files the host has open, for a front end that
+waits for one to be closed. A file keeps its tag when it is renamed, and
+its name is the host's: relative to the host's directory while the file
+lies within it. Renamed, the file counts as changed, so it takes a second
+D to close it.
+
+The front end finds the files that commands opened as soon as the host has
+run them, before a command sent after them closes one again.
+
+-- script --
+size 40 30
+args a.txt
+command B sub/b.txt
+files
+command f sub/c.txt
+files
+command D a.txt
+files
+command cd sub
+files
+command D c.txt
+files
+command D c.txt
+files
+queue B d.txt
+queue B e.txt
+then
+command D d.txt
+files
+-- a.txt --
+one
+-- sub/b.txt --
+two
+-- sub/d.txt --
+four
+-- sub/e.txt --
+five
+-- want --
+files: 0 "a.txt" 2 "sub/b.txt"
+files: 0 "a.txt" 2 "sub/c.txt"
+files: 2 "sub/c.txt"
+files: 2 "c.txt"
+files: 2 "c.txt"
+files:
+then: 3 "d.txt" 4 "e.txt"
+files: 4 "e.txt"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║░ -. e.txt                            ║
+ 2 ║░D d.txt                              ║
+ 3 ║░                                     ║
+     ^
+ 4 ║█                                     ║
+ 5 ╚══════════════════════════════════════╝
+ 6
+ 7
+ 8
+ 9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29

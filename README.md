@@ -28,6 +28,7 @@ Linux is the only platform tried.
     ./gamgee [file ...]         # the graphical interface
     ./gamgee -d [file ...]      # the line editor
     ./gamgee -B file[:line] ... # open files in a gamgee that is already running
+    ./gamgee -E file[:line] ... # the same, and wait until they are closed
 
 Go 1.26 or later is required. The graphical interface is drawn with
 [Gio](https://gioui.org), which needs a C compiler, `pkg-config` and the
@@ -223,8 +224,15 @@ command window.
 **One window for many invocations.** `gamgee -B file` opens the file in a
 gamgee that is already running instead of starting another: the one the
 command was started from (its shell commands have `GAMGEE_SOCKET` set), or
-else the newest. `EDITOR='gamgee -B'` does not work for programs that wait
-for the editor to finish, since `-B` returns at once.
+else the newest. It returns at once. `gamgee -E file` does the same but
+returns only once the file has been closed there, with `D` or by closing
+its last window, or the editor has quit; so `EDITOR='gamgee -E'` serves git,
+`crontab -e` and `sudoedit`, which wait for their editor to finish. It exits
+with 1 if the editor is killed first. With no gamgee running, `-E` starts
+one, which it then is, so it returns when that is quit. Do not let one of
+the editor's own shell commands, such as `!git commit`, run `gamgee -E`:
+the editor waits for the command and the command for the editor, until the
+window is closed twice.
 
 **Configuration.** Fonts, colours, keys, chords, the wheel, the shell and
 default options: see [doc/config.example.toml](doc/config.example.toml).
@@ -240,6 +248,7 @@ mistake in it stops gamgee from starting.
 
     -d            line-editor mode
     -B            open the files in a running gamgee
+    -E            the same, and wait until it has closed them; for $EDITOR
     -o options    default options, in the o command's syntax; may be repeated
     -a            the same as -o indent
     -config file  read this configuration file instead of the default
@@ -263,6 +272,8 @@ likely they are to need attention:
   monospaced, and scripts other than Latin. Each character is drawn on its
   own, so there are no ligatures and a combining mark gets a place of its own.
 - Screens with a scale factor other than 1.
+- `EDITOR='gamgee -E'` with git, `crontab -e` and `sudoedit`. The tests
+  check the waiting, not those programs.
 
 ## Testing
 
@@ -301,7 +312,7 @@ likely they are to need attention:
     internal/proto    the messages they exchange
     internal/keys     commands, key bindings and chords
     internal/config   the configuration file
-    internal/remote   the socket behind -B
+    internal/remote   the socket behind -B and -E
     internal/opener   what "open" does with a piece of text
 
 ## Origin

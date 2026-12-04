@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
@@ -153,20 +155,133 @@ func TestRemoteOpen(t *testing.T) {
 	}
 	var got []string
 	for {
-		cmd, ok := srv.Next()
+		req, ok := srv.Next()
 		if !ok {
 			break
 		}
-		got = append(got, cmd)
+		if len(req.Wait) != 0 {
+			t.Errorf("-B asked to wait for %q", req.Wait)
+		}
+		got = append(got, req.Commands...)
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("the editor was sent %q, want %q", got, want)
 	}
 
-	for _, args := range [][]string{{"-B"}, {"-B", "-d", "a.go"}, {"-B", "two\nlines"}} {
+	for _, args := range [][]string{
+		{"-B"}, {"-B", "-d", "a.go"}, {"-B", "two\nlines"},
+		{"-E"}, {"-E", "-d", "a.go"}, {"-E", "-R", "a.go"}, {"-E", "two\nlines"},
+	} {
 		if code, _, stderr := gamgee(t, dir, "", args...); code == 0 || stderr == "" {
 			t.Errorf("gamgee %q = %d, %q; want a failure and an explanation", args, code, stderr)
 		}
+	}
+}
+
+// TestWaitOpen checks that -E sends a running editor the commands that open
+// the named files, as -B does, and returns only once the editor says they
+// have been closed; and that with no editor running it starts one that runs
+// those commands.
+func TestWaitOpen(t *testing.T) {
+	dir := t.TempDir()
+	runtime, err := os.MkdirTemp("/tmp", "gg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(runtime)
+	t.Setenv("XDG_RUNTIME_DIR", runtime)
+	t.Setenv(remote.EnvSocket, "")
+	B := func(name string) string { return "B " + core.QuoteName(filepath.Join(dir, name)) }
+
+	// No editor: start one.
+	var got guiConfig
+	real := startGUI
+	startGUI = func(c guiConfig, stderr io.Writer) int {
+		got = c
+		return 0
+	}
+	defer func() { startGUI = real }()
+	code, _, stderr := gamgee(t, dir, "", "-o", "tab=4", "-E", "msg.txt:3")
+	if code != 0 || stderr != "" {
+		t.Fatalf("gamgee -E with no editor = %d, %q; want an editor started", code, stderr)
+	}
+	if want := []string{B("msg.txt"), "3"}; len(got.core.Files) != 0 || !slices.Equal(got.commands, want) {
+		t.Errorf("the editor started with files %q and commands %q, want none and %q", got.core.Files, got.commands, want)
+	}
+
+	woken := make(chan struct{}, 16)
+	srv, err := remote.Listen(func() { woken <- struct{}{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	next := func() *remote.Request {
+		t.Helper()
+		for {
+			if req, ok := srv.Next(); ok {
+				return req
+			}
+			select {
+			case <-woken:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the editor was sent nothing")
+			}
+		}
+	}
+	type result struct {
+		code   int
+		stderr string
+	}
+	start := func(args ...string) <-chan result {
+		c := make(chan result, 1)
+		go func() {
+			var errb bytes.Buffer
+			code := run(args, strings.NewReader(""), io.Discard, &errb)
+			c <- result{code, errb.String()}
+		}()
+		return c
+	}
+	wait := func(c <-chan result) result {
+		t.Helper()
+		select {
+		case r := <-c:
+			return r
+		case <-time.After(5 * time.Second):
+			t.Fatal("gamgee -E did not return")
+			return result{}
+		}
+	}
+	t.Chdir(dir) // for run, which the goroutines call directly
+
+	done := start("-E", "msg.txt:3", "b file.txt")
+	req := next()
+	if want := []string{B("msg.txt"), "3", B("b file.txt")}; !slices.Equal(req.Commands, want) {
+		t.Errorf("the editor was sent %q, want %q", req.Commands, want)
+	}
+	if want := []string{filepath.Join(dir, "msg.txt"), filepath.Join(dir, "b file.txt")}; !slices.Equal(req.Wait, want) {
+		t.Errorf("gamgee -E waits for %q, want %q", req.Wait, want)
+	}
+	select {
+	case r := <-done:
+		t.Fatalf("gamgee -E returned %d, %q before the files were closed", r.code, r.stderr)
+	case <-time.After(50 * time.Millisecond):
+	}
+	req.Done(nil)
+	if r := wait(done); r.code != 0 || r.stderr != "" {
+		t.Errorf("gamgee -E = %d, %q once the files were closed; want 0 and no complaint", r.code, r.stderr)
+	}
+
+	done = start("-E", "dir")
+	next().Done(errors.New(filepath.Join(dir, "dir") + ": the editor did not open it"))
+	if r := wait(done); r.code != 1 || !strings.Contains(r.stderr, "did not open") {
+		t.Errorf("gamgee -E = %d, %q for a file not opened; want 1 and the reason", r.code, r.stderr)
+	}
+
+	done = start("-E", "msg.txt")
+	next()
+	srv.Close()
+	if r := wait(done); r.code != 1 || !strings.Contains(r.stderr, "ended") {
+		t.Errorf("gamgee -E = %d, %q when the editor went; want 1 and an explanation", r.code, r.stderr)
 	}
 }
 

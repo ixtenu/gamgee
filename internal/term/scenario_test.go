@@ -50,6 +50,11 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //	resize W H		change the screen's size
 //	clipboard TEXT		put TEXT on the system clipboard
 //	command TEXT		run TEXT as a sam command, as a front end may
+//	queue TEXT		run TEXT as a sam command, and go on to the next line
+//				without letting the host answer
+//	then			print the files the terminal knows, as files does, once
+//				the host has answered what was queued before; go on at
+//				once, like queue
 //	message TEXT		show TEXT in the command window, as a front end does
 //				when it cannot open something
 //	write FILE TEXT		write TEXT to FILE behind the editor's back
@@ -60,6 +65,7 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //				and print its status if it does
 //	show			print the screen
 //	showclip		print the system clipboard
+//	files			print the tag and name of each file the terminal knows
 //	showfile FILE		print a file as it is on disk
 //	trace on|off		print the protocol messages exchanged
 //	# ...			comment
@@ -447,6 +453,12 @@ func runScenario(t *testing.T, script string) string {
 		case "command":
 			s.term.Command(rest)
 			s.settle()
+		case "queue":
+			s.term.Command(rest)
+		case "then":
+			s.term.Then(func(files []term.File) {
+				fmt.Fprintf(&s.out, "then:%s\n", fileList(files))
+			})
 		case "message":
 			s.term.Message(rest)
 			s.settle()
@@ -493,6 +505,8 @@ func runScenario(t *testing.T, script string) string {
 			fmt.Fprintf(&s.out, "%s holds %q\n", f[0], data)
 		case "showclip":
 			fmt.Fprintf(&s.out, "clipboard %q\n", s.clipboard)
+		case "files":
+			fmt.Fprintf(&s.out, "files:%s\n", fileList(s.term.Files()))
 		case "trace":
 			s.trace = rest == "on"
 		default:
@@ -574,4 +588,14 @@ func TestMessageLong(t *testing.T) {
 	if s.term.Busy() {
 		t.Error("still busy after the host answered")
 	}
+}
+
+// fileList formats the files a terminal knows, each after a space, for the
+// files and then commands.
+func fileList(files []term.File) string {
+	var b strings.Builder
+	for _, f := range files {
+		fmt.Fprintf(&b, " %d %q", f.Tag, f.Name)
+	}
+	return b.String()
 }

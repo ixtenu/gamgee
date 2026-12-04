@@ -56,6 +56,10 @@ type Options struct {
 
 	WheelLines int // lines scrolled by one notch of the wheel; 0 means 3
 
+	// Commands are sam commands to run once the host has started, as if
+	// another gamgee had sent them.
+	Commands []string
+
 	// LogInput prints every pointer and key event the window system
 	// delivers to standard error, for working out what a mouse or a key
 	// sends.
@@ -109,6 +113,7 @@ type ui struct {
 	kick    chan struct{} // tells the kicker that pending is set
 
 	remote *remote.Server // commands from other gamgee processes; nil if it could not be set up
+	waits  []*fileWait    // other processes waiting for files to be closed
 	opens  []openReq      // things the user asked to open during this frame
 
 	// Failures of the system's opener, which are reported on other
@@ -262,11 +267,17 @@ func (u *ui) serve() bool {
 	if u.remote != nil {
 		raise := false
 		for {
-			cmd, ok := u.remote.Next()
+			req, ok := u.remote.Next()
 			if !ok {
 				break
 			}
-			u.term.Command(cmd)
+			if len(req.Wait) > 0 {
+				u.wait(req)
+			} else {
+				for _, cmd := range req.Commands {
+					u.term.Command(cmd)
+				}
+			}
 			raise = true
 		}
 		if raise {
@@ -274,6 +285,7 @@ func (u *ui) serve() bool {
 			busy = true
 		}
 	}
+	u.checkWaits()
 	if (u.term.Exiting() || u.link.Finished()) && !u.closing {
 		u.closing = true
 		u.w.Perform(system.ActionClose)
@@ -422,6 +434,9 @@ func (u *ui) frame(gtx layout.Context) {
 	if u.term == nil {
 		u.size = size
 		u.start()
+		for _, cmd := range u.o.Commands {
+			u.term.Command(cmd) // waits for the host to be ready
+		}
 	} else if size != u.size {
 		u.size = size
 		u.term.Resize(image.Rectangle{Max: size})

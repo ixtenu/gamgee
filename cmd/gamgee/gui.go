@@ -16,6 +16,7 @@ func rungui(c guiConfig, stderr io.Writer) int {
 		FontSize:   float32(c.file.Font.Size),
 		WheelLines: c.file.WheelLines,
 		LogInput:   c.logInput,
+		Commands:   c.commands,
 	}
 	th := gui.ThemeFromColors(c.file.Colors.Foreground, c.file.Colors.Background, c.file.Colors.Border)
 	o.Theme = &th
