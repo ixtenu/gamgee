@@ -193,6 +193,25 @@ func TestSaveAfterCd(t *testing.T) {
 	checkSave(t, base, []string{filepath.Join(dir, "input")}, []string{"alpha\n---input\nomega"})
 }
 
+// TestSaveRaw checks that bytes that are not text are saved as they were
+// read, and that w writes them back so once the save is opened again.
+func TestSaveRaw(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "input", "caf\xe9\x00\n")
+	s := newSam(strings.NewReader("$a/more\\n/\n"), io.Discard, io.Discard)
+	s.run(Config{Line: true, Files: []string{"input"}, SaveDir: base})
+	s.rescue()
+	want := "caf\xe9\x00\nmore\n"
+	checkSave(t, base, []string{filepath.Join(dir, "input")}, []string{want})
+
+	if _, stderr := restoreRun(t, base, "w\n", "input"); !strings.HasSuffix(stderr, "input: #11\n") {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if got := readFile(t, "input"); got != want {
+		t.Errorf("input = %q, want %q", got, want)
+	}
+}
+
 // panicReader gives text, then panics as a fault in the host would.
 type panicReader struct{ text string }
 
@@ -286,10 +305,10 @@ func TestRestore(t *testing.T) {
 	writeFile(t, "a", "one\ntwo\nthree\n")
 	writeFile(t, "b", "bee\n")
 	_, err := rescue.Write(base, rescueTime(), rescuePid(), []rescue.Buffer{
-		{Name: filepath.Join(dir, "a"), Text: []rune("one\nTWO\nthree\n"), Disk: stat(t, "a")},
-		{Name: filepath.Join(dir, "b"), Text: []rune("bee\nmore\n"), Disk: stat(t, "b")},
-		{Name: filepath.Join(dir, "new"), Text: []rune("new\n")},
-		{Text: []rune("scratch\n")},
+		{Name: filepath.Join(dir, "a"), Text: []byte("one\nTWO\nthree\n"), Disk: stat(t, "a")},
+		{Name: filepath.Join(dir, "b"), Text: []byte("bee\nmore\n"), Disk: stat(t, "b")},
+		{Name: filepath.Join(dir, "new"), Text: []byte("new\n")},
+		{Text: []byte("scratch\n")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -341,7 +360,7 @@ func TestRestoreUndo(t *testing.T) {
 	dir, base := saveDir(t)
 	writeFile(t, "a", "one\ntwo\n")
 	if _, err := rescue.Write(base, rescueTime(), rescuePid(), []rescue.Buffer{
-		{Name: filepath.Join(dir, "a"), Text: []rune("one\nTWO\n"), Disk: stat(t, "a")},
+		{Name: filepath.Join(dir, "a"), Text: []byte("one\nTWO\n"), Disk: stat(t, "a")},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +377,7 @@ func TestRestoreChangedOnDisk(t *testing.T) {
 	writeFile(t, "a", "one\n")
 	disk := stat(t, "a")
 	if _, err := rescue.Write(base, rescueTime(), rescuePid(), []rescue.Buffer{
-		{Name: filepath.Join(dir, "a"), Text: []rune("saved\n"), Disk: disk},
+		{Name: filepath.Join(dir, "a"), Text: []byte("saved\n"), Disk: disk},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +404,7 @@ func TestRestoreTwice(t *testing.T) {
 	writeFile(t, "a", "one\n")
 	for pid, text := range []string{"first\n", "second\n"} {
 		if _, err := rescue.Write(base, rescueTime(), pid, []rescue.Buffer{
-			{Name: filepath.Join(dir, "a"), Text: []rune(text), Disk: stat(t, "a")},
+			{Name: filepath.Join(dir, "a"), Text: []byte(text), Disk: stat(t, "a")},
 		}); err != nil {
 			t.Fatal(err)
 		}

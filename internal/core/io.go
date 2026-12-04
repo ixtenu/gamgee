@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"io/fs"
 	"os"
-	"unicode/utf8"
 )
 
 func (s *Sam) checkqid(f *File) {
@@ -80,56 +79,45 @@ func (s *Sam) writef(f *File) {
 // readio reads s.ioR into f at the end of the address. If ends is not nil,
 // what is read is a file, whose CR LF line endings are made LF and counted
 // in ends; text from a shell command is read as it is. With setdate, what is
-// read is the version of the file on disk that f now holds.
-func (s *Sam) readio(f *File, nulls *bool, setdate, toterm bool, ends *lineends) Posn {
+// read is the version of the file on disk that f now holds. Either way,
+// bytes that are not text become raw runes, with a warning.
+func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 	nt := Posn(0)
 	p := s.addr.r.p2
 
-	*nulls = false
+	raw := 0
 	if f.unread {
-		nt = s.fileload(f, 0, s.ioR, nulls, ends)
+		nt = s.fileload(f, 0, s.ioR, &raw, ends)
 		if toterm {
 			s.raspload(f)
 		}
 	} else {
 		buf := make([]byte, BLOCKSIZE)
 		b := 0
+		insert := func(runes []rune, n int) {
+			raw += n
+			if ends != nil {
+				runes = ends.convert(runes)
+			}
+			s.loginsert(f, p, runes)
+			nt += Posn(len(runes))
+		}
 		for {
 			n, _ := s.ioR.Read(buf[b:])
 			if n <= 0 {
 				break
 			}
 			n += b
-			b = 0
-			var runes []rune
 			// Convert as many complete runes as possible, keeping a partial
 			// rune for the next read.
-			i := 0
-			for i < n {
-				if buf[i] < utf8.RuneSelf {
-					if buf[i] != 0 {
-						runes = append(runes, rune(buf[i]))
-					} else {
-						*nulls = true
-					}
-					i++
-					continue
-				}
-				if !utf8.FullRune(buf[i:n]) {
-					break
-				}
-				// Note: NUL already handled above.
-				r, w := utf8.DecodeRune(buf[i:n])
-				runes = append(runes, r)
-				i += w
-			}
-			b = n - i
-			copy(buf, buf[i:n])
-			if ends != nil {
-				runes = ends.convert(runes)
-			}
-			s.loginsert(f, p, runes)
-			nt += Posn(len(runes))
+			runes, used, r := decode(nil, buf[:n], false)
+			b = copy(buf, buf[used:n])
+			insert(runes, r)
+		}
+		if b != 0 {
+			// A character cut short at the end.
+			runes, _, r := decode(nil, buf[:b], true)
+			insert(runes, r)
 		}
 		if ends != nil {
 			if cr := ends.finish(); cr != nil {
@@ -137,14 +125,8 @@ func (s *Sam) readio(f *File, nulls *bool, setdate, toterm bool, ends *lineends)
 				nt += Posn(len(cr))
 			}
 		}
-		if b != 0 {
-			// TODO: Why does this set nulls?
-			*nulls = true
-		}
 	}
-	if *nulls {
-		s.warn(Wnulls)
-	}
+	s.warnraw(raw)
 	if setdate && ends != nil {
 		f.found = ends.found()
 		s.warneol(f, s.genstr, ends)
@@ -159,10 +141,12 @@ func (s *Sam) readio(f *File, nulls *bool, setdate, toterm bool, ends *lineends)
 }
 
 // writeio writes the addressed text of f, leaving out the ranges in skip,
-// which are in order, and with each LF made CR LF if crlf is set. It
-// returns the number of characters of f written.
+// which are in order, and with each LF made CR LF if crlf is set. Raw runes
+// are written as the bytes they stand for. It returns the number of
+// characters of f written.
 func (s *Sam) writeio(f *File, skip []Range, crlf bool) Posn {
 	var written Posn
+	var c []byte
 	p := s.addr.r.p1
 	for p < s.addr.r.p2 {
 		end := s.addr.r.p2
@@ -176,7 +160,7 @@ func (s *Sam) writeio(f *File, skip []Range, crlf bool) Posn {
 		}
 		n := min(end-p, BLOCKSIZE)
 		s.bufread(&f.b, p, s.genbuf[:n])
-		c := []byte(string(s.genbuf[:n]))
+		c = encode(c[:0], s.genbuf[:n])
 		if crlf {
 			c = bytes.ReplaceAll(c, []byte("\n"), []byte("\r\n"))
 		}

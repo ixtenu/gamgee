@@ -3,7 +3,6 @@ package core
 import (
 	"io"
 	"slices"
-	"unicode/utf8"
 )
 
 // Buffer holds the runes of a file or transcript (sam.h struct Buffer).
@@ -54,10 +53,11 @@ func bufreset(b *Buffer) { b.c = b.c[:0] }
 // bufclose releases b's storage.
 func bufclose(b *Buffer) { b.c = nil }
 
-// bufload reads all of r, converts it to runes (eliding NULs, and with ends,
-// if not nil, converting line endings), inserts the result at q0, and
-// returns the number of runes inserted (C bufload).
-func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, nulls *bool, ends *lineends) Posn {
+// bufload reads all of r, converts it to runes (with ends, if not nil,
+// converting line endings), inserts the result at q0, and returns the number
+// of runes inserted (C bufload). Bytes that are not text become raw runes,
+// which are counted in *raw.
+func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, raw *int, ends *lineends) Posn {
 	if q0 > b.nc() {
 		// unreachable
 		s.panic("internal error: bufload")
@@ -67,32 +67,11 @@ func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, nulls *bool, ends *lineen
 		// untested
 		s.error(Ebufload)
 	}
-	runes := make([]rune, 0, len(data))
-	cvttorunes(data, len(data), &runes, nulls)
+	runes, _, n := decode(make([]rune, 0, len(data)), data, true)
+	*raw += n
 	if ends != nil {
 		runes = ends.all(runes)
 	}
 	s.bufinsert(b, q0, runes)
 	return Posn(len(runes))
-}
-
-// cvttorunes converts the first n bytes of p to runes, appending to *r and
-// setting *nulls if any NUL bytes were elided (util.c cvttorunes, adapted to
-// decode the whole input at once).
-func cvttorunes(p []byte, n int, r *[]rune, nulls *bool) {
-	for i := 0; i < n; {
-		c := p[i]
-		if c < utf8.RuneSelf {
-			i++
-			if c != 0 {
-				*r = append(*r, rune(c))
-			} else if nulls != nil {
-				*nulls = true
-			}
-			continue
-		}
-		ch, w := utf8.DecodeRune(p[i:])
-		i += w
-		*r = append(*r, ch)
-	}
 }

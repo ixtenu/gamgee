@@ -1,0 +1,19 @@
+A file that a shell command rewrites with bytes that are not text is
+reloaded with them kept, and the warning follows the notice of the reload.
+The text is then what is on disk, so q ends the session.
+
+-- stdin --
+!printf 'caf\351\n' > input
+,p
+q
+-- input --
+cafe
+-- stdout --
+caf^xE9
+-- stderr --
+ -. input
+!
+input: reloaded
+?warning: 1 byte that is not UTF-8 text is shown as �
+-- input.out --
+caf^xE9

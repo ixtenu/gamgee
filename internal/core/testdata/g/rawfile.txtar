@@ -1,0 +1,55 @@
+A file that is not UTF-8 throughout keeps its bytes: each byte that is not
+part of a character is read as a raw rune, which p prints and w writes as
+the byte it was. Reading the file warns, with the number of such bytes, and
+it is not marked changed. Line endings are converted around raw runes as
+around characters. A U+FFFD in the file is a character like any other and
+draws no warning.
+
+-- args --
+-d latin1 crlf fffd
+-- stdin --
+b latin1
+,p
+$a
+naïve
+.
+w
+b crlf
+o
+,p
+1s/one/ONE/
+w
+b fffd
+,p
+q
+-- latin1 --
+caf^xE9
+cr^xE8me br^xFBl^xE9e
+-- crlf --
+one ^xE9^M
+two^M
+-- fffd --
+�
+-- stdout --
+caf^xE9
+cr^xE8me br^xFBl^xE9e
+one ^xE9
+two
+�
+-- stderr --
+ -. crlf
+?warning: 1 byte that is not UTF-8 text is shown as �
+ -. latin1
+?warning: 4 bytes that are not UTF-8 text are shown as �
+latin1: #24
+ -. crlf
+tab=8 noexpand noindent notrim reload crlf
+crlf: #10
+ -. fffd
+-- crlf.out --
+ONE ^xE9^M
+two^M
+-- latin1.out --
+caf^xE9
+cr^xE8me br^xFBl^xE9e
+naïve

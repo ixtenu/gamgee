@@ -28,7 +28,7 @@ func (s *Sam) savefiles() {
 		if f == s.cmd || f.b.nc() == 0 || !fileisdirty(f) {
 			continue
 		}
-		b := rescue.Buffer{Text: f.b.c}
+		b := rescue.Buffer{Text: encode(nil, f.b.c)}
 		if len(f.name) != 0 {
 			b.Name = cleanname(string(s.fullname(slices.Clone(f.name))))
 			if f.disk.known() {

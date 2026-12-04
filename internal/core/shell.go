@@ -150,7 +150,6 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			s.error(Efork)
 		}
 		defer s.killonstop(c, closers...)()
-		var nulls bool
 		if s.downloaded && s.addr.r.p1 != s.addr.r.p2 {
 			s.outTl(Hsnarflen, s.addr.r.p2-s.addr.r.p1)
 		}
@@ -159,7 +158,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		s.ioR = stdout
 		s.ioC = nil
 		f.tdot.p1 = -1
-		f.ndot.r.p2 = s.addr.r.p2 + s.readio(f, &nulls, false, false, nil)
+		f.ndot.r.p2 = s.addr.r.p2 + s.readio(f, false, false, nil)
 		f.ndot.r.p1 = s.addr.r.p2
 		s.ioR = nil
 		_ = c.Wait()
@@ -220,12 +219,15 @@ func (s *Sam) checkerrs(errfile string) {
 	}
 }
 
+// pipeplan9buf writes the text for a shell command to w, raw runes as the
+// bytes they stand for.
 func (s *Sam) pipeplan9buf(w io.Writer) {
+	var c []byte
 	for l := Posn(0); l < s.plan9buf.nc(); {
 		m := min(s.plan9buf.nc()-l, BLOCKSIZE-1)
 		s.bufread(&s.plan9buf, l, s.genbuf[:m])
-		c := string(s.genbuf[:m])
-		io.WriteString(w, c)
+		c = encode(c[:0], s.genbuf[:m])
+		w.Write(c)
 		l += m
 	}
 }

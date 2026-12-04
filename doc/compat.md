@@ -9,7 +9,9 @@ file records where that has been checked and where it differs.
 `internal/core/testdata/d` (123 cases, line-editor mode) and
 `internal/core/testdata/r` (84 cases, terminal protocol) were recorded from
 plan9port's C sam by the authors of its Go port. Every case runs in-process
-under `go test ./...`. Cases for Gamgee's own features are in
+under `go test ./...`, except three that assert what Gamgee changes on
+purpose (`replacedCases` in `internal/core/script_test.go`), which run only
+against another sam. Cases for Gamgee's own features are in
 `internal/core/testdata/g` and are not run against other sams.
 
 Any case can also be run against another sam binary and held to the same
@@ -60,10 +62,23 @@ protocol is a different version, so the protocol cases do not apply.
   new warnings say when writing will change line endings that were read:
   `lines that end in LF will be written with CR LF` and `lines that end in CR
   LF will be written with LF`. No recorded case has a CR in it.
+- Bytes that are not text are kept. sam makes each byte that is not part of
+  a UTF-8 character U+FFFD, drops one that cuts a character short at the end
+  of what is read, and drops NULs with the warning `null characters elided`.
+  Gamgee reads each such byte, NULs included, as a raw rune: U+DC00 plus the
+  byte, a surrogate, which UTF-8 cannot encode. Wherever text leaves as bytes
+  the raw rune is the byte again: writing a file, saving unwritten changes,
+  text sent to a shell command, and `p` in line-editor mode. The terminal is
+  sent U+FFFD instead. Files and the output of shell commands are read alike,
+  and reading either warns `N bytes that are not UTF-8 text are shown as �`.
+  A file read with NULs is no longer marked changed. NULs in commands are
+  still dropped, with sam's warning. The recorded cases `nulfile`, `mbread`
+  and `readpartial` assert sam's behaviour, so they run only against another
+  sam; cases of the same names in `testdata/g` assert Gamgee's.
 - Files changed on disk by a shell command are reloaded if they have no
   unsaved edits. One imported case, `datechange`, asserts the classic
   behaviour (a touched file makes `w` warn) and so runs with `-o noreload`.
-  The other 206 pass with reload on.
+  The others that run against Gamgee pass with reload on.
 - The write-time check ("write might change good version") compares
   modification times exactly rather than to the second, so it also catches a
   change made within a second of the last read.

@@ -1,0 +1,28 @@
+Text sent to a shell command has the bytes that raw runes stand for, and
+bytes in a command's output that are not text are kept as raw runes, as
+they are in a file, with the same warning.
+
+-- stdin --
+,>cat
+,|tr a-z A-Z
+$<printf 'x\351y\n'
+,p
+w
+-- input --
+caf^xE9
+-- stdout --
+caf^xE9
+CAF^xE9
+x^xE9y
+-- stderr --
+ -. input
+?warning: 1 byte that is not UTF-8 text is shown as �
+!
+?warning: 1 byte that is not UTF-8 text is shown as �
+!
+?warning: 1 byte that is not UTF-8 text is shown as �
+!
+input: #9
+-- input.out --
+CAF^xE9
+x^xE9y

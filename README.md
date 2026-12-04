@@ -122,6 +122,16 @@ mixes the two kinds or `.editorconfig` asks for the other kind, a warning
 says so when it is read. Text from shell commands (`<`, `|`) is not
 converted, nor is text sent to them.
 
+**Bytes that are not text.** A file need not be UTF-8 throughout. Each byte
+that is not part of a UTF-8 character, and each NUL, is shown as � and kept:
+writing the file puts the byte back as it was, so a file in Latin-1, or a
+binary one, can be edited without losing what is in it. Reading such a file
+warns, with the number of these bytes. The output of shell commands is read
+the same way, and text sent to commands has the bytes back, so
+`,| iconv -f latin1 -t utf-8` converts a Latin-1 file. A U+FFFD that is in
+the file is a character like any other. The bytes cannot be searched for,
+and the system clipboard gets � in their place.
+
 **Trailing white space.** With `trim` set, `w` (and write in the menu) takes
 the spaces and tabs off the ends of lines, in the file on disk and in the
 text being edited, as one change that `u` undoes. Only writing the whole file

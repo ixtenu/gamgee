@@ -14,16 +14,6 @@ New items go in the section that fits, with a word on why.
 
 ## Next
 
-- **Files that are not valid UTF-8 are changed by writing them, without
-  warning.** Each byte that is not part of a valid character, a character
-  cut short at the end of the file included, becomes U+FFFD when the file is
-  read and is written as that; NUL bytes are dropped. Only the NULs draw a
-  warning, so a Latin-1 file that is opened, edited and written loses every
-  accented letter, with nothing said beyond the replacement characters in the
-  text. sam does the same. A warning when such bytes are read should come
-  first. Keeping the bytes means mapping each to a code point that cannot
-  otherwise occur and back again on writing, as Python's `surrogateescape`
-  does. Small for the warning, medium to keep the bytes.
 - **The real program is not tested automatically.** It was run by hand under
   a headless Wayland compositor (`weston --backend=headless`), driving it
   through the `-B` socket; that found two bugs. Saving on SIGHUP, SIGINT and
@@ -102,13 +92,22 @@ New items go in the section that fits, with a word on why.
 - **EditorConfig is only partly honoured.** `insert_final_newline` and
   `charset` are ignored, as is `end_of_line = cr`, and `indent_size` and
   `tab_width` are folded into the one `tab` option. `insert_final_newline` is
-  set in many projects and is the part worth doing; `charset` waits on the
-  UTF-8 item above, and `cr` on the one about CR alone below. Small for
-  `insert_final_newline`, medium for splitting `tab`.
+  set in many projects and is the part worth doing; `charset` would need
+  other encodings to be shown, which is not planned (their bytes are kept
+  and shown as �), and `cr` waits on the item about CR alone below. Small
+  for `insert_final_newline`, medium for splitting `tab`.
 - **Text pasted from the system clipboard keeps its CRs**, so text copied
   from a program that puts CR LF on the clipboard shows them. Only reading
   files converts line endings; the terminal could do the same on paste.
   Small.
+- **Bytes that are not text cannot be searched for.** They are shown as �,
+  but a pattern holding � matches only U+FFFD itself. Having � in a pattern
+  match them as well would do. Small.
+- **File names that are not UTF-8 cannot be opened.** Each byte of the name
+  that is not part of a character becomes U+FFFD, so the file is not found,
+  and `w` makes a new one under the changed name. Raw runes could carry
+  names as they carry text, but names are made strings in many places.
+  Medium.
 - **Drawing speed has not been measured.** Every frame repaints everything.
   There is work here only if it proves slow, which measuring would show.
   Small to measure.

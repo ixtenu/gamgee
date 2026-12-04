@@ -387,12 +387,12 @@ func (s *Sam) fileunsetmark(f *File, delta *[]Undo, mark Range) {
 	})
 }
 
-func (s *Sam) fileload(f *File, p0 Posn, r io.Reader, nulls *bool, ends *lineends) Posn {
+func (s *Sam) fileload(f *File, p0 Posn, r io.Reader, raw *int, ends *lineends) Posn {
 	if f.seq > 0 {
 		// unreachable
 		s.panic("undo in file.load unimplemented")
 	}
-	return s.bufload(&f.b, p0, r, nulls, ends)
+	return s.bufload(&f.b, p0, r, raw, ends)
 }
 
 func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {

@@ -4,7 +4,6 @@ import (
 	"os"
 	"slices"
 	"time"
-	"unicode/utf8"
 )
 
 // racyWindow is how recently a file must have been modified, relative to
@@ -47,7 +46,7 @@ func (s *Sam) checkdisk() {
 		}
 		// A clean file's text is what was on disk, so comparing it with
 		// what is there now settles whether anything really changed.
-		text, nulls, err := readrunes(name)
+		text, raw, err := readrunes(name)
 		if err != nil {
 			continue
 		}
@@ -60,7 +59,7 @@ func (s *Sam) checkdisk() {
 			f.setdisk(di)
 			continue
 		}
-		reloaded = append(reloaded, s.reload(f, text, nulls, &ends, di))
+		reloaded = append(reloaded, s.reload(f, text, raw, &ends, di))
 	}
 	if len(reloaded) == 0 {
 		return
@@ -106,10 +105,11 @@ func (r *reloaded) move(p Posn) Posn {
 }
 
 // reload logs the change that replaces f's text with text, the contents of
-// version di of the file on disk, whose line endings ends counted. Only the
-// part that differs is changed, so that the terminal's view of the rest of
-// the file is undisturbed.
-func (s *Sam) reload(f *File, text []rune, nulls bool, ends *lineends, di diskInfo) reloaded {
+// version di of the file on disk, which had raw bytes that were not text
+// and whose line endings ends counted. Only the part that differs is
+// changed, so that the terminal's view of the rest of the file is
+// undisturbed.
+func (s *Sam) reload(f *File, text []rune, raw int, ends *lineends, di diskInfo) reloaded {
 	old := f.b.c
 	oldn, newn := Posn(len(old)), Posn(len(text))
 	var pre, suf Posn // lengths of the common prefix and suffix
@@ -134,44 +134,23 @@ func (s *Sam) reload(f *File, text []rune, nulls bool, ends *lineends, di diskIn
 	// reload must leave it marked modified, since the old text is no longer
 	// what is on disk: record the state before this change as modified.
 	f.prevmod = true
-	if nulls {
-		s.warn(Wnulls)
-	} else {
-		s.state(f, Clean)
-		f.cleanseq = f.seq
-	}
+	s.state(f, Clean)
+	f.cleanseq = f.seq
 	f.setdisk(di)
 	s.dprint("%s: reloaded\n", string(f.name))
+	s.warnraw(raw)
 	s.warneol(f, f.name, ends)
 	return r
 }
 
-// readrunes reads the named file as readio does: NUL bytes are dropped,
-// as is an incomplete character at the end, and nulls reports whether
-// either happened. Line endings are left as they are.
-func readrunes(name string) (text []rune, nulls bool, err error) {
+// readrunes reads the named file as readio does, with each byte that is not
+// text as a raw rune, and returns the text and the number of raw runes. Line
+// endings are left as they are.
+func readrunes(name string) (text []rune, raw int, err error) {
 	data, err := os.ReadFile(name)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
-	text = make([]rune, 0, len(data))
-	for i := 0; i < len(data); {
-		if data[i] < utf8.RuneSelf {
-			if data[i] != 0 {
-				text = append(text, rune(data[i]))
-			} else {
-				nulls = true
-			}
-			i++
-			continue
-		}
-		if !utf8.FullRune(data[i:]) {
-			nulls = true
-			break
-		}
-		r, w := utf8.DecodeRune(data[i:])
-		text = append(text, r)
-		i += w
-	}
-	return text, nulls, nil
+	text, _, raw = decode(make([]rune, 0, len(data)), data, true)
+	return text, raw, nil
 }

@@ -36,10 +36,10 @@ func TestWriteRead(t *testing.T) {
 	disk := &Disk{Dev: 2049, Ino: 1234, Mtime: when.Add(-time.Hour), Size: 6}
 	bufs := []Buffer{
 		// No newline at the end, and a line that ended sam.save's here-documents.
-		{Name: "/home/u/notes.txt", Text: []rune("---/home/u/notes.txt\nlast"), Disk: disk},
-		{Text: []rune("scratch\n")},
-		{Text: []rune("more scratch\n")},
-		{Name: "/home/u/αβγ", Text: []rune("ünïcode\n")},
+		{Name: "/home/u/notes.txt", Text: []byte("---/home/u/notes.txt\nlast"), Disk: disk},
+		{Text: []byte("scratch\n")},
+		{Text: []byte("more scratch\n")},
+		{Name: "/home/u/αβγ", Text: []byte("ünïcode\n")},
 	}
 	dir, err := Write(base, when, 4711, bufs)
 	if err != nil {
@@ -92,9 +92,9 @@ func TestWriteRead(t *testing.T) {
 // their names say are still both saved.
 func TestWriteClash(t *testing.T) {
 	bufs := []Buffer{
-		{Name: "/a/b", Text: []rune("first\n")},
-		{Name: "/a/b", Text: []rune("second\n")},  // the same name
-		{Name: "/a/b/c", Text: []rune("third\n")}, // a name below a file
+		{Name: "/a/b", Text: []byte("first\n")},
+		{Name: "/a/b", Text: []byte("second\n")},  // the same name
+		{Name: "/a/b/c", Text: []byte("third\n")}, // a name below a file
 	}
 	dir, err := Write(t.TempDir(), when, 1, bufs)
 	if err != nil {
@@ -117,7 +117,7 @@ func TestWriteClash(t *testing.T) {
 // TestReadCutOff checks that of a save whose index ends partway through a
 // line, the files before that line are read.
 func TestReadCutOff(t *testing.T) {
-	dir, err := Write(t.TempDir(), when, 1, []Buffer{{Text: []rune("one\n")}, {Text: []rune("two\n")}})
+	dir, err := Write(t.TempDir(), when, 1, []Buffer{{Text: []byte("one\n")}, {Text: []byte("two\n")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,10 +140,10 @@ func TestReadCutOff(t *testing.T) {
 func TestClaim(t *testing.T) {
 	base := t.TempDir()
 	saved := filepath.Join(base, "saved")
-	if _, err := Write(base, when.Add(time.Minute), 2, []Buffer{{Text: []rune("later\n")}}); err != nil {
+	if _, err := Write(base, when.Add(time.Minute), 2, []Buffer{{Text: []byte("later\n")}}); err != nil {
 		t.Fatal(err)
 	}
-	earlier, err := Write(base, when, 1, []Buffer{{Text: []rune("earlier\n")}})
+	earlier, err := Write(base, when, 1, []Buffer{{Text: []byte("earlier\n")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestClaim(t *testing.T) {
 		if err := os.Rename(earlier, filepath.Join(saved, name)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Write(base, when, 1, []Buffer{{Text: []rune("earlier\n")}}); err != nil {
+		if _, err := Write(base, when, 1, []Buffer{{Text: []byte("earlier\n")}}); err != nil {
 			t.Fatal(err)
 		}
 		if name == ".20261202-142000-3.part" {
@@ -195,7 +195,7 @@ func TestClaim(t *testing.T) {
 func TestPrune(t *testing.T) {
 	base := t.TempDir()
 	for _, pid := range []int{1, 2} {
-		if _, err := Write(base, when.Add(-30*24*time.Hour), pid, []Buffer{{Text: []rune("x\n")}}); err != nil {
+		if _, err := Write(base, when.Add(-30*24*time.Hour), pid, []Buffer{{Text: []byte("x\n")}}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -1,0 +1,14 @@
+A NUL byte in a file is kept, shown as U+FFFD, with a warning. sam drops it
+(testdata/d/nulfile). Since the text read is what is on disk, the file is
+not marked changed, and q ends the session.
+
+-- stdin --
+,p
+q
+-- input --
+ab^@cd
+-- stdout --
+ab^@cd
+-- stderr --
+ -. input
+?warning: 1 byte that is not UTF-8 text is shown as �

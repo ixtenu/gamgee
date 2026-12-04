@@ -369,11 +369,11 @@ func (s *Sam) display(f *File) bool {
 	for p1 < p2 {
 		np := min(p2-p1, BLOCKSIZE-1)
 		s.bufread(&f.b, p1, s.genbuf[:np])
-		c := string(s.genbuf[:np])
 		if s.downloaded {
-			s.termwrite(c)
+			s.termwrite(string(s.genbuf[:np]))
 		} else {
-			s.Write(s.out, []byte(c))
+			// Raw runes are printed as the bytes they stand for.
+			s.Write(s.out, encode(nil, s.genbuf[:np]))
 		}
 		p1 += np
 	}

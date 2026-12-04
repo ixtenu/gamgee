@@ -425,9 +425,8 @@ func (s *Sam) edit(f *File, cmd rune) {
 	}
 	s.ioR = fd
 	s.ioC = fd
-	var nulls bool
 	var ends lineends
-	p := s.readio(f, &nulls, empty, true, &ends)
+	p := s.readio(f, empty, true, &ends)
 	if cmd == 'e' || cmd == 'I' {
 		s.closeio(-1)
 	} else {
@@ -446,13 +445,11 @@ func (s *Sam) edit(f *File, cmd rune) {
 	} else {
 		s.quitok = false
 	}
-	if empty && !nulls {
+	if empty {
 		s.state(f, Clean)
+		f.cleanseq = f.seq
 	} else {
 		s.state(f, Dirty)
-	}
-	if empty && !nulls {
-		f.cleanseq = f.seq
 	}
 	if cmd == 'e' {
 		s.filename(f)

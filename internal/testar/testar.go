@@ -3,9 +3,13 @@ package testar
 
 import (
 	"bytes"
+	"fmt"
 	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"testing"
+	"unicode/utf8"
 
 	"golang.org/x/tools/txtar"
 )
@@ -36,6 +40,10 @@ func Open(t *testing.T, path string) *Archive {
 		data = bytes.ReplaceAll(data, []byte("^@"), []byte{0})
 		data = bytes.ReplaceAll(data, []byte("^M"), []byte{'\r'})
 		data = bytes.ReplaceAll(data, []byte("^J\n"), []byte("\n"))
+		data = rawByte.ReplaceAllFunc(data, func(m []byte) []byte {
+			b, _ := strconv.ParseUint(string(m[2:]), 16, 8)
+			return []byte{byte(b)}
+		})
 		if data == nil {
 			data = []byte{}
 		}
@@ -44,8 +52,12 @@ func Open(t *testing.T, path string) *Archive {
 	return &Archive{path, a.Comment, files}
 }
 
+// rawByte is how Encode writes a byte that is not part of a UTF-8 character.
+var rawByte = regexp.MustCompile(`\^x[0-9A-F]{2}`)
+
 func Encode(data []byte) []byte {
-	data = bytes.ReplaceAll(data, []byte{0}, []byte("^@")) // always copies data
+	data = encodeRaw(data) // always copies data
+	data = bytes.ReplaceAll(data, []byte{0}, []byte("^@"))
 	data = bytes.ReplaceAll(data, []byte{'\r'}, []byte("^M"))
 	data = bytes.ReplaceAll(data, []byte(" \n"), []byte(" ^J\n"))
 	data = bytes.ReplaceAll(data, []byte("\t\n"), []byte("	^J\n"))
@@ -100,4 +112,20 @@ func (a *Archive) Delete(name string) {
 		return
 	}
 	a.Files = slices.Delete(a.Files, i, i+1)
+}
+
+// encodeRaw returns a copy of data with each byte that is not part of a
+// UTF-8 character written as ^x and two hexadecimal digits.
+func encodeRaw(data []byte) []byte {
+	out := make([]byte, 0, len(data))
+	for i := 0; i < len(data); {
+		r, w := utf8.DecodeRune(data[i:])
+		if r == utf8.RuneError && w == 1 {
+			out = fmt.Appendf(out, "^x%02X", data[i])
+		} else {
+			out = append(out, data[i:i+w]...)
+		}
+		i += w
+	}
+	return out
 }

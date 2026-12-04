@@ -1,0 +1,20 @@
+Reading a file with multibyte runes and a NUL into a loaded file keeps the
+NUL, and p prints it. sam drops it (testdata/d/mbread).
+
+-- args --
+-d input
+-- stdin --
+0r mb
+,p
+-- input --
+plain
+-- mb --
+α^@β
+-- stdout --
+α^@β
+plain
+-- stderr --
+ -. input
+?warning: 1 byte that is not UTF-8 text is shown as �
+#4
+?changed files

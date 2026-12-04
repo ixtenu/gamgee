@@ -39,9 +39,10 @@ import (
 //  - Other files name input files to write before starting sam.
 //
 // The files are lightly encoded in the txtar format: ^@ for a NUL byte, ^M for a
-// carriage return, ^J to mark an end of a line actually ending in space or tab
-// (to avoid losing them in editors), and ^D at the end of the last line if the
-// output does not end in a newline.
+// carriage return, ^x and two upper-case hexadecimal digits for a byte that is
+// not part of a UTF-8 character, ^J to mark an end of a line actually ending in
+// space or tab (to avoid losing them in editors), and ^D at the end of the last
+// line if the output does not end in a newline.
 // See internal/testar for details.
 //
 // The -update flag regenerates the testdata with stdout, stderr, and output files
@@ -82,6 +83,19 @@ var classicOptions = map[string]string{
 	"datechange": "noreload",
 }
 
+// replacedCases lists the imported cases that assert behavior Gamgee changes
+// on purpose, with no option to restore it. Each has a case of the same name
+// in testdata/g that asserts what Gamgee does instead, and is run only
+// against an oracle.
+var replacedCases = map[string]bool{
+	// sam drops NUL bytes and makes each other byte that is not part of a
+	// UTF-8 character U+FFFD, or drops it if it ends the text. Gamgee keeps
+	// them, so that writing the text gives the bytes back.
+	"mbread":      true,
+	"nulfile":     true,
+	"readpartial": true,
+}
+
 func runScripts(t *testing.T, glob string, imported bool) {
 	files, err := filepath.Glob(glob)
 	if err != nil {
@@ -101,6 +115,18 @@ func runScripts(t *testing.T, glob string, imported bool) {
 		}
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
+			if imported && replacedCases[name] {
+				if _, err := os.Stat(filepath.Join("testdata/g", name+".txtar")); err != nil {
+					t.Errorf("replaced case: %v", err)
+				}
+				if *oracle == "" {
+					t.Skipf("replaced by testdata/g/%s.txtar", name)
+				}
+				t.Run("oracle", func(t *testing.T) {
+					runScript(t, dir, file, runOld, false, nil)
+				})
+				return
+			}
 			raw := runScript(t, dir, file, run, *update, nil)
 			if imported && *oracle != "" {
 				t.Run("oracle", func(t *testing.T) {

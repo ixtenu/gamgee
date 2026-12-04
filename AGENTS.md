@@ -46,7 +46,10 @@ Most tests are golden files, one subtest per file, named after it:
   `-update` rewrites whatever cases run, so always give it with
   `-run 'TestGamgee/NAME$'`. When Gamgee changes a default that a recorded
   case asserts, add the case to `classicOptions` in `script_test.go` and
-  record the difference in `doc/compat.md`.
+  record the difference in `doc/compat.md`. When no option restores what
+  the case asserts, list it in `replacedCases` instead, which runs it only
+  against an oracle, and give `testdata/g` a case of the same name that
+  asserts what Gamgee does.
 - New host behaviour gets a case in `testdata/g`. The comment at the top of
   `internal/core/script_test.go` gives the format. Write the input sections,
   run with `-update`, then read what was recorded.

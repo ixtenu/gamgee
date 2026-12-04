@@ -19,7 +19,6 @@
 package rescue
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -64,7 +63,7 @@ type Disk struct {
 // A Buffer is a file to save.
 type Buffer struct {
 	Name string // absolute; "" if the file has no name
-	Text []rune
+	Text []byte
 	Disk *Disk // the version on disk that Text changes; nil if none
 }
 
@@ -177,7 +176,7 @@ func writeLine(index *os.File, v any) error {
 	return index.Sync()
 }
 
-func writeText(dir, rel string, text []rune) error {
+func writeText(dir, rel string, text []byte) error {
 	path := filepath.Join(dir, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -186,11 +185,7 @@ func writeText(dir, rel string, text []rune) error {
 	if err != nil {
 		return err
 	}
-	w := bufio.NewWriter(f)
-	for _, r := range text {
-		w.WriteRune(r)
-	}
-	err = w.Flush()
+	_, err = f.Write(text)
 	if err == nil {
 		err = f.Sync()
 	}
