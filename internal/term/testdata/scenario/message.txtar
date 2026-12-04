@@ -1,0 +1,85 @@
+A front end's message, such as why "open" could not open something, goes
+in the command window, scrolled into view, as the host's complaints do.
+Typing the host has not been told of goes before it, and a command half
+typed in the command window stays after it and can be finished.
+
+-- script --
+size 40 20
+args f.txt
+menu 3 20 8 f.txt
+click 3 20 8
+click 1 7 5
+type , there
+trace on
+message ?open: nothing.c: no such file
+trace off
+click 1 30 2
+type ,x/the
+message ?open: other.c: no such file
+show
+type re/d\n
+-- f.txt --
+hello world
+second line
+-- want --
+	-> Ttype 00 00 05 00 00 00 2c 20 74 68 65 72 65 00
+	-> Tmessage 3f 6f 70 65 6e 3a 20 6e 6f 74 68 69 6e 67 2e 63 3a 20 6e 6f 20 73 75 63 68 20 66 69 6c 65 00
+	<- Hdirty tag=0
+	<- Hgrowdata tag=1 p=10 n=31 "?open: nothing.c: no such file\n"
+	<- Hcheck0 tag=1
+	<- Hack
+	-> Tcheck 01 00
+	-> Tack ^J
+	<- Hcheck tag=1
+	<- Hsetdot tag=1 p=41 n=41
+	<- Hmoveto tag=1 p=41
+	<- Hunlock
+	-> Torigin 01 00 29 00 00 00 02 00 00 00
+	<- Horigin tag=1 p=10
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║░?open: other.c: no such file         ║
+ 2 ║█,x/the                               ║
+           ^
+ 3 ╚══════════════════════════════════════╝
+ 4 ┌──────────────────────────────────────┐
+ 5 │█hello, there world                   │
+                 ^
+ 6 │█second line                          │
+ 7 │█                                     │
+ 8 │█                                     │
+ 9 │█                                     │
+10 │█                                     │
+11 │█                                     │
+12 │█                                     │
+13 │█                                     │
+14 │█                                     │
+15 │█                                     │
+16 │█                                     │
+17 │█                                     │
+18 │█                                     │
+19 └──────────────────────────────────────┘
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║░?open: other.c: no such file         ║
+ 2 ║█,x/there/d                           ║
+ 3 ╚══════════════════════════════════════╝
+ 4 ┌──────────────────────────────────────┐
+ 5 │█hello,  world                        │
+            ^
+ 6 │█second line                          │
+ 7 │█                                     │
+ 8 │█                                     │
+ 9 │█                                     │
+10 │█                                     │
+11 │█                                     │
+12 │█                                     │
+13 │█                                     │
+14 │█                                     │
+15 │█                                     │
+16 │█                                     │
+17 │█                                     │
+18 │█                                     │
+19 └──────────────────────────────────────┘

@@ -59,6 +59,7 @@ const (
 	Tfeatures
 	Tcheckdisk
 	Tquit
+	Tmessage
 	TMAX
 )
 
@@ -489,6 +490,15 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			}
 		}
 		s.exits("0")
+
+	case Tmessage:
+		// What the terminal has to say, such as why it could not open what
+		// the user asked it to, goes where the host's own complaints go.
+		s.termlocked++
+		s.dprint("%s\n", s.indataString())
+		s.cmdupdate()
+		end := s.cmd.b.nc()
+		s.moveto(s.cmd, Range{end, end})
 
 	case Tack:
 		s.waitack = false

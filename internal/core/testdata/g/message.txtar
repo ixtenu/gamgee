@@ -1,0 +1,58 @@
+Tmessage, which the window's terminal sends to report what went wrong on
+its side, such as text that "open" could not open, puts its line in the
+command window where the host's own complaints go, moves the command
+window to the end, and unlocks the terminal. A command typed after it runs
+as usual.
+
+-- input --
+alpha
+beta
+-- proto --
+Hversion 2
+Hnewname tag=0
+Hmovname tag=0 "input"
+Tversion 2
+Tstartcmdfile
+Hnewname tag=1
+Hbindname tag=1
+Hcurrent tag=1
+Hmovname tag=1 "~~sam~~"
+Hcheck0 tag=1
+Hack
+Tack
+Hunlock
+Tstartfile 0
+Hbindname tag=0
+Hcurrent tag=0
+Hgrow tag=0 p=0 n=11
+Hcheck0 tag=0
+Hcheck0 tag=0
+Hack
+Trequest 0 0 11
+Hdata tag=0 p=0 "alpha\nbeta\n"
+Tack
+Hgrow tag=1 p=0 n=10
+Hcheck0 tag=1
+Hack
+Trequest 1 0 10
+Hdata tag=1 p=0 " +. input\n"
+Tack
+Hsetdot tag=1 p=10 n=10
+Hunlock
+Tmessage ?open: nothing.c: no such file
+Hgrowdata tag=1 p=10 n=31 "?open: nothing.c: no such file\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=41 n=41
+Hmoveto tag=1 p=41
+Hunlock
+cmd ,p\n
+Hgrowdata tag=1 p=44 n=11 "alpha\nbeta\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=55 n=55
+Hsetdot tag=0 p=0 n=11
+Hunlock
+Texit

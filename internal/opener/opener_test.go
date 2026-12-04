@@ -3,9 +3,11 @@ package opener
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ixtenu/gamgee/internal/core"
 )
@@ -87,5 +89,41 @@ func TestResolve(t *testing.T) {
 		if !slices.Equal(got.Commands, tt.cmds) || got.External != tt.external {
 			t.Errorf("Resolve(%q, %q) = %+v; want commands %q, external %q", tt.text, tt.base, got, tt.cmds, tt.external)
 		}
+	}
+}
+
+// TestLaunch checks that Launch reports an opener that cannot be started,
+// and one that starts and then fails. An xdg-open of its own stands in for
+// the system's.
+func TestLaunch(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("the opener is not xdg-open here")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	if err := Launch("x:y", nil); err == nil || !strings.HasPrefix(err.Error(), "x:y: ") {
+		t.Errorf("with no xdg-open: error %v; want one that names x:y", err)
+	}
+
+	script := "#!/bin/sh\ncase $1 in fail:*) exit 3;; esac\n"
+	if err := os.WriteFile(filepath.Join(dir, "xdg-open"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	failed := make(chan error, 2)
+	report := func(err error) { failed <- err }
+	// The one that works goes first, so that a report of it would most
+	// likely come before the other's.
+	for _, target := range []string{"fine:1", "fail:1"} {
+		if err := Launch(target, report); err != nil {
+			t.Fatalf("Launch(%q): %v", target, err)
+		}
+	}
+	select {
+	case err := <-failed:
+		if want := "fail:1: xdg-open failed (exit status 3)"; err.Error() != want {
+			t.Errorf("reported %q, want %q", err, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the opener's failure was not reported")
 	}
 }

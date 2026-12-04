@@ -45,6 +45,7 @@ const (
 	Tfeatures    // bits[4]: the additions this terminal understands
 	Tcheckdisk   // see whether any file has changed on disk
 	Tquit        // end as q does, but save unwritten changes rather than lose them
+	Tmessage     // text[]: a line for the command window, such as a complaint
 )
 
 // Bits of Tfeatures.
@@ -81,6 +82,7 @@ var tname = [...]string{
 	Tfeatures:     "Tfeatures",
 	Tcheckdisk:    "Tcheckdisk",
 	Tquit:         "Tquit",
+	Tmessage:      "Tmessage",
 }
 
 func (t Tmesg) String() string {

@@ -50,6 +50,8 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //	resize W H		change the screen's size
 //	clipboard TEXT		put TEXT on the system clipboard
 //	command TEXT		run TEXT as a sam command, as a front end may
+//	message TEXT		show TEXT in the command window, as a front end does
+//				when it cannot open something
 //	write FILE TEXT		write TEXT to FILE behind the editor's back
 //	focus			tell the editor that its window has the focus again
 //	quit			ask the host to end, as the window's close button does,
@@ -443,6 +445,9 @@ func runScenario(t *testing.T, script string) string {
 		case "command":
 			s.term.Command(rest)
 			s.settle()
+		case "message":
+			s.term.Message(rest)
+			s.settle()
 		case "write":
 			name, text, _ := strings.Cut(rest, " ")
 			text, err := strconv.Unquote(`"` + text + `"`)
@@ -525,5 +530,39 @@ func TestQuitBusy(t *testing.T) {
 		} else if s.term.Busy() {
 			t.Errorf("request %d: still busy after the host answered", i+1)
 		}
+	}
+}
+
+// TestMessageLong checks that a message too long for the protocol reaches
+// the host cut short at a whole character, rather than making the terminal
+// panic.
+func TestMessageLong(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	s := &session{t: t, size: image.Pt(40, 10), msec: 1000, future: time.Now()}
+	s.start(nil)
+	defer s.stop()
+	s.trace = true
+	s.term.Message("?" + strings.Repeat("é", 3000))
+	s.settle()
+	_, sent, ok := strings.Cut(s.out.String(), "-> Tmessage ")
+	if !ok {
+		t.Fatalf("no Tmessage sent:\n%s", s.out.String())
+	}
+	sent, _, _ = strings.Cut(sent, "\n")
+	var data []byte
+	for _, x := range strings.Fields(sent) {
+		b, err := strconv.ParseUint(x, 16, 8)
+		if err != nil {
+			t.Fatalf("%q: %v", sent, err)
+		}
+		data = append(data, byte(b))
+	}
+	if want := "?" + strings.Repeat("é", 499) + "…\x00"; string(data) != want {
+		t.Errorf("sent %d bytes %q..., want %d bytes %q...", len(data), data[len(data)-8:], len(want), want[len(want)-8:])
+	}
+	if s.term.Busy() {
+		t.Error("still busy after the host answered")
 	}
 }

@@ -128,8 +128,12 @@ func isText(path string) bool {
 }
 
 // Launch hands target, a file name or URL, to the system's opener and does
-// not wait for it.
-func Launch(target string) error {
+// not wait for it. It returns an error if the opener cannot be started. If
+// the opener starts and then fails, as xdg-open does when no program is set
+// up to open target, failed is called with the reason, on a goroutine of
+// its own. That may be long after: some openers wait for the program they
+// start to end.
+func Launch(target string, failed func(error)) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
@@ -140,8 +144,12 @@ func Launch(target string) error {
 		cmd = exec.Command("xdg-open", target)
 	}
 	if err := cmd.Start(); err != nil {
-		return err
+		return fmt.Errorf("%s: %v", target, err)
 	}
-	go cmd.Wait()
+	go func() {
+		if err := cmd.Wait(); err != nil && failed != nil {
+			failed(fmt.Errorf("%s: %s failed (%v)", target, cmd.Args[0], err))
+		}
+	}()
 	return nil
 }

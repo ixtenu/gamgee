@@ -217,7 +217,8 @@ clipboard survives it.
 names, or the file name around the cursor if nothing is selected: a text file
 in the editor (`name:12` goes to line 12), anything else, including URLs, in
 the program the desktop uses for it, as `xdg-open` would. This takes the
-place of Plan 9's plumber.
+place of Plan 9's plumber. What cannot be opened, and why, is said in the
+command window.
 
 **One window for many invocations.** `gamgee -B file` opens the file in a
 gamgee that is already running instead of starting another: the one the

@@ -476,6 +476,8 @@ func runProtoLine(t *testing.T, term *ScriptTerm, a string) {
 		term.Send(Tpaste, short(), long())
 	case "Tplumb":
 		term.Send(Tplumb, short(), long(), long())
+	case "Tmessage":
+		term.Send(Tmessage, unescape(rest))
 	case "Tquit":
 		term.Send(Tquit)
 	case "Trequest":

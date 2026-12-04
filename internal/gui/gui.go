@@ -111,6 +111,11 @@ type ui struct {
 	remote *remote.Server // commands from other gamgee processes; nil if it could not be set up
 	opens  []openReq      // things the user asked to open during this frame
 
+	// Failures of the system's opener, which are reported on other
+	// goroutines, until serve passes them on.
+	launchMu     sync.Mutex
+	launchFailed []error
+
 	x11          bool    // the window system is X11 rather than Wayland
 	wheel        float32 // lines of scrolling not yet passed on
 	notch        float32 // what Wayland reports for one notch of the wheel, once known
@@ -244,6 +249,14 @@ func (u *ui) serve() bool {
 	if u.checkDisk {
 		u.checkDisk = false
 		u.term.CheckDisk()
+		busy = true
+	}
+	u.launchMu.Lock()
+	failed := u.launchFailed
+	u.launchFailed = nil
+	u.launchMu.Unlock()
+	for _, err := range failed {
+		u.openFailed(err)
 		busy = true
 	}
 	if u.remote != nil {
@@ -451,10 +464,10 @@ func (u *ui) open() {
 	for _, req := range u.opens {
 		a, err := opener.Resolve(req.text, req.file)
 		if err == nil && len(a.Commands) == 0 {
-			err = opener.Launch(a.External)
+			err = opener.Launch(a.External, u.launchFailure)
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "gamgee: open: %v\n", err)
+			u.openFailed(err)
 			continue
 		}
 		for _, cmd := range a.Commands {
@@ -462,6 +475,20 @@ func (u *ui) open() {
 		}
 	}
 	u.opens = u.opens[:0]
+}
+
+// openFailed says in the command window why something could not be opened.
+func (u *ui) openFailed(err error) {
+	u.term.Message("?open: " + err.Error())
+}
+
+// launchFailure is called, on a goroutine of its own, when the system's
+// opener fails after it has started.
+func (u *ui) launchFailure(err error) {
+	u.launchMu.Lock()
+	u.launchFailed = append(u.launchFailed, err)
+	u.launchMu.Unlock()
+	u.wake()
 }
 
 var cursors = map[term.Cursor]pointer.Cursor{

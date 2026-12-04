@@ -92,7 +92,7 @@ func TestRandomInput(t *testing.T) {
 					log = append(log, fmt.Sprintf("type %q", r))
 					s.term.Type(string(r))
 					s.settle()
-				case n < 97:
+				case n < 96:
 					name := boundKeys[rng.IntN(len(boundKeys))]
 					k, err := keys.ParseKey(name)
 					if err != nil {
@@ -100,6 +100,10 @@ func TestRandomInput(t *testing.T) {
 					}
 					log = append(log, "key "+name)
 					s.term.Key(k)
+					s.settle()
+				case n < 97: // as when open fails
+					log = append(log, "message")
+					s.term.Message("?open: nothing.c: no such file")
 					s.settle()
 				case n < 98:
 					s.size = image.Pt(20+rng.IntN(60), 6+rng.IntN(30))

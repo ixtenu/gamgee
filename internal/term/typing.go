@@ -2,6 +2,7 @@ package term
 
 import (
 	"image"
+	"unicode/utf8"
 
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/proto"
@@ -18,6 +19,7 @@ type keystroke struct {
 	target keys.Target
 	pt     image.Point // where the pointer was, for target Mouse
 	quit   bool        // in place of cmd: ask the host to end; see Quit
+	say    bool        // in place of cmd: show arg in the command window; see Message
 }
 
 // Key reports a key press. It returns false if the key has no binding, in
@@ -63,6 +65,24 @@ func (t *Term) Command(text string) {
 // it, and is sent once the host is free.
 func (t *Term) Quit() {
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, quit: true})
+	t.pump()
+}
+
+// Message shows text, one line, in the command window, where the host puts
+// its complaints. A complaint starts with ?, as the host's do. A front end
+// uses it for what goes wrong on its side, such as text that "open" cannot
+// open. The line waits behind what was typed before it, and a long one is
+// cut short.
+func (t *Term) Message(text string) {
+	const longest = 1000 // bytes; a message to the host holds twice that
+	if len(text) > longest {
+		n := longest
+		for n > 0 && !utf8.RuneStart(text[n]) {
+			n--
+		}
+		text = text[:n] + "…"
+	}
+	t.kbdq = append(t.kbdq, keystroke{iscmd: true, say: true, arg: text})
 	t.pump()
 }
 
@@ -303,6 +323,14 @@ func (t *Term) command(l *Flayer, k keystroke) {
 	if k.quit {
 		t.flushtyping(false)
 		t.outT0(proto.Tquit)
+		t.setlock()
+		return
+	}
+	if k.say {
+		t.flushtyping(false)
+		t.outstart(proto.Tmessage)
+		t.outcopy(append([]byte(k.arg), 0))
+		t.outsend()
 		t.setlock()
 		return
 	}
