@@ -462,6 +462,8 @@ func runProtoLine(t *testing.T, term *ScriptTerm, a string) {
 		term.Send(Tclose, short())
 	case "Tcheck":
 		term.Send(Tcheck, short())
+	case "Tcheckdisk":
+		term.Send(Tcheckdisk)
 	case "Tcut":
 		term.Send(Tcut, short(), long(), long())
 	case "Tdclick":

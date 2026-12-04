@@ -53,7 +53,9 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //	message TEXT		show TEXT in the command window, as a front end does
 //				when it cannot open something
 //	write FILE TEXT		write TEXT to FILE behind the editor's back
-//	focus			tell the editor that its window has the focus again
+//	focus [TEXT]		tell the editor that its window has the focus again,
+//				and type TEXT before the host can answer, as in the
+//				same frame
 //	quit			ask the host to end, as the window's close button does,
 //				and print its status if it does
 //	show			print the screen
@@ -465,6 +467,13 @@ func runScenario(t *testing.T, script string) string {
 			}
 		case "focus":
 			s.term.CheckDisk()
+			if rest != "" {
+				text, err := strconv.Unquote(`"` + strings.ReplaceAll(rest, `"`, `\"`) + `"`)
+				if err != nil {
+					t.Fatalf("%q: %v", line, err)
+				}
+				s.term.Type(text)
+			}
 			s.settle()
 		case "quit":
 			s.term.Quit()

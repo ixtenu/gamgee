@@ -204,9 +204,9 @@ for them, so the 84 recorded protocol cases are unaffected.
 | `Timportsnarf` n[4], then n bytes | Replace the snarf buffer. Answered by `Hsnarflen`. |
 | `Tfeatures` bits[4] | Which additions the terminal understands. Bit 0: send `Hoptions`. |
 | `Hoptions` tag[2] tab[2] flags[2] | A file's tab width, and whether it expands tabs (bit 0) and indents (bit 1). |
-| `Tcheckdisk` | Look for files that have changed on disk. |
+| `Tcheckdisk` | Look for files that have changed on disk. The host unlocks the terminal once it has sent what reading them again changed. |
 | `Tquit` | End as `q` would, but save files with unwritten changes, as on losing the terminal, rather than throw them away. |
-| `Tmessage` text[] | Show a line in the command window, where the host's own complaints go, such as why `open` could not open something. |
+| `Tmessage` text[] | Show a line in the command window, where the host's own complaints go, such as why `open` could not open something. The host unlocks the terminal once it has. |
 
 `Tstartsnarf` and `Tsetsnarf`, which exchange at most 32000 bytes, still work
 but Gamgee's terminal does not use them.

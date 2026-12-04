@@ -469,6 +469,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		}
 
 	case Tcheckdisk:
+		// The terminal holds its typing until it is unlocked, after the
+		// changes that reloading makes have reached it.
+		s.termlocked++
 		n := s.cmd.b.nc()
 		s.checkdisk()
 		s.cmdupdate()

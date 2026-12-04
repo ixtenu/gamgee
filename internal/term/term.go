@@ -350,6 +350,11 @@ func (t *Term) CheckDisk() {
 		t.flushtyping(false)
 	}
 	t.outT0(proto.Tcheckdisk)
+	// Typing must wait until the host has sent what reading files again
+	// changed. Typing that arrives while it is sending them is applied
+	// along with those changes, and the terminal, which has the typing
+	// already, is told of neither.
+	t.setlock()
 }
 
 // SetMetrics changes the sizes of the fixed parts of the display and lays

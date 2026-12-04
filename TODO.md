@@ -20,17 +20,6 @@ New items go in the section that fits, with a word on why.
   first that the file on disk has changed, since the disk version is not
   undone either.) Rare, but when it happens every line ending in the file
   changes, and logging `crlf` with the rest is little work. Small.
-- **Typing as the window regains the focus can miss a reload.** Regaining
-  the focus sends `Tcheckdisk` without locking the terminal. Typing that
-  goes to the host at once (a newline, or a key bound to a command) in the
-  same frame reaches it before the reload's edits have gone out, since the
-  host waits for the terminal's `Tack` before sending them, and the host
-  then takes those edits in with the typing without telling the terminal.
-  The window shows the file without the reloaded change, and later edits
-  land elsewhere in the file than they appear to. Seen in a test that calls
-  `CheckDisk` and types `X\n` without letting the host answer between.
-  Locking as `Tmessage` does (`setlock` in `CheckDisk`, `termlocked` in the
-  host) should do, with a test of that sequence. Small.
 
 ## Soon
 
@@ -66,8 +55,8 @@ New items go in the section that fits, with a word on why.
   Line-editor mode is mostly run from scripts, which can be run again.
   Small for the signals.
 - **The protocol additions have no cases of their own in `internal/core`.**
-  `Hoptions`, `Tcheckdisk` and the snarf messages are exercised only through
-  the terminal's scenarios. Small.
+  `Hoptions` and the snarf messages are exercised only through the
+  terminal's scenarios. Small.
 - **A menu that had to be shifted to fit the screen** still highlights the
   item last used, though it is no longer under the pointer, and releasing the
   button without moving chooses it. sam moves the pointer there; a Wayland
