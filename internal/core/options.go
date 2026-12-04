@@ -28,7 +28,7 @@ type Options struct {
 	Trim   bool // writing the file removes white space from the ends of its lines
 	Reload bool // reload the file when it changes on disk and has no unsaved edits
 	CRLF   bool // writing the file ends its lines in CR LF
-	Rescue bool // if the editor ends with the file's changes unwritten, they are saved to open again
+	Rescue bool // the file's unwritten changes are saved, as the editor goes and if it ends, to open again
 }
 
 // MaxTab is the widest tab stop that can be set.

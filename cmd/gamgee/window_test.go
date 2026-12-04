@@ -470,6 +470,14 @@ func saves(t *testing.T, home string) (saved, restored []string) {
 	return saved, restored
 }
 
+// running returns the saves that editors keep as they run, and that those
+// that were killed left.
+func running(t *testing.T, home string) []string {
+	t.Helper()
+	dirs, _ := filepath.Glob(filepath.Join(home, "state", "gamgee", "running", "*"))
+	return dirs
+}
+
 // checkSave checks that the editor in home saved one file, name, and that
 // what it saved was text.
 func checkSave(t *testing.T, home, name, text string) {
@@ -492,8 +500,8 @@ func checkSave(t *testing.T, home, name, text string) {
 
 func checkNoSave(t *testing.T, e *editor) {
 	t.Helper()
-	if saved, restored := saves(t, e.home); len(saved)+len(restored) != 0 {
-		t.Errorf("unexpected saves: %q", append(saved, restored...))
+	if saved, restored := saves(t, e.home); len(saved)+len(restored)+len(running(t, e.home)) != 0 {
+		t.Errorf("unexpected saves: %q", append(append(saved, restored...), running(t, e.home)...))
 	}
 	if strings.Contains(e.output.String(), "unwritten changes") {
 		t.Errorf("gamgee spoke of unwritten changes:\n%s", e.output.String())
@@ -606,6 +614,74 @@ func TestWindowSignals(t *testing.T) {
 				t.Errorf("saves %q and opened %q, want none and one", saved, restored)
 			}
 		})
+	}
+}
+
+// TestWindowKill checks that an editor killed outright, with no chance to
+// save, has saved the files with unwritten changes as it went, without the
+// file that a norescue pattern names, and that the next editor started
+// opens them again; and that an editor that is running keeps its save.
+func TestWindowKill(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "config", "gamgee", "config.toml"), "norescue = [\"~/Private\"]\n")
+	a := filepath.Join(home, "a.txt")
+	writeFile(t, a, "one\n")
+	secret := filepath.Join(home, "Private", "secret.txt")
+	writeFile(t, secret, "one\n")
+	e := startEditor(t, home, onWayland(wl), "a.txt", "Private/secret.txt")
+	e.send("X/./,x/one/c/ONE/")
+	e.sync()
+
+	// The save as it goes, once the editor has been left alone long
+	// enough.
+	var dir string
+	e.waitFor("the changes to be saved", func() bool {
+		dirs := running(t, home)
+		if len(dirs) != 1 {
+			return false
+		}
+		s, err := rescue.Read(dirs[0])
+		if err != nil || len(s.Files) != 1 {
+			return false
+		}
+		text, _ := os.ReadFile(s.TextPath(s.Files[0]))
+		dir = dirs[0]
+		return s.Files[0].Name == a && string(text) == "ONE\n"
+	})
+	other := startEditor(t, home, onWayland(wl))
+	other.sync()
+	if dirs := running(t, home); !slices.Equal(dirs, []string{dir}) {
+		t.Errorf("with a second editor started, running holds %q, want %q", dirs, dir)
+	}
+	other.send("q")
+	if code := other.wait(); code != 0 {
+		t.Errorf("the second gamgee exited with status %d after q, want 0", code)
+	}
+
+	e.cmd.Process.Kill()
+	e.wait()
+	if got := readFile(t, a); got != "one\n" {
+		t.Errorf("a.txt holds %q, want it untouched", got)
+	}
+	filepath.WalkDir(filepath.Join(home, "state"), func(path string, d os.DirEntry, err error) error {
+		if err == nil && strings.Contains(path, "secret") {
+			t.Errorf("the secret was saved: %s", path)
+		}
+		return nil
+	})
+
+	e = startEditor(t, home, onWayland(wl))
+	e.send("B "+a, "w")
+	e.waitFor("a.txt to be written", func() bool { return readFile(t, a) == "ONE\n" })
+	e.send("q")
+	if code := e.wait(); code != 0 {
+		t.Errorf("gamgee exited with status %d after w and q, want 0", code)
+	}
+	saved, restored := saves(t, home)
+	if len(saved)+len(running(t, home)) != 0 || len(restored) != 1 || filepath.Base(restored[0]) != filepath.Base(dir) {
+		t.Errorf("saves %q, running %q and opened %q, want only %s opened", saved, running(t, home), restored, filepath.Base(dir))
 	}
 }
 

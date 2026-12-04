@@ -1,0 +1,354 @@
+package rescue
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+)
+
+// files returns the files under dir, relative to it, with their texts.
+func files(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	m := make(map[string]string)
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, path)
+		m[filepath.ToSlash(rel)] = readFile(t, path)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// texts returns the names and texts of the files in the save in dir.
+func texts(t *testing.T, dir string) []string {
+	t.Helper()
+	s, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []string
+	for _, f := range s.Files {
+		list = append(list, f.Name+"="+readFile(t, s.TextPath(f)))
+	}
+	return list
+}
+
+func entries(t *testing.T, dir string) []string {
+	t.Helper()
+	es, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range es {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// TestKeeperUpdate checks that each update leaves the save holding what it
+// was given and nothing more, that a text already held is not written
+// again, and that the files are readable by no one else.
+func TestKeeperUpdate(t *testing.T) {
+	base := t.TempDir()
+	k := NewKeeper(base, 4711)
+	if entries(t, base) != nil {
+		t.Fatalf("NewKeeper made %q", entries(t, base))
+	}
+	disk := &Disk{Dev: 2049, Ino: 1234, Mtime: when.Add(-time.Hour), Size: 6}
+	if err := k.Update(when, []Buffer{
+		{Name: "/home/u/a", Text: []byte("a1\n"), Disk: disk, Version: 1},
+		{Text: []byte("scratch\n"), Version: 2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "running", "20261202-143005-4711")
+	want := map[string]string{"lock": "", "index": files(t, dir)["index"], "1/files/home/u/a": "a1\n", "1/nameless/1": "scratch\n"}
+	if got := files(t, dir); !maps(got, want) {
+		t.Errorf("after the first update: %q, want %q", got, want)
+	}
+	for _, p := range []string{filepath.Join(base, "running"), dir} {
+		if perm(t, p) != 0700 {
+			t.Errorf("%s has mode %v, want 0700", p, perm(t, p))
+		}
+	}
+	for _, p := range []string{"index", "lock", "1/files/home/u/a"} {
+		if perm(t, filepath.Join(dir, p)) != 0600 {
+			t.Errorf("%s has mode %v, want 0600", p, perm(t, filepath.Join(dir, p)))
+		}
+	}
+	if !k.Has(1) || !k.Has(2) || k.Has(3) || k.Has(0) {
+		t.Errorf("Has(1, 2, 3, 0) = %v, %v, %v, %v; want true, true, false, false", k.Has(1), k.Has(2), k.Has(3), k.Has(0))
+	}
+
+	// a has not changed, so it has no text; the nameless file has; b is new.
+	later := when.Add(time.Minute)
+	if err := k.Update(later, []Buffer{
+		{Name: "/home/u/a", Disk: disk, Version: 1},
+		{Name: "/home/u/b", Text: []byte("b1\n"), Version: 4},
+		{Text: []byte("scratch 2\n"), Version: 3},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := files(t, dir)
+	delete(got, "index")
+	want = map[string]string{"lock": "", "1/files/home/u/a": "a1\n", "2/files/home/u/b": "b1\n", "2/nameless/1": "scratch 2\n"}
+	if !maps(got, want) {
+		t.Errorf("after the second update: %q, want %q", got, want)
+	}
+	s, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Time.Equal(later) || len(s.Files) != 3 || s.Files[0].Disk == nil || s.Files[0].Disk.Ino != 1234 {
+		t.Errorf("Read = %+v", s)
+	}
+	if got, want := texts(t, dir), []string{"/home/u/a=a1\n", "/home/u/b=b1\n", "=scratch 2\n"}; !slices.Equal(got, want) {
+		t.Errorf("texts = %q, want %q", got, want)
+	}
+
+	// Without a, whose directory goes with it.
+	if err := k.Update(later, []Buffer{{Name: "/home/u/b", Version: 4}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := entries(t, dir); !slices.Equal(got, []string{"2", "index", "lock"}) {
+		t.Errorf("after the third update: %q", got)
+	}
+	if got := texts(t, dir); !slices.Equal(got, []string{"/home/u/b=b1\n"}) {
+		t.Errorf("texts = %q", got)
+	}
+
+	// With nothing, there is no save; the next update makes one again.
+	if err := k.Update(later, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := entries(t, filepath.Join(base, "running")); len(got) != 0 {
+		t.Errorf("running holds %q, want nothing", got)
+	}
+	if k.Has(4) {
+		t.Errorf("Has(4) after the save was deleted")
+	}
+	if err := k.Update(later, []Buffer{{Name: "/home/u/b", Text: []byte("b2\n"), Version: 5}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := texts(t, filepath.Join(base, "running", "20261202-143105-4711")); !slices.Equal(got, []string{"/home/u/b=b2\n"}) {
+		t.Errorf("texts = %q", got)
+	}
+}
+
+func maps(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if w, ok := b[k]; !ok || w != v {
+			return false
+		}
+	}
+	return true
+}
+
+// TestKeeperClash checks that files whose texts cannot all go where their
+// names say are kept as Write keeps them.
+func TestKeeperClash(t *testing.T) {
+	base := t.TempDir()
+	k := NewKeeper(base, 1)
+	if err := k.Update(when, []Buffer{
+		{Name: "/a/b", Text: []byte("first\n"), Version: 1},
+		{Name: "/a/b", Text: []byte("second\n"), Version: 2},
+		{Name: "/a/b/c", Text: []byte("third\n"), Version: 3},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Read(filepath.Join(base, "running", "20261202-143005-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range s.Files {
+		got = append(got, f.Text+": "+readFile(t, s.TextPath(f)))
+	}
+	if want := []string{"1/files/a/b: first\n", "1/other/2: second\n", "1/other/3: third\n"}; !slices.Equal(got, want) {
+		t.Errorf("texts = %q, want %q", got, want)
+	}
+}
+
+// TestKeeperFailure checks that when a text cannot be written, the file
+// keeps the text the save held, and that when the index cannot be written,
+// the save stays as it was.
+func TestKeeperFailure(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes where the test forbids it")
+	}
+	base := t.TempDir()
+	k := NewKeeper(base, 1)
+	if err := k.Update(when, []Buffer{{Name: "/a", Text: []byte("a1\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "running", "20261202-143005-1")
+	// Where the next update would write its texts, nothing can be.
+	if err := os.Mkdir(filepath.Join(dir, "2"), 0500); err != nil {
+		t.Fatal(err)
+	}
+	err := k.Update(when, []Buffer{
+		{Name: "/a", Text: []byte("a2\n"), Version: 2},
+		{Name: "/b", Text: []byte("b1\n"), Version: 3},
+	})
+	if err == nil {
+		t.Errorf("Update did not fail")
+	}
+	if got := texts(t, dir); !slices.Equal(got, []string{"/a=a1\n"}) {
+		t.Errorf("texts = %q, want a as it was", got)
+	}
+	if k.Has(2) || !k.Has(1) {
+		t.Errorf("Has(1), Has(2) = %v, %v; want true, false", k.Has(1), k.Has(2))
+	}
+
+	os.Chmod(dir, 0500)
+	defer os.Chmod(dir, 0700)
+	if err := k.Update(when, []Buffer{{Name: "/a", Text: []byte("a3\n"), Version: 4}}); err == nil {
+		t.Errorf("Update did not fail")
+	}
+	if got := texts(t, dir); !slices.Equal(got, []string{"/a=a1\n"}) {
+		t.Errorf("texts = %q, want a as it was", got)
+	}
+}
+
+// TestKeeperClaim checks that the save of an editor that is running is not
+// claimed, and that once it has gone its save is.
+func TestKeeperClaim(t *testing.T) {
+	base := t.TempDir()
+	k := NewKeeper(base, 1)
+	if err := k.Update(when, []Buffer{{Name: "/a", Text: []byte("a\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if dirs, err := Claim(base); err != nil || len(dirs) != 0 {
+		t.Fatalf("Claim = %q, %v; want nothing while the editor runs", dirs, err)
+	}
+	k.Close() // as if it were killed
+	dirs, err := Claim(base)
+	if want := []string{filepath.Join(base, "restored", "20261202-143005-1")}; err != nil || !slices.Equal(dirs, want) {
+		t.Fatalf("Claim = %q, %v; want %q", dirs, err, want)
+	}
+	if got := texts(t, dirs[0]); !slices.Equal(got, []string{"/a=a\n"}) {
+		t.Errorf("texts = %q", got)
+	}
+	if got := entries(t, filepath.Join(base, "running")); len(got) != 0 {
+		t.Errorf("running holds %q", got)
+	}
+	if err := k.Update(when, []Buffer{{Name: "/a", Text: []byte("a\n"), Version: 2}}); err == nil {
+		t.Errorf("Update after Close did not fail")
+	}
+}
+
+// TestClaimLeftovers checks what Claim does with directories in running
+// that an editor killed while making or deleting its save left: those
+// with no text to keep are deleted once they are not being worked on.
+func TestClaimLeftovers(t *testing.T) {
+	base := t.TempDir()
+	running := filepath.Join(base, "running")
+	old := time.Now().Add(-time.Hour)
+	for _, d := range []struct {
+		name string
+		lock bool
+		old  bool
+	}{
+		{".20261202-140000-1.part", true, false}, // its lock is free
+		{".20261202-140000-2.gone", false, true}, // no lock, left long ago
+		{".20261202-140000-3.part", false, false},
+	} {
+		dir := filepath.Join(running, d.name)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if d.lock {
+			writeFile(t, filepath.Join(dir, lockName), "")
+		}
+		if d.old {
+			os.Chtimes(dir, old, old)
+		}
+	}
+	if dirs, err := Claim(base); err != nil || len(dirs) != 0 {
+		t.Errorf("Claim = %q, %v; want nothing", dirs, err)
+	}
+	if got := entries(t, running); !slices.Equal(got, []string{".20261202-140000-3.part"}) {
+		t.Errorf("running holds %q, want only the one being made", got)
+	}
+}
+
+// TestKeeperFinish checks that Finish leaves the save in saved, where
+// Claim takes it as any other, and Discard deletes it.
+func TestKeeperFinish(t *testing.T) {
+	base := t.TempDir()
+	k := NewKeeper(base, 1)
+	if err := k.Update(when, []Buffer{{Name: "/a", Text: []byte("a1\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	later := when.Add(time.Minute)
+	dir, err := k.Finish(later, []Buffer{{Name: "/a", Version: 1}, {Name: "/b", Text: []byte("b\n"), Version: 2}})
+	if want := filepath.Join(base, "saved", "20261202-143005-1"); err != nil || dir != want {
+		t.Fatalf("Finish = %q, %v; want %q", dir, err, want)
+	}
+	if got := texts(t, dir); !slices.Equal(got, []string{"/a=a1\n", "/b=b\n"}) {
+		t.Errorf("texts = %q", got)
+	}
+	if s, _ := Read(dir); !s.Time.Equal(later) {
+		t.Errorf("time = %v, want %v", s.Time, later)
+	}
+	if got := entries(t, filepath.Join(base, "running")); len(got) != 0 {
+		t.Errorf("running holds %q", got)
+	}
+	if dirs, err := Claim(base); err != nil || len(dirs) != 1 {
+		t.Errorf("Claim = %q, %v; want the save", dirs, err)
+	}
+
+	// Finishing with nothing to save, with or without a save made.
+	for _, update := range []bool{false, true} {
+		base := t.TempDir()
+		k := NewKeeper(base, 1)
+		if update {
+			if err := k.Update(when, []Buffer{{Name: "/a", Text: []byte("a1\n"), Version: 1}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if dir, err := k.Finish(later, nil); err != nil || dir != "" {
+			t.Errorf("Finish with nothing = %q, %v", dir, err)
+		}
+		if got := entries(t, filepath.Join(base, "running")); len(got) != 0 {
+			t.Errorf("running holds %q", got)
+		}
+		if got := entries(t, filepath.Join(base, "saved")); len(got) != 0 {
+			t.Errorf("saved holds %q", got)
+		}
+	}
+
+	base = t.TempDir()
+	k = NewKeeper(base, 1)
+	if err := k.Update(when, []Buffer{{Name: "/a", Text: []byte("a1\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Discard(); err != nil {
+		t.Fatal(err)
+	}
+	if got := entries(t, filepath.Join(base, "running")); len(got) != 0 {
+		t.Errorf("running holds %q after Discard", got)
+	}
+	if dir, err := k.Finish(later, []Buffer{{Name: "/a", Text: []byte("a1\n"), Version: 1}}); err == nil || dir != "" {
+		t.Errorf("Finish after Discard = %q, %v; want an error", dir, err)
+	}
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+}

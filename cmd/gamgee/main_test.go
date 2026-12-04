@@ -85,10 +85,11 @@ background = "seashell"
 	if got.core.Options.Indent == nil || !*got.core.Options.Indent {
 		t.Errorf("the file's options did not arrive: %+v", got.core.Options)
 	}
-	// Unwritten changes are saved in the state directory, and the window
-	// opens again what was saved there.
-	if want := filepath.Join(dir, ".local", "state", "gamgee"); got.core.SaveDir != want || !got.core.Restore {
-		t.Errorf("SaveDir, Restore = %q, %v; want %q, true", got.core.SaveDir, got.core.Restore, want)
+	// Unwritten changes are saved in the state directory, as the window
+	// goes as well as at the end, and the window opens again what was
+	// saved there.
+	if want := filepath.Join(dir, ".local", "state", "gamgee"); got.core.SaveDir != want || !got.core.Restore || got.core.SaveIdle <= 0 {
+		t.Errorf("SaveDir, Restore, SaveIdle = %q, %v, %v; want %q, true, more than 0", got.core.SaveDir, got.core.Restore, got.core.SaveIdle, want)
 	}
 	if got.file.Font.Family != "Go" || got.file.Font.Size != 14 {
 		t.Errorf("font = %+v", got.file.Font)

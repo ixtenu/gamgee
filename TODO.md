@@ -14,33 +14,15 @@ New items go in the section that fits, with a word on why.
 
 ## Next
 
-- **Nothing is saved when the process is killed outright**: SIGKILL, the
-  out-of-memory killer, a power cut. Saving happens only as the editor ends;
-  there is no saving as one goes. This is the largest gap left. Writing
-  changed files to the state directory, in the form the saves already take,
-  whenever the host has been idle for a few seconds would close it, and would
-  turn the thirty-second wait, the lost X11 display and `-d`'s signals (all
-  below) from losing everything into losing the last few seconds. It must
-  leave out files with `norescue`, as the save at the end does. The test
-  belongs in `cmd/gamgee/window_test.go`: kill an editor that has changes
-  with SIGKILL, start another, and look for them. Medium to large.
-
-## Soon
-
 - **Undoing `e` keeps the line endings of the file `e` read.** The `crlf`
   that reading sets is not part of the undo log, so after `e other` and `u`
   the first file would be written with `other`'s line endings. (`w` warns
   first that the file on disk has changed, since the disk version is not
   undone either.) Rare, but when it happens every line ending in the file
   changes, and logging `crlf` with the rest is little work. Small.
-- **On X11, losing the display saves nothing.** Xlib's default handler
-  exits the process when the connection to the X server breaks, and Gio
-  installs no other: killing the Xwayland under an editor in the window
-  tests ends it with "X connection to :2 broken" and no save. On Wayland Gio
-  sends a `DestroyEvent` and the host saves (`TestWindowLostDisplay`). X11
-  is one of the two platforms in use. An I/O error handler installed through
-  cgo could have the host save before the process ends; the fix should come
-  with an X11 case beside the Wayland one. Medium.
+
+## Soon
+
 - **`gamgee -B` cannot be `$EDITOR`.** It returns at once, and programs such
   as git wait for the editor to finish. It needs a form that waits until the
   file's window is closed. The largest gap for daily use: commit messages,
@@ -61,17 +43,29 @@ New items go in the section that fits, with a word on why.
 
 ## When convenient
 
+- **On X11, losing the display skips the save at the end.** Xlib's default
+  handler exits the process when the connection to the X server breaks, and
+  Gio installs no other: killing the Xwayland under an editor in the window
+  tests ends it with "X connection to :2 broken". What was saved as the
+  editor went is opened by the next one, so only the last two seconds or so
+  are lost, as when the process is killed. On Wayland Gio sends a
+  `DestroyEvent` and the host saves (`TestWindowLostDisplay`). An I/O error
+  handler installed through cgo could have the host save before the process
+  ends; the fix should come with an X11 case beside the Wayland one. Medium.
 - **A host that is busy, other than with a shell command, is waited for
   thirty seconds** when the close button is pressed a second time before it
   has answered the first, or a signal arrives (`stopTimeout` in
-  `internal/gui/gui.go`), and then nothing is saved. A long `x` loop or
-  search is enough. A shell command is killed, along with the pipes to
-  anything it started, so it does not hold the host up. Once there is saving
-  as one goes, only the last few seconds are at stake; to end it outright,
-  loops and searches could check a flag and stop. Medium.
-- **In line-editor mode (`-d`) a signal still ends gamgee without saving.**
-  Only the window handles signals. Line-editor mode is mostly run from
-  scripts, which can be run again. Small.
+  `internal/gui/gui.go`), and then gamgee ends without the save at the end.
+  A long `x` loop or search is enough. The next editor opens what was saved
+  as the editor went, which is from before the host became busy, since it
+  saves only while waiting for the window. A shell command is killed, along
+  with the pipes to anything it started, so it does not hold the host up.
+  Loops and searches could check a flag and stop. Medium.
+- **In line-editor mode (`-d`) a signal still ends gamgee without saving**,
+  and it does not save as it goes. Only the window handles signals, and
+  only the window's host can stop waiting for its input to save.
+  Line-editor mode is mostly run from scripts, which can be run again.
+  Small for the signals.
 - **The protocol additions have no cases of their own in `internal/core`.**
   `Hoptions`, `Tcheckdisk` and the snarf messages are exercised only through
   the terminal's scenarios. Small.
@@ -129,10 +123,10 @@ New items go in the section that fits, with a word on why.
   send one; the code it reaches is the X11 close button's, which
   `TestWindowCloseX11` presses. sway, run headless (`WLR_BACKENDS=headless`),
   sends one on `swaymsg kill` and might do for a test.
-- **Text typed but not yet sent to the host is not in a crash save.** The
-  terminal passes typing on at each newline, after a hundred characters, and
-  before any other message, so that much is at stake: part of one line at
-  most.
+- **Text typed but not yet sent to the host is not in any save**, at the
+  end or as the editor goes. The terminal passes typing on at each newline,
+  after a hundred characters, and before any other message, so that much is
+  at stake: part of one line at most.
 - **Scrolling up through text that has not been loaded counts lines of the
   file**, not rows of the window, so wrapped lines scroll faster there than
   elsewhere. The scroll bar's button 1 always does. Only the speed is off.
@@ -159,7 +153,11 @@ New items go in the section that fits, with a word on why.
   be the cheapest part. Large.
 - **Text is one slice of runes per file.** Editing a very large file copies
   much of it for each change. Measure before changing it, along with drawing
-  speed: open a file of a hundred megabytes and type in it. Large.
+  speed: open a file of a hundred megabytes and type in it. Saving as one
+  goes, too, writes each changed file whole and waits for the disk, on the
+  host's goroutine: under 50 ms for a hundred megabytes on an SSD, but a
+  slow disk would hold the host up for longer each time the user pauses.
+  Large.
 - **The host is C written in Go**: one struct for all state, panics for
   errors, names from the C. The plan was to restructure it step by step under
   the tests (the regular expression engine first); only what new features

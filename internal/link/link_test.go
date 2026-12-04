@@ -1,9 +1,13 @@
 package link
 
 import (
+	"errors"
 	"io"
+	"os"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 // TestEcho runs a host that answers every byte it reads with two, and checks
@@ -68,4 +72,53 @@ func TestSendEmpty(t *testing.T) {
 	if n, err := l.Host().Read(make([]byte, 1)); n != 0 || err != io.EOF {
 		t.Errorf("Read after Close = %d, %v; want 0, EOF", n, err)
 	}
+}
+
+// TestDeadline checks that a Read waiting for the terminal gives up at the
+// deadline, that bytes already sent are read whatever the deadline, and
+// that a cleared deadline waits again.
+func TestDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := New(nil)
+		h := l.Host().(interface {
+			io.Reader
+			SetReadDeadline(time.Time) error
+		})
+		buf := make([]byte, 4)
+
+		start := time.Now()
+		h.SetReadDeadline(start.Add(2 * time.Second))
+		if n, err := h.Read(buf); n != 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("Read = %d, %v; want 0, deadline exceeded", n, err)
+		}
+		if d := time.Since(start); d != 2*time.Second {
+			t.Errorf("Read gave up after %v, want 2s", d)
+		}
+
+		// Past the deadline, what is there is still read.
+		l.Send([]byte("ab"))
+		if n, err := h.Read(buf); n != 2 || err != nil {
+			t.Errorf("Read = %d, %v; want 2, nil", n, err)
+		}
+
+		h.SetReadDeadline(time.Time{})
+		go func() {
+			time.Sleep(time.Hour)
+			l.Send([]byte("c"))
+		}()
+		if n, err := h.Read(buf); n != 1 || err != nil || time.Since(start) < time.Hour {
+			t.Errorf("Read = %d, %v after %v; want 1, nil after an hour", n, err, time.Since(start))
+		}
+
+		// Closing ends a Read with a deadline with EOF.
+		h.SetReadDeadline(time.Now().Add(time.Hour))
+		go func() {
+			time.Sleep(time.Minute)
+			l.Close()
+		}()
+		if n, err := h.Read(buf); n != 0 || err != io.EOF {
+			t.Errorf("Read after Close = %d, %v; want 0, EOF", n, err)
+		}
+		h.SetReadDeadline(time.Time{})
+	})
 }

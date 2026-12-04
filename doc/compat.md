@@ -93,6 +93,13 @@ protocol is a different version, so the protocol cases do not apply.
   Either way a file with the `norescue` option, or that a `norescue` pattern
   in the configuration file names, is left out, and a session whose default
   is `norescue` opens no saves.
+- With a window, the host also saves those files as it goes, once two
+  seconds have passed since the terminal last sent anything, or twenty
+  since the first change not yet saved, so that a process killed outright
+  loses only what changed since. The save is kept under `running` in the
+  same directory, locked while the editor runs, and the next session opens
+  it once the lock has gone. sam saves only as it ends. Line-editor mode and
+  `-R` do not save as they go.
 
 ## Other differences from plan9port's C sam
 

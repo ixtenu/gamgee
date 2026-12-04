@@ -113,6 +113,9 @@ Again:
 				s.outT0(Hunlock)
 				s.termlocked--
 			}
+			if s.keepwait() {
+				continue // show what saving said, and wait again
+			}
 			if s.rcv() == 0 {
 				return -1
 			}

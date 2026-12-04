@@ -148,6 +148,13 @@ What follows from that:
   understands with `Tfeatures`, and the host sends a new H message only if
   asked, so the recorded protocol cases stay valid byte for byte. List new
   messages in the table at the end of `doc/compat.md`.
+- **The window's host saves as it goes** (`internal/core/keep.go`,
+  `rescue.Keeper`). With `Config.SaveIdle` set, which only the window sets,
+  the host waits for the terminal with a read deadline (the link's
+  `SetReadDeadline`) and, when it passes, saves the changed files under
+  `running/` in the state directory, so it can be at work while the link
+  has reported it idle. Tests of it run in a synctest bubble
+  (`keep_test.go`) or watch the files (`TestWindowKill`).
 - **Options belong to the host.** A file's options come from, weakest first:
   built-in defaults, the configuration file, `-o`, `.editorconfig`, the `o`
   command. The terminal learns the ones it needs (tab width, expand, indent)

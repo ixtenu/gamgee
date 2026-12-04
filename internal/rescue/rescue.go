@@ -14,6 +14,11 @@
 // is, and which version on disk the text was a change of. A save is written
 // under a hidden name and renamed when complete.
 //
+// An editor with a window also saves as it goes, so as to lose little if it
+// is killed outright, with no chance to save at the end. A Keeper keeps
+// that save under Dir()/running; when the editor stops, it is moved to
+// saved, or deleted if there is nothing to save.
+//
 // An editor that starts takes the saves with Claim, which moves them to
 // Dir()/restored, and Prune deletes them from there once they are old.
 package rescue
@@ -25,6 +30,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -65,6 +71,11 @@ type Buffer struct {
 	Name string // absolute; "" if the file has no name
 	Text []byte
 	Disk *Disk // the version on disk that Text changes; nil if none
+
+	// Version, if not 0, stands for Text: two buffers with the same
+	// Version have the same text. A Keeper that holds a text of that
+	// Version does not write it again, and Text may then be nil.
+	Version uint64
 }
 
 // A File is a file in a save.
@@ -118,31 +129,16 @@ func Write(base string, when time.Time, pid int, bufs []Buffer) (dir string, err
 	used := make(map[string]bool)
 	nameless := 0
 	for i, b := range bufs {
-		var rel string
-		if b.Name != "" {
-			rel = filepath.ToSlash(filepath.Join("files", b.Name))
-		} else {
+		if b.Name == "" {
 			nameless++
-			rel = "nameless/" + strconv.Itoa(nameless)
 		}
-		err := errors.New("used")
-		if !used[rel] {
-			err = writeText(part, rel, b.Text)
-		}
-		if err != nil {
-			// Two files of the same name, or a name that is also the
-			// directory of another.
-			rel = "other/" + strconv.Itoa(i+1)
-			err = writeText(part, rel, b.Text)
-		}
+		rel, err := writeBuffer(part, "", b, i, nameless, used)
 		if err == nil {
 			err = writeLine(index, File{Name: b.Name, Text: rel, Disk: b.Disk})
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", displayName(b.Name), err))
-			continue
 		}
-		used[rel] = true
 	}
 	if err := index.Close(); err != nil {
 		return part, errors.Join(append(errs, err)...)
@@ -174,6 +170,35 @@ func writeLine(index *os.File, v any) error {
 		return err
 	}
 	return index.Sync()
+}
+
+// writeBuffer writes the text of b, the i'th buffer of a save and the
+// nameless'th of those with no name, in dir under prefix: in files/ under
+// its name, or in nameless/ under its number, or if that cannot be done, in
+// other/ under i+1. It returns the path it chose, relative to dir, and
+// marks it used.
+func writeBuffer(dir, prefix string, b Buffer, i, nameless int, used map[string]bool) (string, error) {
+	var rel string
+	if b.Name != "" {
+		rel = path.Join(prefix, "files", filepath.ToSlash(b.Name))
+	} else {
+		rel = path.Join(prefix, "nameless", strconv.Itoa(nameless))
+	}
+	err := errors.New("used")
+	if !used[rel] {
+		err = writeText(dir, rel, b.Text)
+	}
+	if err != nil {
+		// Two files of the same name, or a name that is also the
+		// directory of another.
+		rel = path.Join(prefix, "other", strconv.Itoa(i+1))
+		err = writeText(dir, rel, b.Text)
+	}
+	if err != nil {
+		return "", err
+	}
+	used[rel] = true
+	return rel, nil
 }
 
 func writeText(dir, rel string, text []byte) error {
@@ -234,49 +259,116 @@ func local(rel string) bool {
 }
 
 // Claim moves every save under base to where saves that have been restored
-// are kept, and returns their new directories, oldest first. A save that
+// are kept, and returns their new directories, oldest first. It takes the
+// saves of editors that have stopped, in saved, and those that editors
+// that were killed kept as they ran, in running (see Keeper). A save that
 // another editor claims first is left to it.
 func Claim(base string) ([]string, error) {
-	saved := filepath.Join(base, "saved")
-	entries, err := os.ReadDir(saved)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
-	}
-	restored := filepath.Join(base, "restored")
-	var dirs []string
-	var errs []error
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		if strings.HasPrefix(name, ".") {
-			if !strings.HasSuffix(name, ".part") || !left(filepath.Join(saved, name)) {
-				continue
-			}
-			name = strings.TrimSuffix(name[1:], ".part")
-		}
-		if err := os.MkdirAll(restored, 0700); err != nil {
-			return dirs, err
-		}
-		to := filepath.Join(restored, name)
-		if err := os.Rename(filepath.Join(saved, e.Name()), to); err != nil {
-			if !errors.Is(err, fs.ErrNotExist) {
-				errs = append(errs, err)
-			}
-			continue
-		}
-		// Count the time kept from now.
-		now := time.Now()
-		os.Chtimes(to, now, now)
-		dirs = append(dirs, to)
-	}
-	slices.SortFunc(dirs, func(a, b string) int {
+	c := claim{restored: filepath.Join(base, "restored")}
+	c.saved(filepath.Join(base, "saved"))
+	c.running(filepath.Join(base, "running"))
+	slices.SortFunc(c.dirs, func(a, b string) int {
 		return strings.Compare(filepath.Base(a), filepath.Base(b))
 	})
-	return dirs, errors.Join(errs...)
+	return c.dirs, errors.Join(c.errs...)
+}
+
+type claim struct {
+	restored string
+	dirs     []string
+	errs     []error
+}
+
+// saved claims the saves in dir, which holds those of editors that have
+// stopped.
+func (c *claim) saved(dir string) {
+	for _, name := range c.list(dir) {
+		to := name
+		if strings.HasPrefix(name, ".") {
+			if !strings.HasSuffix(name, ".part") || !left(filepath.Join(dir, name)) {
+				continue
+			}
+			to = strings.TrimSuffix(name[1:], ".part")
+		}
+		c.take(filepath.Join(dir, name), to)
+	}
+}
+
+// running claims the saves in dir of the editors that no longer hold
+// their locks. Those that were being made or deleted then hold nothing to
+// keep, and are deleted.
+func (c *claim) running(dir string) {
+	for _, name := range c.list(dir) {
+		path := filepath.Join(dir, name)
+		lock, ok := takeLock(path)
+		if !ok {
+			continue // its editor is running
+		}
+		if strings.HasPrefix(name, ".") {
+			os.RemoveAll(path)
+		} else {
+			c.take(path, name)
+		}
+		if lock != nil {
+			lock.Close()
+		}
+	}
+}
+
+// list returns the names of the directories in dir.
+func (c *claim) list(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			c.errs = append(c.errs, err)
+		}
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	return names
+}
+
+// take moves the save in dir to restored, under name.
+func (c *claim) take(dir, name string) {
+	if err := os.MkdirAll(c.restored, 0700); err != nil {
+		c.errs = append(c.errs, err)
+		return
+	}
+	to := filepath.Join(c.restored, name)
+	if err := os.Rename(dir, to); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			c.errs = append(c.errs, err)
+		}
+		return
+	}
+	// Count the time kept from now.
+	now := time.Now()
+	os.Chtimes(to, now, now)
+	c.dirs = append(c.dirs, to)
+}
+
+// takeLock takes the lock of the save in dir, a directory of running,
+// and reports whether it could: whether the editor that kept the save has
+// gone. The lock is held until the file returned is closed; the file is
+// nil if there was no lock to take, in a directory left long enough
+// before its lock was made that its editor must have gone.
+func takeLock(dir string) (*os.File, bool) {
+	f, err := os.OpenFile(filepath.Join(dir, lockName), os.O_RDWR, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, left(dir)
+	} else if err != nil {
+		return nil, false
+	}
+	if lockFile(f) != nil {
+		f.Close()
+		return nil, false
+	}
+	return f, true
 }
 
 // left reports whether the save being written in dir has been left alone

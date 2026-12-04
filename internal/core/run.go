@@ -5,6 +5,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"time"
+
+	"github.com/ixtenu/gamgee/internal/rescue"
 )
 
 // Config describes one editing session.
@@ -35,6 +38,15 @@ type Config struct {
 	// NoRescue are patterns naming files that are never saved, whatever
 	// their rescue option says, as rescue.Excluded matches them.
 	NoRescue []string
+
+	// SaveIdle, if not 0, has the host also save the files with unwritten
+	// changes in SaveDir as it goes, so that they survive the process
+	// being killed outright: once the terminal has sent nothing for that
+	// long since a change, or ten times that after the first change not
+	// yet saved if the terminal is never quiet for long enough. It needs
+	// a terminal whose input has a SetReadDeadline method, as a net.Conn
+	// has, and is not done in line-editor mode.
+	SaveIdle time.Duration
 
 	// Restore opens again, at the start of the session, the files saved
 	// in SaveDir by sessions that ended with changes unwritten.
@@ -123,13 +135,16 @@ func (s *Sam) run(cfg Config) (status string) {
 		if r := recover(); r != nil {
 			if e, ok := r.(samExit); ok {
 				status = e.status
+				s.keepend(status)
 				return
 			}
 			// A fault in the editor itself. Save the user's work, if the
 			// state it is in allows, before the process dies of it.
 			s.rescuefault()
+			s.keepend("fault")
 			panic(r)
 		}
+		s.keepend(status)
 	}()
 
 	s.defaults = cfg.defaults()
@@ -139,6 +154,11 @@ func (s *Sam) run(cfg Config) (status string) {
 	s.savedir = cfg.SaveDir
 	s.norescue = cfg.NoRescue
 	s.stop = cfg.Stop
+	if d, ok := s.in.(deadliner); ok && cfg.SaveIdle > 0 && s.savedir != "" && !cfg.Line {
+		s.keeper = rescue.NewKeeper(s.savedir, rescuePid())
+		s.keepin = d
+		s.keepidle = cfg.SaveIdle
+	}
 	files := cfg.Files
 	if !cfg.Line {
 		s.startup()

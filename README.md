@@ -97,7 +97,7 @@ The command language is plan9port sam's, with these additions.
 | `trim` / `notrim` | writing the file removes white space from the ends of its lines | `notrim` |
 | `reload` / `noreload` | reload the file when it changes on disk | `reload` |
 | `crlf` / `nocrlf` | writing the file ends its lines in CR LF | what the file had, else `nocrlf` |
-| `rescue` / `norescue` | save the file's unwritten changes if gamgee ends (below) | `rescue` |
+| `rescue` / `norescue` | save the file's unwritten changes for the next gamgee (below) | `rescue` |
 
 The `o` command prints the current file's options, or sets the ones it is
 given:
@@ -166,6 +166,17 @@ disk now. If a file has changed on disk since, the first `w` warns. A save is
 kept for two weeks after it is opened, in `restored`. sam writes
 `~/sam.save` instead, a script that needs plan9port to run.
 
+So that nothing is lost when gamgee has no chance to save at the end, when
+it is killed outright (`kill -9`, the kernel running out of memory) or the
+power fails, it also saves those files as it goes: two seconds after you
+stop, or every twenty seconds if you never do. That save is kept in
+`running` and is the same kind of save; while gamgee runs it is not touched,
+and once it has gone, however it went, the next gamgee started opens it
+again, so at most the last few seconds are lost. Text typed but not yet sent
+on to be edited (part of a line at most) is not in it. When gamgee ends with
+nothing unwritten, it deletes the save; `q` twice, which throws changes
+away, does too.
+
 A file with the `norescue` option is never saved there: if gamgee ends with
 it changed, the changes are lost, and gamgee says only how many such files
 there were, not their names. This is for text that must not be copied out of
@@ -174,7 +185,9 @@ VeraCrypt) or the decrypted copy that a tool like `gpgedit` hands an editor.
 `o norescue` covers one file, `gamgee -o norescue` one session, and
 `rescue = false` in the configuration file every session. A session started
 with `norescue` as its default also leaves the saves of earlier sessions
-alone, for the next gamgee to open.
+alone, for the next gamgee to open. Since changes are saved as they are
+made, set `norescue` before changing such a file: `o norescue` afterwards
+deletes what was saved of it, but the text has been on disk.
 
 Where such files are kept can be named once instead, in the configuration
 file:

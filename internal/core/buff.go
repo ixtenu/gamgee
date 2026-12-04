@@ -10,6 +10,11 @@ import (
 // in-memory slice instead, at least for now.
 type Buffer struct {
 	c []rune
+
+	// ver stands for the text: each change takes a number from
+	// Sam.bufver, which no other text has had, and an empty buffer has 0.
+	// Saving as one goes writes a text again only when its ver changes.
+	ver uint64
 }
 
 // nc returns the number of runes in b.
@@ -26,6 +31,8 @@ func (s *Sam) bufinsert(b *Buffer, q0 Posn, str []rune) {
 		s.panic("internal error: bufinsert")
 	}
 	b.c = slices.Insert(b.c, int(q0), str...)
+	s.bufver++
+	b.ver = s.bufver
 }
 
 // bufdelete removes the runes in [q0, q1) from b.
@@ -35,6 +42,8 @@ func (s *Sam) bufdelete(b *Buffer, q0, q1 Posn) {
 		s.panic("internal error: bufdelete")
 	}
 	b.c = append(b.c[:q0], b.c[q1:]...)
+	s.bufver++
+	b.ver = s.bufver
 }
 
 // bufread copies len(str) runes starting at q0 from b into str.
@@ -48,10 +57,10 @@ func (s *Sam) bufread(b *Buffer, q0 Posn, str []rune) {
 }
 
 // bufreset empties b, keeping its backing storage for reuse.
-func bufreset(b *Buffer) { b.c = b.c[:0] }
+func bufreset(b *Buffer) { b.c, b.ver = b.c[:0], 0 }
 
 // bufclose releases b's storage.
-func bufclose(b *Buffer) { b.c = nil }
+func bufclose(b *Buffer) { b.c, b.ver = nil, 0 }
 
 // bufload reads all of r, converts it to runes (with ends, if not nil,
 // converting line endings), inserts the result at q0, and returns the number

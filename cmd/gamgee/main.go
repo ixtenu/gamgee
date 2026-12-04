@@ -12,6 +12,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ixtenu/gamgee/internal/config"
 	"github.com/ixtenu/gamgee/internal/core"
@@ -38,6 +39,10 @@ type guiConfig struct {
 // startGUI runs the graphical interface. It is a variable so that tests can
 // stand in for it; the real one does not return.
 var startGUI = rungui
+
+// saveIdle is how long the window's host waits, after a change, for the
+// user to stop before saving the files with unwritten changes as it goes.
+const saveIdle = 2 * time.Second
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var cfg core.Config
@@ -102,6 +107,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if !cfg.Line && !*proto {
 		cfg.Restore = true
+		cfg.SaveIdle = saveIdle
 		return startGUI(guiConfig{core: cfg, file: file, logInput: *logInput}, stderr)
 	}
 

@@ -23,35 +23,24 @@ var (
 
 // savefiles is rescue for a session with a save directory. A file with
 // norescue is not saved, and only how many there were is said, since the
-// name of a secret can be a secret too.
+// name of a secret can be a secret too. A session that saves as it goes
+// brings that save up to date and moves it to where the saves of sessions
+// that have ended are.
 func (s *Sam) savefiles() {
-	var bufs []rescue.Buffer
-	unsaved := 0
-	for _, f := range s.file {
-		if f == s.cmd || f.b.nc() == 0 || !fileisdirty(f) {
-			continue
-		}
-		if !s.options(f).Rescue {
-			unsaved++
-			continue
-		}
-		b := rescue.Buffer{Text: encode(nil, f.b.c)}
-		if len(f.name) != 0 {
-			b.Name = cleanname(string(s.fullname(slices.Clone(f.name))))
-			if f.disk.known() {
-				b.Disk = &rescue.Disk{Dev: uint64(f.disk.dev), Ino: f.disk.qid, Mtime: f.disk.mtime, Size: f.disk.size}
-			}
-		}
-		bufs = append(bufs, b)
+	files, bufs, unsaved := s.savelist()
+	s.addtexts(files, bufs)
+	var dir string
+	var err error
+	if s.keeper != nil {
+		dir, err = s.keeper.Finish(rescueTime(), bufs)
+	} else if len(bufs) != 0 {
+		dir, err = rescue.Write(s.savedir, rescueTime(), rescuePid(), bufs)
 	}
-	if len(bufs) != 0 {
-		dir, err := rescue.Write(s.savedir, rescueTime(), rescuePid(), bufs)
-		if dir != "" {
-			fmt.Fprintf(s.err, "gamgee: unwritten changes saved in %s\n", s.tilde(dir))
-		}
-		if err != nil {
-			fmt.Fprintf(s.err, "gamgee: saving unwritten changes: %v\n", err)
-		}
+	if dir != "" {
+		fmt.Fprintf(s.err, "gamgee: unwritten changes saved in %s\n", s.tilde(dir))
+	}
+	if err != nil {
+		fmt.Fprintf(s.err, "gamgee: saving unwritten changes: %v\n", err)
 	}
 	switch {
 	case unsaved == 1:

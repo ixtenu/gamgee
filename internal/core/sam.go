@@ -7,6 +7,8 @@ import (
 	"os"
 	"slices"
 	"time"
+
+	"github.com/ixtenu/gamgee/internal/rescue"
 )
 
 const BLOCKSIZE = 2048
@@ -28,6 +30,13 @@ type Sam struct {
 	shellprog    string          // program that runs shell commands
 	savedir      string          // where rescue saves files; "" for sam.save
 	norescue     []string        // patterns naming files never saved (rescue.Excluded)
+	keeper       *rescue.Keeper  // saves files as one goes; nil if not (keep.go)
+	keepidle     time.Duration   // how long the terminal must be quiet before saving
+	keepin       deadliner       // s.in, which can stop waiting for the terminal
+	kept         []rescue.Buffer // what the last save as one goes was asked to hold, without the texts
+	keepsince    time.Time       // when a change not yet saved was first seen; zero if none
+	keepfailed   bool            // the last save as one goes failed
+	bufver       uint64          // the last Buffer.ver given out
 	stop         <-chan struct{} // closed when the terminal has gone
 	diskcheck    bool            // a shell command ran: look for files changed on disk
 	termfeatures uint32          // the protocol additions the terminal understands

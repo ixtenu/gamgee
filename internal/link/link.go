@@ -6,7 +6,9 @@ package link
 
 import (
 	"io"
+	"os"
 	"sync"
+	"time"
 )
 
 // A Link is a two-way byte stream between the host, which runs on its own
@@ -21,6 +23,9 @@ type Link struct {
 	reading bool      // the host is blocked in Read
 	closed  bool      // the terminal has closed the link
 	done    bool      // the host has finished
+
+	deadline time.Time   // when a Read that waits gives up; zero if never
+	timer    *time.Timer // wakes a Read that waits at the deadline
 }
 
 // New returns a link. If notify is not nil it is called, on the host's
@@ -40,7 +45,8 @@ func (l *Link) wake() {
 }
 
 // Host returns the host's end of the link. Read blocks until the terminal
-// has sent something and returns io.EOF once the link is closed.
+// has sent something and returns io.EOF once the link is closed. The end
+// also has a SetReadDeadline method, as a net.Conn has.
 func (l *Link) Host() io.ReadWriter { return host{l} }
 
 type host struct{ l *Link }
@@ -51,19 +57,23 @@ func (h host) Read(p []byte) (int, error) {
 		return 0, nil
 	}
 	l.mu.Lock()
-	for len(l.toHost) == 0 && !l.closed {
+	for len(l.toHost) == 0 && !l.closed && !l.expired() {
 		l.reading = true
 		l.cond.Broadcast()
 		l.mu.Unlock()
 		l.wake() // the host has become idle
 		l.mu.Lock()
-		for len(l.toHost) == 0 && !l.closed {
+		for len(l.toHost) == 0 && !l.closed && !l.expired() {
 			l.cond.Wait()
 		}
 		l.reading = false
 	}
 	if len(l.toHost) == 0 {
+		closed := l.closed
 		l.mu.Unlock()
+		if !closed {
+			return 0, os.ErrDeadlineExceeded
+		}
 		return 0, io.EOF
 	}
 	n := copy(p, l.toHost)
@@ -73,6 +83,32 @@ func (h host) Read(p []byte) (int, error) {
 	}
 	l.mu.Unlock()
 	return n, nil
+}
+
+// SetReadDeadline has a Read that is waiting for the terminal give up at
+// t, returning os.ErrDeadlineExceeded. The zero time means never.
+func (h host) SetReadDeadline(t time.Time) error {
+	l := h.l
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.deadline = t
+	if l.timer != nil {
+		l.timer.Stop()
+		l.timer = nil
+	}
+	if !t.IsZero() {
+		l.timer = time.AfterFunc(time.Until(t), func() {
+			l.mu.Lock()
+			l.cond.Broadcast()
+			l.mu.Unlock()
+		})
+	}
+	return nil
+}
+
+// expired reports whether the deadline has passed.
+func (l *Link) expired() bool {
+	return !l.deadline.IsZero() && !time.Now().Before(l.deadline)
 }
 
 func (h host) Write(p []byte) (int, error) {
