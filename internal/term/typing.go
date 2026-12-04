@@ -521,7 +521,32 @@ func (t *Term) command(l *Flayer, k keystroke) {
 	case keys.Open:
 		t.flushtyping(false)
 		t.open(l)
+
+	case keys.Complete:
+		// The host, which has the files, works out what to add to the name
+		// before the cursor, and hcomplete types it.
+		if l != t.which || a != l.p1 || tx.tag == Untagged {
+			break
+		}
+		t.flushtyping(false)
+		t.outTsl(proto.Tcomplete, tx.tag, a)
+		t.setlock()
 	}
+}
+
+// hcomplete types text, which completes the file name that ends at p in the
+// file with tag m, ahead of anything typed since completion was asked for.
+// If the cursor has moved from p in the meantime, the text is dropped.
+func (t *Term) hcomplete(m, p int, text []byte) {
+	l := t.which
+	if l == nil || l.text.tag != m || l.p0 != p || l.p1 != p {
+		return
+	}
+	var ks []keystroke
+	for _, r := range string(text) {
+		ks = append(ks, keystroke{r: r})
+	}
+	t.kbdq = append(ks, t.kbdq...)
 }
 
 // moveto puts the cursor at a in l, scrolls it into view and tells the host.

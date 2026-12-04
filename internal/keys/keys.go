@@ -6,6 +6,8 @@ package keys
 
 import (
 	"fmt"
+	"iter"
+	"maps"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -42,7 +44,8 @@ const (
 	Look   // search for the selected text
 	Search // search for the last regular expression
 	Write
-	Open // open the file or address that the selection names
+	Open     // open the file or address that the selection names
+	Complete // complete the file name before the cursor
 	numCommands
 )
 
@@ -75,6 +78,7 @@ var commandNames = [numCommands]string{
 	Search:         "search",
 	Write:          "write",
 	Open:           "open",
+	Complete:       "complete",
 }
 
 func (c Command) String() string {
@@ -235,6 +239,9 @@ func (t *Table) Lookup(k Key) (Action, bool) {
 	return a, ok
 }
 
+// Keys returns the keys that have bindings, in no particular order.
+func (t *Table) Keys() iter.Seq[Key] { return maps.Keys(t.keys) }
+
 // BindChord adds a chord, replacing any earlier chord for the same change of
 // buttons.
 func (t *Table) BindChord(c Chord) {
@@ -298,6 +305,7 @@ func Default() *Table {
 
 	// Insertion.
 	cmd("Tab", Tab)
+	cmd("C-f", Complete)
 	raw("C-Tab", '\t')
 	raw("Return", '\n')
 	raw("C-j", '\n')

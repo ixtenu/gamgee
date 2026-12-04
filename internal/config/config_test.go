@@ -350,14 +350,23 @@ func TestExampleFile(t *testing.T) {
 	if len(raw.Keys) < 20 || len(raw.Chord) != 4 {
 		t.Fatalf("example lists %d keys and %d chords; has it lost some?", len(raw.Keys), len(raw.Chord))
 	}
+	listed := make(map[keys.Key]bool)
 	for name := range raw.Keys {
 		k, err := keys.ParseKey(name)
 		if err != nil {
 			t.Fatal(err)
 		}
+		listed[k] = true
 		want, isDefault := def.Lookup(k)
 		if got, _ := cfg.Keys.Lookup(k); !isDefault || got != want {
 			t.Errorf("example binds %s to %+v; the default is %+v (bound: %v)", name, got, want, isDefault)
+		}
+	}
+	// And it lists every default but those that type a character, which
+	// the file has no way to write.
+	for k := range def.Keys() {
+		if a, _ := def.Lookup(k); a.Raw == 0 && !listed[k] {
+			t.Errorf("example does not list the default binding of %s, %v", k, a.Command)
 		}
 	}
 	for _, c := range raw.Chord {

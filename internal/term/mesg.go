@@ -340,6 +340,11 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		if t.havetext(m) {
 			t.hoptions(t.whichtext(m), t.inshort(2), t.inshort(4))
 		}
+
+	case proto.Hcomplete:
+		if len(t.indata) >= 6 {
+			t.hcomplete(m, l, t.indata[6:])
+		}
 	}
 }
 

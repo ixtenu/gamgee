@@ -31,7 +31,7 @@ func TestRandomInput(t *testing.T) {
 	boundKeys := []string{
 		"Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown",
 		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-h",
-		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab",
+		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab", "C-f",
 	}
 	var text strings.Builder
 	for i := range 80 {

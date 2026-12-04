@@ -37,7 +37,8 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //				configuration file it could not use; must come before
 //				any command but size and args
 //	type TEXT		type TEXT; Go string escapes such as \n and \t apply
-//	key KEY			press a bound key, such as C-a or Escape
+//	key KEY [TEXT]		press a bound key, such as C-a or Escape, and type
+//				TEXT before the host can answer, as in the same frame
 //	mouse X Y [BUTTONS]	move the pointer, holding BUTTONS (digits, as "13")
 //	click B X Y		press and release button B at a point
 //	drag B X1 Y1 X2 Y2	press B at one point, move to another, release
@@ -371,6 +372,13 @@ func runScenario(t *testing.T, script string) string {
 			}
 			if !s.term.Key(k) {
 				t.Fatalf("%q: key is not bound", line)
+			}
+			if _, text, ok := strings.Cut(rest, " "); ok {
+				text, err := strconv.Unquote(`"` + strings.ReplaceAll(text, `"`, `\"`) + `"`)
+				if err != nil {
+					t.Fatalf("%q: %v", line, err)
+				}
+				s.term.Type(text)
 			}
 			s.settle()
 		case "mouse":

@@ -78,6 +78,7 @@ wheel = 3        # lines scrolled by one notch of the wheel
 #   write                                        write the file
 #   open                                         open what the selection names
 #   tab                                          a tab, or spaces if the file expands tabs
+#   complete                                     complete the file name before the cursor
 #
 # or to:
 #
@@ -106,6 +107,7 @@ wheel = 3        # lines scrolled by one notch of the wheel
 "C-Backspace" = "delword"
 "C-u" = "delbol"
 "Tab" = "tab"
+"C-f" = "complete"
 "Escape" = "escape"
 "C-x" = "cut"
 "C-c" = "snarf"

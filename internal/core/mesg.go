@@ -60,6 +60,7 @@ const (
 	Tcheckdisk
 	Tquit
 	Tmessage
+	Tcomplete
 	TMAX
 )
 
@@ -96,6 +97,7 @@ const (
 	Hplumb
 	Hsnarf
 	Hoptions
+	Hcomplete
 	HMAX
 )
 
@@ -502,6 +504,19 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.cmdupdate()
 		end := s.cmd.b.nc()
 		s.moveto(s.cmd, Range{end, end})
+
+	case Tcomplete:
+		// Completion of the file name before the terminal's cursor. The
+		// answer is the text to type there, which the terminal types once
+		// it is unlocked.
+		s.termlocked++
+		f := s.whichfile(s.inshort())
+		p := s.inposn()
+		s.outstart(Hcomplete)
+		s.outshort(f.tag)
+		s.outlong(int(p))
+		s.outcopy([]byte(s.completion(f, p)))
+		s.outsend()
 
 	case Tack:
 		s.waitack = false

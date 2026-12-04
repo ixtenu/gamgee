@@ -1,0 +1,157 @@
+Control-F completes the file name before the cursor as far as the names in
+its directory agree, with a slash after a directory's whole name. The
+completion is typed as if by the user: what was typed after Control-F, before
+the host answered, comes after it, and Escape selects it along with what was
+typed before it.
+
+In a file, a relative name is in the file's directory, and a name can follow
+=. In the command window a name is read and completed as commands read
+names, so a space in it is quoted.
+
+-- script --
+size 50 25
+args sub/c.txt
+# Open sub/c.txt in the default window.
+menu 3 20 12 c.txt
+click 3 20 12
+key End
+key C-f
+key C-f
+show
+# Return typed before the answer comes runs the completed command.
+key C-k
+type B sub/alphab
+key C-f \n
+files
+type B my
+key C-f
+show
+key Escape
+show
+key End
+type \n
+files
+-- sub/c.txt --
+x=be
+-- sub/alpha.txt --
+-- sub/alphabet.txt --
+-- sub/beta/x.txt --
+-- my notes.txt --
+-- want --
+   0         1         2         3         4
+   01234567890123456789012345678901234567890123456789
+ 0 ┌────────────────────────────────────────────────┐
+ 1 │█ +. sub/c.txt                                  │
+ 2 │█                                               │
+     ^
+ 3 │█                                               │
+ 4 └────────────────────────────────────────────────┘
+ 5 ╔════════════════════════════════════════════════╗
+ 6 ║█x=beta/x.txt                                   ║
+                 ^
+ 7 ║█                                               ║
+ 8 ║█                                               ║
+ 9 ║█                                               ║
+10 ║█                                               ║
+11 ║█                                               ║
+12 ║█                                               ║
+13 ║█                                               ║
+14 ║█                                               ║
+15 ║█                                               ║
+16 ║█                                               ║
+17 ║█                                               ║
+18 ║█                                               ║
+19 ║█                                               ║
+20 ║█                                               ║
+21 ║█                                               ║
+22 ║█                                               ║
+23 ║█                                               ║
+24 ╚════════════════════════════════════════════════╝
+files: 2 "sub/alphabet.txt" 0 "sub/c.txt"
+   0         1         2         3         4
+   01234567890123456789012345678901234567890123456789
+ 0 ╔════════════════════════════════════════════════╗
+ 1 ║░ -. sub/alphabet.txt                           ║
+ 2 ║█B my\ notes.txt                                ║
+                    ^
+ 3 ║█                                               ║
+ 4 ╚════════════════════════════════════════════════╝
+ 5 ┌────────────────────────────────────────────────┐
+ 6 │█x=beta/x.txt                                   │
+                 ^
+ 7 │█                                               │
+ 8 │█                                               │
+ 9 │█                                               │
+10 │█                                               │
+11 │█                                               │
+12 │█                                               │
+13 │█                                               │
+14 │█                                               │
+15 │█                                               │
+16 │█                                               │
+17 │█                                               │
+18 │█                                               │
+19 │█                                               │
+20 │█                                               │
+21 │█                                               │
+22 │█                                               │
+23 │█                                               │
+24 └────────────────────────────────────────────────┘
+   0         1         2         3         4
+   01234567890123456789012345678901234567890123456789
+ 0 ╔════════════════════════════════════════════════╗
+ 1 ║░ -. sub/alphabet.txt                           ║
+ 2 ║█B my\ notes.txt                                ║
+     ~~~~~~~~~~~~~~~
+ 3 ║█                                               ║
+ 4 ╚════════════════════════════════════════════════╝
+ 5 ┌────────────────────────────────────────────────┐
+ 6 │█x=beta/x.txt                                   │
+                 ^
+ 7 │█                                               │
+ 8 │█                                               │
+ 9 │█                                               │
+10 │█                                               │
+11 │█                                               │
+12 │█                                               │
+13 │█                                               │
+14 │█                                               │
+15 │█                                               │
+16 │█                                               │
+17 │█                                               │
+18 │█                                               │
+19 │█                                               │
+20 │█                                               │
+21 │█                                               │
+22 │█                                               │
+23 │█                                               │
+24 └────────────────────────────────────────────────┘
+files: 3 "my notes.txt" 2 "sub/alphabet.txt" 0 "sub/c.txt"
+   0         1         2         3         4
+   01234567890123456789012345678901234567890123456789
+ 0 ╔════════════════════════════════════════════════╗
+ 1 ║░ -. sub/alphabet.txt                           ║
+ 2 ║█B my\ notes.txt                                ║
+ 3 ║█ -. my notes.txt                               ║
+ 4 ╚════════════════════════════════════════════════╝
+ 5 ┌────────────────────────────────────────────────┐
+ 6 │█x=beta/x.txt                                   │
+                 ^
+ 7 │█                                               │
+ 8 │█                                               │
+ 9 │█                                               │
+10 │█                                               │
+11 │█                                               │
+12 │█                                               │
+13 │█                                               │
+14 │█                                               │
+15 │█                                               │
+16 │█                                               │
+17 │█                                               │
+18 │█                                               │
+19 │█                                               │
+20 │█                                               │
+21 │█                                               │
+22 │█                                               │
+23 │█                                               │
+24 └────────────────────────────────────────────────┘

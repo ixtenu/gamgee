@@ -174,6 +174,12 @@ Differences from samterm that are meant:
   across the screen only in a monospaced font.
 - With button 1 held, button 2 cuts and button 3 pastes, as in deadpixi's
   sam.
+- Control-F completes the file name before the cursor, in any window, as
+  in acme; neither sam can. The host works it out, since it has the files
+  and the current directory, and the terminal types the answer. Unlike
+  acme, it adds nothing after the whole name of a file, where acme adds a
+  space, lists nothing when the names agree on no more, and leaves out
+  names that begin with a dot unless what was typed does.
 - The wheel scrolls, by the same number of lines up as down. deadpixi's sam
   scrolls two lines up for one down: it asks the host for the origin two
   lines above the character before the top of the window. Lines are counted
@@ -230,6 +236,8 @@ for them, so the 84 recorded protocol cases are unaffected.
 | `Tcheckdisk` | Look for files that have changed on disk. The host unlocks the terminal once it has sent what reading them again changed. |
 | `Tquit` | End as `q` would, but save files with unwritten changes, as on losing the terminal, rather than throw them away. |
 | `Tmessage` text[] | Show a line in the command window, where the host's own complaints go, such as why `open` could not open something. The host unlocks the terminal once it has. |
+| `Tcomplete` tag[2] p[4] | Complete the file name that ends at p. Answered by `Hcomplete`, after which the host unlocks the terminal. |
+| `Hcomplete` tag[2] p[4] text[] | What to type at p to complete the name there; nothing if there is nothing to add. |
 
 `Tstartsnarf` and `Tsetsnarf`, which exchange at most 32000 bytes, still work
 but Gamgee's terminal does not use them.

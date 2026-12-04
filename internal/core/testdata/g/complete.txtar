@@ -1,0 +1,101 @@
+Tcomplete asks for the completion of the file name that ends at a position,
+and Hcomplete answers with the text to type there: as much more of the name
+as the names in its directory agree on, with a slash after a directory's
+whole name. A name in the command window is read as commands read it, after
+the last blank that no backslash quotes, and the answer is quoted the same
+way. Names starting with a dot are offered only for a prefix that starts
+with one, and ~ is the home directory (here the directory sam starts in).
+
+In a file, a name is a run of the runes open takes, but for : and =, and
+relative names are in the file's directory, here sub. Where the cursor is
+not at the end of a name, nothing is added.
+
+-- args --
+-R sub/c.txt
+-- sub/c.txt --
+x=be
+alp
+-- sub/alpha.txt --
+-- sub/alphabet.txt --
+-- sub/beta/x.txt --
+-- sub/.hidden --
+-- my notes.txt --
+-- proto --
+Hversion 2
+Hnewname tag=0
+Hmovname tag=0 "sub/c.txt"
+Tversion 2
+Tstartcmdfile
+Hnewname tag=1
+Hbindname tag=1
+Hcurrent tag=1
+Hmovname tag=1 "~~sam~~"
+Hcheck0 tag=1
+Hack
+Tack
+Hunlock
+Tstartfile 0
+Hbindname tag=0
+Hcurrent tag=0
+Hgrow tag=0 p=0 n=9
+Hcheck0 tag=0
+Hcheck0 tag=0
+Hack
+Trequest 0 0 9
+Hdata tag=0 p=0 "x=be\nalp\n"
+Tack
+Hgrow tag=1 p=0 n=14
+Hcheck0 tag=1
+Hack
+Trequest 1 0 14
+Hdata tag=1 p=0 " +. sub/c.txt\n"
+Tack
+Hsetdot tag=1 p=14 n=14
+Hunlock
+Ttype 1 14 B su
+Tcomplete 1 18
+Hcomplete tag=1 p=18 "b/"
+Hunlock
+Ttype 1 18 b/
+Tcomplete 1 20
+Hcomplete tag=1 p=20 ""
+Hunlock
+Ttype 1 20 al
+Tcomplete 1 22
+Hcomplete tag=1 p=22 "pha"
+Hunlock
+Ttype 1 22 pha
+Tcomplete 1 25
+Hcomplete tag=1 p=25 ""
+Hunlock
+Ttype 1 25 b
+Tcomplete 1 26
+Hcomplete tag=1 p=26 "et.txt"
+Hunlock
+Tcomplete 1 24
+Hcomplete tag=1 p=24 ""
+Hunlock
+Ttype 1 0 my\\ no ~/su sub/.
+Tcomplete 1 6
+Hcomplete tag=1 p=6 "tes.txt"
+Hunlock
+Tcomplete 1 11
+Hcomplete tag=1 p=11 "b/"
+Hunlock
+Tcomplete 1 17
+Hcomplete tag=1 p=17 "hidden"
+Hunlock
+Tcomplete 0 4
+Hcomplete tag=0 p=4 "ta/"
+Hunlock
+Tcomplete 0 8
+Hcomplete tag=0 p=8 "ha"
+Hunlock
+Tcomplete 0 2
+Hcomplete tag=0 p=2 ""
+Hunlock
+Ttype 1 0 my\t
+Tcomplete 1 2
+Hcomplete tag=1 p=2 "\\ notes.txt"
+Hunlock
+Texit

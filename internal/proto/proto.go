@@ -46,6 +46,7 @@ const (
 	Tcheckdisk   // see whether any file has changed on disk
 	Tquit        // end as q does, but save unwritten changes rather than lose them
 	Tmessage     // text[]: a line for the command window, such as a complaint
+	Tcomplete    // tag[2] p[4]: complete the file name that ends at p (answered by Hcomplete)
 )
 
 // Bits of Tfeatures.
@@ -83,6 +84,7 @@ var tname = [...]string{
 	Tcheckdisk:    "Tcheckdisk",
 	Tquit:         "Tquit",
 	Tmessage:      "Tmessage",
+	Tcomplete:     "Tcomplete",
 }
 
 func (t Tmesg) String() string {
@@ -123,8 +125,9 @@ const (
 	Hexit
 	Hplumb
 
-	Hsnarf   // the snarf buffer: n[4], then n bytes outside the frame
-	Hoptions // tag[2] tab[2] flags[2]: a file's editing options
+	Hsnarf    // the snarf buffer: n[4], then n bytes outside the frame
+	Hoptions  // tag[2] tab[2] flags[2]: a file's editing options
+	Hcomplete // tag[2] p[4] text[]: what to type at p to complete the name there
 )
 
 // Bits of the flags of Hoptions.
@@ -162,6 +165,7 @@ var hname = [...]string{
 	Hplumb:      "Hplumb",
 	Hsnarf:      "Hsnarf",
 	Hoptions:    "Hoptions",
+	Hcomplete:   "Hcomplete",
 }
 
 func (t Hmesg) String() string {
@@ -274,7 +278,7 @@ func (m *Hframe) String() string {
 		return fmt.Sprintf("%s tag=%v %q", name, short(d, 0), string(d[2:]))
 	case Hsetpat:
 		return fmt.Sprintf("%s %q", name, string(d))
-	case Hdata:
+	case Hdata, Hcomplete:
 		return fmt.Sprintf("%s tag=%v p=%v %q", name, short(d, 0), long(d, 2), string(d[6:]))
 	case Hgrowdata:
 		return fmt.Sprintf("%s tag=%v p=%v n=%v %q", name, short(d, 0), long(d, 2), long(d, 6), string(d[10:]))

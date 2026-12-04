@@ -81,6 +81,7 @@ The default keys:
 | Control-S | write the file |
 | Tab | a tab, or spaces if the file's `expand` option is set |
 | Control-Tab | always a tab |
+| Control-F | complete the file name before the cursor (below) |
 
 Keys and chords can be rebound in the configuration file.
 
@@ -238,6 +239,18 @@ in the editor (`name:12` goes to line 12), anything else, including URLs, in
 the program the desktop uses for it, as `xdg-open` would. This takes the
 place of Plan 9's plumber. What cannot be opened, and why, is said in the
 command window.
+
+**Completing file names.** Control-F, in any window, completes the file name
+before the cursor as far as the names in its directory agree: with `foobar`
+and `foobaz` there, `B fo` becomes `B fooba`. A directory's whole name gets
+a `/`, so that Control-F goes on into it. Nothing is added if no name
+matches, if the names agree on no more, or if the cursor is not at the end
+of a name, and the names are not listed. Names that begin with a dot are
+offered only for a start that begins with one. In the command window the
+name is read as commands read one, and a space in what is added gets its
+backslash. In a file, a relative name is in the file's directory, as for
+`open`, and a name can follow `=` or `:`. A `~` at the start is the home
+directory.
 
 **One window for many invocations.** `gamgee -B file` opens the file in a
 gamgee that is already running instead of starting another: the one the
