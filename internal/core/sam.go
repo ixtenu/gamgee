@@ -27,6 +27,7 @@ type Sam struct {
 	defaults     Options         // options for a file that sets none of its own
 	shellprog    string          // program that runs shell commands
 	savedir      string          // where rescue saves files; "" for sam.save
+	norescue     []string        // patterns naming files never saved (rescue.Excluded)
 	stop         <-chan struct{} // closed when the terminal has gone
 	diskcheck    bool            // a shell command ran: look for files changed on disk
 	termfeatures uint32          // the protocol additions the terminal understands

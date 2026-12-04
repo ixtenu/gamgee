@@ -648,6 +648,33 @@ func TestWindowNoRescue(t *testing.T) {
 	}
 }
 
+// TestWindowNoRescuePattern checks that a file that a norescue pattern in
+// the configuration file names is not saved when a signal ends the editor,
+// though the other files are, whether it was named at the start or opened
+// later.
+func TestWindowNoRescuePattern(t *testing.T) {
+	wl := waylandSocket(t)
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "config", "gamgee", "config.toml"), "norescue = [\"~/Private\"]\n")
+	for _, name := range []string{"a.txt", "Private/b.txt", "Private/c.txt"} {
+		writeFile(t, filepath.Join(home, name), "one\n")
+	}
+
+	e := startEditor(t, home, onWayland(wl), "a.txt", "Private/b.txt")
+	e.send("B Private/c.txt", "X/./,x/one/c/ONE/")
+	e.sync()
+	e.cmd.Process.Signal(syscall.SIGTERM)
+	if code := e.wait(); code != 1 {
+		t.Errorf("gamgee exited with status %d on SIGTERM, want 1", code)
+	}
+	out := e.output.String()
+	if !strings.Contains(out, "unwritten changes saved in") ||
+		!strings.Contains(out, "gamgee: unwritten changes to 2 files not saved (norescue)\n") {
+		t.Errorf("gamgee wrote %q; want a save, and two files not saved", out)
+	}
+	checkSave(t, home, filepath.Join(home, "a.txt"), "ONE\n")
+}
+
 // TestWindowCloseX11 checks the close button on X11: with nothing changed it
 // ends the editor; with a file changed the first press only warns, as q
 // does, and a second saves the changes and ends it.

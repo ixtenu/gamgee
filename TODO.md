@@ -58,14 +58,13 @@ New items go in the section that fits, with a word on why.
 - **What `open` cannot open is reported only on standard error**, which
   nobody sees when the editor was started from a desktop. It belongs in the
   command window. Small.
-- **`norescue` cannot be set by where a file is.** A file on an encrypted
-  mount, opened in an ordinary session by name or with `-B`, is saved in
-  plain text in the state directory if the session ends with it changed,
-  unless `o norescue` was given for it; `rescue = false` in the
-  configuration file prevents that only by turning saving off for every
-  file. A pattern in the configuration file with options for the files it
-  matches, or an EditorConfig property of Gamgee's own, would let the
-  mount's files be named once. Small to medium.
+- **A configuration file that cannot be used is ignored whole, `norescue`
+  patterns and all.** A mistake anywhere in the default file, a colour
+  misspelt say, is reported only on standard error, and gamgee starts with
+  the built-in settings; a file on an encrypted mount is then saved in
+  plain text if the session ends with it changed. Keeping the patterns when
+  the file parses but another setting is wrong, and saying in the command
+  window that the file was not used, would narrow it. Small.
 
 ## When convenient
 

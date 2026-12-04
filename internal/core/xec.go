@@ -172,6 +172,9 @@ func (s *Sam) o_cmd(f *File, cp *Cmd) bool {
 		return true
 	}
 	f.opts.Merge(set)
+	if set.Rescue != nil && *set.Rescue && s.norescued(f, f.name) {
+		s.dprint("?warning: norescue in the configuration file covers this file\n")
+	}
 	s.telloptions(f)
 	return true
 }

@@ -110,7 +110,8 @@ A file's options are, from weakest to strongest: the built-in defaults, the
 `[options]` table of the configuration file, the `-o` and `-a` flags, the
 line endings the file had when it was read, the `.editorconfig` files that
 apply to the file (`indent_style`, `indent_size`, `tab_width`,
-`trim_trailing_whitespace`, `end_of_line`), and what `o` has set. A change
+`trim_trailing_whitespace`, `end_of_line`), and what `o` has set; above
+them all, a `norescue` pattern of the configuration file (below). A change
 shows in the file's windows at once.
 
 **Line endings.** Reading a file turns each CR LF into a plain newline, so
@@ -174,6 +175,19 @@ VeraCrypt) or the decrypted copy that a tool like `gpgedit` hands an editor.
 `rescue = false` in the configuration file every session. A session started
 with `norescue` as its default also leaves the saves of earlier sessions
 alone, for the next gamgee to open.
+
+Where such files are kept can be named once instead, in the configuration
+file:
+
+    norescue = ["~/Private", "/dev/shm"]
+
+A file that one of these patterns names always has `norescue`, whether it
+was named at the start or opened later, and `o rescue` only warns. A
+pattern is a glob of the kind `.editorconfig` files use (`*`, `**`, `?`,
+`[...]`, `{a,b}`) and starts with `/`, with `~` for the home directory, or
+with `**`. It is matched against the file's full name and every directory
+above it, so a directory covers everything in it, and symbolic links are
+followed both in the name and in the pattern.
 
 **The clipboard.** Cut and snarf put the text on the system clipboard. Paste
 takes the clipboard if another program has changed it since. Text that is

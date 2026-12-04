@@ -138,6 +138,7 @@ func loadConfig(path string, cfg *core.Config, stderr io.Writer) (*config.Config
 		fmt.Fprintf(stderr, "gamgee: %s\n", w)
 	}
 	cfg.Options = file.Options
+	cfg.NoRescue = file.NoRescue
 	cfg.Shell = file.Shell
 	return file, nil
 }

@@ -256,6 +256,39 @@ func TestSaveNoRescue(t *testing.T) {
 	}
 }
 
+// TestSaveNoRescuePattern checks that a file that the configuration file's
+// norescue patterns name is not saved, that o shows it with norescue, and
+// that o rescue does not change that but warns.
+func TestSaveNoRescuePattern(t *testing.T) {
+	dir, base := saveDir(t)
+	if err := os.Mkdir("Private", 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, "public", "one\n")
+	writeFile(t, "Private/secret", "two\n")
+	var stderr bytes.Buffer
+	cmds := "b public\n$a/more\\n/\no\nb Private/secret\n$a/more\\n/\no\no rescue\no\n"
+	s := newSam(strings.NewReader(cmds), io.Discard, &stderr)
+	s.run(Config{Line: true, Files: []string{"public", "Private/secret"}, SaveDir: base, NoRescue: []string{"~/Private"}})
+	want := " -. public\n" +
+		"tab=8 noexpand noindent notrim reload nocrlf rescue\n" +
+		" -. Private/secret\n" +
+		"tab=8 noexpand noindent notrim reload nocrlf norescue\n" +
+		"?warning: norescue in the configuration file covers this file\n" +
+		"tab=8 noexpand noindent notrim reload nocrlf norescue\n" +
+		"?changed files\n"
+	if got := stderr.String(); !strings.HasSuffix(got, want) {
+		t.Errorf("stderr = %q, want it to end %q", got, want)
+	}
+	stderr.Reset()
+	s.rescue()
+	if got, want := stderr.String(), "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/20261202-143005-4711\n"+
+		"gamgee: unwritten changes to 1 file not saved (norescue)\n"; got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+	checkSave(t, base, []string{filepath.Join(dir, "public")}, []string{"one\nmore\n"})
+}
+
 // TestSamSaveNoRescue checks that sam.save, written when there is no save
 // directory, leaves out a file with norescue too.
 func TestSamSaveNoRescue(t *testing.T) {

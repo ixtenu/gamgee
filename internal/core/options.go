@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/editorconfig/editorconfig-core-go/v2"
 
 	"github.com/ixtenu/gamgee/internal/proto"
+	"github.com/ixtenu/gamgee/internal/rescue"
 )
 
 // Options are the editing options in effect for one file.
@@ -171,7 +173,27 @@ func (s *Sam) optionsnamed(f *File, name []rune) Options {
 	f.found.apply(&o)
 	s.editorconfig(f, name).apply(&o)
 	f.opts.apply(&o)
+	if s.norescued(f, name) {
+		o.Rescue = false // whatever o says
+	}
 	return o
+}
+
+// norescued reports whether the configuration file's norescue patterns
+// name f if it has the given name, the name that a save would record. As
+// with .editorconfig, the answer is worked out again only when that name
+// changes. A name that cannot be made absolute counts as named, since
+// where the file is cannot be known.
+func (s *Sam) norescued(f *File, name []rune) bool {
+	if len(s.norescue) == 0 || len(name) == 0 {
+		return false
+	}
+	path := cleanname(string(s.fullname(slices.Clone(name))))
+	if path != f.nrpath {
+		f.nrpath = path
+		f.nr = !filepath.IsAbs(path) || rescue.Excluded(s.norescue, s.home(), path)
+	}
+	return f.nr
 }
 
 // editorconfig returns the options that .editorconfig files set for f if it

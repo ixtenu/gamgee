@@ -42,6 +42,8 @@ type File struct {
 	ec     OptionSet // options from .editorconfig for ecpath
 	ecpath string    // absolute path that ec was looked up for
 	found  OptionSet // options the text showed when last read from disk: crlf
+	nr     bool      // the configuration file says never to save the file at nrpath
+	nrpath string    // absolute name that nr was worked out for
 
 	diskseen   time.Time // when disk was recorded
 	diskwarned diskInfo

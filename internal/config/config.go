@@ -19,6 +19,7 @@ import (
 
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/rescue"
 )
 
 // A Config is the contents of a configuration file.
@@ -29,6 +30,10 @@ type Config struct {
 
 	// Options are the default editing options for every file.
 	Options core.OptionSet
+
+	// NoRescue are patterns naming files that are never saved if gamgee
+	// ends with them changed, as rescue.Excluded matches them.
+	NoRescue []string
 
 	// Font is the font for text. An empty family or a zero size means the
 	// built-in default.
@@ -61,10 +66,11 @@ type Colors struct {
 
 // file is the configuration file as written.
 type file struct {
-	Shell   string         `toml:"shell"`
-	Options core.OptionSet `toml:"options"`
-	Font    Font           `toml:"font"`
-	Colors  struct {
+	Shell    string         `toml:"shell"`
+	NoRescue []string       `toml:"norescue"`
+	Options  core.OptionSet `toml:"options"`
+	Font     Font           `toml:"font"`
+	Colors   struct {
 		Foreground string `toml:"foreground"`
 		Background any    `toml:"background"` // a colour or a list of them
 		Border     string `toml:"border"`
@@ -121,10 +127,15 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 	fail := func(what string, err error) (*Config, []string, error) {
 		return nil, nil, fmt.Errorf("%s: %s: %w", path, what, err)
 	}
-	cfg = &Config{Shell: f.Shell, Options: f.Options, Font: f.Font, Keys: keys.Default()}
+	cfg = &Config{Shell: f.Shell, Options: f.Options, NoRescue: f.NoRescue, Font: f.Font, Keys: keys.Default()}
 
 	if err := cfg.Options.Validate(); err != nil {
 		return fail("options", err)
+	}
+	for _, p := range cfg.NoRescue {
+		if err := rescue.CheckPattern(p); err != nil {
+			return fail("norescue", err)
+		}
 	}
 	if md.IsDefined("shell") {
 		shell, err := exec.LookPath(cfg.Shell)

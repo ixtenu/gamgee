@@ -9,6 +9,17 @@
 # A bare name is looked up in $PATH.
 shell = "/bin/sh"
 
+# Files whose text must not be copied out of where it is kept, such as those
+# on an encrypted mount: if gamgee ends with one of them changed, it is not
+# saved in the state directory for the next gamgee to open, whatever its
+# rescue option says (below). Each pattern is a glob of the kind .editorconfig
+# files use (*, **, ?, [...], {a,b}) and starts with /, with ~ for the home
+# directory, or with **. It is matched against a file's full name and every
+# directory above it, so a directory covers everything in it. Symbolic links
+# are followed.
+norescue = []
+# norescue = ["~/Private", "/dev/shm", "/media/*/vault"]
+
 # Default editing options for every file. These are the same options that the
 # o command sets for one file and the -o flag sets for one session. A file's
 # .editorconfig, and then the o command, override them.

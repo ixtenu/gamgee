@@ -27,6 +27,7 @@ func write(t *testing.T, text string) string {
 func TestLoad(t *testing.T) {
 	cfg, warnings, err := Load(write(t, `
 shell = "/bin/sh"
+norescue = ["~/Private", "/dev/shm"]
 
 [options]
 tab = 4
@@ -39,6 +40,9 @@ reload = false
 	}
 	if len(warnings) != 0 {
 		t.Errorf("warnings = %q, want none", warnings)
+	}
+	if !slices.Equal(cfg.NoRescue, []string{"~/Private", "/dev/shm"}) {
+		t.Errorf("NoRescue = %q, want ~/Private and /dev/shm", cfg.NoRescue)
 	}
 	if cfg.Shell != "/bin/sh" {
 		t.Errorf("Shell = %q, want /bin/sh", cfg.Shell)
@@ -121,6 +125,8 @@ func TestLoadErrors(t *testing.T) {
 		{"tab too big", "[options]\ntab = 99\n", "tab width must be between 1 and 32"},
 		{"no such shell", `shell = "/no/such/shell"`, "shell:"},
 		{"empty shell", `shell = ""`, "shell:"},
+		{"norescue relative", `norescue = ["Private"]`, `norescue: "Private" does not start with /, ~/ or **`},
+		{"norescue type", `norescue = "~/Private"`, "config.toml:"},
 		{"font size", "[font]\nsize = 1\n", "size 1 is not between"},
 		{"wheel", "[mouse]\nwheel = 0\n", "wheel = 0 is not between"},
 		{"colour name", `colors = { foreground = "octarine" }`, `unknown colour "octarine"`},
@@ -283,7 +289,7 @@ func TestExampleFile(t *testing.T) {
 	if cfg.Shell != "/bin/sh" || o.Tab == nil || *o.Tab != 8 ||
 		o.Expand == nil || *o.Expand || o.Indent == nil || *o.Indent ||
 		o.Trim == nil || *o.Trim || o.Reload == nil || !*o.Reload ||
-		o.CRLF == nil || *o.CRLF || o.Rescue == nil || !*o.Rescue || cfg.WheelLines != 3 {
+		o.CRLF == nil || *o.CRLF || o.Rescue == nil || !*o.Rescue || len(cfg.NoRescue) != 0 || cfg.WheelLines != 3 {
 		t.Errorf("example file does not show the defaults: %+v", cfg)
 	}
 

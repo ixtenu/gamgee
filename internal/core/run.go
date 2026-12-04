@@ -32,6 +32,10 @@ type Config struct {
 	// shell script, $HOME/sam.save, that needs plan9port's samsave.
 	SaveDir string
 
+	// NoRescue are patterns naming files that are never saved, whatever
+	// their rescue option says, as rescue.Excluded matches them.
+	NoRescue []string
+
 	// Restore opens again, at the start of the session, the files saved
 	// in SaveDir by sessions that ended with changes unwritten.
 	Restore bool
@@ -128,6 +132,7 @@ func (s *Sam) run(cfg Config) (status string) {
 		s.shellprog = cfg.Shell
 	}
 	s.savedir = cfg.SaveDir
+	s.norescue = cfg.NoRescue
 	s.stop = cfg.Stop
 	files := cfg.Files
 	if !cfg.Line {
