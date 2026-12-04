@@ -67,7 +67,7 @@ The default keys:
 
 | Key | Does |
 |---|---|
-| arrows | move the cursor |
+| arrows | move the cursor; Up and Down keep its column, counting tabs to the file's tab stops |
 | Home, End (Control-A, Control-E) | start and end of the line |
 | Page Up, Page Down | scroll by a window |
 | Backspace (Control-H), Delete | delete a character |

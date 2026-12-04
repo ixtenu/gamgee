@@ -28,9 +28,6 @@ New items go in the section that fits, with a word on why.
   file's window is closed. The largest gap for daily use: commit messages,
   `crontab -e`, `sudoedit`. Until then plain `gamgee`, which opens a window
   of its own and waits, will do. Medium.
-- **Up and Down count characters, not columns**, so the cursor drifts across
-  lines that hold tabs. Felt all the time in code indented with tabs, Go
-  among it. Small to medium.
 - **What `open` cannot open is reported only on standard error**, which
   nobody sees when the editor was started from a desktop. It belongs in the
   command window. Small.
@@ -126,6 +123,12 @@ New items go in the section that fits, with a word on why.
   elsewhere. The scroll bar's button 1 always does. Only the speed is off.
 - **Lines that end in CR alone**, as on old Macs, are not recognised: the
   file reads as one line with CRs in it. Such files are rare now. Small.
+- **Up and Down count every character but a tab as one column**, so with a
+  font that is not monospaced, or characters that a monospaced font draws
+  two columns wide, as in Chinese and Japanese, the cursor does not go
+  straight down. Measuring with the font, as the frame does, would fix both,
+  but a line that wraps starts its tab stops again on each row. Small to
+  medium.
 - **Keys that type cannot be bound in the configuration file.** Return,
   Control-J and Control-Tab insert a character through built-in bindings;
   there is no syntax for adding more. Those three cover the usual needs.

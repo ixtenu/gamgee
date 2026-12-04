@@ -1,0 +1,194 @@
+Up and Down keep the cursor's column as the file's tab stops lay the line
+out, so with tab=4 a line indented with a tab lines up with one indented
+with four spaces. Pressed one after another they aim for the column the
+first started from: a line too short to reach it leaves the cursor at its
+end, and a tab that spans it leaves the cursor before the tab, but the next
+line that reaches the column gets the cursor back there. Any other key, or
+a click, sets a new column.
+
+-- script --
+size 30 12
+args f.txt
+# Open f.txt in the default window.
+menu 3 15 8 f.txt
+click 3 15 8
+command o tab=4
+# Between b and c on the first line, at column 6.
+click 1 8 3
+show
+# Column 6 of the line indented with a tab: between b and c again.
+key Down
+show
+# The end of a short line.
+key Down
+show
+# Before the second tab, which spans column 6.
+key Down
+show
+# Column 6 again.
+key Down
+show
+key Up
+key Up
+key Up
+key Up
+show
+# Right sets column 7, which the last line reaches.
+key Right
+key Down
+key Down
+key Down
+key Down
+show
+# Left sets column 6, which the second line reaches.
+key Left
+key Up
+key Up
+key Up
+show
+# A click sets column 1, inside the first tab on the fourth line.
+click 1 3 5
+key Down
+key Down
+-- f.txt --
+    abcdefgh
+	abcdefgh
+ab
+		x
+    abcdefgh
+-- want --
+   0         1         2
+   012345678901234567890123456789
+ 0 ┌█───────────────────────────┐
+ 1 └────────────────────────────┘
+ 2 ╔════════════════════════════╗
+ 3 ║█    abcdefgh               ║
+           ^
+ 4 ║█    abcdefgh               ║
+ 5 ║█ab                         ║
+ 6 ║█        x                  ║
+ 7 ║█    abcdefgh               ║
+ 8 ║█                           ║
+ 9 ║█                           ║
+10 ║█                           ║
+11 ╚════════════════════════════╝
+   0         1         2
+   012345678901234567890123456789
+ 0 ┌█───────────────────────────┐
+ 1 └────────────────────────────┘
+ 2 ╔════════════════════════════╗
+ 3 ║█    abcdefgh               ║
+ 4 ║█    abcdefgh               ║
+           ^
+ 5 ║█ab                         ║
+ 6 ║█        x                  ║
+ 7 ║█    abcdefgh               ║
+ 8 ║█                           ║
+ 9 ║█                           ║
+10 ║█                           ║
+11 ╚════════════════════════════╝
+   0         1         2
+   012345678901234567890123456789
+ 0 ┌█───────────────────────────┐
+ 1 └────────────────────────────┘
+ 2 ╔════════════════════════════╗
+ 3 ║█    abcdefgh               ║
+ 4 ║█    abcdefgh               ║
+ 5 ║█ab                         ║
+       ^
+ 6 ║█        x                  ║
+ 7 ║█    abcdefgh               ║
+ 8 ║█                           ║
+ 9 ║█                           ║
+10 ║█                           ║
+11 ╚════════════════════════════╝
+   0         1         2
+   012345678901234567890123456789
+ 0 ┌█───────────────────────────┐
+ 1 └────────────────────────────┘
+ 2 ╔════════════════════════════╗
+ 3 ║█    abcdefgh               ║
+ 4 ║█    abcdefgh               ║
+ 5 ║█ab                         ║
+ 6 ║█        x                  ║
+         ^
+ 7 ║█    abcdefgh               ║
+ 8 ║█                           ║
+ 9 ║█                           ║
+10 ║█                           ║
+11 ╚════════════════════════════╝
+   0         1         2
+   012345678901234567890123456789
+ 0 ┌█───────────────────────────┐
+ 1 └────────────────────────────┘
+ 2 ╔════════════════════════════╗
+ 3 ║█    abcdefgh               ║
+ 4 ║█    abcdefgh               ║
+ 5 ║█ab                         ║
+ 6 ║█        x                  ║
+ 7 ║█    abcdefgh               ║
+           ^
+ 8 ║█                           ║
+ 9 ║█                           ║
+10 ║█                           ║
+11 ╚════════════════════════════╝
+   0         1         2
+   012345678901234567890123456789
+ 0 ┌█───────────────────────────┐
+ 1 └────────────────────────────┘
+ 2 ╔════════════════════════════╗
+ 3 ║█    abcdefgh               ║
+           ^
+ 4 ║█    abcdefgh               ║
+ 5 ║█ab                         ║
+ 6 ║█        x                  ║
+ 7 ║█    abcdefgh               ║
+ 8 ║█                           ║
+ 9 ║█                           ║
+10 ║█                           ║
+11 ╚════════════════════════════╝
+   0         1         2
+   012345678901234567890123456789
+ 0 ┌█───────────────────────────┐
+ 1 └────────────────────────────┘
+ 2 ╔════════════════════════════╗
+ 3 ║█    abcdefgh               ║
+ 4 ║█    abcdefgh               ║
+ 5 ║█ab                         ║
+ 6 ║█        x                  ║
+ 7 ║█    abcdefgh               ║
+            ^
+ 8 ║█                           ║
+ 9 ║█                           ║
+10 ║█                           ║
+11 ╚════════════════════════════╝
+   0         1         2
+   012345678901234567890123456789
+ 0 ┌█───────────────────────────┐
+ 1 └────────────────────────────┘
+ 2 ╔════════════════════════════╗
+ 3 ║█    abcdefgh               ║
+ 4 ║█    abcdefgh               ║
+           ^
+ 5 ║█ab                         ║
+ 6 ║█        x                  ║
+ 7 ║█    abcdefgh               ║
+ 8 ║█                           ║
+ 9 ║█                           ║
+10 ║█                           ║
+11 ╚════════════════════════════╝
+   0         1         2
+   012345678901234567890123456789
+ 0 ┌█───────────────────────────┐
+ 1 └────────────────────────────┘
+ 2 ╔════════════════════════════╗
+ 3 ║█    abcdefgh               ║
+ 4 ║█    abcdefgh               ║
+ 5 ║█ab                         ║
+ 6 ║█        x                  ║
+ 7 ║█    abcdefgh               ║
+      ^
+ 8 ║█                           ║
+ 9 ║█                           ║
+10 ║█                           ║
+11 ╚════════════════════════════╝

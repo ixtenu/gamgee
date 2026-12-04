@@ -25,6 +25,8 @@ type Flayer struct {
 	origin int // offset in the file of the first rune in the frame
 	p0, p1 int // selection, as offsets in the file
 	click  uint32
+	goal   int // the column Up and Down aim for while the cursor is at goalat
+	goalat int // where Up or Down last left the cursor, or -1
 	open   bool
 	text   *Text
 	entire image.Rectangle
@@ -83,6 +85,7 @@ func (t *Term) flinit(l *Flayer, r image.Rectangle) {
 	l.p0 = 0
 	l.p1 = 0
 	l.click = 0
+	l.goalat = -1
 	l.marked = false
 	l.scrolling = false
 	l.scrollpend = 0
@@ -173,6 +176,7 @@ func (t *Term) fldelete(l *Flayer, p0, p1 int) {
 // flsetselect sets the selection of l and shows it in the frame.
 func (t *Term) flsetselect(l *Flayer, p0, p1 int) {
 	l.click = 0
+	l.goalat = -1
 	l.p0 = p0
 	l.p1 = p1
 	if l.visible == visNone || !t.flprepare(l) {

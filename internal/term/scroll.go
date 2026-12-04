@@ -168,6 +168,7 @@ func (s *selectMode) mouse(t *Term) {
 	}
 	l.p0 = f.P0 + l.origin
 	l.p1 = f.P1 + l.origin
+	l.goalat = -1
 	tx := l.text
 	if dclick {
 		t.outTsl(proto.Tdclick, tx.tag, l.p0)

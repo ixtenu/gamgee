@@ -82,6 +82,10 @@ func (t *Term) typing(l *Flayer) {
 		return
 	}
 	k := t.kbdq[0]
+	if !k.iscmd || k.cmd != keys.LineUp && k.cmd != keys.LineDown {
+		// Typing, or any other key, sets a new column for Up and Down.
+		l.goalat = -1
+	}
 	a := l.p0
 	if a != l.p1 && !(k.iscmd && k.target == keys.Mouse) {
 		switch {
@@ -159,23 +163,101 @@ func (t *Term) tabrunes(tx *Text, a int) []keystroke {
 	if !tx.expand {
 		return []keystroke{{r: '\t'}}
 	}
-	bol := a
-	for bol > 0 && t.have(&tx.rasp, bol-1) && t.raspc(&tx.rasp, bol-1) != '\n' {
-		bol--
-	}
-	col := 0
-	for p := bol; p < a; p++ {
-		if t.raspc(&tx.rasp, p) == '\t' {
-			col += tx.tab - col%tx.tab
-		} else {
-			col++
-		}
-	}
+	col := t.column(tx, t.linestart(&tx.rasp, a), a)
 	ks := make([]keystroke, tx.tab-col%tx.tab)
 	for i := range ks {
 		ks[i].r = ' '
 	}
 	return ks
+}
+
+// updown moves the cursor in l to the line above or below, at the same
+// column. Columns are counted with the file's tab stops, so that the cursor
+// goes straight down from a line indented with spaces to one indented with
+// tabs. Up and Down pressed one after another aim for the column the first
+// started from, so that a line too short to reach it, or one where a tab
+// spans it, does not move the cursor to the left for good.
+func (t *Term) updown(l *Flayer, up bool) {
+	tx := l.text
+	r := &tx.rasp
+	a := l.p0
+	if !up {
+		a = l.p1
+	}
+	bol := t.linestart(r, a)
+	goal := l.goal
+	if l.goalat != a || l.p0 != l.p1 {
+		goal = t.column(tx, bol, a)
+	}
+	if up {
+		if bol > 0 && !t.have(r, bol-1) {
+			// The line above has not been loaded; bring it in and let the
+			// user try again.
+			t.scrollby(l, -1)
+			return
+		}
+		if bol > 0 {
+			a = t.tocolumn(tx, t.linestart(r, bol-1), goal)
+		}
+	} else {
+		eol := a
+		for eol < r.nrunes && t.have(r, eol) && t.raspc(r, eol) != '\n' {
+			eol++
+		}
+		if eol < r.nrunes && t.have(r, eol) {
+			a = t.tocolumn(tx, eol+1, goal)
+		}
+	}
+	t.moveto(l, a)
+	l.goal, l.goalat = goal, a
+}
+
+// linestart returns the start of the line that holds position a, or of as
+// much of it as the terminal holds.
+func (t *Term) linestart(r *Rasp, a int) int {
+	for a > 0 && t.have(r, a-1) && t.raspc(r, a-1) != '\n' {
+		a--
+	}
+	return a
+}
+
+// column returns the column at which position p of tx is shown, given bol,
+// the start of its line.
+func (t *Term) column(tx *Text, bol, p int) int {
+	col := 0
+	for q := bol; q < p; q++ {
+		col = nextcolumn(col, t.raspc(&tx.rasp, q), tx.tab)
+	}
+	return col
+}
+
+// tocolumn returns the position on the line of tx that starts at bol that
+// is shown at column col: before a tab that spans col, and at the end of a
+// line too short to reach it.
+func (t *Term) tocolumn(tx *Text, bol, col int) int {
+	r := &tx.rasp
+	p, c := bol, 0
+	for p < r.nrunes && t.have(r, p) {
+		ch := t.raspc(r, p)
+		if ch == '\n' {
+			break
+		}
+		c = nextcolumn(c, ch, tx.tab)
+		if c > col {
+			break
+		}
+		p++
+	}
+	return p
+}
+
+// nextcolumn returns the column after a character c that starts at col,
+// with tab stops every tab columns.
+func nextcolumn(col int, c rune, tab int) int {
+	if c == '\t' {
+		return col + tab - col%tab
+	}
+	return col + 1
 }
 
 // autoindent, called after a newline has been typed at a-1, types the white
@@ -273,47 +355,9 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		}
 		t.moveto(l, a)
 
-	case keys.LineUp:
+	case keys.LineUp, keys.LineDown:
 		t.flushtyping(true)
-		bol := a
-		for bol > 0 && t.have(r, bol-1) && t.raspc(r, bol-1) != '\n' {
-			bol--
-		}
-		if bol == 0 {
-			t.moveto(l, a)
-			break
-		}
-		if !t.have(r, bol-1) {
-			// The line above has not been loaded; bring it in and let the
-			// user try again.
-			t.scrollby(l, -1)
-			break
-		}
-		pbol := bol - 1
-		for pbol > 0 && t.have(r, pbol-1) && t.raspc(r, pbol-1) != '\n' {
-			pbol--
-		}
-		t.moveto(l, min(pbol+(a-bol), bol-1))
-
-	case keys.LineDown:
-		t.flushtyping(true)
-		a = l.p1
-		bol := a
-		for bol > 0 && t.have(r, bol-1) && t.raspc(r, bol-1) != '\n' {
-			bol--
-		}
-		col := a - bol
-		eol := a
-		for eol < r.nrunes && t.have(r, eol) && t.raspc(r, eol) != '\n' {
-			eol++
-		}
-		if eol < r.nrunes && t.have(r, eol) {
-			a = eol + 1
-			for ; col > 0 && a < r.nrunes && t.have(r, a) && t.raspc(r, a) != '\n'; col-- {
-				a++
-			}
-		}
-		t.moveto(l, a)
+		t.updown(l, k.cmd == keys.LineUp)
 
 	case keys.Jump:
 		cl := &t.cmd.l[t.cmd.front]

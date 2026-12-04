@@ -141,8 +141,14 @@ Differences from samterm that are meant:
 - Text that has been typed is reported to the host before anything else is
   said to it. samterm can ask the host about positions that lie after typing
   it has not reported yet, and the answer is then for the wrong place.
-- Up and Down keep the cursor's column counted in characters, as deadpixi's
-  sam does, not its place across the screen.
+- Up and Down keep the cursor's column, with a tab reaching the file's next
+  tab stop, so the cursor goes straight down from a line indented with spaces
+  to one indented with tabs. deadpixi's sam counts characters. Pressed one
+  after another they aim for the column the first started from, so a line
+  too short to reach it, or a tab that spans it (the cursor stops before the
+  tab), does not move the cursor to the left for good. The column is counted
+  along the line of the file, not the row of the window, and is the place
+  across the screen only in a monospaced font.
 - With button 1 held, button 2 cuts and button 3 pastes, as in deadpixi's
   sam.
 - The wheel scrolls, by the same number of lines up as down. deadpixi's sam
