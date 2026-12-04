@@ -76,9 +76,6 @@ New items go in the section that fits, with a word on why.
   Small.
 - **Input methods and dead keys** have not been tried. They matter to anyone
   who types letters their keyboard does not have. Small to try.
-- **Fractional display scales** are rounded for borders and margins, and a
-  change of scale while running (moving to another monitor) is untested.
-  Small to try.
 - **`{ cmd = "..." }` bindings show their command.** They behave as `send`.
   Running a command without typing it into the command window needs a new
   message to the host. Only how it looks is wrong. Medium.

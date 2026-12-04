@@ -15,6 +15,7 @@ package term
 
 import (
 	"image"
+	"math"
 
 	"github.com/ixtenu/gamgee/internal/frame"
 	"github.com/ixtenu/gamgee/internal/keys"
@@ -54,23 +55,26 @@ type Metrics struct {
 }
 
 // PixelMetrics are samterm's sizes, for a display measured in pixels,
-// multiplied by scale.
-func PixelMetrics(scale int) Metrics {
-	scale = max(scale, 1)
+// multiplied by scale. Each is rounded on its own, so that at a scale that is
+// not a whole number they keep their proportions to the text, which is
+// scaled exactly. A scale below 1 counts as 1.
+func PixelMetrics(scale float32) Metrics {
+	s := max(float64(scale), 1)
+	px := func(n int) int { return int(math.Round(float64(n) * s)) }
 	return Metrics{
-		Margin:          4 * scale,
-		Border:          1 * scale,
-		ScrollWidth:     12 * scale,
-		Gap:             4 * scale,
-		MinThumb:        2 * scale,
-		MinWidth:        100 * scale,
-		MinHeight:       40 * scale,
-		Click:           5 * scale,
-		MenuMargin:      4 * scale,
-		MenuBorder:      2 * scale,
-		MenuSpacing:     2 * scale,
-		MenuScrollWidth: 14 * scale,
-		MenuGap:         4 * scale,
+		Margin:          px(4),
+		Border:          px(1),
+		ScrollWidth:     px(12),
+		Gap:             px(4),
+		MinThumb:        px(2),
+		MinWidth:        px(100),
+		MinHeight:       px(40),
+		Click:           px(5),
+		MenuMargin:      px(4),
+		MenuBorder:      px(2),
+		MenuSpacing:     px(2),
+		MenuScrollWidth: px(14),
+		MenuGap:         px(4),
 	}
 }
 

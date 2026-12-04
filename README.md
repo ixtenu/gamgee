@@ -281,7 +281,11 @@ likely they are to need attention:
 - Text: the font named in the configuration file, fonts that are not
   monospaced, and scripts other than Latin. Each character is drawn on its
   own, so there are no ligatures and a combining mark gets a place of its own.
-- Screens with a scale factor other than 1.
+- A scale factor that is not a whole number on X11, where it comes from
+  `Xft.dpi`, or from GNOME's text scaling. Margins, borders and the scroll
+  bar should keep their proportions to the text. KDE Plasma's Wayland
+  session has been tried at 135%, with the window moved between that screen
+  and one at 100%; KWin scales the window itself there.
 - `EDITOR='gamgee -E'` with git, `crontab -e` and `sudoedit`. The tests
   check the waiting, not those programs.
 

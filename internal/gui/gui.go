@@ -373,7 +373,7 @@ func (u *ui) signals() {
 func (u *ui) start() {
 	u.term = term.New(term.Config{
 		Measurer:  u.font,
-		Metrics:   term.PixelMetrics(u.paint.Scale),
+		Metrics:   term.PixelMetrics(u.metric.PxPerDp),
 		Screen:    image.Rectangle{Max: u.size},
 		Send:      u.link.Send,
 		Clipboard: u,
@@ -402,6 +402,8 @@ func (u *ui) start() {
 // screen's density.
 func (u *ui) setMetric(m unit.Metric) {
 	u.metric = m
+	// Lines a pixel wide at a scale of 1 stay a whole number of pixels wide;
+	// the other sizes follow the scale (PixelMetrics).
 	u.paint.Scale = max(int(math.Round(float64(m.PxPerDp))), 1)
 	family := u.o.FontFamily
 	if family == "" {
@@ -421,7 +423,7 @@ func (u *ui) setMetric(m unit.Metric) {
 		u.font.Set(face, fixed.I(px))
 	}
 	if u.term != nil {
-		u.term.SetMetrics(term.PixelMetrics(u.paint.Scale))
+		u.term.SetMetrics(term.PixelMetrics(u.metric.PxPerDp))
 	}
 }
 
