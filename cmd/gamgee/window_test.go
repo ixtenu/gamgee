@@ -537,16 +537,18 @@ func checkNoSave(t *testing.T, e *editor) {
 }
 
 // TestWindowRemote checks that gamgee -B opens a file at a line in the
-// editor that is running, one with a space in its name, and that q ends
-// that editor.
+// editor that is running, one with a space in its name, while another file
+// has the window that commands apply to, and that q ends that editor.
 func TestWindowRemote(t *testing.T) {
 	t.Parallel()
 	wl := waylandSocket(t)
 	home := t.TempDir()
-	writeFile(t, filepath.Join(home, "a.txt"), "one\n")
+	a := filepath.Join(home, "a.txt")
+	writeFile(t, a, "one\n")
 	b := filepath.Join(home, "b file.txt")
 	writeFile(t, b, "x\ny\nz\n")
 	e := startEditor(t, home, onWayland(wl), "a.txt")
+	e.send("B a.txt") // which opens a window on it
 	e.sync()
 
 	if out, err := e.command("-B", "b file.txt:2").CombinedOutput(); err != nil {
@@ -554,6 +556,9 @@ func TestWindowRemote(t *testing.T) {
 	}
 	e.send(`c/TWO\n/`, "w")
 	e.waitFor("b file.txt to be written", func() bool { return readFile(t, b) == "x\nTWO\nz\n" })
+	if got := readFile(t, a); got != "one\n" {
+		t.Errorf("a.txt holds %q, want %q", got, "one\n")
+	}
 
 	e.send("q")
 	if code := e.wait(); code != 0 {

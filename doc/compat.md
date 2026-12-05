@@ -217,6 +217,18 @@ Differences from samterm that are meant:
   acme. So that the text can arrive, the terminal reads what the host sends
   while a selection is being made; samterm reads it once the button is let
   go, as it still does for the other gestures.
+- When the host makes current a file that has no window, as `B` and `b` do,
+  the terminal opens one at once where a click would put it during a sweep:
+  below the command window, or over the whole screen if there is too little
+  room there. samterm has the user sweep it. Either way the new window is
+  the one that commands apply to from then on, so the line that `gamgee -B
+  name:line` and `open` send after `B` is found in that file. Before, the
+  terminal opened no window, and the line was looked for in the file whose
+  window was current. Typed in the command window, `B` leaves the keyboard
+  there, as in samterm. Since the first command after start-up reads the
+  first file named, that file gets a window then, unless the command makes
+  another file current. Choosing a file without a window from the button 3
+  menu still asks for a sweep.
 - The button 2 menu has `open` in place of `plumb`, and no `<rio>`. The
   exchange with the window system's snarf buffer that `<rio>` did by hand
   happens by itself: see "The clipboard" in the README. The `exchange`

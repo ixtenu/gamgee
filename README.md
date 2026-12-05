@@ -84,7 +84,10 @@ it. In brief:
   acme, with button 1 held throughout, the second of the two undoes the
   first: 2 and then 3 copies the selection, and 3 and then 2 takes back a
   paste. Either way the file is left as it was and not marked changed.
-- Commands are typed in the command window at the top.
+- Commands are typed in the command window at the top. A file that a
+  command makes current, as `B` does, gets a window below the command
+  window if it has none, and later commands apply to it; sam has a window
+  swept for it instead.
 
 The default keys:
 
@@ -277,7 +280,8 @@ directory.
 **One window for many invocations.** `gamgee -B file` opens the file in a
 gamgee that is already running instead of starting another: the one the
 command was started from (its shell commands have `GAMGEE_SOCKET` set), or
-else the newest. It returns at once. `gamgee -E file` does the same but
+else the newest. `gamgee -B file:12` selects line 12 of it. It returns at
+once. `gamgee -E file` does the same but
 returns only once the file has been closed there, with `D` or by closing
 its last window, or the editor has quit; so `EDITOR='gamgee -E'` serves git,
 `crontab -e` and `sudoedit`, which wait for their editor to finish. It exits

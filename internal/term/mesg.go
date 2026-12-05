@@ -166,12 +166,25 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 			break
 		}
 		tx := t.whichtext(m)
-		if tx == nil || !tx.l[tx.front].open {
-			// The host makes a file current only after the terminal has
-			// opened a window on it.
-			break
+		if tx == nil {
+			tx = t.pendingtext(m)
 		}
 		i := t.which != nil && t.which.text == &t.cmd && m != t.cmd.tag
+		if tx == nil {
+			// The file has no window, as after B. samterm has the user
+			// sweep one; Gamgee opens one where a click would. Either way
+			// it is the work window from here on, so that a command that
+			// follows, such as the line that gamgee -B sends after B,
+			// applies to this file.
+			r, ok := t.placerect()
+			if !ok {
+				break
+			}
+			tx = t.newtext(r, false, m)
+		}
+		if !tx.l[tx.front].open {
+			break
+		}
 		lp := &tx.l[tx.front]
 		if i {
 			t.flupfront(lp)

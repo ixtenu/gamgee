@@ -159,23 +159,54 @@ func (t *Term) sweeptext(isnew bool, tag int) {
 		if !ok {
 			return
 		}
-		if !isnew && (t.whichmenu(tag) < 0 || t.whichtext(tag) != nil) {
+		if !isnew && (t.whichmenu(tag) < 0 || t.whichtext(tag) != nil || t.pendingtext(tag) != nil) {
 			return // the file went away, or was opened, during the sweep
 		}
-		tx := new(Text)
-		t.inittext(tx)
 		t.current(nil)
-		t.flnew(&tx.l[0], tx)
-		t.flinit(&tx.l[0], r)
-		tx.nwin = 1
-		tx.rasp.init()
-		if isnew {
-			t.startnewfile(proto.Tstartnewfile, tx)
-		} else {
-			tx.tag = tag
-			t.startfile(tx)
-		}
+		t.newtext(r, isnew, tag)
 	})
+}
+
+// newtext opens a window in r on a new file, or on the file with the given
+// tag, and asks the host for its text. The host makes it current once it
+// has answered.
+func (t *Term) newtext(r image.Rectangle, isnew bool, tag int) *Text {
+	tx := new(Text)
+	t.inittext(tx)
+	t.flnew(&tx.l[0], tx)
+	t.flinit(&tx.l[0], r)
+	tx.nwin = 1
+	tx.rasp.init()
+	if isnew {
+		t.startnewfile(proto.Tstartnewfile, tx)
+	} else {
+		tx.tag = tag
+		t.startfile(tx)
+	}
+	return tx
+}
+
+// pendingtext returns the text with the given tag whose window has been
+// opened but which the host has yet to bind to its file, if there is one.
+func (t *Term) pendingtext(tag int) *Text {
+	for _, tx := range t.texttoken {
+		if tx.tag == tag && tx.nwin > 0 {
+			return tx
+		}
+	}
+	return nil
+}
+
+// placerect returns where a window opens that is not swept: where a click
+// would put it, in the space below the command window, or if there is too
+// little room there, over the whole screen.
+func (t *Term) placerect() (image.Rectangle, bool) {
+	c := t.cmd.l[t.cmd.front].entire
+	p := image.Pt((c.Min.X+c.Max.X)/2, c.Max.Y)
+	if r, ok := t.defaultRect(image.Rectangle{Min: p, Max: p}, true); ok {
+		return r, true
+	}
+	return t.defaultRect(t.screen, false)
 }
 
 func (t *Term) whichmenu(tg int) int {

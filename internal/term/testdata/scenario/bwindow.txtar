@@ -1,0 +1,130 @@
+When the host makes current a file that has no window, as B does, the
+terminal opens one where a click would put it during a sweep, below the
+command window, and commands apply to that file from then on. So the line
+that gamgee -B and "open" send after B is found in the file B opened, not in
+the one that was current. samterm has the user sweep the window instead.
+
+Typed in the command window, B leaves the keyboard there, as in sam; from
+elsewhere the new window takes it. A file that has a window is brought to
+the front.
+
+-- script --
+size 40 20
+args f.txt
+# Open f.txt in the default window, with the keyboard.
+menu 3 20 8 f.txt
+click 3 20 8
+# What gamgee -B g.txt:2 has done.
+command B g.txt
+command 2
+show
+# Typed in the command window.
+key C-k
+type B h.txt\n
+type 1\n
+show
+# Back to g.txt, which has a window.
+command B g.txt
+command 1
+show
+-- f.txt --
+f one
+f two
+-- g.txt --
+g one
+g two
+-- h.txt --
+h one
+-- want --
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │░ -. g.txt                            │
+ 2 │█2                                    │
+ 3 └──────────────────────────────────────┘
+ 4 ╔══════════════════════════════════════╗
+ 5 ║█g one                                ║
+ 6 ║█g two                                ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ║█                                     ║
+15 ║█                                     ║
+16 ║█                                     ║
+17 ║█                                     ║
+18 ║█                                     ║
+19 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║░ -. h.txt                            ║
+ 2 ║█1                                    ║
+ 3 ╚══════════════════════════════════════╝
+ 4 ┌──────────────────────────────────────┐
+ 5 │█h one                                │
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 6 │█                                     │
+ 7 │█                                     │
+ 8 │█                                     │
+ 9 │█                                     │
+10 │█                                     │
+11 │█                                     │
+12 │█                                     │
+13 │█                                     │
+14 │█                                     │
+15 │█                                     │
+16 │█                                     │
+17 │█                                     │
+18 │█                                     │
+19 └──────────────────────────────────────┘
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║░ +.                                  ║
+ 2 ║█1                                    ║
+ 3 ╚══════════════════════════════════════╝
+ 4 ┌──────────────────────────────────────┐
+ 5 │█g one                                │
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 6 │█g two                                │
+ 7 │█                                     │
+ 8 │█                                     │
+ 9 │█                                     │
+10 │█                                     │
+11 │█                                     │
+12 │█                                     │
+13 │█                                     │
+14 │█                                     │
+15 │█                                     │
+16 │█                                     │
+17 │█                                     │
+18 │█                                     │
+19 └──────────────────────────────────────┘
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║░ +.                                  ║
+ 2 ║█1                                    ║
+ 3 ╚══════════════════════════════════════╝
+ 4 ┌──────────────────────────────────────┐
+ 5 │█g one                                │
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 6 │█g two                                │
+ 7 │█                                     │
+ 8 │█                                     │
+ 9 │█                                     │
+10 │█                                     │
+11 │█                                     │
+12 │█                                     │
+13 │█                                     │
+14 │█                                     │
+15 │█                                     │
+16 │█                                     │
+17 │█                                     │
+18 │█                                     │
+19 └──────────────────────────────────────┘
