@@ -206,3 +206,17 @@ deliver some keys; `TODO.md` lists them.
 - `doc/config.example.toml`: every setting, with its default.
 - `TODO.md`: known problems. Add what you find and do not fix; delete what
   you fix.
+
+## Commit messages
+
+- Prefix commits specific to a component with its subsystem name, as in
+  Linux: e.g., `core:`, `term:`, `doc:`, or combined as `core,term:`. This
+  prefix is optional and can be omitted for commits that touch many
+  components.
+- Follow the 50/72 rule: keep the title line within a 50-column soft limit,
+  separate it from the body with a blank line, and wrap the body at 72
+  columns. The 72-column limit applies only to prose; code and program
+  output may use longer lines.
+- Coding agents should add a `Co-Authored-By:` trailer to commit messages
+  they author, using the model's own name and email address (e.g.,
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`).
