@@ -2,7 +2,8 @@
 
 Gamgee is a variant of the
 [sam](https://en.wikipedia.org/wiki/Sam_(text_editor)) text editor, written in
-Go as a single executable with no dependency on Plan 9 from User Space.
+Go as a single executable with no dependency on Plan 9 from User Space.  See
+[Screenshots](#screenshots) below.
 
 ## Status
 
@@ -372,3 +373,13 @@ The host and terminal are derived from the Go ports of sam and samterm on the
 `goport` branch of [plan9port](https://github.com/9fans/plan9port).  The key
 commands and chords follow [deadpixi's sam](https://github.com/deadpixi/sam).
 See [LICENSE](LICENSE).
+
+## Screenshots
+
+Default colors and font (Go Mono):
+
+![Gamgee with default colors and Go Mono](doc/img/gamgee-default.png)
+
+Customized dark colors and a custom font (Cascadia Mono):
+
+![Gamgee with dark colors and Cascadia Mono](doc/img/gamgee-dark.png)
