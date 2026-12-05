@@ -4,6 +4,7 @@ pkgs.mkShell {
   packages = with pkgs; [
     go
     plan9port # the reference sam, used as a test oracle
+    python3 # so coding agents can write throwaway scripts
 
     # What Gio, the toolkit of the graphical interface, builds against.
     pkg-config
