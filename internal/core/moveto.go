@@ -61,9 +61,9 @@ func (s *Sam) lookorigin(f *File, p0, ls Posn) {
 }
 
 func alnum(c rune) bool {
-	// Hard to get absolutely right.  Use what we know about ASCII
-	// and assume anything above the Latin control characters is
-	// potentially an alphanumeric.
+	// Hard to get absolutely right.  Use what we know about ASCII and
+	// assume anything above the Latin control characters is potentially an
+	// alphanumeric.
 	if c <= ' ' {
 		return false
 	}
@@ -107,7 +107,8 @@ func clickmatch(f *File, cl, cr rune, dir int, p *Posn) bool {
 // strrune returns the index of c in s, or -1.
 func strrune(s []rune, c rune) int {
 	if c == 0 {
-		// unreachable: filereadc never returns 0 (NULs are elided on load) and p1==0 yields '\n', so c is never 0
+		// unreachable: filereadc never returns 0 (NULs are elided on
+		// load) and p1==0 yields '\n', so c is never 0
 		return len(s) // points at terminating 0
 	}
 	for i, c1 := range s {

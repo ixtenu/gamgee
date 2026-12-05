@@ -1,4 +1,5 @@
-A malformed message crashes the host (panic), which rescues the dirty file to sam.save.
+A malformed message crashes the host (panic), which rescues the dirty file to
+sam.save.
 
 -- input --
 alpha

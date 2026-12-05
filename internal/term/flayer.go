@@ -18,8 +18,8 @@ const (
 
 const clicktime = 1000 // milliseconds between the clicks of a double click
 
-// A Flayer is one window on a Text: a frame of text with a scroll bar,
-// stacked among the other windows.
+// A Flayer is one window on a Text: a frame of text with a scroll bar, stacked
+// among the other windows.
 type Flayer struct {
 	f      frame.Frame
 	origin int // offset in the file of the first rune in the frame
@@ -129,8 +129,8 @@ func (t *Term) flupfront(l *Flayer) {
 }
 
 // newvisibilities works out again how much of each window can be seen.  A
-// window that is hidden altogether gives up its text; one that comes back
-// into view is filled again.
+// window that is hidden altogether gives up its text; one that comes back into
+// view is filled again.
 func (t *Term) newvisibilities() {
 	for _, l := range slices.Clone(t.llist) {
 		ov := l.visible
@@ -185,9 +185,8 @@ func (t *Term) flsetselect(l *Flayer, p0, p1 int) {
 	l.f.P0, l.f.P1, _ = flfp0p1(l)
 }
 
-// flfp0p1 converts the selection of l to offsets in its frame.  ticked
-// reports whether the selection is empty and in view, so that it shows as a
-// tick.
+// flfp0p1 converts the selection of l to offsets in its frame.  ticked reports
+// whether the selection is empty and in view, so that it shows as a tick.
 func flfp0p1(l *Flayer) (pp0, pp1 int, ticked bool) {
 	p0 := l.p0 - l.origin
 	p1 := l.p1 - l.origin
@@ -217,8 +216,8 @@ func rscale(r image.Rectangle, old, new image.Point) image.Rectangle {
 	return r
 }
 
-// flresize moves every window to the same relative place on a screen of a
-// new size.
+// flresize moves every window to the same relative place on a screen of a new
+// size.
 func (t *Term) flresize(dr image.Rectangle) {
 	old := t.screen
 	t.screen = dr
@@ -250,16 +249,17 @@ func (t *Term) flresize(dr image.Rectangle) {
 	t.newvisibilities()
 }
 
-// flprepare makes sure the frame of l holds its text, loading it from the
-// rasp if the window has just come into view.  It reports whether the window
-// can be seen at all.
+// flprepare makes sure the frame of l holds its text, loading it from the rasp
+// if the window has just come into view.  It reports whether the window can be
+// seen at all.
 func (t *Term) flprepare(l *Flayer) bool {
 	if l.visible == visNone {
 		return false
 	}
 	if !l.ready {
 		l.ready = true
-		// Show what the rasp has, up to the most a frame this size can hold.
+		// Show what the rasp has, up to the most a frame this size can
+		// hold.
 		most := (l.f.MaxLines + 1) * (l.f.R.Dx() + 1)
 		n := l.text.rasp.contig(l.origin, min(l.origin+most, l.text.rasp.nrunes), true)
 		l.f.Clear()
@@ -294,8 +294,8 @@ func uncovered(r image.Rectangle, front []*Flayer) (somevis, someinvis bool) {
 			continue
 		}
 		rest := front[i+1:]
-		// Each piece of r that sticks out beyond top is tested against the
-		// remaining windows; what is left is behind top.
+		// Each piece of r that sticks out beyond top is tested against
+		// the remaining windows; what is left is behind top.
 		piece := func(s image.Rectangle) {
 			v, inv := uncovered(s, rest)
 			somevis = somevis || v

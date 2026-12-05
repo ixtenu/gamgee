@@ -1,4 +1,5 @@
-Dropping the connection with a modified file makes the host rescue it to $HOME/sam.save.
+Dropping the connection with a modified file makes the host rescue it to
+$HOME/sam.save.
 
 -- input --
 alpha

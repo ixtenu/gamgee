@@ -1,6 +1,6 @@
-Tquit, which the window sends when its close button is pressed, ends the
-host at once when no file has unwritten changes.  Nothing more is sent and
-nothing is saved.
+Tquit, which the window sends when its close button is pressed, ends the host at
+once when no file has unwritten changes.  Nothing more is sent and nothing is
+saved.
 
 -- input --
 alpha

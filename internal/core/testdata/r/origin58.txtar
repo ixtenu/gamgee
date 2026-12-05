@@ -1,4 +1,5 @@
-Origin request deep in a multi-line file scans back over newlines (lookorigin nl>0).
+Origin request deep in a multi-line file scans back over newlines (lookorigin
+nl>0).
 
 -- input --
 aaaa

@@ -1,5 +1,5 @@
-A configuration file that could not be used is reported in the command
-window as the editor starts, before anything else.
+A configuration file that could not be used is reported in the command window as
+the editor starts, before anything else.
 
 -- script --
 size 90 20

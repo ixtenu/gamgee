@@ -13,12 +13,11 @@ import (
 	"time"
 )
 
-// An x11 is a connection to an X server that speaks just enough of the
-// protocol to do what a window manager does when the user presses a
-// window's close button: send the window a WM_DELETE_WINDOW message.  It
-// also reads what a window manager reads, the window's properties.  The
-// tests run with no window manager, and cannot use Xlib, since a test
-// cannot use cgo.
+// An x11 is a connection to an X server that speaks just enough of the protocol
+// to do what a window manager does when the user presses a window's close
+// button: send the window a WM_DELETE_WINDOW message.  It also reads what a
+// window manager reads, the window's properties.  The tests run with no window
+// manager, and cannot use Xlib, since a test cannot use cgo.
 type x11 struct {
 	conn net.Conn
 	root uint32 // the first screen's root window
@@ -35,9 +34,9 @@ func (e *x11Error) Error() string {
 
 const x11BadWindow = 3
 
-// dialX11 connects to the X server of the given display number, which must
-// let local clients in without authorization, as an Xwayland started with
-// no -auth does.
+// dialX11 connects to the X server of the given display number, which must let
+// local clients in without authorization, as an Xwayland started with no -auth
+// does.
 func dialX11(display int) (*x11, error) {
 	var conn net.Conn
 	var err error
@@ -62,8 +61,7 @@ func dialX11(display int) (*x11, error) {
 
 func (x *x11) Close() error { return x.conn.Close() }
 
-// setup opens the connection: little-endian, protocol 11.0, no
-// authorization.
+// setup opens the connection: little-endian, protocol 11.0, no authorization.
 func (x *x11) setup() error {
 	if _, err := x.conn.Write([]byte{'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0}); err != nil {
 		return err
@@ -163,10 +161,9 @@ const (
 	x11String   = 31
 )
 
-// property returns the value of property prop of window w if it is of the
-// given type, up to 4*words bytes of it, and its format: whether it is a
-// list of 8-, 16- or 32-bit values.  The format is 0 if w has no such
-// property.
+// property returns the value of property prop of window w if it is of the given
+// type, up to 4*words bytes of it, and its format: whether it is a list of 8-,
+// 16- or 32-bit values.  The format is 0 if w has no such property.
 func (x *x11) property(w, prop, typ, words uint32) (format byte, val []byte, err error) {
 	req := make([]byte, 24)
 	req[0] = 20 // GetProperty
@@ -186,8 +183,8 @@ func (x *x11) property(w, prop, typ, words uint32) (format byte, val []byte, err
 	return r[1], r[32 : 32+n], nil
 }
 
-// cardinals returns the value of property prop of window w, a list of
-// 32-bit numbers, up to words of them.
+// cardinals returns the value of property prop of window w, a list of 32-bit
+// numbers, up to words of them.
 func (x *x11) cardinals(w, prop, typ, words uint32) ([]uint32, error) {
 	format, val, err := x.property(w, prop, typ, words)
 	if err != nil || format != 32 {
@@ -321,9 +318,9 @@ const (
 	x11MotionNotify  = 6
 )
 
-// fake has the server act on input of the given kind, and waits until it
-// has.  detail is the button pressed or released; a motion is to pt on the
-// root window.
+// fake has the server act on input of the given kind, and waits until it has.
+// detail is the button pressed or released; a motion is to pt on the root
+// window.
 func (p *x11Pointer) fake(kind, detail byte, pt image.Point) error {
 	req := make([]byte, 36)
 	req[0] = p.opcode

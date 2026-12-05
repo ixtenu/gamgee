@@ -47,10 +47,10 @@ type Rangeset struct {
 	p [NSUBEXP]Range
 }
 
-// Inst is one instruction of a compiled regular expression (regexp.c).
-// In the C struct, left and next share a union (the closure construction in
-// evaluntil relies on it: a STAR's OR gets its fall-through ".left" set later
-// when a following operand assigns ".next").  So they are one field, next, here.
+// Inst is one instruction of a compiled regular expression (regexp.c).  In the
+// C struct, left and next share a union (the closure construction in evaluntil
+// relies on it: a STAR's OR gets its fall-through ".left" set later when a
+// following operand assigns ".next").  So they are one field, next, here.
 // subid/class/alt share the other C union but are never used together on a
 // single instruction, so they stay separate.
 type Inst struct {
@@ -435,8 +435,8 @@ func (s *Sam) classmatch(classno int, c rune, negate bool) bool {
 // addinst adds inst to thread list l (a slice starting at the relevant point),
 // coalescing duplicate threads.  It returns true if inst is newly added.
 //
-// Note the optimization: l must be pending when addinst is called;
-// if l has already been looked at, the optimization is a bug.
+// Note the optimization: l must be pending when addinst is called; if l has
+// already been looked at, the optimization is a bug.
 func addinst(l []Ilist, inst *Inst, sep *Rangeset) bool {
 	i := 0
 	for l[i].inst != nil {
@@ -505,7 +505,8 @@ func (s *Sam) execute(f *File, startp, eof Posn) bool {
 			s.sempty.p[0].p1 = p
 			if addinst(tl, s.startinst, &s.sempty) {
 				if ntl++; ntl >= NLIST {
-					// untested: the check in case OR below stops first
+					// untested: the check in case OR below
+					// stops first
 					s.error(Eoverflow)
 				}
 			}
@@ -571,7 +572,8 @@ func (s *Sam) execute(f *File, startp, eof Posn) bool {
 		Addinst:
 			if addinst(nl, inst.next, &tl[j].se) {
 				if nnl++; nnl >= NLIST {
-					// untested: the check in case OR above stops first
+					// untested: the check in case OR above
+					// stops first
 					s.error(Eoverflow)
 				}
 			}
@@ -636,12 +638,13 @@ func (s *Sam) bexecute(f *File, startp Posn) bool {
 		ntl = nnl
 		nnl = 0
 		if s.sel.p[0].p1 < 0 && (wrapped == 0 || p > startp) {
-			// Add first instruction to this list.
-			// The minus is so the optimizations in addinst work
+			// Add first instruction to this list.  The minus is so
+			// the optimizations in addinst work
 			s.sempty.p[0].p1 = -p
 			if addinst(tl, s.bstartinst, &s.sempty) {
 				if ntl++; ntl >= NLIST {
-					// untested: the check in case OR below stops first
+					// untested: the check in case OR below
+					// stops first
 					s.error(Eoverflow)
 				}
 			}
@@ -707,7 +710,8 @@ func (s *Sam) bexecute(f *File, startp Posn) bool {
 		Addinst:
 			if addinst(nl, inst.next, &tl[j].se) {
 				if nnl++; nnl >= NLIST {
-					// untested: the check in case OR above stops first
+					// untested: the check in case OR above
+					// stops first
 					s.error(Eoverflow)
 				}
 			}

@@ -1,7 +1,7 @@
-With the finalnl option set, w changes nothing in a file that already ends
-with a newline, nor in an empty one, and there is nothing for u to undo.  w
-with an address writes what it is given, as it is, and warns if that does
-not end with a newline.
+With the finalnl option set, w changes nothing in a file that already ends with
+a newline, nor in an empty one, and there is nothing for u to undo.  w with an
+address writes what it is given, as it is, and warns if that does not end with a
+newline.
 
 -- stdin --
 b input

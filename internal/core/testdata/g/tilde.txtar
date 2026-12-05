@@ -1,10 +1,10 @@
-In a file name given to a command, a ~ that begins it, alone or before a
-slash, stands for the home directory ($HOME, here the directory the case
-starts in).  ~user is not expanded.  Names are shown with ~ in place of the
-home directory, unless they are in the current directory and so shown
-relative to it, and X matches the name as shown.  A name at start-up is
-taken as it is, so ~/lit is a file in a directory called ~, which is shown
-with ./ before it and can be given back so.
+In a file name given to a command, a ~ that begins it, alone or before a slash,
+stands for the home directory ($HOME, here the directory the case starts in).
+~user is not expanded.  Names are shown with ~ in place of the home directory,
+unless they are in the current directory and so shown relative to it, and X
+matches the name as shown.  A name at start-up is taken as it is, so ~/lit is a
+file in a directory called ~, which is shown with ./ before it and can be given
+back so.
 
 -- args --
 -d top ~/lit sub/inner

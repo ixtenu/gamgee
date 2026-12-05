@@ -188,7 +188,8 @@ func (s *Sam) getch() rune {
 
 func (s *Sam) nextc() rune {
 	if s.line[s.linep] == 0 {
-		// untested: downloaded-mode input edge (EOF mid-parse / oversized command window)
+		// untested: downloaded-mode input edge (EOF mid-parse /
+		// oversized command window)
 		return -1
 	}
 	return s.line[s.linep]
@@ -239,7 +240,8 @@ func (s *Sam) skipbl() rune {
 func (s *Sam) termcommand() {
 	for p := s.cmdpt; p < s.cmd.b.nc(); p++ {
 		if s.terminp >= len(s.termline) {
-			// untested: downloaded-mode input edge (EOF mid-parse / oversized command window)
+			// untested: downloaded-mode input edge (EOF mid-parse /
+			// oversized command window)
 			s.cmdpt = s.cmd.b.nc()
 			s.error(Etoolong)
 		}
@@ -327,8 +329,8 @@ func (s *Sam) getrhs(str []rune, delim, cmd rune) []rune {
 		if c == '\\' {
 			if c = s.getch(); c <= 0 {
 				// unreachable: getch returns <= 0 only at EOF,
-				// but a line with no terminating newline never completes,
-				// so getrhs is never reached at EOF.
+				// but a line with no terminating newline never
+				// completes, so getrhs is never reached at EOF.
 				s.error(Ebadrhs)
 			}
 			if c == '\n' {
@@ -362,8 +364,9 @@ func (s *Sam) collecttoken(end string) []rune {
 			break
 		}
 		str = s.appendString(str, c)
-		// A blank that a backslash quotes is part of a file name (scanname),
-		// so it does not end the word that e, r, w, f, and cd take.
+		// A blank that a backslash quotes is part of a file name
+		// (scanname), so it does not end the word that e, r, w, f, and
+		// cd take.
 		if c == '\\' && quotedname(s.nextc()) {
 			str = s.appendString(str, s.getch())
 		}
@@ -420,7 +423,8 @@ func (s *Sam) parsecmd(nest int) *Cmd {
 	}
 	c := s.getch()
 	if c == -1 {
-		// untested: downloaded-mode input edge (EOF mid-parse / oversized command window)
+		// untested: downloaded-mode input edge (EOF mid-parse /
+		// oversized command window)
 		return nil
 	}
 	cmd.cmdc = c
@@ -441,8 +445,8 @@ func (s *Sam) parsecmd(nest int) *Cmd {
 			cmd.num = int(s.getnum(ct.count))
 		}
 		if ct.regexp {
-			// x without pattern -> .*\n, indicated by cmd.re==nil
-			// X without pattern is all files
+			// x without pattern -> .*\n, indicated by cmd.re==nil X
+			// without pattern is all files
 			if (ct.cmdc != 'x' && ct.cmdc != 'X') || !strings.ContainsRune(" \t\n", s.nextc()) {
 				s.skipbl()
 				c := s.getch()
@@ -514,8 +518,8 @@ func (s *Sam) parsecmd(nest int) *Cmd {
 	return cmd
 }
 
-// getregexp reads a regular expression up to delim.
-// NOTE: The original C code was marked /* BUGGERED */.
+// getregexp reads a regular expression up to delim.  NOTE: The original C code
+// was marked /* BUGGERED */.
 func (s *Sam) getregexp(delim rune) []rune {
 	r := newre()
 	var c rune

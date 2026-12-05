@@ -18,8 +18,8 @@ func TestPixelMetrics(t *testing.T) {
 	if got := PixelMetrics(2); got != two {
 		t.Errorf("at 2: %+v, want %+v", got, two)
 	}
-	// Each size is rounded on its own, not the scale: 12 × 1.35 is 16.2
-	// and 2 × 1.35 is 2.7, where rounding the scale to 1 would give 12 and 2.
+	// Each size is rounded on its own, not the scale: 12 × 1.35 is 16.2 and
+	// 2 × 1.35 is 2.7, where rounding the scale to 1 would give 12 and 2.
 	want := Metrics{
 		Margin: 5, Border: 1, ScrollWidth: 16, Gap: 5, MinThumb: 3,
 		MinWidth: 135, MinHeight: 54, Click: 7,

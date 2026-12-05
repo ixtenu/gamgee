@@ -126,7 +126,8 @@ func (s *Sam) nextmatch(f *File, r []rune, p Posn, sign int) {
 		}
 		if s.sel.p[0].p1 == s.sel.p[0].p2 && s.sel.p[0].p1 == p {
 			if p++; p > f.b.nc() {
-				// untested: zero-width search that matches at the search position then wraps
+				// untested: zero-width search that matches at
+				// the search position then wraps
 				p = 0
 			}
 			if !s.execute(f, p, INFINITY) {
@@ -140,7 +141,8 @@ func (s *Sam) nextmatch(f *File, r []rune, p Posn, sign int) {
 		}
 		if s.sel.p[0].p1 == s.sel.p[0].p2 && s.sel.p[0].p2 == p {
 			if p--; p < 0 {
-				// untested: zero-width search that matches at the search position then wraps
+				// untested: zero-width search that matches at
+				// the search position then wraps
 				p = f.b.nc()
 			}
 			if !s.bexecute(f, p) {

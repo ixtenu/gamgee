@@ -1,6 +1,6 @@
 Only a CR right before an LF is part of a line ending.  Other CRs, among them
-one before a CR LF and one that ends the file, are kept, so the file is
-written back as it was read.  So it is when e reads it again.
+one before a CR LF and one that ends the file, are kept, so the file is written
+back as it was read.  So it is when e reads it again.
 
 -- stdin --
 ,p

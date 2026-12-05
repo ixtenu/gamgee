@@ -23,7 +23,8 @@ func statfile(name string) (di diskInfo, ok bool) {
 func statfd(r io.Reader) (di diskInfo, ok bool) {
 	f, isFile := r.(*os.File)
 	if !isFile {
-		// unreachable: s.ioR is always an *os.File (os.Open or exec StdoutPipe)
+		// unreachable: s.ioR is always an *os.File (os.Open or exec
+		// StdoutPipe)
 		return diskInfo{}, false
 	}
 	fi, err := f.Stat()
@@ -44,9 +45,9 @@ func statFromInfo(fi os.FileInfo) diskInfo {
 }
 
 // oserr renders err for an error message.  Go's syscall.Errno strings are
-// libc's strerror with a lowercased first letter; in compat mode we restore
-// the capital so the output matches the C sam (Plan 9 %r) byte-for-byte, but
-// in ordinary use we keep Go's nicer lowercase form.
+// libc's strerror with a lowercased first letter; in compat mode we restore the
+// capital so the output matches the C sam (Plan 9 %r) byte-for-byte, but in
+// ordinary use we keep Go's nicer lowercase form.
 func (s *Sam) oserr(err error) string {
 	var errno syscall.Errno
 	if errors.As(err, &errno) {

@@ -1,4 +1,5 @@
-Writing a selection larger than BLOCKSIZE chunks the output (writeio n=BLOCKSIZE).
+Writing a selection larger than BLOCKSIZE chunks the output (writeio
+n=BLOCKSIZE).
 
 -- stdin --
 ,w wout

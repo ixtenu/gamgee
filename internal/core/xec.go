@@ -160,8 +160,8 @@ func (s *Sam) n_cmd(f *File, cp *Cmd) bool {
 	return true
 }
 
-// o_cmd prints the current file's options, or sets the ones named.
-// Like cd, it is not recorded for undo.
+// o_cmd prints the current file's options, or sets the ones named.  Like cd, it
+// is not recorded for undo.
 func (s *Sam) o_cmd(f *File, cp *Cmd) bool {
 	set, err := ParseOptions(string(cp.ctext))
 	if err != nil {
@@ -448,7 +448,8 @@ func (s *Sam) linelooper(f *File, cp *Cmd) {
 			}
 		}
 		if linesel.p1 >= r.p2 {
-			// untested: linelooper boundary not reached by the differential cases
+			// untested: linelooper boundary not reached by the
+			// differential cases
 			break
 		}
 		if linesel.p2 >= r.p2 {
@@ -462,7 +463,8 @@ func (s *Sam) linelooper(f *File, cp *Cmd) {
 				continue
 			}
 		}
-		// untested: linelooper boundary not reached by the differential cases
+		// untested: linelooper boundary not reached by the differential
+		// cases
 		break
 	}
 	s.nest--
@@ -478,10 +480,10 @@ func (s *Sam) filelooper(cp *Cmd, XY bool) {
 	s.settempfile()
 	cur := s.curfile
 
-	// TODO: This is not range because it is possible for a cmdexec
-	// to reassign tempfile, such as with append.
-	// However, we need to think about when that is actually okay
-	// beyond being sure to look at the latest backing store of tempfile.
+	// TODO: This is not range because it is possible for a cmdexec to
+	// reassign tempfile, such as with append.  However, we need to think
+	// about when that is actually okay beyond being sure to look at the
+	// latest backing store of tempfile.
 	for i := 0; i < len(s.tempfile); i++ {
 		f := s.tempfile[i]
 		if f == s.cmd {

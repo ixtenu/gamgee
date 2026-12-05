@@ -1,9 +1,9 @@
 package core
 
 // Saving as one goes: while the terminal is quiet, the host saves the files
-// with unwritten changes in the save directory (rescue.Keeper), so that
-// little is lost if the process is killed outright, with no chance to save
-// at the end.  Only the window does this; see Config.SaveIdle.
+// with unwritten changes in the save directory (rescue.Keeper), so that little
+// is lost if the process is killed outright, with no chance to save at the end.
+// Only the window does this; see Config.SaveIdle.
 
 import (
 	"errors"
@@ -15,22 +15,20 @@ import (
 	"github.com/ixtenu/gamgee/internal/rescue"
 )
 
-// A deadliner is an input that can stop waiting, as a net.Conn can: once
-// the deadline has passed, Read returns an error that wraps
-// os.ErrDeadlineExceeded.
+// A deadliner is an input that can stop waiting, as a net.Conn can: once the
+// deadline has passed, Read returns an error that wraps os.ErrDeadlineExceeded.
 type deadliner interface {
 	SetReadDeadline(t time.Time) error
 }
 
-// keepMax is how many times Config.SaveIdle the host waits at most, from
-// the first change not yet saved, for the terminal to be quiet.
+// keepMax is how many times Config.SaveIdle the host waits at most, from the
+// first change not yet saved, for the terminal to be quiet.
 const keepMax = 10
 
-// keepwait is called when the host is about to wait for the terminal.  If
-// the files to save are not those saved last, it waits only until the
-// terminal has been quiet for long enough, and saves them.  It reports
-// whether it saved; if not, there is input to read, or the input has
-// ended.
+// keepwait is called when the host is about to wait for the terminal.  If the
+// files to save are not those saved last, it waits only until the terminal has
+// been quiet for long enough, and saves them.  It reports whether it saved; if
+// not, there is input to read, or the input has ended.
 func (s *Sam) keepwait() bool {
 	if s.keeper == nil || s.rescuing != 0 || s.rcvn > 0 {
 		return false
@@ -66,10 +64,10 @@ func (s *Sam) keepwait() bool {
 	return true
 }
 
-// keep saves files as one goes.  bufs are what savelist gave for them.
-// What it saves is recorded whether it works or not, so that a save that
-// fails is tried again only once something has changed; the first failure
-// after a success is reported.
+// keep saves files as one goes.  bufs are what savelist gave for them.  What it
+// saves is recorded whether it works or not, so that a save that fails is tried
+// again only once something has changed; the first failure after a success is
+// reported.
 func (s *Sam) keep(files []*File, bufs []rescue.Buffer) {
 	s.kept = slices.Clone(bufs)
 	s.keepsince = time.Time{}
@@ -81,11 +79,11 @@ func (s *Sam) keep(files []*File, bufs []rescue.Buffer) {
 	s.keepfailed = err != nil
 }
 
-// keepend stops saving as one goes, as the session ends with the given
-// status.  A session that ends with "0" has nothing to keep: it was quit
-// with every file written, or with q twice, which throws the changes away.
-// Otherwise rescue has saved what it could, and if it could not, what was
-// saved as the session went is left for the next session to open.
+// keepend stops saving as one goes, as the session ends with the given status.
+// A session that ends with "0" has nothing to keep: it was quit with every file
+// written, or with q twice, which throws the changes away.  Otherwise rescue
+// has saved what it could, and if it could not, what was saved as the session
+// went is left for the next session to open.
 func (s *Sam) keepend(status string) {
 	if s.keeper == nil {
 		return
@@ -99,11 +97,11 @@ func (s *Sam) keepend(status string) {
 	}
 }
 
-// savelist returns the files that a save would hold now: those with
-// unwritten changes, but not the command window, empty files, or those
-// with norescue, of which it returns how many there are.  For each file it
-// gives a Buffer with the file's full name, the version on disk the text
-// changes, and the version of the text, but not the text.
+// savelist returns the files that a save would hold now: those with unwritten
+// changes, but not the command window, empty files, or those with norescue, of
+// which it returns how many there are.  For each file it gives a Buffer with
+// the file's full name, the version on disk the text changes, and the version
+// of the text, but not the text.
 func (s *Sam) savelist() (files []*File, bufs []rescue.Buffer, unsaved int) {
 	for _, f := range s.file {
 		if f == s.cmd || f.b.nc() == 0 || !fileisdirty(f) {
@@ -126,8 +124,8 @@ func (s *Sam) savelist() (files []*File, bufs []rescue.Buffer, unsaved int) {
 	return files, bufs, unsaved
 }
 
-// addtexts gives bufs, which savelist returned for files, the texts that
-// the save as one goes does not already hold.
+// addtexts gives bufs, which savelist returned for files, the texts that the
+// save as one goes does not already hold.
 func (s *Sam) addtexts(files []*File, bufs []rescue.Buffer) {
 	for i, f := range files {
 		if s.keeper == nil || !s.keeper.Has(bufs[i].Version) {
@@ -136,8 +134,7 @@ func (s *Sam) addtexts(files []*File, bufs []rescue.Buffer) {
 	}
 }
 
-// sameSave reports whether two lists from savelist would make the same
-// save.
+// sameSave reports whether two lists from savelist would make the same save.
 func sameSave(a, b []rescue.Buffer) bool {
 	return slices.EqualFunc(a, b, func(x, y rescue.Buffer) bool {
 		return x.Name == y.Name && x.Version == y.Version && sameDisk(x.Disk, y.Disk)

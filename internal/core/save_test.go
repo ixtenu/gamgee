@@ -1,9 +1,8 @@
 package core
 
-// Saving unwritten changes in a save directory, and opening them again.
-// These are Go tests rather than cases in testdata/g because a save records
-// absolute names and the identity of files on disk, which differ from run
-// to run.
+// Saving unwritten changes in a save directory, and opening them again.  These
+// are Go tests rather than cases in testdata/g because a save records absolute
+// names and the identity of files on disk, which differ from run to run.
 
 import (
 	"bytes"
@@ -19,8 +18,8 @@ import (
 	"github.com/ixtenu/gamgee/internal/testar"
 )
 
-// saveDir makes a directory to work in, the home directory too, and
-// returns it with the save directory that rescue.Dir gives there.
+// saveDir makes a directory to work in, the home directory too, and returns it
+// with the save directory that rescue.Dir gives there.
 func saveDir(t *testing.T) (dir, base string) {
 	t.Helper()
 	dir = t.TempDir()
@@ -51,9 +50,9 @@ func readFile(t *testing.T, name string) string {
 }
 
 // replay runs a recorded terminal session, such as "r/rescuesave" from
-// testdata, against a host configured by cfg, and returns what the host
-// wrote to standard error and the status it ended with.  Only the terminal's
-// side of the recording is sent; what the host answers is not checked.
+// testdata, against a host configured by cfg, and returns what the host wrote
+// to standard error and the status it ended with.  Only the terminal's side of
+// the recording is sent; what the host answers is not checked.
 func replay(t *testing.T, name string, cfg Config) (stderr, status string) {
 	t.Helper()
 	ar := testar.Open(t, filepath.Join(testdataDir(t), name+".txtar"))
@@ -90,8 +89,8 @@ func testdataDir(t *testing.T) string {
 	return filepath.Join(wd, "testdata")
 }
 
-// checkSave reads the one save under base and checks that it holds the
-// named files with the given texts, in that order.
+// checkSave reads the one save under base and checks that it holds the named
+// files with the given texts, in that order.
 func checkSave(t *testing.T, base string, names, texts []string) *rescue.Save {
 	t.Helper()
 	dir := filepath.Join(base, "saved", "20261202-143005-4711")
@@ -113,8 +112,8 @@ func checkSave(t *testing.T, base string, names, texts []string) *rescue.Save {
 	return s
 }
 
-// TestSaveOnEOF replays the recorded case in which the terminal goes away
-// with a file changed, as when the window is closed, with a save directory.
+// TestSaveOnEOF replays the recorded case in which the terminal goes away with
+// a file changed, as when the window is closed, with a save directory.
 func TestSaveOnEOF(t *testing.T) {
 	dir, base := saveDir(t)
 	stderr, _ := replay(t, "r/rescuesave", Config{SaveDir: base})
@@ -142,8 +141,8 @@ func TestSaveNameless(t *testing.T) {
 	}
 }
 
-// TestSavePanic replays the recorded case in which a malformed message
-// makes the host panic.
+// TestSavePanic replays the recorded case in which a malformed message makes
+// the host panic.
 func TestSavePanic(t *testing.T) {
 	dir, base := saveDir(t)
 	stderr, _ := replay(t, "r/panicrescue", Config{SaveDir: base})
@@ -153,10 +152,10 @@ func TestSavePanic(t *testing.T) {
 	checkSave(t, base, []string{filepath.Join(dir, "input")}, []string{"beta\ngamma\n"})
 }
 
-// TestQuit checks how the host ends when the window's close button asks it
-// to: with status 0 and nothing saved when no file is changed, and with the
-// changed files saved and a status that is not 0 when the request is
-// repeated after a warning.
+// TestQuit checks how the host ends when the window's close button asks it to:
+// with status 0 and nothing saved when no file is changed, and with the changed
+// files saved and a status that is not 0 when the request is repeated after a
+// warning.
 func TestQuit(t *testing.T) {
 	t.Run("clean", func(t *testing.T) {
 		_, base := saveDir(t)
@@ -178,9 +177,9 @@ func TestQuit(t *testing.T) {
 	})
 }
 
-// TestSaveAfterCd checks that a file is saved under its full name after cd
-// has made the name it is shown by relative to another directory, and that
-// text without a newline at the end is saved as it is.
+// TestSaveAfterCd checks that a file is saved under its full name after cd has
+// made the name it is shown by relative to another directory, and that text
+// without a newline at the end is saved as it is.
 func TestSaveAfterCd(t *testing.T) {
 	dir, base := saveDir(t)
 	writeFile(t, "input", "alpha\n---input")
@@ -193,8 +192,8 @@ func TestSaveAfterCd(t *testing.T) {
 	checkSave(t, base, []string{filepath.Join(dir, "input")}, []string{"alpha\n---input\nomega"})
 }
 
-// TestSaveRaw checks that bytes that are not text are saved as they were
-// read, and that w writes them back so once the save is opened again.
+// TestSaveRaw checks that bytes that are not text are saved as they were read,
+// and that w writes them back so once the save is opened again.
 func TestSaveRaw(t *testing.T) {
 	dir, base := saveDir(t)
 	writeFile(t, "input", "caf\xe9\x00\n")
@@ -212,9 +211,9 @@ func TestSaveRaw(t *testing.T) {
 	}
 }
 
-// TestSaveNoRescue checks that a file whose rescue option is off is not
-// saved, whether o or the session's default turned it off, and that what is
-// said about it names no file.
+// TestSaveNoRescue checks that a file whose rescue option is off is not saved,
+// whether o or the session's default turned it off, and that what is said about
+// it names no file.
 func TestSaveNoRescue(t *testing.T) {
 	off := false
 	saved := "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/20261202-143005-4711\n"
@@ -257,8 +256,8 @@ func TestSaveNoRescue(t *testing.T) {
 }
 
 // TestSaveNoRescuePattern checks that a file that the configuration file's
-// norescue patterns name is not saved, that o shows it with norescue, and
-// that o rescue does not change that but warns.
+// norescue patterns name is not saved, that o shows it with norescue, and that
+// o rescue does not change that but warns.
 func TestSaveNoRescuePattern(t *testing.T) {
 	dir, base := saveDir(t)
 	if err := os.Mkdir("Private", 0700); err != nil {
@@ -358,13 +357,13 @@ func TestSaveFault(t *testing.T) {
 }
 
 // TestKillOnStop checks that a shell command running when the terminal goes
-// away is not waited for, even when a process it started holds on to the
-// pipes the host reads and writes.
+// away is not waited for, even when a process it started holds on to the pipes
+// the host reads and writes.
 //
-// The window sends a command's standard output and error to files, as the
-// line editor does to its own when they are files, so they are files here
-// too.  The line editor collects the error output of < and | through a pipe,
-// which the window does not; the commands send it elsewhere.
+// The window sends a command's standard output and error to files, as the line
+// editor does to its own when they are files, so they are files here too.  The
+// line editor collects the error output of < and | through a pipe, which the
+// window does not; the commands send it elsewhere.
 func TestKillOnStop(t *testing.T) {
 	for _, cmd := range []string{
 		"!sleep 20; echo x",
@@ -391,8 +390,8 @@ func TestKillOnStop(t *testing.T) {
 	}
 }
 
-// restoreRun runs a session that opens again what was saved under base,
-// with the given files and commands, and returns its output.
+// restoreRun runs a session that opens again what was saved under base, with
+// the given files and commands, and returns its output.
 func restoreRun(t *testing.T, base, commands string, files ...string) (stdout, stderr string) {
 	t.Helper()
 	var out, errb bytes.Buffer
@@ -410,9 +409,9 @@ func stat(t *testing.T, name string) *rescue.Disk {
 	return &rescue.Disk{Dev: uint64(di.dev), Ino: di.qid, Mtime: di.mtime, Size: di.size}
 }
 
-// TestRestore checks that the files saved are opened again: a file named on
-// the command line takes its saved text, the others get buffers of their
-// own, all marked changed, and the save is not opened a second time.
+// TestRestore checks that the files saved are opened again: a file named on the
+// command line takes its saved text, the others get buffers of their own, all
+// marked changed, and the save is not opened a second time.
 func TestRestore(t *testing.T) {
 	dir, base := saveDir(t)
 	writeFile(t, "a", "one\ntwo\nthree\n")
@@ -428,7 +427,8 @@ func TestRestore(t *testing.T) {
 	}
 
 	stdout, stderr := restoreRun(t, base, "=\n,p\nX/./=\nX/ (a|b|new)$/w\nq\n", "a")
-	// Dot is on what changed.  q refuses while the nameless file is changed.
+	// Dot is on what changed.  q refuses while the nameless file is
+	// changed.
 	wantErr := "changes not written when gamgee stopped on Wed Dec  2 14:30:\n" +
 		"'-. a\n" +
 		"'-  b\n" +
@@ -467,8 +467,8 @@ func TestRestore(t *testing.T) {
 	}
 }
 
-// TestRestoreUndo checks that undoing the restored change goes back to
-// what is on disk, and that the file is then unchanged.
+// TestRestoreUndo checks that undoing the restored change goes back to what is
+// on disk, and that the file is then unchanged.
 func TestRestoreUndo(t *testing.T) {
 	dir, base := saveDir(t)
 	writeFile(t, "a", "one\ntwo\n")
@@ -483,8 +483,8 @@ func TestRestoreUndo(t *testing.T) {
 	}
 }
 
-// TestRestoreChangedOnDisk checks that a restored file whose version on
-// disk has changed since it was saved is not written over without warning.
+// TestRestoreChangedOnDisk checks that a restored file whose version on disk
+// has changed since it was saved is not written over without warning.
 func TestRestoreChangedOnDisk(t *testing.T) {
 	dir, base := saveDir(t)
 	writeFile(t, "a", "one\n")

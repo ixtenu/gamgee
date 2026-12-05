@@ -1,7 +1,6 @@
-A command that fails before the file named at start-up has been read
-leaves the file to be read when it is wanted.  sam marks it read, so that a
-window on it then showed it empty, and what was typed there, once written,
-replaced the file.
+A command that fails before the file named at start-up has been read leaves the
+file to be read when it is wanted.  sam marks it read, so that a window on it
+then showed it empty, and what was typed there, once written, replaced the file.
 
 -- script --
 size 40 10

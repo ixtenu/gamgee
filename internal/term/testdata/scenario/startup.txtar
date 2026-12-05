@@ -1,5 +1,5 @@
-The editor starts with a command window across the top fifth of the screen
-and one line in the menu for the file named on the command line.
+The editor starts with a command window across the top fifth of the screen and
+one line in the menu for the file named on the command line.
 
 -- script --
 size 40 15

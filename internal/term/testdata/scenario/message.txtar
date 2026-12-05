@@ -1,7 +1,7 @@
-A front end's message, such as why "open" could not open something, goes
-in the command window, scrolled into view, as the host's complaints do.
-Typing the host has not been told of goes before it, and a command half
-typed in the command window stays after it and can be finished.
+A front end's message, such as why "open" could not open something, goes in the
+command window, scrolled into view, as the host's complaints do.  Typing the
+host has not been told of goes before it, and a command half typed in the
+command window stays after it and can be finished.
 
 -- script --
 size 40 20

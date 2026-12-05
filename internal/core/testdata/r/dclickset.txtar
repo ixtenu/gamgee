@@ -1,5 +1,5 @@
-Double-click: nested brackets, on a newline, an unmatched open bracket at
-EOF, and a single-line file with no trailing newline.
+Double-click: nested brackets, on a newline, an unmatched open bracket at EOF,
+and a single-line file with no trailing newline.
 
 -- input --
 ((y))

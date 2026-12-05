@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// TestLineEnds converts texts in two pieces, split at every place, and
-// checks that the result and the counts do not depend on where the split is.
+// TestLineEnds converts texts in two pieces, split at every place, and checks
+// that the result and the counts do not depend on where the split is.
 func TestLineEnds(t *testing.T) {
 	cases := []struct {
 		in, out   string
@@ -55,8 +55,8 @@ func deref(b *bool) any {
 }
 
 // TestCRLFBlocks reads files whose CR LF pairs straddle the end of the first
-// block that readio reads, both when the file is first loaded and when e
-// reads it again into the loaded file, and writes them back.
+// block that readio reads, both when the file is first loaded and when e reads
+// it again into the loaded file, and writes them back.
 func TestCRLFBlocks(t *testing.T) {
 	for n := BLOCKSIZE - 3; n <= BLOCKSIZE+1; n++ {
 		t.Chdir(t.TempDir())

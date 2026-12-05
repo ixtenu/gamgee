@@ -54,9 +54,9 @@ func entries(t *testing.T, dir string) []string {
 	return names
 }
 
-// TestKeeperUpdate checks that each update leaves the save holding what it
-// was given and nothing more, that a text already held is not written
-// again, and that the files are readable by no one else.
+// TestKeeperUpdate checks that each update leaves the save holding what it was
+// given and nothing more, that a text already held is not written again, and
+// that the files are readable by no one else.
 func TestKeeperUpdate(t *testing.T) {
 	base := t.TempDir()
 	k := NewKeeper(base, 4711)
@@ -89,7 +89,8 @@ func TestKeeperUpdate(t *testing.T) {
 		t.Errorf("Has(1, 2, 3, 0) = %v, %v, %v, %v; want true, true, false, false", k.Has(1), k.Has(2), k.Has(3), k.Has(0))
 	}
 
-	// a has not changed, so it has no text; the nameless file has; b is new.
+	// a has not changed, so it has no text; the nameless file has; b is
+	// new.
 	later := when.Add(time.Minute)
 	if err := k.Update(later, []Buffer{
 		{Name: "/home/u/a", Disk: disk, Version: 1},
@@ -156,8 +157,8 @@ func maps(a, b map[string]string) bool {
 	return true
 }
 
-// TestKeeperClash checks that files whose texts cannot all go where their
-// names say are kept as Write keeps them.
+// TestKeeperClash checks that files whose texts cannot all go where their names
+// say are kept as Write keeps them.
 func TestKeeperClash(t *testing.T) {
 	base := t.TempDir()
 	k := NewKeeper(base, 1)
@@ -181,9 +182,9 @@ func TestKeeperClash(t *testing.T) {
 	}
 }
 
-// TestKeeperFailure checks that when a text cannot be written, the file
-// keeps the text the save held, and that when the index cannot be written,
-// the save stays as it was.
+// TestKeeperFailure checks that when a text cannot be written, the file keeps
+// the text the save held, and that when the index cannot be written, the save
+// stays as it was.
 func TestKeeperFailure(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes where the test forbids it")
@@ -249,9 +250,9 @@ func TestKeeperClaim(t *testing.T) {
 	}
 }
 
-// TestClaimLeftovers checks what Claim does with directories in running
-// that an editor killed while making or deleting its save left: those
-// with no text to keep are deleted once they are not being worked on.
+// TestClaimLeftovers checks what Claim does with directories in running that an
+// editor killed while making or deleting its save left: those with no text to
+// keep are deleted once they are not being worked on.
 func TestClaimLeftovers(t *testing.T) {
 	base := t.TempDir()
 	running := filepath.Join(base, "running")
@@ -284,8 +285,8 @@ func TestClaimLeftovers(t *testing.T) {
 	}
 }
 
-// TestKeeperFinish checks that Finish leaves the save in saved, where
-// Claim takes it as any other, and Discard deletes it.
+// TestKeeperFinish checks that Finish leaves the save in saved, where Claim
+// takes it as any other, and Discard deletes it.
 func TestKeeperFinish(t *testing.T) {
 	base := t.TempDir()
 	k := NewKeeper(base, 1)

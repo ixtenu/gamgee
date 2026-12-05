@@ -1,7 +1,7 @@
-// Package opener decides what to do with a piece of text that the user asks
-// to open, such as a file name in a compiler's message.  It stands in for
-// Plan 9's plumber: text that names a text file is opened in the editor, and
-// anything else is handed to the system's opener, as xdg-open would.
+// Package opener decides what to do with a piece of text that the user asks to
+// open, such as a file name in a compiler's message.  It stands in for Plan 9's
+// plumber: text that names a text file is opened in the editor, and anything
+// else is handed to the system's opener, as xdg-open would.
 package opener
 
 import (
@@ -61,7 +61,8 @@ func Resolve(text, base string) (Action, error) {
 		if urlRE.MatchString(text) {
 			return Action{External: text}, nil
 		}
-		// Text picked out of prose may have brought punctuation with it.
+		// Text picked out of prose may have brought punctuation with
+		// it.
 		if trimmed := strings.TrimRight(text, ".,;:)]}>\"'"); trimmed != text && trimmed != "" {
 			return Resolve(trimmed, base)
 		}
@@ -126,12 +127,11 @@ func isText(path string) bool {
 	return utf8.Valid(buf)
 }
 
-// Launch hands target, a file name or URL, to the system's opener and does
-// not wait for it.  It returns an error if the opener cannot be started.  If
-// the opener starts and then fails, as xdg-open does when no program is set
-// up to open target, failed is called with the reason, on a goroutine of
-// its own.  That may be long after: some openers wait for the program they
-// start to end.
+// Launch hands target, a file name or URL, to the system's opener and does not
+// wait for it.  It returns an error if the opener cannot be started.  If the
+// opener starts and then fails, as xdg-open does when no program is set up to
+// open target, failed is called with the reason, on a goroutine of its own.
+// That may be long after: some openers wait for the program they start to end.
 func Launch(target string, failed func(error)) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {

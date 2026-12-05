@@ -1,14 +1,14 @@
-// Package term is sam's terminal: the half of the editor that shows windows
-// of text, handles the mouse and keyboard, and tells the host (package core)
-// what the user did, in sam's protocol.
+// Package term is sam's terminal: the half of the editor that shows windows of
+// text, handles the mouse and keyboard, and tells the host (package core) what
+// the user did, in sam's protocol.
 //
 // It is derived from the Go port of samterm in plan9port, with two changes of
 // shape.  It does not draw: a front end asks for a Scene and paints it.  And it
-// does not block: where samterm loops reading the mouse (to select text,
-// track a menu, sweep a window, or drag the scroll bar), Term enters a mode
-// that the following mouse events feed.  Every entry point returns as soon as
-// the event has been dealt with, so a Term can be driven by a test, a
-// graphical toolkit, or a terminal emulator alike.
+// does not block: where samterm loops reading the mouse (to select text, track
+// a menu, sweep a window, or drag the scroll bar), Term enters a mode that the
+// following mouse events feed.  Every entry point returns as soon as the event
+// has been dealt with, so a Term can be driven by a test, a graphical toolkit,
+// or a terminal emulator alike.
 //
 // A Term is not safe for concurrent use.
 package term
@@ -33,8 +33,7 @@ const (
 	Untagged = 65535
 )
 
-// Metrics are the sizes of the things a Term lays out, in the Measurer's
-// units.
+// Metrics are the sizes of the things a Term lays out, in the Measurer's units.
 type Metrics struct {
 	Margin      int // between a window's edge and its contents; also the width of the current window's border
 	Border      int // width of the border of a window that is not current
@@ -56,8 +55,8 @@ type Metrics struct {
 
 // PixelMetrics are samterm's sizes, for a display measured in pixels,
 // multiplied by scale.  Each is rounded on its own, so that at a scale that is
-// not a whole number they keep their proportions to the text, which is
-// scaled exactly.  A scale below 1 counts as 1.
+// not a whole number they keep their proportions to the text, which is scaled
+// exactly.  A scale below 1 counts as 1.
 func PixelMetrics(scale float32) Metrics {
 	s := max(float64(scale), 1)
 	px := func(n int) int { return int(math.Round(float64(n) * s)) }
@@ -103,8 +102,7 @@ type Clipboard interface {
 	Write(text []byte)
 }
 
-// A Config describes the display a Term runs on and its connection to the
-// host.
+// A Config describes the display a Term runs on and its connection to the host.
 type Config struct {
 	Measurer  frame.Measurer
 	Metrics   Metrics
@@ -263,8 +261,8 @@ type header struct {
 	count1 int
 }
 
-// New returns a terminal with a command window, having told the host that it
-// is ready.
+// New returns a terminal with a command window, having told the host that it is
+// ready.
 func New(cfg Config) *Term {
 	t := &Term{
 		m:         cfg.Measurer,
@@ -323,8 +321,8 @@ func (t *Term) inittext(tx *Text) {
 // Exiting reports whether the host has told the terminal to exit.
 func (t *Term) Exiting() bool { return t.exiting }
 
-// Errors returns and clears the complaints the terminal has about what the
-// host sent.
+// Errors returns and clears the complaints the terminal has about what the host
+// sent.
 func (t *Term) Errors() []string {
 	e := t.errs
 	t.errs = nil
@@ -343,9 +341,9 @@ func (t *Term) Resize(r image.Rectangle) {
 	t.pump()
 }
 
-// CheckDisk has the host look for files that have changed on disk, and
-// reload those with no unsaved changes.  A front end calls it when the user
-// comes back to the editor's window.  It does nothing while the host is busy.
+// CheckDisk has the host look for files that have changed on disk, and reload
+// those with no unsaved changes.  A front end calls it when the user comes back
+// to the editor's window.  It does nothing while the host is busy.
 func (t *Term) CheckDisk() {
 	if t.hostlock != 0 || t.mode != nil {
 		return
@@ -373,11 +371,11 @@ func (t *Term) SetMetrics(m Metrics) {
 	t.pump()
 }
 
-// pump does whatever work is waiting and can be done now.  Bytes from the
-// host come first.  Keys wait while a gesture is in progress or the host is
-// busy, as they do in samterm, where the corresponding loops read only the
-// mouse.  So do the host's bytes, except during a selection, which may scroll
-// its window and then needs the text the host sends.
+// pump does whatever work is waiting and can be done now.  Bytes from the host
+// come first.  Keys wait while a gesture is in progress or the host is busy, as
+// they do in samterm, where the corresponding loops read only the mouse.  So do
+// the host's bytes, except during a selection, which may scroll its window and
+// then needs the text the host sends.
 func (t *Term) pump() {
 	for !t.exiting {
 		if t.mode != nil {
@@ -410,8 +408,8 @@ func (t *Term) pump() {
 				t.kbdblock()
 			}
 			if len(t.kbdq) == n && !t.kbdblocked && t.mode == nil {
-				// Nothing was consumed and nothing will change until the
-				// next event; do not spin.
+				// Nothing was consumed and nothing will change
+				// until the next event; do not spin.
 				return
 			}
 		default:
@@ -499,8 +497,8 @@ func (t *Term) handlemouse() {
 	}
 }
 
-// waitUp makes the terminal ignore the mouse until every button is released,
-// so that the press that ended one gesture does not begin another.
+// waitUp makes the terminal ignore the mouse until every button is released, so
+// that the press that ended one gesture does not begin another.
 func (t *Term) waitUp() {
 	t.untilUp = t.buttons != 0
 }
@@ -606,9 +604,9 @@ func (t *Term) duplicate(l *Flayer, r image.Rectangle, closeit bool) {
 	t.setcursor(t.cursor)
 }
 
-// defaultRect turns a sweep into the rectangle for a new window.  A sweep
-// small enough to be a click asks for the part of the screen above or below
-// the command window.  ok is false if the result is too small to use.
+// defaultRect turns a sweep into the rectangle for a new window.  A sweep small
+// enough to be a click asks for the part of the screen above or below the
+// command window.  ok is false if the result is too small to use.
 func (t *Term) defaultRect(rp image.Rectangle, swept bool) (image.Rectangle, bool) {
 	if swept && rp.Dx() <= t.met.Click && rp.Dy() <= t.met.Click {
 		p := rp.Min
@@ -653,11 +651,12 @@ func (t *Term) snarf(tx *Text, w int, save saveKind) {
 }
 
 // A chordEdit is a cut or a paste (cmd) that a chord made in window l.  The
-// other of the two, as a chord in the same gesture, undoes it rather than
-// cut or paste, as in acme: 1-2-3 copies the selection and leaves the file
-// as it was, and 1-3-2 takes back a paste.  The same again does nothing.  cut and pasted say what the host
-// was asked to do, which may be nothing: a cut with nothing selected, or a
-// paste with nothing to paste.  A paste over a selection does both.
+// other of the two, as a chord in the same gesture, undoes it rather than cut
+// or paste, as in acme: 1-2-3 copies the selection and leaves the file as it
+// was, and 1-3-2 takes back a paste.  The same again does nothing.  cut and
+// pasted say what the host was asked to do, which may be nothing: a cut with
+// nothing selected, or a paste with nothing to paste.  A paste over a selection
+// does both.
 type chordEdit struct {
 	gesture int
 	l       *Flayer
@@ -666,9 +665,9 @@ type chordEdit struct {
 	pasted  bool
 }
 
-// follows reports whether k is a cut or paste chord in the same gesture as
-// c.  If it is the other of the two, it undoes c; if the same, it does
-// nothing, as in acme, and c can still be undone.
+// follows reports whether k is a cut or paste chord in the same gesture as c.
+// If it is the other of the two, it undoes c; if the same, it does nothing, as
+// in acme, and c can still be undone.
 func (c chordEdit) follows(k keystroke) bool {
 	return k.chord != 0 && k.chord == c.gesture && (k.cmd == keys.Cut || k.cmd == keys.Paste)
 }
@@ -680,9 +679,9 @@ func (t *Term) chorded(gesture int, tx *Text, w int, cmd keys.Command, cut, past
 	}
 }
 
-// unchord has the host undo c, the edit a chord made in tx, which it does
-// only if nothing has changed the file since.  The text comes back as it
-// was, selected, and the file is marked changed only if it was before.
+// unchord has the host undo c, the edit a chord made in tx, which it does only
+// if nothing has changed the file since.  The text comes back as it was,
+// selected, and the file is marked changed only if it was before.
 func (t *Term) unchord(tx *Text, c chordEdit) {
 	t.chordedit = chordEdit{}
 	bits := 0
@@ -695,8 +694,8 @@ func (t *Term) unchord(tx *Text, c chordEdit) {
 	if bits == 0 {
 		return
 	}
-	// One message for both, which the host answers before the terminal
-	// says anything more about the file.
+	// One message for both, which the host answers before the terminal says
+	// anything more about the file.
 	tx.lock++
 	t.outstart(proto.Tundo)
 	t.outshort(tx.tag)
@@ -728,8 +727,8 @@ func (t *Term) cut(tx *Text, w int, save saveKind, check bool) bool {
 	return true
 }
 
-// paste replaces the selection in window w of tx with the snarf buffer.  If
-// a chord asked for it, chord is its gesture.
+// paste replaces the selection in window w of tx with the snarf buffer.  If a
+// chord asked for it, chord is its gesture.
 func (t *Term) paste(tx *Text, w int, chord int) {
 	if t.snarflen == 0 {
 		t.chorded(chord, tx, w, keys.Paste, false, false)
@@ -754,8 +753,8 @@ func pathrune(c rune) bool {
 	return false
 }
 
-// open asks the front end to open what the selection in l names.  With
-// nothing selected it takes the name around the cursor.
+// open asks the front end to open what the selection in l names.  With nothing
+// selected it takes the name around the cursor.
 func (t *Term) open(l *Flayer) {
 	if t.openfn == nil {
 		return
@@ -796,9 +795,9 @@ func (t *Term) scrorigin(l *Flayer, but, p0 int) {
 	}
 }
 
-// outorigin asks the host for the origin that puts position p on line n of
-// l.  The answer is an Horigin, which carries only the file's tag, so the
-// window is remembered until it comes.
+// outorigin asks the host for the origin that puts position p on line n of l.
+// The answer is an Horigin, which carries only the file's tag, so the window is
+// remembered until it comes.
 func (t *Term) outorigin(l *Flayer, p, n int) {
 	tx := l.text
 	tx.origins = append(tx.origins, originReq{l: l})
@@ -810,11 +809,10 @@ func (t *Term) outorigin(l *Flayer, p, n int) {
 // Scrolling down needs only what the frame holds.  Scrolling up needs the text
 // above the window.  If the terminal has it, it lays it out and goes back
 // exactly n lines as the window would show them.  If not, it asks the host,
-// which counts lines of the file, so that a line too long for the window
-// counts as one.  That answer takes a moment, and until it comes the window's
-// origin is not what further scrolling should start from; lines asked for in
-// the meantime are added up and scrolled when it arrives, so that none are
-// lost.
+// which counts lines of the file, so that a line too long for the window counts
+// as one.  That answer takes a moment, and until it comes the window's origin
+// is not what further scrolling should start from; lines asked for in the
+// meantime are added up and scrolled when it arrives, so that none are lost.
 func (t *Term) scrollby(l *Flayer, n int) {
 	if l.scrolling {
 		l.scrollpend += n
@@ -854,8 +852,8 @@ func (t *Term) scrolled(l *Flayer) {
 }
 
 // originabove returns the origin that shows n more lines above the top of l,
-// counting lines as the window lays them out.  ok is false if the terminal
-// does not hold the text it would need to tell.
+// counting lines as the window lays them out.  ok is false if the terminal does
+// not hold the text it would need to tell.
 func (t *Term) originabove(l *Flayer, n int) (origin int, ok bool) {
 	const longest = 1 << 14 // look no further back than this for a newline
 	r := &l.text.rasp
@@ -896,9 +894,9 @@ func (t *Term) originabove(l *Flayer, n int) (origin int, ok bool) {
 }
 
 func alnum(c rune) bool {
-	// Hard to get absolutely right.  Use what we know about ASCII
-	// and assume anything above the Latin control characters is
-	// potentially alphanumeric.
+	// Hard to get absolutely right.  Use what we know about ASCII and
+	// assume anything above the Latin control characters is potentially
+	// alphanumeric.
 	if c <= ' ' {
 		return false
 	}

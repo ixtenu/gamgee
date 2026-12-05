@@ -114,8 +114,8 @@ func (a *Archive) Delete(name string) {
 	a.Files = slices.Delete(a.Files, i, i+1)
 }
 
-// encodeRaw returns a copy of data with each byte that is not part of a
-// UTF-8 character written as ^x and two hexadecimal digits.
+// encodeRaw returns a copy of data with each byte that is not part of a UTF-8
+// character written as ^x and two hexadecimal digits.
 func encodeRaw(data []byte) []byte {
 	out := make([]byte, 0, len(data))
 	for i := 0; i < len(data); {

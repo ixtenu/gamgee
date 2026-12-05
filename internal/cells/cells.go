@@ -12,8 +12,8 @@ import (
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
-// Measurer measures text for a grid: every rune is one cell wide and every
-// line one cell high.
+// Measurer measures text for a grid: every rune is one cell wide and every line
+// one cell high.
 type Measurer struct{}
 
 func (Measurer) Advance(rune) int { return 1 }
@@ -65,8 +65,8 @@ func (g *Grid) fill(r image.Rectangle, c rune, s Style) {
 	}
 }
 
-// box draws the outline of r with the six runes of edges: horizontal,
-// vertical, and the corners from the top left clockwise.
+// box draws the outline of r with the six runes of edges: horizontal, vertical,
+// and the corners from the top left clockwise.
 func (g *Grid) box(r image.Rectangle, edges string, s Style) {
 	e := []rune(edges)
 	if r.Dx() < 1 || r.Dy() < 1 {
@@ -93,8 +93,8 @@ const (
 	dotBox   = "┄┆┌┐┘└"
 )
 
-// Render draws a scene.  The scene's coordinates must be in cells, as they
-// are when the terminal was given Measurer and term.CellMetrics.
+// Render draws a scene.  The scene's coordinates must be in cells, as they are
+// when the terminal was given Measurer and term.CellMetrics.
 func Render(s *term.Scene) *Grid {
 	g := &Grid{Size: s.Screen.Size()}
 	g.Cells = make([]Cell, g.Size.X*g.Size.Y)

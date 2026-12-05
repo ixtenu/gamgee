@@ -1,4 +1,5 @@
-// Package proto defines the wire protocol between the host (package core) and a terminal.
+// Package proto defines the wire protocol between the host (package core) and a
+// terminal.
 package proto
 
 import (
@@ -253,8 +254,9 @@ func (m *Hframe) String() string {
 	case Hack, Hunlock, Hexit:
 		return name
 	case Hplumb:
-		// The payload carries an absolute wdir, so render only the name to keep
-		// goldens stable; the raw-byte comparison still checks the full message.
+		// The payload carries an absolute wdir, so render only the name
+		// to keep goldens stable; the raw-byte comparison still checks
+		// the full message.
 		return name
 	case Hversion:
 		return fmt.Sprintf("%s %v", name, short(d, 0))

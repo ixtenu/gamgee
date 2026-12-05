@@ -1,5 +1,5 @@
-EditorConfig's trim_trailing_whitespace sets the trim option, for the files
-it applies to.
+EditorConfig's trim_trailing_whitespace sets the trim option, for the files it
+applies to.
 
 -- stdin --
 o

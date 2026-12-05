@@ -1,11 +1,10 @@
-The terminal can say which files the host has open, for a front end that
-waits for one to be closed.  A file keeps its tag when it is renamed, and
-its name is the host's: relative to the host's directory while the file
-lies within it.  Renamed, the file counts as changed, so it takes a second
-D to close it.
+The terminal can say which files the host has open, for a front end that waits
+for one to be closed.  A file keeps its tag when it is renamed, and its name is
+the host's: relative to the host's directory while the file lies within it.
+Renamed, the file counts as changed, so it takes a second D to close it.
 
-The front end finds the files that commands opened as soon as the host has
-run them, before a command sent after them closes one again.
+The front end finds the files that commands opened as soon as the host has run
+them, before a command sent after them closes one again.
 
 -- script --
 size 40 30

@@ -1,6 +1,6 @@
 The menu of files names a file in the home directory with ~ in place of it,
-unless the file is in the host's directory and so named relative to that.
-$HOME is the directory the editor starts in.
+unless the file is in the host's directory and so named relative to that.  $HOME
+is the directory the editor starts in.
 
 -- script --
 size 40 15

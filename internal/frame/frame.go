@@ -2,13 +2,13 @@
 //
 // It keeps the contract of Plan 9's libframe, which sam's terminal is written
 // against: a frame holds only the text that fits in its rectangle, text is
-// inserted and deleted by offset within the frame, and offsets can be
-// converted to and from points.  Unlike libframe it does not draw.  It lays the
-// whole frame out again after each change and leaves painting to the caller,
-// which reads the result with Line.
+// inserted and deleted by offset within the frame, and offsets can be converted
+// to and from points.  Unlike libframe it does not draw.  It lays the whole
+// frame out again after each change and leaves painting to the caller, which
+// reads the result with Line.
 //
-// Sizes are in whatever units the Measurer uses: pixels in a graphical
-// window, character cells in a terminal.
+// Sizes are in whatever units the Measurer uses: pixels in a graphical window,
+// character cells in a terminal.
 package frame
 
 import (
@@ -92,8 +92,8 @@ func (f *Frame) Insert(r []rune, p0 int) {
 	f.layout()
 }
 
-// Delete removes the text in [p0, p1).  Text after it moves up, leaving room
-// at the end of the frame that the caller may fill.
+// Delete removes the text in [p0, p1).  Text after it moves up, leaving room at
+// the end of the frame that the caller may fill.
 func (f *Frame) Delete(p0, p1 int) {
 	p0 = max(p0, 0)
 	p1 = min(p1, f.NumChars)
@@ -227,10 +227,10 @@ func (f *Frame) lineRange(line int) (p0, p1 int) {
 	return p0, p1
 }
 
-// A Line is one line of laid-out text.  Runes[i] is at offset P0+i in the
-// frame and occupies the columns from X[i] to X[i]+W[i].  A newline is
-// included, with no width.  The slices belong to the frame and are valid until
-// its next change.
+// A Line is one line of laid-out text.  Runes[i] is at offset P0+i in the frame
+// and occupies the columns from X[i] to X[i]+W[i].  A newline is included, with
+// no width.  The slices belong to the frame and are valid until its next
+// change.
 type Line struct {
 	P0    int // offset in the frame of the first rune
 	Y     int // top of the line
@@ -253,8 +253,8 @@ func (f *Frame) Line(i int) Line {
 	}
 }
 
-// LineStart returns the offset of the first rune on the line n lines below
-// the top of the frame, or NumChars if the text has fewer lines.
+// LineStart returns the offset of the first rune on the line n lines below the
+// top of the frame, or NumChars if the text has fewer lines.
 func (f *Frame) LineStart(n int) int {
 	if n < 0 {
 		return 0
@@ -265,9 +265,9 @@ func (f *Frame) LineStart(n int) int {
 	return f.start[n]
 }
 
-// SelectionRects returns the rectangles that the text in [p0, p1) covers,
-// for highlighting.  A selection that runs past the end of a line covers the
-// rest of that line's width.
+// SelectionRects returns the rectangles that the text in [p0, p1) covers, for
+// highlighting.  A selection that runs past the end of a line covers the rest
+// of that line's width.
 func (f *Frame) SelectionRects(p0, p1 int) []image.Rectangle {
 	p0 = max(p0, 0)
 	p1 = min(p1, f.NumChars)

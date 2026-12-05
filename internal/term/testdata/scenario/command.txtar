@@ -1,5 +1,5 @@
-A line typed at the end of the command window is run by the host.  Its
-output appears there, and its effect on the file shows in the file's window.
+A line typed at the end of the command window is run by the host.  Its output
+appears there, and its effect on the file shows in the file's window.
 
 -- script --
 size 40 20

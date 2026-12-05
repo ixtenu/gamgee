@@ -16,11 +16,10 @@ import (
 
 // Options are the editing options in effect for one file.
 //
-// Each file's options are worked out in layers, later layers overriding
-// earlier ones: built-in defaults, the configuration file, the command
-// line, what the file's text showed when it was read (its line endings),
-// the file's .editorconfig, and finally whatever the o command has set for
-// that file.
+// Each file's options are worked out in layers, later layers overriding earlier
+// ones: built-in defaults, the configuration file, the command line, what the
+// file's text showed when it was read (its line endings), the file's
+// .editorconfig, and finally whatever the o command has set for that file.
 type Options struct {
 	Tab     int  // width of a tab stop, in columns
 	Expand  bool // typing a tab inserts spaces up to the next tab stop
@@ -50,8 +49,8 @@ func (o Options) String() string {
 		flag(o.Reload, "reload"), flag(o.CRLF, "crlf"), flag(o.Rescue, "rescue"))
 }
 
-// An OptionSet holds settings for some of the options.  A nil field leaves
-// that option as it was.
+// An OptionSet holds settings for some of the options.  A nil field leaves that
+// option as it was.
 type OptionSet struct {
 	Tab     *int  `toml:"tab"`
 	Expand  *bool `toml:"expand"`
@@ -127,10 +126,10 @@ func (set OptionSet) Validate() error {
 	return nil
 }
 
-// ParseOptions parses a list of option settings separated by white space,
-// as given to the o command and the -o flag: tab=N, and expand, indent,
-// trim, finalnl, reload, crlf, and rescue, each of which may be prefixed with
-// "no".  On error, the returned error's text is the offending word.
+// ParseOptions parses a list of option settings separated by white space, as
+// given to the o command and the -o flag: tab=N, and expand, indent, trim,
+// finalnl, reload, crlf, and rescue, each of which may be prefixed with "no".
+// On error, the returned error's text is the offending word.
 func ParseOptions(text string) (OptionSet, error) {
 	var set OptionSet
 	for _, word := range strings.Fields(text) {
@@ -176,9 +175,9 @@ func (s *Sam) options(f *File) Options {
 	return s.optionsnamed(f, f.name, f.found)
 }
 
-// optionsnamed returns the options that would be in effect for f if it had
-// the given name, which decides the .editorconfig files that apply, and its
-// text had shown the options found when read.
+// optionsnamed returns the options that would be in effect for f if it had the
+// given name, which decides the .editorconfig files that apply, and its text
+// had shown the options found when read.
 func (s *Sam) optionsnamed(f *File, name []rune, found OptionSet) Options {
 	o := s.defaults
 	found.apply(&o)
@@ -190,11 +189,11 @@ func (s *Sam) optionsnamed(f *File, name []rune, found OptionSet) Options {
 	return o
 }
 
-// norescued reports whether the configuration file's norescue patterns
-// name f if it has the given name, the name that a save would record.  As
-// with .editorconfig, the answer is worked out again only when that name
-// changes.  A name that cannot be made absolute counts as named, since
-// where the file is cannot be known.
+// norescued reports whether the configuration file's norescue patterns name f
+// if it has the given name, the name that a save would record.  As with
+// .editorconfig, the answer is worked out again only when that name changes.  A
+// name that cannot be made absolute counts as named, since where the file is
+// cannot be known.
 func (s *Sam) norescued(f *File, name []rune) bool {
 	if len(s.norescue) == 0 || len(name) == 0 {
 		return false
@@ -207,9 +206,8 @@ func (s *Sam) norescued(f *File, name []rune) bool {
 	return f.nr
 }
 
-// editorconfig returns the options that .editorconfig files set for f if it
-// has the given name.  The lookup is repeated only when the absolute path
-// changes.
+// editorconfig returns the options that .editorconfig files set for f if it has
+// the given name.  The lookup is repeated only when the absolute path changes.
 func (s *Sam) editorconfig(f *File, name []rune) OptionSet {
 	if len(name) == 0 {
 		return OptionSet{}
@@ -260,8 +258,9 @@ func editorconfigOptions(path string) OptionSet {
 		trim := *def.TrimTrailingWhitespace
 		set.Trim = &trim
 	}
-	// false leaves the end of the file as it is, as trim_trailing_whitespace
-	// = false leaves white space: a final newline is never taken away.
+	// false leaves the end of the file as it is, as
+	// trim_trailing_whitespace = false leaves white space: a final newline
+	// is never taken away.
 	if def.InsertFinalNewline != nil {
 		nl := *def.InsertFinalNewline
 		set.FinalNL = &nl
@@ -278,9 +277,8 @@ func editorconfigOptions(path string) OptionSet {
 	return set
 }
 
-// telloptions tells the terminal the options in effect for f, if the
-// terminal has asked to be told, has the file, and has not heard them
-// already.
+// telloptions tells the terminal the options in effect for f, if the terminal
+// has asked to be told, has the file, and has not heard them already.
 func (s *Sam) telloptions(f *File) {
 	if s.termfeatures&proto.FeatureOptions == 0 || !f.rasp.init {
 		return

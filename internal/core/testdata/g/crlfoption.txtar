@@ -1,6 +1,6 @@
-The o command sets crlf or nocrlf for a file, over what it had when read.
-The -o flag gives the default, which a file read with line endings of its
-own does not take but a new file does.
+The o command sets crlf or nocrlf for a file, over what it had when read.  The
+-o flag gives the default, which a file read with line endings of its own does
+not take but a new file does.
 
 -- args --
 -d -o crlf dos.txt unix.txt

@@ -25,8 +25,8 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-// hidden lists flags that exist for testing and debugging and are left out
-// of the usage message.
+// hidden lists flags that exist for testing and debugging and are left out of
+// the usage message.
 var hidden = map[string]bool{"R": true, "debug-input": true}
 
 // A guiConfig is what the graphical interface needs to start.
@@ -41,8 +41,8 @@ type guiConfig struct {
 // stand in for it; the real one does not return.
 var startGUI = rungui
 
-// saveIdle is how long the window's host waits, after a change, for the
-// user to stop before saving the files with unwritten changes as it goes.
+// saveIdle is how long the window's host waits, after a change, for the user to
+// stop before saving the files with unwritten changes as it goes.
 const saveIdle = 2 * time.Second
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -103,7 +103,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 0
 		}
 		// With no editor to wait for, be one: it opens the files as one
-		// already running would, and ends when the user is done with it.
+		// already running would, and ends when the user is done with
+		// it.
 		cfg.Files, startCommands = nil, cmds
 	}
 	if cfg.Line && *proto {
@@ -116,9 +117,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if !*proto {
-		// Unwritten changes are saved in gamgee's state directory, and the
-		// window opens them again.  -R is sam's host for a sam terminal, so
-		// it saves them in sam.save, as sam does.
+		// Unwritten changes are saved in gamgee's state directory, and
+		// the window opens them again.  -R is sam's host for a sam
+		// terminal, so it saves them in sam.save, as sam does.
 		cfg.SaveDir, _ = rescue.Dir()
 	}
 	if !cfg.Line && !*proto {
@@ -133,12 +134,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// loadConfig reads the configuration file, applies what it says about the
-// host to cfg, and returns it.  With no path it reads the default file, which
-// need not exist.  A default file that cannot be used does not stop the
-// editor from starting; what it says about saving unwritten changes is
-// still used, and if that cannot be read, nothing is saved.  Problems with
-// the file go in cfg.Warnings, for the command window.
+// loadConfig reads the configuration file, applies what it says about the host
+// to cfg, and returns it.  With no path it reads the default file, which need
+// not exist.  A default file that cannot be used does not stop the editor from
+// starting; what it says about saving unwritten changes is still used, and if
+// that cannot be read, nothing is saved.  Problems with the file go in
+// cfg.Warnings, for the command window.
 func loadConfig(path string, cfg *core.Config) (*config.Config, error) {
 	none := &config.Config{Keys: keys.Default()}
 	explicit := path != ""
@@ -196,14 +197,15 @@ func fileCommands(args []string) (cmds, names []string, err error) {
 	return cmds, names, nil
 }
 
-// openCommands returns the sam commands that open a file named on the
-// command line: an absolute path, since the other process has its own
-// directory, and the line to go to if the name ends in one.  It returns the
-// absolute path as well.
+// openCommands returns the sam commands that open a file named on the command
+// line: an absolute path, since the other process has its own directory, and
+// the line to go to if the name ends in one.  It returns the absolute path as
+// well.
 func openCommands(name string) (cmds []string, path string, err error) {
 	line := ""
 	if _, err := os.Stat(name); err != nil {
-		// name:12 means line 12 of name, unless a file has that very name.
+		// name:12 means line 12 of name, unless a file has that very
+		// name.
 		if i := strings.LastIndexByte(name, ':'); i > 0 {
 			if _, err := strconv.ParseUint(name[i+1:], 10, 31); err == nil {
 				name, line = name[:i], name[i+1:]

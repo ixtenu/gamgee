@@ -39,8 +39,8 @@ func rgb(c uint32) color.NRGBA {
 	return color.NRGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 0xFF}
 }
 
-// DefaultTheme is the colors of sam on Plan 9: pale yellow windows, a pale
-// blue command window, and green menus.
+// DefaultTheme is the colors of sam on Plan 9: pale yellow windows, a pale blue
+// command window, and green menus.
 func DefaultTheme() Theme {
 	return Theme{
 		Screen:     rgb(0xFFFFFF),
@@ -60,10 +60,10 @@ func DefaultTheme() Theme {
 	}
 }
 
-// ThemeFromColors returns the default theme with the given colors put in
-// place of its own.  With a foreground or backgrounds given, the command
-// window and the menus are drawn in them too, and highlights are worked out
-// from them, so that the whole display agrees.
+// ThemeFromColors returns the default theme with the given colors put in place
+// of its own.  With a foreground or backgrounds given, the command window and
+// the menus are drawn in them too, and highlights are worked out from them, so
+// that the whole display agrees.
 func ThemeFromColors(fg *color.NRGBA, bg []color.NRGBA, bord *color.NRGBA) Theme {
 	th := DefaultTheme()
 	if bord != nil {
@@ -193,8 +193,8 @@ func (p *Painter) window(ops *op.Ops, w *term.Window) {
 	area.Pop()
 }
 
-// tick draws the mark for an empty selection: a thin upright with a small
-// box at each end, like sam's.
+// tick draws the mark for an empty selection: a thin upright with a small box
+// at each end, like sam's.
 func (p *Painter) tick(ops *op.Ops, at image.Point, c color.NRGBA) {
 	s := p.Scale
 	h := p.Font.LineHeight()

@@ -1,8 +1,8 @@
 package core
 
-// Saving as one goes.  The host runs over a link, as in the window, so that
-// it can stop waiting for the terminal, with a scripted terminal in a
-// synctest bubble, whose clock moves only when everything waits.
+// Saving as one goes.  The host runs over a link, as in the window, so that it
+// can stop waiting for the terminal, with a scripted terminal in a synctest
+// bubble, whose clock moves only when everything waits.
 
 import (
 	"bytes"
@@ -52,8 +52,8 @@ func (e *termEnd) Close() error {
 	return nil
 }
 
-// A keepSession is a host that saves as it goes, with a terminal.  It must
-// be made inside a synctest bubble.
+// A keepSession is a host that saves as it goes, with a terminal.  It must be
+// made inside a synctest bubble.
 type keepSession struct {
 	t      *testing.T
 	term   *ScriptTerm
@@ -67,8 +67,8 @@ type keepSession struct {
 // directory that the session saves in as it goes.
 const keepName = "20261202-143005-4711"
 
-// startKeep starts a session on files that have been written in the
-// working directory, and waits until it has started.
+// startKeep starts a session on files that have been written in the working
+// directory, and waits until it has started.
 func startKeep(t *testing.T, base string, files ...string) *keepSession {
 	t.Helper()
 	k := &keepSession{t: t, base: base, done: make(chan struct{})}
@@ -93,8 +93,8 @@ func startKeep(t *testing.T, base string, files ...string) *keepSession {
 }
 
 // settle waits until the host has nothing left to do, acknowledging what it
-// asks to be acknowledged and agreeing to end when it asks to, as a
-// terminal does.
+// asks to be acknowledged and agreeing to end when it asks to, as a terminal
+// does.
 func (k *keepSession) settle() {
 	for {
 		got := k.term.Wait()
@@ -127,8 +127,8 @@ func (k *keepSession) end() {
 	<-k.done
 }
 
-// running returns the texts of the save that the session keeps as it
-// goes, by name, or nil if there is none.
+// running returns the texts of the save that the session keeps as it goes, by
+// name, or nil if there is none.
 func (k *keepSession) running() map[string]string {
 	k.t.Helper()
 	dir := filepath.Join(k.base, "running", keepName)
@@ -165,11 +165,11 @@ func (k *keepSession) want(when string, want map[string]string) {
 	}
 }
 
-// TestKeep checks that the host saves the files with unwritten changes
-// once the terminal has been quiet for long enough, that it writes again
-// only the texts that have changed, that a file written or set norescue
-// leaves the save, and that at the end the save is moved to where the
-// saves of sessions that have ended are.
+// TestKeep checks that the host saves the files with unwritten changes once the
+// terminal has been quiet for long enough, that it writes again only the texts
+// that have changed, that a file written or set norescue leaves the save, and
+// that at the end the save is moved to where the saves of sessions that have
+// ended are.
 func TestKeep(t *testing.T) {
 	dir, base := saveDir(t)
 	writeFile(t, "a", "alpha\nbeta\n")
@@ -228,8 +228,8 @@ func TestKeep(t *testing.T) {
 	checkSave(t, base, []string{a}, []string{"beta\n"})
 }
 
-// TestKeepUndo checks that undoing every change leaves nothing saved, and
-// that a session that ends with no changes saves nothing.
+// TestKeepUndo checks that undoing every change leaves nothing saved, and that
+// a session that ends with no changes saves nothing.
 func TestKeepUndo(t *testing.T) {
 	_, base := saveDir(t)
 	writeFile(t, "a", "alpha\nbeta\n")
@@ -254,9 +254,9 @@ func TestKeepUndo(t *testing.T) {
 	}
 }
 
-// TestKeepQuit checks that what was saved as the session went is deleted
-// when the user quits: with every file written, or with q twice, which
-// throws the changes away.
+// TestKeepQuit checks that what was saved as the session went is deleted when
+// the user quits: with every file written, or with q twice, which throws the
+// changes away.
 func TestKeepQuit(t *testing.T) {
 	for _, quit := range []string{"w", "q"} {
 		t.Run(quit, func(t *testing.T) {
@@ -287,8 +287,8 @@ func TestKeepQuit(t *testing.T) {
 	}
 }
 
-// TestKeepBusy checks that a terminal that is never quiet for long enough
-// still has the files saved, ten times the time later.
+// TestKeepBusy checks that a terminal that is never quiet for long enough still
+// has the files saved, ten times the time later.
 func TestKeepBusy(t *testing.T) {
 	dir, base := saveDir(t)
 	writeFile(t, "a", "alpha\nbeta\n")
@@ -309,8 +309,8 @@ func TestKeepBusy(t *testing.T) {
 	})
 }
 
-// TestKeepRestored checks that the files a session opens again from a
-// save are saved as it goes, as other changes are.
+// TestKeepRestored checks that the files a session opens again from a save are
+// saved as it goes, as other changes are.
 func TestKeepRestored(t *testing.T) {
 	dir, base := saveDir(t)
 	a := filepath.Join(dir, "a")

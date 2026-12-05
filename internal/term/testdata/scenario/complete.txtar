@@ -1,12 +1,12 @@
-Control-F completes the file name before the cursor as far as the names in
-its directory agree, with a slash after a directory's whole name.  The
-completion is typed as if by the user: what was typed after Control-F, before
-the host answered, comes after it, and Escape selects it along with what was
-typed before it.
+Control-F completes the file name before the cursor as far as the names in its
+directory agree, with a slash after a directory's whole name.  The completion is
+typed as if by the user: what was typed after Control-F, before the host
+answered, comes after it, and Escape selects it along with what was typed before
+it.
 
-In a file, a relative name is in the file's directory, and a name can follow
-=.  In the command window a name is read and completed as commands read
-names, so a space in it is quoted.
+In a file, a relative name is in the file's directory, and a name can follow =.
+In the command window a name is read and completed as commands read names, so a
+space in it is quoted.
 
 -- script --
 size 50 25

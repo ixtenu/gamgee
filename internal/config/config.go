@@ -46,8 +46,8 @@ type Config struct {
 	// changed by the file.
 	Keys *keys.Table
 
-	// WheelLines is how many lines one notch of the mouse wheel scrolls,
-	// or zero if the file does not say.
+	// WheelLines is how many lines one notch of the mouse wheel scrolls, or
+	// zero if the file does not say.
 	WheelLines int
 }
 
@@ -98,13 +98,12 @@ func Path() (string, error) {
 	return filepath.Join(dir, "gamgee", "config.toml"), nil
 }
 
-// Rescue reads what the configuration file at path says about saving
-// unwritten changes, for when the file cannot be used as a whole: its
-// norescue patterns, and its rescue option, which is nil if not set.  A
-// mistake elsewhere in the file does not matter.  known is false if what
-// the file says about them cannot be read: if the file cannot be read, if
-// it cannot be parsed and has "rescue" in it anywhere, or if either setting
-// is wrong.
+// Rescue reads what the configuration file at path says about saving unwritten
+// changes, for when the file cannot be used as a whole: its norescue patterns,
+// and its rescue option, which is nil if not set.  A mistake elsewhere in the
+// file does not matter.  known is false if what the file says about them cannot
+// be read: if the file cannot be read, if it cannot be parsed and has "rescue"
+// in it anywhere, or if either setting is wrong.
 func Rescue(path string) (patterns []string, option *bool, known bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -129,9 +128,9 @@ func Rescue(path string) (patterns []string, option *bool, known bool) {
 
 // Load reads the configuration file at path.
 //
-// Keys the file sets that Gamgee does not know are not an error, since a
-// file may be shared with a newer version; they are returned as warnings.
-// A missing file is an error that satisfies errors.Is(err, fs.ErrNotExist).
+// Keys the file sets that Gamgee does not know are not an error, since a file
+// may be shared with a newer version; they are returned as warnings.  A missing
+// file is an error that satisfies errors.Is(err, fs.ErrNotExist).
 func Load(path string) (cfg *Config, warnings []string, err error) {
 	var f file
 	md, err := toml.DecodeFile(path, &f)
@@ -146,8 +145,8 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 		return nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	for _, key := range md.Undecoded() {
-		// The decoder cannot see into values whose type is left open, and
-		// reports what is inside them.  Those are checked below.
+		// The decoder cannot see into values whose type is left open,
+		// and reports what is inside them.  Those are checked below.
 		if key[0] == "keys" || len(key) > 2 && key[0] == "chord" && key[1] == "command" {
 			continue
 		}
@@ -302,8 +301,8 @@ func parseAction(v any) (keys.Action, error) {
 	return keys.Action{}, fmt.Errorf("%v is not a command", v)
 }
 
-// parseColor interprets a color written as "#rrggbb", "#rgb", or an SVG
-// color name such as "seashell".
+// parseColor interprets a color written as "#rrggbb", "#rgb", or an SVG color
+// name such as "seashell".
 func parseColor(s string) (color.NRGBA, error) {
 	if hex, ok := strings.CutPrefix(s, "#"); ok {
 		if len(hex) == 3 {

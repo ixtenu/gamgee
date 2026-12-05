@@ -1,4 +1,5 @@
-Rewrite the whole file under its own name; warns about the missing final newline.
+Rewrite the whole file under its own name; warns about the missing final
+newline.
 
 -- stdin --
 w input

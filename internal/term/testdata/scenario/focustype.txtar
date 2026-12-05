@@ -1,7 +1,7 @@
-Typing that reaches the host in the frame in which the window gets the
-focus back, before the host has answered, waits until the files changed on
-disk have been read again, so the window shows what the host holds.  Here a
-line has been added above the one typed in.
+Typing that reaches the host in the frame in which the window gets the focus
+back, before the host has answered, waits until the files changed on disk have
+been read again, so the window shows what the host holds.  Here a line has been
+added above the one typed in.
 
 -- script --
 size 40 15

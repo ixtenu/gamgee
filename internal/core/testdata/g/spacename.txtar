@@ -1,8 +1,8 @@
-A backslash before a space, a tab, or another backslash makes it part of a
-file name, in the commands that take one name (e, r, w, f, cd) and in those
-that take a list (B, b, D), the list a command prints included.  Any other
-backslash is part of the name, as in sam.  Names are printed as they are,
-without backslashes.
+A backslash before a space, a tab, or another backslash makes it part of a file
+name, in the commands that take one name (e, r, w, f, cd) and in those that take
+a list (B, b, D), the list a command prints included.  Any other backslash is
+part of the name, as in sam.  Names are printed as they are, without
+backslashes.
 
 -- args --
 -d

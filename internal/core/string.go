@@ -17,15 +17,15 @@ func (s *Sam) extendString(n Posn) {
 	}
 }
 
-// appendString appends c to r.  Like append, the result must be stored back:
-// r = s.appendString(r, c).
+// appendString appends c to r.  Like append, the result must be stored back: r
+// = s.appendString(r, c).
 func (s *Sam) appendString(r []rune, c rune) []rune {
 	s.extendString(Posn(len(r)) + 1)
 	return append(r, c)
 }
 
-// insertString inserts q into r before position p0.  Like append, the result must
-// be stored back: r = s.insertString(r, q, p0).
+// insertString inserts q into r before position p0.  Like append, the result
+// must be stored back: r = s.insertString(r, q, p0).
 func (s *Sam) insertString(r, q []rune, p0 Posn) []rune {
 	s.extendString(Posn(len(r)) + Posn(len(q)))
 	return slices.Insert(r, int(p0), q...)

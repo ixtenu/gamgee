@@ -11,8 +11,8 @@ import "unicode/utf8"
 // UTF-8 cannot encode, so decoding text never makes one, and no character of
 // the file can be taken for one.
 //
-// This applies to whatever is read as the text of a file: files, the output
-// of shell commands, and saves of unwritten changes.  Writing files and saves,
+// This applies to whatever is read as the text of a file: files, the output of
+// shell commands, and saves of unwritten changes.  Writing files and saves,
 // sending text to shell commands, and p in line-editor mode give the bytes
 // back.  Text sent to the terminal, to be shown or put on the clipboard, is
 // UTF-8, in which a surrogate becomes U+FFFD, so a raw rune is shown as �.
@@ -25,11 +25,11 @@ func rawrune(c byte) rune { return rawbase + rune(c) }
 // israw reports whether r is a raw rune.
 func israw(r rune) bool { return r&^0xFF == rawbase }
 
-// decode appends the runes of the bytes p to text, each NUL and each byte
-// that is not part of a UTF-8 character as a raw rune.  It returns the runes,
-// how many bytes of p it used, and how many raw runes it made.  Unless all is
-// set, a character cut short at the end of p is left unused, for the caller
-// to give again with the bytes that complete it.
+// decode appends the runes of the bytes p to text, each NUL and each byte that
+// is not part of a UTF-8 character as a raw rune.  It returns the runes, how
+// many bytes of p it used, and how many raw runes it made.  Unless all is set,
+// a character cut short at the end of p is left unused, for the caller to give
+// again with the bytes that complete it.
 func decode(text []rune, p []byte, all bool) (_ []rune, used, raw int) {
 	i := 0
 	for i < len(p) {
@@ -58,8 +58,8 @@ func decode(text []rune, p []byte, all bool) (_ []rune, used, raw int) {
 	return text, i, raw
 }
 
-// encode appends to p the bytes of text: UTF-8, but each raw rune as the
-// byte it stands for.
+// encode appends to p the bytes of text: UTF-8, but each raw rune as the byte
+// it stands for.
 func encode(p []byte, text []rune) []byte {
 	for _, r := range text {
 		if israw(r) {

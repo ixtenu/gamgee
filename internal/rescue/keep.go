@@ -1,8 +1,8 @@
 package rescue
 
 // Saving as one goes, so that an editor killed outright, by SIGKILL, the
-// kernel's out-of-memory killer, or a power cut, loses only what changed
-// since it last saved.
+// kernel's out-of-memory killer, or a power cut, loses only what changed since
+// it last saved.
 
 import (
 	"bytes"
@@ -17,16 +17,15 @@ import (
 	"time"
 )
 
-// lockName is the file in a directory of running that its editor holds a
-// lock on for as long as it runs.
+// lockName is the file in a directory of running that its editor holds a lock
+// on for as long as it runs.
 const lockName = "lock"
 
-// A Keeper keeps a save of the files of an editor that is running, and
-// updates it as they change.  The save is in a directory of Dir()/running,
-// named as a save in saved is, and in the same form, with two additions:
-// the editor holds a lock on the file "lock" in it for as long as it runs,
-// and each text is written once, under the number of the update that wrote
-// it:
+// A Keeper keeps a save of the files of an editor that is running, and updates
+// it as they change.  The save is in a directory of Dir()/running, named as a
+// save in saved is, and in the same form, with two additions: the editor holds
+// a lock on the file "lock" in it for as long as it runs, and each text is
+// written once, under the number of the update that wrote it:
 //
 //	running/20261204-101500-4711/
 //		lock
@@ -34,14 +33,14 @@ const lockName = "lock"
 //		3/files/home/u/src/notes.txt
 //		5/nameless/1
 //
-// An update writes the texts that have changed, then a new index in place
-// of the old, and then deletes the texts that only the old index listed,
-// so that the index lists complete texts whenever the editor is killed.
-// Claim takes the save once no editor holds its lock.
+// An update writes the texts that have changed, then a new index in place of
+// the old, and then deletes the texts that only the old index listed, so that
+// the index lists complete texts whenever the editor is killed.  Claim takes
+// the save once no editor holds its lock.
 //
-// When the editor stops, Finish moves the save to saved, where it is like
-// any other, or Discard deletes it if there is nothing to keep.  A Keeper
-// is used from one goroutine.
+// When the editor stops, Finish moves the save to saved, where it is like any
+// other, or Discard deletes it if there is nothing to keep.  A Keeper is used
+// from one goroutine.
 type Keeper struct {
 	base   string
 	pid    int
@@ -58,8 +57,8 @@ type kept struct {
 	version uint64
 }
 
-// NewKeeper returns a Keeper that saves under base, as the process pid.
-// It makes nothing until the first update.
+// NewKeeper returns a Keeper that saves under base, as the process pid.  It
+// makes nothing until the first update.
 func NewKeeper(base string, pid int) *Keeper {
 	return &Keeper{base: base, pid: pid}
 }
@@ -81,11 +80,11 @@ func (k *Keeper) find(version uint64) (kept, bool) {
 
 func (k *Keeper) dir() string { return filepath.Join(k.base, "running", k.name) }
 
-// Update makes the save hold bufs, saved at when, in place of what it
-// held.  A text that the save holds already, by its version, is not written
-// again.  It saves what it can: a file whose text cannot be written keeps
-// the text that the save held for a file of its name, if any, and is
-// reported in err.  With no bufs, the save is deleted.
+// Update makes the save hold bufs, saved at when, in place of what it held.  A
+// text that the save holds already, by its version, is not written again.  It
+// saves what it can: a file whose text cannot be written keeps the text that
+// the save held for a file of its name, if any, and is reported in err.  With
+// no bufs, the save is deleted.
 func (k *Keeper) Update(when time.Time, bufs []Buffer) error {
 	if k.done {
 		return errors.New("saving as one goes: already stopped")
@@ -136,8 +135,8 @@ func (k *Keeper) Update(when time.Time, bufs []Buffer) error {
 	return errors.Join(errs...)
 }
 
-// named returns a file of the given name that the save holds and that
-// index does not list yet.
+// named returns a file of the given name that the save holds and that index
+// does not list yet.
 func (k *Keeper) named(name string, index []kept) (kept, bool) {
 	if name == "" {
 		return kept{}, false
@@ -157,8 +156,8 @@ Files:
 	return kept{}, false
 }
 
-// create makes the save's directory, under a hidden name until it holds
-// the lock, and takes the lock.
+// create makes the save's directory, under a hidden name until it holds the
+// lock, and takes the lock.
 func (k *Keeper) create(when time.Time) error {
 	running := filepath.Join(k.base, "running")
 	if err := os.MkdirAll(running, 0700); err != nil {
@@ -223,9 +222,9 @@ func writeIndex(dir string, h header, files []kept) error {
 	return nil
 }
 
-// tidy deletes from the save's directory whatever the index does not need:
-// the texts of earlier updates that have changed since, or are no longer
-// to be saved, and whatever an update that failed left.
+// tidy deletes from the save's directory whatever the index does not need: the
+// texts of earlier updates that have changed since, or are no longer to be
+// saved, and whatever an update that failed left.
 func (k *Keeper) tidy() {
 	need := map[string]bool{lockName: true, "index": true}
 	for _, f := range k.index {
@@ -262,8 +261,8 @@ func (k *Keeper) remove() error {
 	if err == nil {
 		err = os.RemoveAll(gone)
 	} else if rerr := os.Remove(filepath.Join(dir, "index")); rerr == nil || errors.Is(rerr, os.ErrNotExist) {
-		// Without its index the save holds nothing that could be
-		// opened again.
+		// Without its index the save holds nothing that could be opened
+		// again.
 		err = os.RemoveAll(dir)
 	}
 	k.release()
@@ -278,12 +277,11 @@ func (k *Keeper) release() {
 	k.name, k.lock, k.index = "", nil, nil
 }
 
-// Finish ends the save as the editor stops: it updates the save to hold
-// bufs, saved at when, and moves it to saved, where it is like the saves
-// that Write makes, and returns its directory there.  With no bufs it
-// deletes the save and returns "".  If the save cannot be moved, it is left
-// in running for the next editor to claim, and that is the directory
-// returned.
+// Finish ends the save as the editor stops: it updates the save to hold bufs,
+// saved at when, and moves it to saved, where it is like the saves that Write
+// makes, and returns its directory there.  With no bufs it deletes the save and
+// returns "".  If the save cannot be moved, it is left in running for the next
+// editor to claim, and that is the directory returned.
 func (k *Keeper) Finish(when time.Time, bufs []Buffer) (dir string, err error) {
 	if k.done {
 		return "", errors.New("saving as one goes: already stopped")

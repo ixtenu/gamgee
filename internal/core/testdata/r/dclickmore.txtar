@@ -1,5 +1,5 @@
-Double-click on a closing bracket (backward match) and past end of file;
-origin requests on a larger buffer.
+Double-click on a closing bracket (backward match) and past end of file; origin
+requests on a larger buffer.
 
 -- input --
 (foo)

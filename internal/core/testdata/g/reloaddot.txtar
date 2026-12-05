@@ -1,5 +1,5 @@
-Reloading changes only the part of the text that differs, so dot stays on
-the same text when that text is unaffected: here a line is added above it.
+Reloading changes only the part of the text that differs, so dot stays on the
+same text when that text is unaffected: here a line is added above it.
 
 -- stdin --
 3

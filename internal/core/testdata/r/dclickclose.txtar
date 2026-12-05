@@ -1,4 +1,5 @@
-Double-click on an unmatched close bracket scans to start (clickmatch dir<0 start).
+Double-click on an unmatched close bracket scans to start (clickmatch dir<0
+start).
 
 -- input --
 abc)

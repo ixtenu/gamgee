@@ -10,8 +10,8 @@ import (
 	"slices"
 )
 
-// DefaultShell is the program that runs shell commands unless the
-// configuration names another.
+// DefaultShell is the program that runs shell commands unless the configuration
+// names another.
 const DefaultShell = "/bin/sh"
 
 func (s *Sam) setname(c *exec.Cmd, f *File) {
@@ -22,12 +22,14 @@ func (s *Sam) setname(c *exec.Cmd, f *File) {
 	c.Env = append(os.Environ(), "samfile="+name, "%="+name)
 }
 
-// getuser is unix.c getuser(): $USER if set, else the login name, else "nobody".
+// getuser is unix.c getuser(): $USER if set, else the login name, else
+// "nobody".
 func getuser() string {
 	if u := os.Getenv("USER"); u != "" {
 		return u
 	}
-	// untested: $USER is always set in the harness, so the fallbacks are unused
+	// untested: $USER is always set in the harness, so the fallbacks are
+	// unused
 	if u, err := user.Current(); err == nil && u.Username != "" {
 		// untested
 		return u.Username
@@ -36,8 +38,8 @@ func getuser() string {
 	return "nobody"
 }
 
-// samerr is unix.c samerr(): the per-user file where a downloaded sam collects a
-// shell command's diagnostic output for checkerrs to display.
+// samerr is unix.c samerr(): the per-user file where a downloaded sam collects
+// a shell command's diagnostic output for checkerrs to display.
 func (s *Sam) samerr() string {
 	return filepath.Join("/tmp", "sam."+getuser()+".err")
 }
@@ -50,8 +52,8 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 	}
 
 	// In downloaded (GUI) mode the command's diagnostics must not reach the
-	// protocol stream on s.out, so C collects the child's stderr (and, for !
-	// and >, its stdout) into an error file and shows it with checkerrs.
+	// protocol stream on s.out, so C collects the child's stderr (and, for
+	// !  and >, its stdout) into an error file and shows it with checkerrs.
 	var errf *os.File
 	errfile := ""
 	if s.downloaded {
@@ -72,8 +74,8 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 	c := &exec.Cmd{Path: s.shellprog, Args: []string{filepath.Base(s.shellprog), "-c", cmdline}}
 	s.setname(c, f)
 
-	// Whatever the command does to files on disk, notice it once the
-	// whole editor command is finished.
+	// Whatever the command does to files on disk, notice it once the whole
+	// editor command is finished.
 	s.diskcheck = true
 
 	var retcode int
@@ -119,9 +121,10 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		retcode = exitcode(c)
 
 	case '<', '|':
-		// Downloaded mode routes stderr to the error file (a separate fd, no
-		// race with the readio below).  Otherwise capture it and flush to s.err
-		// after Wait, so it can't interleave with readio's own s.err writes.
+		// Downloaded mode routes stderr to the error file (a separate
+		// fd, no race with the readio below).  Otherwise capture it and
+		// flush to s.err after Wait, so it can't interleave with
+		// readio's own s.err writes.
 		if s.downloaded {
 			c.Stderr = errf
 		} else {
@@ -132,11 +135,12 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		if typ == '|' {
 			stdin, _ := c.StdinPipe()
 			closers = append(closers, stdin)
-			// Snapshot the piped text now, on this goroutine: C forks a separate
-			// process to feed the pipe, but a Go goroutine would share s.genbuf
-			// and the snarf buffers with the readio below.  Collecting the bytes
-			// here (sequential with the rest) leaves the writer goroutine
-			// touching no Sam state.
+			// Snapshot the piped text now, on this goroutine: C
+			// forks a separate process to feed the pipe, but a Go
+			// goroutine would share s.genbuf and the snarf buffers
+			// with the readio below.  Collecting the bytes here
+			// (sequential with the rest) leaves the writer
+			// goroutine touching no Sam state.
 			var piped bytes.Buffer
 			s.pipeplan9buf(&piped)
 			data := piped.Bytes()
@@ -186,8 +190,8 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 }
 
 // checkerrs shows the error file in the command window (shell.c checkerrs): the
-// first 25 lines, capped at BLOCKSIZE-11 bytes, then a "(sam: more in ...)" note
-// if there is more.  An empty (or missing) file is removed.
+// first 25 lines, capped at BLOCKSIZE-11 bytes, then a "(sam: more in ...)"
+// note if there is more.  An empty (or missing) file is removed.
 func (s *Sam) checkerrs(errfile string) {
 	fi, err := os.Stat(errfile)
 	if err != nil || fi.Size() == 0 {
@@ -219,8 +223,8 @@ func (s *Sam) checkerrs(errfile string) {
 	}
 }
 
-// pipeplan9buf writes the text for a shell command to w, raw runes as the
-// bytes they stand for.
+// pipeplan9buf writes the text for a shell command to w, raw runes as the bytes
+// they stand for.
 func (s *Sam) pipeplan9buf(w io.Writer) {
 	var c []byte
 	for l := Posn(0); l < s.plan9buf.nc(); {
@@ -232,11 +236,10 @@ func (s *Sam) pipeplan9buf(w io.Writer) {
 	}
 }
 
-// killonstop kills c, which has been started, if the terminal goes away
-// before it finishes, and closes the host's ends of the pipes to it, which
-// a process that c started may still hold: the host can then come to the
-// end of its input and save the files.  It returns a function to call once
-// c has finished.
+// killonstop kills c, which has been started, if the terminal goes away before
+// it finishes, and closes the host's ends of the pipes to it, which a process
+// that c started may still hold: the host can then come to the end of its input
+// and save the files.  It returns a function to call once c has finished.
 func (s *Sam) killonstop(c *exec.Cmd, pipes ...io.Closer) (finished func()) {
 	if s.stop == nil {
 		return func() {}

@@ -12,9 +12,9 @@ import (
 	"testing"
 )
 
-// TestIcons checks that each PNG is square and of the size its name says,
-// which is the directory `make install` puts it in, and that Icons returns
-// them in order.
+// TestIcons checks that each PNG is square and of the size its name says, which
+// is the directory `make install` puts it in, and that Icons returns them in
+// order.
 func TestIcons(t *testing.T) {
 	names, err := filepath.Glob(ID + "-*.png")
 	if err != nil {
@@ -72,9 +72,9 @@ func TestIcons(t *testing.T) {
 	}
 }
 
-// TestEntry checks that the desktop entry names the icon and the window as
-// the window names itself, and starts the program in the way the Makefile
-// expects when it puts in the program's full path.
+// TestEntry checks that the desktop entry names the icon and the window as the
+// window names itself, and starts the program in the way the Makefile expects
+// when it puts in the program's full path.
 func TestEntry(t *testing.T) {
 	name := ID + ".desktop"
 	f, err := os.Open(name)

@@ -1,7 +1,7 @@
-With a terminal attached, a reload reaches it as ordinary changes to the
-part of the text that differs (here the middle line), the file is reported
-dirty and then clean again, the notice appears in the command window, and
-dot (set by the terminal to "beta") follows its text.
+With a terminal attached, a reload reaches it as ordinary changes to the part of
+the text that differs (here the middle line), the file is reported dirty and
+then clean again, the notice appears in the command window, and dot (set by the
+terminal to "beta") follows its text.
 
 -- input --
 gamma

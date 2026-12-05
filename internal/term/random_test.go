@@ -20,13 +20,13 @@ var (
 )
 
 // TestRandomInput throws random mouse and keyboard input at a terminal joined
-// to a real host and checks that nothing panics, that the two never fall out
-// of step, and that the host is still answering at the end.  It is not looking
-// for wrong results, only for input that breaks the editor.
+// to a real host and checks that nothing panics, that the two never fall out of
+// step, and that the host is still answering at the end.  It is not looking for
+// wrong results, only for input that breaks the editor.
 //
 // What is typed can end up in the command window and be run, so it is drawn
-// from characters that cannot start a shell command or name a file outside
-// the test's directory.
+// from characters that cannot start a shell command or name a file outside the
+// test's directory.
 func TestRandomInput(t *testing.T) {
 	seeds, events := *randomSeeds, *randomEvents
 	alphabet := []rune("abcdefxyz  ,.;:(){}0123\t\n\n")
@@ -129,10 +129,12 @@ func TestRandomInput(t *testing.T) {
 				default:
 					s.msec += 2000 // long enough to separate two clicks
 				}
-				// Building the scene walks every window's layout.
+				// Building the scene walks every window's
+				// layout.
 				s.term.Scene()
 			}
-			// Let go of the mouse, and see that the host still answers.
+			// Let go of the mouse, and see that the host still
+			// answers.
 			s.mouse(pt, 0)
 			s.mouse(image.Pt(-5, -5), 0)
 		})

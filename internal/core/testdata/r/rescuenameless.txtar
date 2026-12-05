@@ -1,4 +1,5 @@
-A dirty nameless frame dropped on EOF is rescued to $HOME/sam.save as nameless.0.
+A dirty nameless frame dropped on EOF is rescued to $HOME/sam.save as
+nameless.0.
 
 -- proto --
 Hversion 2

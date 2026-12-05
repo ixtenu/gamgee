@@ -1,9 +1,9 @@
 package core
 
 // Gamgee's own way of keeping unwritten changes when a session ends without
-// them being written: the files are saved whole under a directory of their
-// own (package rescue) instead of in sam.save, and the next session opens
-// them again, changed, so that w puts them back.
+// them being written: the files are saved whole under a directory of their own
+// (package rescue) instead of in sam.save, and the next session opens them
+// again, changed, so that w puts them back.
 
 import (
 	"fmt"
@@ -21,10 +21,10 @@ var (
 )
 
 // savefiles is rescue for a session with a save directory.  A file with
-// norescue is not saved, and only how many there were is said, since the
-// name of a secret can be a secret too.  A session that saves as it goes
-// brings that save up to date and moves it to where the saves of sessions
-// that have ended are.
+// norescue is not saved, and only how many there were is said, since the name
+// of a secret can be a secret too.  A session that saves as it goes brings that
+// save up to date and moves it to where the saves of sessions that have ended
+// are.
 func (s *Sam) savefiles() {
 	files, bufs, unsaved := s.savelist()
 	s.addtexts(files, bufs)
@@ -58,8 +58,8 @@ func (s *Sam) rescuefault() {
 
 // restoresaves opens again the files that sessions which ended with changes
 // unwritten saved in the save directory.  Each file has the text that was
-// saved, as a change to what is on disk now, so that w puts it back and u
-// shows what is there.
+// saved, as a change to what is on disk now, so that w puts it back and u shows
+// what is there.
 func (s *Sam) restoresaves() {
 	rescue.Prune(s.savedir, rescue.Keep)
 	dirs, err := rescue.Claim(s.savedir)

@@ -264,8 +264,8 @@ func TestLoadMissing(t *testing.T) {
 	}
 }
 
-// TestRescue checks what is read of a file that cannot be used about
-// saving unwritten changes.
+// TestRescue checks what is read of a file that cannot be used about saving
+// unwritten changes.
 func TestRescue(t *testing.T) {
 	off := false
 	for _, c := range []struct {
@@ -362,8 +362,8 @@ func TestExampleFile(t *testing.T) {
 			t.Errorf("example binds %s to %+v; the default is %+v (bound: %v)", name, got, want, isDefault)
 		}
 	}
-	// And it lists every default but those that type a character, which
-	// the file has no way to write.
+	// And it lists every default but those that type a character, which the
+	// file has no way to write.
 	for k := range def.Keys() {
 		if a, _ := def.Lookup(k); a.Raw == 0 && !listed[k] {
 			t.Errorf("example does not list the default binding of %s, %v", k, a.Command)

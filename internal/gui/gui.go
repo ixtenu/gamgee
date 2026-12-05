@@ -76,13 +76,13 @@ const (
 	// How long to wait for the window system to produce the clipboard.
 	clipboardTimeout = 500 * time.Millisecond
 
-	// How long to wait, when the editor is ending, for the host to save
-	// the files with unwritten changes and finish.
+	// How long to wait, when the editor is ending, for the host to save the
+	// files with unwritten changes and finish.
 	stopTimeout = 30 * time.Second
 )
 
-// Main opens the editor's window and runs until the editor exits.  It does
-// not return.
+// Main opens the editor's window and runs until the editor exits.  It does not
+// return.
 func Main(o Options) {
 	go func() {
 		status := run(o)
@@ -177,9 +177,9 @@ func run(o Options) int {
 		u.paint.Theme = *o.Theme
 	}
 
-	// If anything here goes wrong, the host still holds the user's work.  Let
-	// it save what it can, as it does when a terminal is lost, before the
-	// process dies.
+	// If anything here goes wrong, the host still holds the user's work.
+	// Let it save what it can, as it does when a terminal is lost, before
+	// the process dies.
 	defer func() {
 		if r := recover(); r != nil {
 			fmt.Fprintf(os.Stderr, "gamgee: internal error: %v\n%s", r, debug.Stack())
@@ -200,7 +200,8 @@ func run(o Options) int {
 			u.closeRequested(e)
 		case app.ConfigEvent:
 			if e.Config.Focused && !u.focused {
-				// Back from another program, which may have changed files.
+				// Back from another program, which may have
+				// changed files.
 				u.checkDisk = true
 				u.wake()
 			}
@@ -215,9 +216,9 @@ func run(o Options) int {
 				setIcon(e)
 				break
 			}
-			// Invalidate woke us, but the window system wants no frame:
-			// the window is hidden or minimized.  The host and other
-			// programs must be served all the same.
+			// Invalidate woke us, but the window system wants no
+			// frame: the window is hidden or minimized.  The host
+			// and other programs must be served all the same.
 			if u.term != nil {
 				u.serve()
 			}
@@ -237,10 +238,10 @@ func (u *ui) wake() {
 
 // kicker turns calls of wake into wake-ups of the window's loop.  Gio's
 // Invalidate does nothing unless the loop is waiting for an event at that
-// moment, so one call is not enough: a wake that arrives while the loop is
-// busy would be lost, and the editor would sit on what the host had written
-// until the user next touched it.  The kicker repeats the call until the
-// loop has taken notice.
+// moment, so one call is not enough: a wake that arrives while the loop is busy
+// would be lost, and the editor would sit on what the host had written until
+// the user next touched it.  The kicker repeats the call until the loop has
+// taken notice.
 func (u *ui) kicker() {
 	for range u.kick {
 		for u.pending.Load() {
@@ -250,9 +251,9 @@ func (u *ui) kicker() {
 	}
 }
 
-// serve does the work that does not depend on the window being drawn: it
-// hands the terminal what the host has written and what other programs have
-// asked for.  It reports whether there was anything to do.
+// serve does the work that does not depend on the window being drawn: it hands
+// the terminal what the host has written and what other programs have asked
+// for.  It reports whether there was anything to do.
 func (u *ui) serve() bool {
 	u.pending.Store(false)
 	busy := false
@@ -305,13 +306,12 @@ func (u *ui) serve() bool {
 	return busy
 }
 
-// closeRequested answers the window system's request to close the window,
-// which the user makes with its close button.  The window stays, and the
-// host is asked to end, as q would ask it, with one difference: where a
-// second q throws away unwritten changes, a second close saves them for the
-// next session.  A request that comes while the host has yet to answer the
-// last one closes the window there and then, and stopping the host saves
-// what it can.
+// closeRequested answers the window system's request to close the window, which
+// the user makes with its close button.  The window stays, and the host is
+// asked to end, as q would ask it, with one difference: where a second q throws
+// away unwritten changes, a second close saves them for the next session.  A
+// request that comes while the host has yet to answer the last one closes the
+// window there and then, and stopping the host saves what it can.
 func (u *ui) closeRequested(e *app.ClosingEvent) {
 	if u.closing || u.term == nil || u.link.Finished() {
 		return // the editor is ending already, or never started
@@ -359,9 +359,9 @@ func (u *ui) stopHost() (status string, finished bool) {
 	}
 }
 
-// signals ends the editor as closing the window does when it is told to
-// stop by a signal: from the terminal it was started from going away, from
-// Control-C there, or from the session ending.
+// signals ends the editor as closing the window does when it is told to stop by
+// a signal: from the terminal it was started from going away, from Control-C
+// there, or from the session ending.
 func (u *ui) signals() {
 	// A write to standard error that has become a broken pipe must fail,
 	// not end the process.
@@ -377,8 +377,8 @@ func (u *ui) signals() {
 	os.Exit(1)
 }
 
-// start makes the terminal and host, once the first frame has told us how
-// big the window is.
+// start makes the terminal and host, once the first frame has told us how big
+// the window is.
 func (u *ui) start() {
 	u.term = term.New(term.Config{
 		Measurer:  u.font,
@@ -407,12 +407,12 @@ func (u *ui) start() {
 	}()
 }
 
-// setMetric sizes the font and the fixed parts of the display for the
-// screen's density.
+// setMetric sizes the font and the fixed parts of the display for the screen's
+// density.
 func (u *ui) setMetric(m unit.Metric) {
 	u.metric = m
-	// Lines a pixel wide at a scale of 1 stay a whole number of pixels wide;
-	// the other sizes follow the scale (PixelMetrics).
+	// Lines a pixel wide at a scale of 1 stay a whole number of pixels
+	// wide; the other sizes follow the scale (PixelMetrics).
 	u.paint.Scale = max(int(math.Round(float64(m.PxPerDp))), 1)
 	family := u.o.FontFamily
 	if family == "" {
@@ -485,10 +485,10 @@ func (u *ui) frame(gtx layout.Context) {
 	area.Pop()
 }
 
-// tick calls the terminal's Tick every term.TickInterval for as long as it
-// is Ticking.  The pointer may be still, so there may be no event to come;
-// a frame is asked for at the time of the next tick.  Like any other wake-up
-// it lasts only until the next frame, so each frame asks again.
+// tick calls the terminal's Tick every term.TickInterval for as long as it is
+// Ticking.  The pointer may be still, so there may be no event to come; a frame
+// is asked for at the time of the next tick.  Like any other wake-up it lasts
+// only until the next frame, so each frame asks again.
 func (u *ui) tick(gtx layout.Context) {
 	if !u.term.Ticking() {
 		u.tickAt = time.Time{}
@@ -507,8 +507,8 @@ func (u *ui) tick(gtx layout.Context) {
 	gtx.Execute(op.InvalidateCmd{At: u.tickAt})
 }
 
-// open deals with what the user asked to open during this frame: text files
-// go to the editor, everything else to the system's opener.
+// open deals with what the user asked to open during this frame: text files go
+// to the editor, everything else to the system's opener.
 func (u *ui) open() {
 	for _, req := range u.opens {
 		a, err := opener.Resolve(req.text, req.file)
@@ -531,8 +531,8 @@ func (u *ui) openFailed(err error) {
 	u.term.Message("?open: " + err.Error())
 }
 
-// launchFailure is called, on a goroutine of its own, when the system's
-// opener fails after it has started.
+// launchFailure is called, on a goroutine of its own, when the system's opener
+// fails after it has started.
 func (u *ui) launchFailure(err error) {
 	u.launchMu.Lock()
 	u.launchFailed = append(u.launchFailed, err)
@@ -568,8 +568,7 @@ func (u *ui) commands(gtx layout.Context) {
 
 const allMods = key.ModCtrl | key.ModCommand | key.ModShift | key.ModAlt | key.ModSuper
 
-// input hands the terminal the events that have arrived since the last
-// frame.
+// input hands the terminal the events that have arrived since the last frame.
 func (u *ui) input(gtx layout.Context) {
 	big := math.MaxInt32 / 2
 	filters := []event.Filter{
@@ -633,8 +632,8 @@ func (u *ui) pointer(e pointer.Event) {
 		b |= keys.B2
 	}
 	if e.Buttons.Contain(pointer.ButtonSecondary) {
-		// Shift turns the right button into the middle one, for mice and
-		// touch pads that have only two.
+		// Shift turns the right button into the middle one, for mice
+		// and touch pads that have only two.
 		if e.Modifiers.Contain(key.ModShift) {
 			b |= keys.B2
 		} else {
@@ -662,10 +661,10 @@ func (u *ui) pointer(e pointer.Event) {
 // wheelLines turns a distance scrolled, as Gio reports it, into a number of
 // lines: positive for down.  What is left over is kept for next time.
 //
-// Gio's distances are not in the same units from one window system to the
-// next, and a wheel and a touch pad want different treatment: a notch of a
-// wheel should scroll the same few lines everywhere, while a touch pad should
-// move the text as far as the fingers moved.
+// Gio's distances are not in the same units from one window system to the next,
+// and a wheel and a touch pad want different treatment: a notch of a wheel
+// should scroll the same few lines everywhere, while a touch pad should move
+// the text as far as the fingers moved.
 func (u *ui) wheelLines(dy float32) int {
 	perNotch := float32(u.o.WheelLines)
 	if perNotch <= 0 {
@@ -697,8 +696,8 @@ func (u *ui) wheelLines(dy float32) int {
 	return n
 }
 
-// keyNames gives the names used in bindings for Gio's keys that are not
-// simply a character.
+// keyNames gives the names used in bindings for Gio's keys that are not simply
+// a character.
 var keyNames = map[key.Name]string{
 	key.NameLeftArrow:      "Left",
 	key.NameRightArrow:     "Right",
@@ -751,8 +750,8 @@ func (u *ui) key(e key.Event) {
 	}
 	bound := u.term.Key(k)
 	if !bound && k.Mods&keys.Shift != 0 && !named && !unicode.IsLetter([]rune(name)[0]) {
-		// A shifted character already says so in its name: Shift and / is
-		// "?".  Let a binding name it without the modifier.
+		// A shifted character already says so in its name: Shift and /
+		// is "?".  Let a binding name it without the modifier.
 		k.Mods &^= keys.Shift
 		bound = u.term.Key(k)
 	}

@@ -1,6 +1,6 @@
-Character class with enough ranges to grow the regexp class allocation
-(regexp.c reallocs the class in DCLASS-sized steps once it overflows the
-initial buffer).  The substitution replaces every letter a-i with X.
+Character class with enough ranges to grow the regexp class allocation (regexp.c
+reallocs the class in DCLASS-sized steps once it overflows the initial buffer).
+The substitution replaces every letter a-i with X.
 
 -- stdin --
 ,s/[a-cd-fg-i]/X/g

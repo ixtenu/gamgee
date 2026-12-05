@@ -13,9 +13,8 @@ import (
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
-// A fileWait is a program that waits, through the socket, for files that it
-// had the editor open to be closed: gamgee -E, run as another program's
-// editor.
+// A fileWait is a program that waits, through the socket, for files that it had
+// the editor open to be closed: gamgee -E, run as another program's editor.
 type fileWait struct {
 	req   *remote.Request
 	found bool  // the host has run the commands that open the files
@@ -42,10 +41,10 @@ func (u *ui) wait(req *remote.Request) {
 	})
 }
 
-// checkWaits answers the programs waiting for files that have all been
-// closed, or that will never be because the files were not opened.  A file is
-// followed by its tag, so a new name does not end the wait.  When the host
-// ends with q, every file is closed.
+// checkWaits answers the programs waiting for files that have all been closed,
+// or that will never be because the files were not opened.  A file is followed
+// by its tag, so a new name does not end the wait.  When the host ends with q,
+// every file is closed.
 func (u *ui) checkWaits() {
 	if len(u.waits) == 0 {
 		return
@@ -77,8 +76,7 @@ func (u *ui) checkWaits() {
 
 // findFiles returns the tags of the files with the given names, which are
 // absolute and clean, among files, whose names are as the host shows them:
-// relative to dir unless they are absolute, and with ~ for the home
-// directory.
+// relative to dir unless they are absolute, and with ~ for the home directory.
 func findFiles(files []term.File, dir string, names []string) ([]int, error) {
 	var tags []int
 	for _, name := range names {

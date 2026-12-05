@@ -1,4 +1,5 @@
-Deleting a known span between two unknown spans merges them (rcut, non-terminal).
+Deleting a known span between two unknown spans merges them (rcut,
+non-terminal).
 
 -- input --
 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

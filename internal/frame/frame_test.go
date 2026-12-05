@@ -13,8 +13,8 @@ type cell struct{}
 func (cell) Advance(rune) int { return 1 }
 func (cell) LineHeight() int  { return 1 }
 
-// newFrame returns a frame of the given size on a character grid, at an
-// offset so that mistakes in the origin show up.
+// newFrame returns a frame of the given size on a character grid, at an offset
+// so that mistakes in the origin show up.
 func newFrame(cols, rows, tab int) *Frame {
 	f := new(Frame)
 	f.Init(image.Rect(3, 2, 3+cols, 2+rows), cell{}, tab)
@@ -159,9 +159,7 @@ func TestSelectionFollowsEdits(t *testing.T) {
 func TestPointsAndChars(t *testing.T) {
 	f := newFrame(6, 4, 4)
 	f.Insert([]rune("ab\tc\nwrapped!\n"), 0)
-	// ab>.c$
-	// wrappe
-	// d!$
+	// ab>.c$ wrappe d!$
 	if got, want := dump(f), "ab>.c$\nwrappe\nd!$\n"; got != want {
 		t.Fatalf("layout:\n%swant:\n%s", got, want)
 	}

@@ -1,5 +1,5 @@
-With the noreload option the file is left alone when it changes on disk,
-as in classic sam, and w warns before overwriting the newer version.
+With the noreload option the file is left alone when it changes on disk, as in
+classic sam, and w warns before overwriting the newer version.
 
 -- stdin --
 o noreload

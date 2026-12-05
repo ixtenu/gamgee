@@ -1,8 +1,8 @@
-Tundo with bit 1 (UndoCut), which the terminal sends for a paste chord
-straight after a cut chord, undoes the cut: the text comes back selected,
-and the file, which the cut marked changed, is clean again.  The snarf buffer
-keeps the text.  If the file has changed since the cut, as by typing here,
-the cut stands, and a second Tundo does nothing either.
+Tundo with bit 1 (UndoCut), which the terminal sends for a paste chord straight
+after a cut chord, undoes the cut: the text comes back selected, and the file,
+which the cut marked changed, is clean again.  The snarf buffer keeps the text.
+If the file has changed since the cut, as by typing here, the cut stands, and a
+second Tundo does nothing either.
 
 -- input --
 alpha

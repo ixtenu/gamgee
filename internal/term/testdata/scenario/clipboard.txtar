@@ -1,6 +1,6 @@
 A snarf or cut puts the text on the system clipboard.  A paste takes the
-clipboard if another program has changed it.  Text replaced by typing goes
-to the snarf buffer only.
+clipboard if another program has changed it.  Text replaced by typing goes to
+the snarf buffer only.
 
 -- script --
 size 40 15

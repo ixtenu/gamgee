@@ -1,5 +1,5 @@
-Writing a file whose own name does not exist prints (new file); a later
-partial write of the same name leaves it dirty.
+Writing a file whose own name does not exist prints (new file); a later partial
+write of the same name leaves it dirty.
 
 -- args --
 -d new

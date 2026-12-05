@@ -13,11 +13,9 @@ import (
 	"github.com/ixtenu/gamgee/internal/proto"
 )
 
-// Sam terminal message protocol.
-// Tmesg is terminal -> host.
-// Hmesg is host -> terminal.
-// Messages are framed: type byte, count low, count high,
-// then count bytes of payload (little-endian integers within).
+// Sam terminal message protocol.  Tmesg is terminal -> host.  Hmesg is host ->
+// terminal.  Messages are framed: type byte, count low, count high, then count
+// bytes of payload (little-endian integers within).
 
 const (
 	VERSION    = 2
@@ -129,8 +127,8 @@ func (s *Sam) rcvchar() int {
 }
 
 // rcv reads one framed message (type byte, 2-byte count, count payload bytes)
-// and dispatches it, returning inmesg's result, or 0 at EOF.  rcvchar buffers and
-// blocks for input; it returns -1 only once the input has closed, which is
+// and dispatches it, returning inmesg's result, or 0 at EOF.  rcvchar buffers
+// and blocks for input; it returns -1 only once the input has closed, which is
 // permanent, so unlike C's static state machine rcv need not resume a partial
 // message on a later call.
 func (s *Sam) rcv() int {
@@ -372,7 +370,8 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.genstr = slices.Clone(f.name)
 		s.writef(f)
 		if len(s.tidies) > 0 {
-			// No command is running to apply the change when it ends.
+			// No command is running to apply the change when it
+			// ends.
 			if s.fileupdate(f, false, true) {
 				s.seq++
 			}
@@ -406,7 +405,8 @@ func (s *Sam) inmesg(typ Tmesg) int {
 	case Tsearch:
 		s.termlocked++
 		if s.curfile == nil {
-			// untested: no plumber / no current file / always-NUL-terminated input
+			// untested: no plumber / no current file /
+			// always-NUL-terminated input
 			s.error(Enofile)
 		}
 		if len(s.lastpat) == 0 {
@@ -474,7 +474,8 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.outT0(Hunlock)
 
 	case Texportsnarf:
-		// Unlike Tstartsnarf, this sends the whole buffer and leaves it alone.
+		// Unlike Tstartsnarf, this sends the whole buffer and leaves it
+		// alone.
 		rp := make([]rune, s.snarfbuf.nc())
 		s.bufread(&s.snarfbuf, 0, rp)
 		c := []byte(string(rp))
@@ -509,9 +510,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		}
 
 	case Tquit:
-		// The window's close button.  As q, it warns once while files have
-		// unwritten changes; asked again, it keeps them, as the end of a
-		// lost terminal does, rather than throwing them away.
+		// The window's close button.  As q, it warns once while files
+		// have unwritten changes; asked again, it keeps them, as the
+		// end of a lost terminal does, rather than throwing them away.
 		s.termlocked++
 		s.trytoquit()
 		for _, f := range s.file {
@@ -523,8 +524,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.exits("0")
 
 	case Tmessage:
-		// What the terminal has to say, such as why it could not open what
-		// the user asked it to, goes where the host's own complaints go.
+		// What the terminal has to say, such as why it could not open
+		// what the user asked it to, goes where the host's own
+		// complaints go.
 		s.termlocked++
 		s.dprint("%s\n", s.indataString())
 		s.cmdupdate()
@@ -532,9 +534,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.moveto(s.cmd, Range{end, end})
 
 	case Tcomplete:
-		// Completion of the file name before the terminal's cursor.  The
-		// answer is the text to type there, which the terminal types once
-		// it is unlocked.
+		// Completion of the file name before the terminal's cursor.
+		// The answer is the text to type there, which the terminal
+		// types once it is unlocked.
 		s.termlocked++
 		f := s.whichfile(s.inshort())
 		p := s.inposn()
@@ -555,8 +557,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		name := string(f.name)
 		var wdir string
 		if len(name) > 0 && name[0] == '/' {
-			// untested: the test harness opens files by relative path (the temp
-			// dir is dynamic), so f.name is never absolute here.
+			// untested: the test harness opens files by relative
+			// path (the temp dir is dynamic), so f.name is never
+			// absolute here.
 			wdir = name
 		} else {
 			cwd, _ := os.Getwd()
@@ -567,8 +570,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		}
 		var attr *plumbmsg.Attribute
 		if p1 <= p0 {
-			// A click, not a sweep: expand to the surrounding white-space-
-			// delimited word and record where in it the click fell.
+			// A click, not a sweep: expand to the surrounding
+			// white-space-delimited word and record where in it
+			// the click fell.
 			p := p0
 			for p0 > 0 {
 				if i := filereadc(f, p0-1); i == ' ' || i == '\t' || i == '\n' {
@@ -625,8 +629,9 @@ func (s *Sam) snarf(f *File, p1, p2 Posn, buf *Buffer, emptyok bool) {
 	}
 	bufreset(buf)
 	// stage through genbuf to avoid compaction problems (vestigial).
-	// Defensive clamp: callers pass an addressed range, so p2 should already
-	// be within the file; C flags this as "can't happen", warns, then clamps.
+	// Defensive clamp: callers pass an addressed range, so p2 should
+	// already be within the file; C flags this as "can't happen", warns,
+	// then clamps.
 	if p2 > f.b.nc() {
 		fmt.Fprintf(s.err, "bad snarf addr p1=%d p2=%d f->b.nc=%d\n", p1, p2, f.b.nc())
 		p2 = f.b.nc()

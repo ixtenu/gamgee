@@ -3,12 +3,12 @@
 package main
 
 // The tests in this file run the program itself, window and all, under a
-// headless Wayland compositor, weston, and for X11 under an X server on
-// that compositor, Xwayland.  They drive the editor through the socket that
-// -B sends to, send it signals, and on X11 stand in for the window manager
-// to press the close button.  The compositor asks for frames as a real one
-// does while its output is awake; one test lets the output go to sleep,
-// after which it asks for none, as for a window that is hidden.
+// headless Wayland compositor, weston, and for X11 under an X server on that
+// compositor, Xwayland.  They drive the editor through the socket that -B sends
+// to, send it signals, and on X11 stand in for the window manager to press the
+// close button.  The compositor asks for frames as a real one does while its
+// output is awake; one test lets the output go to sleep, after which it asks
+// for none, as for a window that is hidden.
 //
 // They need weston, and Xwayland for X11, which shell.nix provides.  Without
 // them, or with -short, they are skipped.
@@ -39,8 +39,8 @@ import (
 	"github.com/ixtenu/gamgee/internal/rescue"
 )
 
-// runMain, set in the environment, has the test binary run as gamgee, so
-// that a test can start the program as a process of its own.
+// runMain, set in the environment, has the test binary run as gamgee, so that a
+// test can start the program as a process of its own.
 const runMain = "GAMGEE_TEST_RUN_MAIN"
 
 func TestMain(m *testing.M) {
@@ -55,8 +55,8 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// How long to wait for what should happen at once, and for an editor to
-// end, which may take the host's thirty seconds to give up on saving.
+// How long to wait for what should happen at once, and for an editor to end,
+// which may take the host's thirty seconds to give up on saving.
 const (
 	waitShort = 20 * time.Second
 	waitEnd   = 45 * time.Second
@@ -71,16 +71,16 @@ type compositor struct {
 	socket string // the path of its socket, for WAYLAND_DISPLAY
 }
 
-// The compositor that most tests share, which the first to need it starts
-// and TestMain stops.  It never lets its output sleep.
+// The compositor that most tests share, which the first to need it starts and
+// TestMain stops.  It never lets its output sleep.
 var shared struct {
 	once sync.Once
 	c    *compositor
 	err  error
 }
 
-// waylandSocket returns the path of the shared compositor's socket,
-// starting the compositor if need be.
+// waylandSocket returns the path of the shared compositor's socket, starting
+// the compositor if need be.
 func waylandSocket(t *testing.T) string {
 	t.Helper()
 	path := westonPath(t)
@@ -105,8 +105,8 @@ func westonPath(t *testing.T) string {
 	return path
 }
 
-// startCompositor starts the weston at path.  If idle is not 0, its output
-// goes to sleep after that many seconds.
+// startCompositor starts the weston at path.  If idle is not 0, its output goes
+// to sleep after that many seconds.
 func startCompositor(path string, idle int) (*compositor, error) {
 	dir, err := shortTempDir()
 	if err != nil {
@@ -217,8 +217,8 @@ func startXwayland(t *testing.T, wayland string) *xserver {
 	return nil
 }
 
-// The environment variables that the tests set for what they start; the
-// test's own are left out.
+// The environment variables that the tests set for what they start; the test's
+// own are left out.
 var testVars = []string{
 	"HOME", "PWD", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
 	"WAYLAND_DISPLAY", "DISPLAY", remote.EnvSocket, runMain,
@@ -239,8 +239,8 @@ func environ(vars map[string]string) []string {
 	return env
 }
 
-// shortTempDir makes a directory in /tmp, whose name is short enough for a
-// Unix socket's path, unlike the temporary directories of tests.
+// shortTempDir makes a directory in /tmp, whose name is short enough for a Unix
+// socket's path, unlike the temporary directories of tests.
 func shortTempDir() (string, error) {
 	return os.MkdirTemp("/tmp", "gg")
 }
@@ -274,8 +274,8 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// onWayland and onX11 give the environment that puts a window on the
-// compositor or on an X server.
+// onWayland and onX11 give the environment that puts a window on the compositor
+// or on an X server.
 func onWayland(socket string) map[string]string {
 	return map[string]string{"WAYLAND_DISPLAY": socket}
 }
@@ -297,9 +297,9 @@ type editor struct {
 	syncs   int           // calls of sync so far
 }
 
-// startEditor runs gamgee with the given arguments in home, with a window
-// that display puts on a screen.  The state directory, where unwritten
-// changes are saved, is home/state/gamgee.
+// startEditor runs gamgee with the given arguments in home, with a window that
+// display puts on a screen.  The state directory, where unwritten changes are
+// saved, is home/state/gamgee.
 func startEditor(t *testing.T, home string, display map[string]string, args ...string) *editor {
 	t.Helper()
 	e := &editor{t: t, home: home, run: testTempDir(t), display: display, exited: make(chan struct{})}
@@ -328,8 +328,8 @@ func startEditor(t *testing.T, home string, display map[string]string, args ...s
 	return e
 }
 
-// command returns a command that runs gamgee with the given arguments, in
-// the editor's environment.
+// command returns a command that runs gamgee with the given arguments, in the
+// editor's environment.
 func (e *editor) command(args ...string) *exec.Cmd {
 	vars := map[string]string{
 		"HOME":            e.home,
@@ -356,8 +356,8 @@ func (e *editor) exitedNow() bool {
 	}
 }
 
-// waitFor waits until cond holds, failing the test if it does not in time
-// or if the editor exits first.
+// waitFor waits until cond holds, failing the test if it does not in time or if
+// the editor exits first.
 func (e *editor) waitFor(what string, cond func() bool) {
 	e.t.Helper()
 	deadline := time.Now().Add(waitShort)
@@ -405,8 +405,8 @@ func (e *editor) send(cmds ...string) {
 	}
 }
 
-// sync waits until the editor has run the commands sent before.  The first
-// call also waits for the host to start, which it does on the first frame.
+// sync waits until the editor has run the commands sent before.  The first call
+// also waits for the host to start, which it does on the first frame.
 func (e *editor) sync() {
 	e.t.Helper()
 	e.syncs++
@@ -468,8 +468,8 @@ func (e *editor) x11Window(display int) (*x11, uint32) {
 	return x, ws[0]
 }
 
-// closeWindow does what a window manager does when the user presses the
-// close button of the editor's window on X11.
+// closeWindow does what a window manager does when the user presses the close
+// button of the editor's window on X11.
 func (e *editor) closeWindow(display int) {
 	e.t.Helper()
 	x, w := e.x11Window(display)
@@ -488,8 +488,8 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
-// saves returns the saves of unwritten changes in home's state directory
-// that have yet to be opened again, and those that have been.
+// saves returns the saves of unwritten changes in home's state directory that
+// have yet to be opened again, and those that have been.
 func saves(t *testing.T, home string) (saved, restored []string) {
 	t.Helper()
 	base := filepath.Join(home, "state", "gamgee")
@@ -498,16 +498,16 @@ func saves(t *testing.T, home string) (saved, restored []string) {
 	return saved, restored
 }
 
-// running returns the saves that editors keep as they run, and that those
-// that were killed left.
+// running returns the saves that editors keep as they run, and that those that
+// were killed left.
 func running(t *testing.T, home string) []string {
 	t.Helper()
 	dirs, _ := filepath.Glob(filepath.Join(home, "state", "gamgee", "running", "*"))
 	return dirs
 }
 
-// checkSave checks that the editor in home saved one file, name, and that
-// what it saved was text.
+// checkSave checks that the editor in home saved one file, name, and that what
+// it saved was text.
 func checkSave(t *testing.T, home, name, text string) {
 	t.Helper()
 	saved, _ := saves(t, home)
@@ -536,9 +536,9 @@ func checkNoSave(t *testing.T, e *editor) {
 	}
 }
 
-// TestWindowRemote checks that gamgee -B opens a file at a line in the
-// editor that is running, one with a space in its name, while another file
-// has the window that commands apply to, and that q ends that editor.
+// TestWindowRemote checks that gamgee -B opens a file at a line in the editor
+// that is running, one with a space in its name, while another file has the
+// window that commands apply to, and that q ends that editor.
 func TestWindowRemote(t *testing.T) {
 	t.Parallel()
 	wl := waylandSocket(t)
@@ -567,8 +567,8 @@ func TestWindowRemote(t *testing.T) {
 	checkNoSave(t, e)
 }
 
-// A client is a gamgee that sends to an editor, run as another program
-// runs its editor.
+// A client is a gamgee that sends to an editor, run as another program runs its
+// editor.
 type client struct {
 	t      *testing.T
 	args   []string
@@ -578,8 +578,8 @@ type client struct {
 	code   int
 }
 
-// start runs gamgee with the given arguments, in the editor's environment,
-// for the length of the test.
+// start runs gamgee with the given arguments, in the editor's environment, for
+// the length of the test.
 func (e *editor) start(args ...string) *client {
 	e.t.Helper()
 	c := &client{t: e.t, args: args, exited: make(chan struct{})}
@@ -611,8 +611,8 @@ func (c *client) running() {
 	}
 }
 
-// wait waits for the client to exit and returns its exit status and what
-// it wrote.
+// wait waits for the client to exit and returns its exit status and what it
+// wrote.
 func (c *client) wait() (int, string) {
 	c.t.Helper()
 	select {
@@ -624,11 +624,11 @@ func (c *client) wait() (int, string) {
 	}
 }
 
-// TestWindowEdit checks gamgee -E, as a program that waits for its editor
-// runs it: it opens the file in the editor that is running and returns only
-// once the file has been closed there, though it was renamed in between;
-// with two files, once both have been; and when the editor ends, at once,
-// with 0 if it was told to quit and 1 if it was killed.
+// TestWindowEdit checks gamgee -E, as a program that waits for its editor runs
+// it: it opens the file in the editor that is running and returns only once the
+// file has been closed there, though it was renamed in between; with two files,
+// once both have been; and when the editor ends, at once, with 0 if it was told
+// to quit and 1 if it was killed.
 func TestWindowEdit(t *testing.T) {
 	t.Parallel()
 	wl := waylandSocket(t)
@@ -705,11 +705,11 @@ func TestWindowEditAlone(t *testing.T) {
 	checkNoSave(t, e)
 }
 
-// TestWindowHidden checks that an editor whose window is hidden still does
-// what other programs ask.  A hidden window gets no frames: Gio wakes the
-// window's loop with other events, and the editor must serve the host and
-// the socket from there.  Here the compositor's output goes to sleep after a
-// second, and from then on the compositor asks for no frames.
+// TestWindowHidden checks that an editor whose window is hidden still does what
+// other programs ask.  A hidden window gets no frames: Gio wakes the window's
+// loop with other events, and the editor must serve the host and the socket
+// from there.  Here the compositor's output goes to sleep after a second, and
+// from then on the compositor asks for no frames.
 func TestWindowHidden(t *testing.T) {
 	t.Parallel()
 	c, err := startCompositor(westonPath(t), 1)
@@ -743,9 +743,9 @@ func TestWindowHidden(t *testing.T) {
 	checkNoSave(t, e)
 }
 
-// TestWindowSignals checks that the signals that end the editor from
-// outside save the files with unwritten changes, and that the next editor
-// started opens them again, changed, so that w puts the changes back.
+// TestWindowSignals checks that the signals that end the editor from outside
+// save the files with unwritten changes, and that the next editor started opens
+// them again, changed, so that w puts the changes back.
 func TestWindowSignals(t *testing.T) {
 	wl := waylandSocket(t)
 	signals := []struct {
@@ -789,10 +789,10 @@ func TestWindowSignals(t *testing.T) {
 	}
 }
 
-// TestWindowKill checks that an editor killed outright, with no chance to
-// save, has saved the files with unwritten changes as it went, without the
-// file that a norescue pattern names, and that the next editor started
-// opens them again; and that an editor that is running keeps its save.
+// TestWindowKill checks that an editor killed outright, with no chance to save,
+// has saved the files with unwritten changes as it went, without the file that
+// a norescue pattern names, and that the next editor started opens them again;
+// and that an editor that is running keeps its save.
 func TestWindowKill(t *testing.T) {
 	t.Parallel()
 	wl := waylandSocket(t)
@@ -806,8 +806,7 @@ func TestWindowKill(t *testing.T) {
 	e.send("X/./,x/one/c/ONE/")
 	e.sync()
 
-	// The save as it goes, once the editor has been left alone long
-	// enough.
+	// The save as it goes, once the editor has been left alone long enough.
 	var dir string
 	e.waitFor("the changes to be saved", func() bool {
 		dirs := running(t, home)
@@ -858,8 +857,8 @@ func TestWindowKill(t *testing.T) {
 }
 
 // TestWindowNoRescue checks an editor started as gpgedit might start it, to
-// edit a secret: with -o norescue a signal ends it without saving the file,
-// and it leaves alone what another editor saved.
+// edit a secret: with -o norescue a signal ends it without saving the file, and
+// it leaves alone what another editor saved.
 func TestWindowNoRescue(t *testing.T) {
 	wl := waylandSocket(t)
 	home := t.TempDir()
@@ -896,11 +895,11 @@ func TestWindowNoRescue(t *testing.T) {
 	}
 }
 
-// TestWindowNoRescuePattern checks that a file that a norescue pattern in
-// the configuration file names is not saved when a signal ends the editor,
-// though the other files are, whether it was named at the start or opened
-// later; that this holds when there is a mistake elsewhere in the file;
-// and that nothing is saved when the patterns cannot be read.
+// TestWindowNoRescuePattern checks that a file that a norescue pattern in the
+// configuration file names is not saved when a signal ends the editor, though
+// the other files are, whether it was named at the start or opened later; that
+// this holds when there is a mistake elsewhere in the file; and that nothing is
+// saved when the patterns cannot be read.
 func TestWindowNoRescuePattern(t *testing.T) {
 	wl := waylandSocket(t)
 	for _, c := range []struct {
@@ -942,8 +941,8 @@ func TestWindowNoRescuePattern(t *testing.T) {
 }
 
 // TestWindowCloseX11 checks the close button on X11: with nothing changed it
-// ends the editor; with a file changed the first press only warns, as q
-// does, and a second saves the changes and ends it.
+// ends the editor; with a file changed the first press only warns, as q does,
+// and a second saves the changes and ends it.
 func TestWindowCloseX11(t *testing.T) {
 	wl := waylandSocket(t)
 
@@ -989,10 +988,10 @@ func TestWindowCloseX11(t *testing.T) {
 	})
 }
 
-// TestWindowIconX11 checks that on X11 the window names itself as the
-// desktop entry does, in WM_CLASS, whatever the program was run as, and
-// carries the icon, in _NET_WM_ICON: each size of it up to 128, as its
-// width, its height, and its pixels in ARGB.
+// TestWindowIconX11 checks that on X11 the window names itself as the desktop
+// entry does, in WM_CLASS, whatever the program was run as, and carries the
+// icon, in _NET_WM_ICON: each size of it up to 128, as its width, its height,
+// and its pixels in ARGB.
 func TestWindowIconX11(t *testing.T) {
 	wl := waylandSocket(t)
 	display := startXwayland(t, wl).display
@@ -1048,8 +1047,8 @@ func TestWindowIconX11(t *testing.T) {
 	}
 }
 
-// TestWindowLostDisplay checks that the editor saves the files with
-// unwritten changes when the compositor goes away under it.
+// TestWindowLostDisplay checks that the editor saves the files with unwritten
+// changes when the compositor goes away under it.
 func TestWindowLostDisplay(t *testing.T) {
 	t.Parallel()
 	c, err := startCompositor(westonPath(t), 0)
@@ -1075,9 +1074,9 @@ func TestWindowLostDisplay(t *testing.T) {
 
 // TestWindowSelectScroll checks that button 1 held above a window's text
 // scrolls the window with the pointer still, so that a selection can take in
-// more than the window shows: the window's loop must call the terminal's
-// Tick with no event to wake it.  The pointer is moved through XTEST, on X11;
-// the compositor offers no way to move it.
+// more than the window shows: the window's loop must call the terminal's Tick
+// with no event to wake it.  The pointer is moved through XTEST, on X11; the
+// compositor offers no way to move it.
 func TestWindowSelectScroll(t *testing.T) {
 	t.Parallel()
 	display := startXwayland(t, waylandSocket(t)).display
@@ -1114,8 +1113,8 @@ func TestWindowSelectScroll(t *testing.T) {
 
 	// The command window takes the top fifth of the window.  Open the file
 	// in the rest, as the user does: button 3 brings up the menu with the
-	// command window's item under the pointer, and the file's next below,
-	// a line of text and a little further down; then a click of button 3
+	// command window's item under the pointer, and the file's next below, a
+	// line of text and a little further down; then a click of button 3
 	// takes the default place for the window.
 	mid, top := r.Dx()/2, r.Dy()/5
 	do(at(mid, r.Dy()/2), press(3), at(mid, r.Dy()/2+24), release(3))

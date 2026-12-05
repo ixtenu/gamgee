@@ -12,8 +12,8 @@ import (
 )
 
 // TestWheelLines checks that a notch of the wheel scrolls the same number of
-// lines on X11 and on Wayland compositors of either habit, the same up as
-// down, and that a touch pad scrolls by distance.
+// lines on X11 and on Wayland compositors of either habit, the same up as down,
+// and that a touch pad scrolls by distance.
 func TestWheelLines(t *testing.T) {
 	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
 	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
@@ -45,7 +45,8 @@ func TestWheelLines(t *testing.T) {
 		},
 		{
 			name: "Wayland, two notches at once seen first",
-			// Taken for one notch until a single one shows otherwise.
+			// Taken for one notch until a single one shows
+			// otherwise.
 			events: []float32{200, 100, 200},
 			want:   []int{3, 3, 6},
 		},
@@ -64,7 +65,8 @@ func TestWheelLines(t *testing.T) {
 		},
 		{
 			name: "touch pad",
-			// A third of a line, twice, then the rest of it; then back.
+			// A third of a line, twice, then the rest of it; then
+			// back.
 			events: []float32{h / 3, h / 3, h/3 + 0.5, -h - 0.5, 2.5 * h},
 			want:   []int{0, 0, 1, -1, 2},
 		},

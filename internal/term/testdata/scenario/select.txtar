@@ -1,5 +1,5 @@
-Dragging button 1 selects text, a double click selects a word, and the
-button 2 menu cuts and pastes.
+Dragging button 1 selects text, a double click selects a word, and the button 2
+menu cuts and pastes.
 
 -- script --
 size 40 15

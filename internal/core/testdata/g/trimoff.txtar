@@ -1,5 +1,5 @@
-Without the trim option, which is the default, w writes white space at the
-ends of lines as it is.
+Without the trim option, which is the default, w writes white space at the ends
+of lines as it is.
 
 -- stdin --
 w

@@ -1,5 +1,5 @@
-Open a hole in the middle of loaded text (splitting a present section),
-query around it, then fill and re-coalesce.
+Open a hole in the middle of loaded text (splitting a present section), query
+around it, then fill and re-coalesce.
 -- script --
 resize 0 0 10
 data 0 10 helloworld

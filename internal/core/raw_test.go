@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 )
 
-// TestRawText decodes text that is UTF-8 throughout, which gives raw runes
-// only for NULs.
+// TestRawText decodes text that is UTF-8 throughout, which gives raw runes only
+// for NULs.
 func TestRawText(t *testing.T) {
 	for _, s := range []string{"", "plain\n", "café €😀\n", "�", "\U0010FFFF"} {
 		text, used, raw := decode(nil, []byte(s), true)
@@ -81,9 +81,8 @@ func TestRawRoundTrip(t *testing.T) {
 }
 
 // TestRawBlocks reads files whose characters, broken and whole, straddle the
-// end of the first block that readio reads, both when the file is first
-// loaded and when e reads it again into the loaded file, and writes them
-// back.
+// end of the first block that readio reads, both when the file is first loaded
+// and when e reads it again into the loaded file, and writes them back.
 func TestRawBlocks(t *testing.T) {
 	tail := "é\xe9€\xe2\x82\n\x00\xed\xb0\x80\n\xc3"
 	for n := BLOCKSIZE - 5; n <= BLOCKSIZE+1; n++ {

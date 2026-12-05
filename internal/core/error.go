@@ -159,8 +159,8 @@ var wmsg = []string{
 type mainloopJump struct{}
 
 // error and its variants build sam's "?..."-prefixed message and call hiccough,
-// exactly as error.c's error()/error_s()/error_c()/error_r(): hiccough rolls the
-// command back in place, then unwinds to the command loop.
+// exactly as error.c's error()/error_s()/error_c()/error_r(): hiccough rolls
+// the command back in place, then unwinds to the command loop.
 func (s *Sam) error(e Err)             { s.hiccough("?" + emsg[e]) }
 func (s *Sam) error_s(e Err, a string) { s.hiccough("?" + emsg[e] + ` "` + a + `"`) }
 func (s *Sam) error_c(e Err, c rune)   { s.hiccough("?" + emsg[e] + " `" + string(c) + "'") }
@@ -189,8 +189,8 @@ func (s *Sam) dprint(format string, a ...any) {
 	s.termwrite(fmt.Sprintf(format, a...))
 }
 
-// termwrite routes text either into the command file (downloaded) or to
-// stderr (error.c termwrite).
+// termwrite routes text either into the command file (downloaded) or to stderr
+// (error.c termwrite).
 func (s *Sam) termwrite(str string) {
 	if s.downloaded {
 		r := []rune(str)

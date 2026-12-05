@@ -1,5 +1,5 @@
-Buffer-command operand errors: missing leading space, empty operand, and
-closing the only file then operating with none.
+Buffer-command operand errors: missing leading space, empty operand, and closing
+the only file then operating with none.
 
 -- stdin --
 bx

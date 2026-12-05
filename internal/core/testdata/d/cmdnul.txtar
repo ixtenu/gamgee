@@ -1,4 +1,5 @@
-A NUL byte in the command input is elided with a warning (Wnulls in command reader).
+A NUL byte in the command input is elided with a warning (Wnulls in command
+reader).
 
 -- stdin --
 ^@,p

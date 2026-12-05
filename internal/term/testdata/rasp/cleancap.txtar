@@ -1,5 +1,5 @@
-clean coalesces adjacent present sections only up to TBLOCKSIZE (512):
-412+200 runes stay two sections, 100+100 merge into one.
+clean coalesces adjacent present sections only up to TBLOCKSIZE (512): 412+200
+runes stay two sections, 100+100 merge into one.
 -- script --
 resize 0 0 612
 fill 0 412 a

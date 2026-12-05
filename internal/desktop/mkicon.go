@@ -1,9 +1,9 @@
 //go:build ignore
 
 // mkicon draws Gamgee's placeholder icon, "gg" in Go Bold on a square in the
-// colors of a sam window, and writes it as gamgee.svg and as a PNG of each
-// size the desktop wants, gamgee-16.png to gamgee-256.png.  Every size is
-// drawn from the same outlines as the SVG.
+// colors of a sam window, and writes it as gamgee.svg and as a PNG of each size
+// the desktop wants, gamgee-16.png to gamgee-256.png.  Every size is drawn from
+// the same outlines as the SVG.
 //
 // It is run by go generate in this directory.  A real icon would replace its
 // output, and it.
@@ -83,8 +83,8 @@ func main() {
 	}
 }
 
-// textOutline returns the outline of s in Go Bold, as wide as ink and
-// centered on the square.
+// textOutline returns the outline of s in Go Bold, as wide as ink and centered
+// on the square.
 func textOutline(s string) []seg {
 	f, err := sfnt.Parse(gobold.TTF)
 	if err != nil {
@@ -160,8 +160,8 @@ func bezier(ps []point, t float64) point {
 	return ps[0]
 }
 
-// roundRect returns the outline of a square inset by in from the edges of
-// the picture, with corners of radius r.
+// roundRect returns the outline of a square inset by in from the edges of the
+// picture, with corners of radius r.
 func roundRect(in, r float64) []seg {
 	const c = 0.5522847498 // puts a cubic's control points on a quarter circle
 	lo, hi := in, side-in

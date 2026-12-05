@@ -91,10 +91,10 @@ func (s *Sam) writef(f *File) {
 }
 
 // readio reads s.ioR into f at the end of the address.  If ends is not nil,
-// what is read is a file, whose CR LF line endings are made LF and counted
-// in ends; text from a shell command is read as it is.  With setdate, what is
-// read is the version of the file on disk that f now holds.  Either way,
-// bytes that are not text become raw runes, with a warning.
+// what is read is a file, whose CR LF line endings are made LF and counted in
+// ends; text from a shell command is read as it is.  With setdate, what is read
+// is the version of the file on disk that f now holds.  Either way, bytes that
+// are not text become raw runes, with a warning.
 func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 	nt := Posn(0)
 	p := s.addr.r.p2
@@ -122,8 +122,8 @@ func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 				break
 			}
 			n += b
-			// Convert as many complete runes as possible, keeping a partial
-			// rune for the next read.
+			// Convert as many complete runes as possible, keeping a
+			// partial rune for the next read.
 			runes, used, r := decode(nil, buf[:n], false)
 			b = copy(buf, buf[used:n])
 			insert(runes, r)
@@ -154,10 +154,10 @@ func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 	return nt
 }
 
-// writeio writes the addressed text of f, leaving out the ranges in skip,
-// which are in order, and with each LF made CR LF if crlf is set.  Raw runes
-// are written as the bytes they stand for.  It returns the number of
-// characters of f written.
+// writeio writes the addressed text of f, leaving out the ranges in skip, which
+// are in order, and with each LF made CR LF if crlf is set.  Raw runes are
+// written as the bytes they stand for.  It returns the number of characters of
+// f written.
 func (s *Sam) writeio(f *File, skip []Range, crlf bool) Posn {
 	var written Posn
 	var c []byte
@@ -178,10 +178,9 @@ func (s *Sam) writeio(f *File, skip []Range, crlf bool) Posn {
 		if crlf {
 			c = bytes.ReplaceAll(c, []byte("\n"), []byte("\r\n"))
 		}
-		// Note: C checked s.Write return value,
-		// but the only way it can return short is if
-		// there is already a different I/O error being
-		// handled, and if so things are already hosed.
+		// Note: C checked s.Write return value, but the only way it can
+		// return short is if there is already a different I/O error
+		// being handled, and if so things are already hosed.
 		s.Write(s.ioW, c)
 		p += n
 		written += n
@@ -201,8 +200,8 @@ func (s *Sam) closeio(p Posn) {
 	}
 }
 
-// startup attaches the terminal: from here on the session speaks the
-// terminal protocol on its input and output.
+// startup attaches the terminal: from here on the session speaks the terminal
+// protocol on its input and output.
 func (s *Sam) startup() {
 	s.downloaded = true
 	s.outTs(Hversion, VERSION)

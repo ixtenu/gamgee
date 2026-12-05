@@ -1,8 +1,8 @@
-// Package desktop holds what puts Gamgee on a Linux desktop: its desktop
-// entry, gamgee.desktop, and its icon, as gamgee.svg and a PNG of each size
-// the desktop wants.  `make install` copies them into place; the window sets
-// the icon itself on X11, where the window manager may not look for it
-// anywhere else.
+// Package desktop holds what puts Gamgee on a Linux desktop: its desktop entry,
+// gamgee.desktop, and its icon, as gamgee.svg and a PNG of each size the
+// desktop wants.  `make install` copies them into place; the window sets the
+// icon itself on X11, where the window manager may not look for it anywhere
+// else.
 //
 // The icon is a placeholder that mkicon.go draws.
 package desktop
@@ -18,16 +18,16 @@ import (
 	"slices"
 )
 
-// ID is the name that ties the window to the desktop entry: the entry's
-// file name and StartupWMClass, the icon's name, the window's app_id on
-// Wayland, and its WM_CLASS on X11.
+// ID is the name that ties the window to the desktop entry: the entry's file
+// name and StartupWMClass, the icon's name, the window's app_id on Wayland, and
+// its WM_CLASS on X11.
 const ID = "gamgee"
 
 //go:embed gamgee-*.png
 var pngs embed.FS
 
-// Icons returns the icon at each size it is drawn at, smallest first, up
-// to largest pixels square.
+// Icons returns the icon at each size it is drawn at, smallest first, up to
+// largest pixels square.
 func Icons(largest int) []image.Image {
 	files, err := pngs.ReadDir(".")
 	if err != nil {

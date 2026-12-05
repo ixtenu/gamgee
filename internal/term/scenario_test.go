@@ -23,9 +23,9 @@ import (
 
 var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sections of testdata/scenario")
 
-// TestScenario runs each testdata/scenario/*.txtar against a terminal joined
-// to a real host, on a screen of character cells, and compares what its
-// script prints with the "want" section.
+// TestScenario runs each testdata/scenario/*.txtar against a terminal joined to
+// a real host, on a screen of character cells, and compares what its script
+// prints with the "want" section.
 //
 // An archive holds a "script" section, a "want" section, and any number of
 // files, which are written to the directory the editor starts in.  The script
@@ -74,8 +74,8 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //	trace on|off		print the protocol messages exchanged
 //	# ...			comment
 //
-// The host is given time to finish after every command, so a script never
-// needs to wait for output.  The screen is printed at the end of every script.
+// The host is given time to finish after every command, so a script never needs
+// to wait for output.  The screen is printed at the end of every script.
 func TestScenario(t *testing.T) {
 	files, err := filepath.Glob("testdata/scenario/*.txtar")
 	if err != nil {
@@ -185,8 +185,8 @@ func (s *session) start(args []string) {
 	s.settle()
 }
 
-// settle lets the host and terminal talk until neither has anything to say.
-// An exchange that does not end is a failure; its last messages are printed.
+// settle lets the host and terminal talk until neither has anything to say.  An
+// exchange that does not end is a failure; its last messages are printed.
 func (s *session) settle() {
 	const limit = 5000
 	for i := 0; ; i++ {
@@ -270,8 +270,8 @@ func (s *session) mouse(pt image.Point, buttons int) {
 	s.settle()
 }
 
-// show prints the screen with a ruler above and row numbers down the side,
-// so that a reader can find the coordinates a script uses.
+// show prints the screen with a ruler above and row numbers down the side, so
+// that a reader can find the coordinates a script uses.
 func (s *session) show() {
 	sc := s.term.Scene()
 	if sc.Cursor != term.CursorArrow {
@@ -496,8 +496,8 @@ func runScenario(t *testing.T, script string) string {
 			if err := os.WriteFile(name, []byte(text), 0o666); err != nil {
 				t.Fatal(err)
 			}
-			// Well into the future, so that the change does not depend on
-			// the clock's resolution.
+			// Well into the future, so that the change does not
+			// depend on the clock's resolution.
 			s.future = s.future.Add(time.Hour)
 			if err := os.Chtimes(name, s.future, s.future); err != nil {
 				t.Fatal(err)
@@ -546,9 +546,9 @@ func runScenario(t *testing.T, script string) string {
 	return s.out.String()
 }
 
-// TestQuitBusy checks what the window relies on to tell whether the host
-// has answered a request to end: the terminal is busy from the request
-// until the answer comes.
+// TestQuitBusy checks what the window relies on to tell whether the host has
+// answered a request to end: the terminal is busy from the request until the
+// answer comes.
 func TestQuitBusy(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -581,9 +581,8 @@ func TestQuitBusy(t *testing.T) {
 	}
 }
 
-// TestMessageLong checks that a message too long for the protocol reaches
-// the host cut short at a whole character, rather than making the terminal
-// panic.
+// TestMessageLong checks that a message too long for the protocol reaches the
+// host cut short at a whole character, rather than making the terminal panic.
 func TestMessageLong(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)

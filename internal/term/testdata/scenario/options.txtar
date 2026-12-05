@@ -1,6 +1,6 @@
-A file's options reach its windows: the o command moves the tab stops, and
-with expand set the Tab key types spaces.  With indent set a new line starts
-with the white space of the line before.
+A file's options reach its windows: the o command moves the tab stops, and with
+expand set the Tab key types spaces.  With indent set a new line starts with the
+white space of the line before.
 
 -- script --
 size 40 15

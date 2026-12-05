@@ -1,5 +1,5 @@
-The newline that the finalnl option adds is written as CR LF in a file
-whose crlf option is set.
+The newline that the finalnl option adds is written as CR LF in a file whose
+crlf option is set.
 
 -- stdin --
 o finalnl

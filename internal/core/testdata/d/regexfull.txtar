@@ -1,5 +1,5 @@
-Regex features: alternation, ?, +, ^, $, classes, ranges, negation, \n,
-and backward search exercising the reverse machine's anchors.
+Regex features: alternation, ?, +, ^, $, classes, ranges, negation, \n, and
+backward search exercising the reverse machine's anchors.
 
 -- stdin --
 ,x/a|x/

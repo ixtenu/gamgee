@@ -1,8 +1,7 @@
-Tmessage, which the window's terminal sends to report what went wrong on
-its side, such as text that "open" could not open, puts its line in the
-command window where the host's own complaints go, moves the command
-window to the end, and unlocks the terminal.  A command typed after it runs
-as usual.
+Tmessage, which the window's terminal sends to report what went wrong on its
+side, such as text that "open" could not open, puts its line in the command
+window where the host's own complaints go, moves the command window to the end,
+and unlocks the terminal.  A command typed after it runs as usual.
 
 -- input --
 alpha

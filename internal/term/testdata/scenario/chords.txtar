@@ -1,11 +1,11 @@
-With button 1 held, button 2 cuts the selection and button 3 pastes it.
-Both in one press of button 1, the second undoes the first, as in acme.  A
-paste after a cut puts the text back, selected and on the clipboard, and a
-cut after a paste takes the paste back, putting back what it replaced;
-either way the file is not marked changed.  Letting go of button 1 between
-them makes them an ordinary cut and paste, which change the file.  In the
-command window, which has no undo, they are always a cut and a paste.  A
-second cut or paste in a row, in one press, does nothing.
+With button 1 held, button 2 cuts the selection and button 3 pastes it.  Both in
+one press of button 1, the second undoes the first, as in acme.  A paste after a
+cut puts the text back, selected and on the clipboard, and a cut after a paste
+takes the paste back, putting back what it replaced; either way the file is not
+marked changed.  Letting go of button 1 between them makes them an ordinary cut
+and paste, which change the file.  In the command window, which has no undo,
+they are always a cut and a paste.  A second cut or paste in a row, in one
+press, does nothing.
 
 -- script --
 size 40 15

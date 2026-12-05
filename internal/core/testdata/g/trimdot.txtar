@@ -1,5 +1,5 @@
-Dot and the mark stay on the text they were on when w removes white space:
-a position inside removed white space moves to where it was.
+Dot and the mark stay on the text they were on when w removes white space: a
+position inside removed white space moves to where it was.
 
 -- stdin --
 o trim

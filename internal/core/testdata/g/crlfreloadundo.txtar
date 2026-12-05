@@ -1,6 +1,6 @@
-Undoing a reload restores the line endings of the text it replaced, along
-with the text, so the text is written with the line endings it was read
-with: input is written back as it was.
+Undoing a reload restores the line endings of the text it replaced, along with
+the text, so the text is written with the line endings it was read with: input
+is written back as it was.
 
 -- stdin --
 !printf 'one\ntwo\n' > input

@@ -5,15 +5,15 @@ import (
 	"slices"
 )
 
-// Buffer holds the runes of a file or transcript (sam.h struct Buffer).
-// The C version pages blocks to a temp file; the Go port keeps a flat
-// in-memory slice instead, at least for now.
+// Buffer holds the runes of a file or transcript (sam.h struct Buffer).  The C
+// version pages blocks to a temp file; the Go port keeps a flat in-memory slice
+// instead, at least for now.
 type Buffer struct {
 	c []rune
 
-	// ver stands for the text: each change takes a number from
-	// Sam.bufver, which no other text has had, and an empty buffer has 0.
-	// Saving as one goes writes a text again only when its ver changes.
+	// ver stands for the text: each change takes a number from Sam.bufver,
+	// which no other text has had, and an empty buffer has 0.  Saving as
+	// one goes writes a text again only when its ver changes.
 	ver uint64
 }
 
@@ -63,9 +63,9 @@ func bufreset(b *Buffer) { b.c, b.ver = b.c[:0], 0 }
 func bufclose(b *Buffer) { b.c, b.ver = nil, 0 }
 
 // bufload reads all of r, converts it to runes (with ends, if not nil,
-// converting line endings), inserts the result at q0, and returns the number
-// of runes inserted (C bufload).  Bytes that are not text become raw runes,
-// which are counted in *raw.
+// converting line endings), inserts the result at q0, and returns the number of
+// runes inserted (C bufload).  Bytes that are not text become raw runes, which
+// are counted in *raw.
 func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, raw *int, ends *lineends) Posn {
 	if q0 > b.nc() {
 		// unreachable

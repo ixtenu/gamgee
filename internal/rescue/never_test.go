@@ -59,7 +59,8 @@ func TestExcluded(t *testing.T) {
 		// The pattern naming the link, the file named by its target.
 		{[]string{"~/vault"}, home, home + "/real/vault/a.txt", true},
 		{[]string{"~/vault/**"}, home, home + "/real/vault/a.txt", true},
-		// Home given through a link, the file by its real name, and back.
+		// Home given through a link, the file by its real name, and
+		// back.
 		{[]string{"~/Private"}, linked, home + "/Private/a.txt", true},
 		{[]string{"~/Private"}, home, linked + "/Private/a.txt", true},
 		{[]string{"~/Public"}, linked, home + "/Private/a.txt", false},

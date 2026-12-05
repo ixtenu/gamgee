@@ -5,19 +5,19 @@ package core
 // A rasp (f.rasp) is a list of spans within the file with a high bit (M)
 // marking spans the terminal already knows about.
 //
-// It is optimized by coalescing multiple updates to the same span
-// when the terminal does not know about the span.
+// It is optimized by coalescing multiple updates to the same span when the
+// terminal does not know about the span.
 //
-// Other possible optimizations: flush the terminal's rasp by cutting
-// everything and inserting everything if the rasp gets too large.
+// Other possible optimizations: flush the terminal's rasp by cutting everything
+// and inserting everything if the rasp gets too large.
 //
-// Note that raspinsert/raspdelete also shift dot and mark to track edits,
-// which matters even in -d mode, when f.rasp is nil.
+// Note that raspinsert/raspdelete also shift dot and mark to track edits, which
+// matters even in -d mode, when f.rasp is nil.
 
 import "slices"
 
-// GROWDATASIZE must be big enough that all errors go out as Hgrowdata's,
-// so they will be scrolled into visibility in the ~~sam~~ window (yuck!).
+// GROWDATASIZE must be big enough that all errors go out as Hgrowdata's, so
+// they will be scrolled into visibility in the ~~sam~~ window (yuck!).
 const GROWDATASIZE = 50 // if size is <= this, send data with grow
 
 // M marks, in a Rasp span, that the terminal already knows about the span.
@@ -106,7 +106,8 @@ func (s *Sam) raspflush(f *File) {
 func (s *Sam) raspdelete(f *File, p1, p2 Posn, toterm bool) {
 	n := p2 - p1
 	if n == 0 {
-		// untested: fileundo only replays records with n>0 (loginsert/logdelete drop zero-length edits)
+		// untested: fileundo only replays records with n>0
+		// (loginsert/logdelete drop zero-length edits)
 		return
 	}
 
@@ -149,7 +150,8 @@ func (s *Sam) raspdelete(f *File, p1, p2 Posn, toterm bool) {
 func (s *Sam) raspinsert(f *File, p1 Posn, buf []rune, toterm bool) {
 	n := Posn(len(buf))
 	if n == 0 {
-		// untested: fileundo only replays records with n>0 (loginsert/logdelete drop zero-length edits)
+		// untested: fileundo only replays records with n>0
+		// (loginsert/logdelete drop zero-length edits)
 		return
 	}
 

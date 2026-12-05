@@ -1,5 +1,5 @@
-A menu with more lines than fit scrolls: it shows part of the list with a
-scroll bar beside it, and holding the button in the bar moves the list.
+A menu with more lines than fit scrolls: it shows part of the list with a scroll
+bar beside it, and holding the button in the bar moves the list.
 
 -- script --
 size 40 15

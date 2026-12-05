@@ -28,14 +28,15 @@ func perm(t *testing.T, path string) os.FileMode {
 	return fi.Mode().Perm()
 }
 
-// TestWriteRead checks that what is written is read back as it was, and
-// that the texts are where the description of the format says, byte for
-// byte and readable by no one else.
+// TestWriteRead checks that what is written is read back as it was, and that
+// the texts are where the description of the format says, byte for byte and
+// readable by no one else.
 func TestWriteRead(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "gamgee")
 	disk := &Disk{Dev: 2049, Ino: 1234, Mtime: when.Add(-time.Hour), Size: 6}
 	bufs := []Buffer{
-		// No newline at the end, and a line that ended sam.save's here-documents.
+		// No newline at the end, and a line that ended sam.save's
+		// here-documents.
 		{Name: "/home/u/notes.txt", Text: []byte("---/home/u/notes.txt\nlast"), Disk: disk},
 		{Text: []byte("scratch\n")},
 		{Text: []byte("more scratch\n")},
@@ -88,8 +89,8 @@ func TestWriteRead(t *testing.T) {
 	}
 }
 
-// TestWriteClash checks that two files whose texts cannot both go where
-// their names say are still both saved.
+// TestWriteClash checks that two files whose texts cannot both go where their
+// names say are still both saved.
 func TestWriteClash(t *testing.T) {
 	bufs := []Buffer{
 		{Name: "/a/b", Text: []byte("first\n")},
@@ -114,8 +115,8 @@ func TestWriteClash(t *testing.T) {
 	}
 }
 
-// TestReadCutOff checks that of a save whose index ends partway through a
-// line, the files before that line are read.
+// TestReadCutOff checks that of a save whose index ends partway through a line,
+// the files before that line are read.
 func TestReadCutOff(t *testing.T) {
 	dir, err := Write(t.TempDir(), when, 1, []Buffer{{Text: []byte("one\n")}, {Text: []byte("two\n")}})
 	if err != nil {
@@ -135,8 +136,8 @@ func TestReadCutOff(t *testing.T) {
 	}
 }
 
-// TestClaim checks that Claim takes every complete save, and one that was
-// cut off once it has been left long enough, and that a save is taken once.
+// TestClaim checks that Claim takes every complete save, and one that was cut
+// off once it has been left long enough, and that a save is taken once.
 func TestClaim(t *testing.T) {
 	base := t.TempDir()
 	saved := filepath.Join(base, "saved")
@@ -190,8 +191,8 @@ func TestClaim(t *testing.T) {
 	}
 }
 
-// TestPrune checks that saves restored long ago are deleted, and that the
-// time counts from when they were restored, not from when they were made.
+// TestPrune checks that saves restored long ago are deleted, and that the time
+// counts from when they were restored, not from when they were made.
 func TestPrune(t *testing.T) {
 	base := t.TempDir()
 	for _, pid := range []int{1, 2} {

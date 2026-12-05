@@ -1,5 +1,5 @@
-Duplicate file arguments warn before the command file is created, so the
-warning is buffered into the command window.
+Duplicate file arguments warn before the command file is created, so the warning
+is buffered into the command window.
 
 -- args --
 -R a a

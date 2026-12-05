@@ -2,18 +2,18 @@
 // already running, so that a file can be opened in an existing window from a
 // shell or by another program.
 //
-// A running editor listens on a Unix socket in the user's runtime directory.
-// A client writes sam commands to it, one per line, and shuts its side for
+// A running editor listens on a Unix socket in the user's runtime directory.  A
+// client writes sam commands to it, one per line, and shuts its side for
 // writing; the editor runs the commands as if they had been typed in the
 // command window, and answers "ok N" for the N commands it took.
 //
-// A line that starts with @ is a request to the editor rather than a
-// command.  "@wait NAME", where NAME is an absolute file name that the
-// commands open, asks the editor to answer only once that file has been
-// closed: it answers "waiting" at once, then "done" when the file is closed
-// or the editor ends with q, or "error: REASON" if it will not be.  No sam
-// command starts with @, so an editor that does not know of requests rejects
-// the line as an unknown command, and answers "ok N" as before.
+// A line that starts with @ is a request to the editor rather than a command.
+// "@wait NAME", where NAME is an absolute file name that the commands open,
+// asks the editor to answer only once that file has been closed: it answers
+// "waiting" at once, then "done" when the file is closed or the editor ends
+// with q, or "error: REASON" if it will not be.  No sam command starts with @,
+// so an editor that does not know of requests rejects the line as an unknown
+// command, and answers "ok N" as before.
 package remote
 
 import (
@@ -30,9 +30,9 @@ import (
 	"time"
 )
 
-// EnvSocket names the environment variable that holds the socket of the
-// editor a process was started from.  An editor sets it for the commands it
-// runs, so that they reach that editor rather than another.
+// EnvSocket names the environment variable that holds the socket of the editor
+// a process was started from.  An editor sets it for the commands it runs, so
+// that they reach that editor rather than another.
 const EnvSocket = "GAMGEE_SOCKET"
 
 // maxLine is the longest command accepted.
@@ -62,17 +62,17 @@ type Server struct {
 // A Request is what one client sent.
 type Request struct {
 	Commands []string // sam commands, to be run in order
-	// Wait holds the absolute, clean names of files that the commands
-	// open.  The client waits until Done is called, which should be once
-	// they have all been closed.
+	// Wait holds the absolute, clean names of files that the commands open.
+	// The client waits until Done is called, which should be once they have
+	// all been closed.
 	Wait []string
 
 	s    *Server
 	conn net.Conn // the waiting client, until it is answered
 }
 
-// Listen starts a server for this process.  notify, if not nil, is called
-// from another goroutine each time a request arrives.
+// Listen starts a server for this process.  notify, if not nil, is called from
+// another goroutine each time a request arrives.
 func Listen(notify func()) (*Server, error) {
 	dir := Dir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -188,9 +188,9 @@ func (s *Server) Next() (req *Request, ok bool) {
 	}
 }
 
-// Done answers a client that waits: err is nil if the files it waits for
-// have been closed, or else why it waits no longer.  It does nothing for a
-// client that does not wait or has been answered.  It may be called from any
+// Done answers a client that waits: err is nil if the files it waits for have
+// been closed, or else why it waits no longer.  It does nothing for a client
+// that does not wait or has been answered.  It may be called from any
 // goroutine.
 func (r *Request) Done(err error) {
 	if r.s == nil {
@@ -216,8 +216,8 @@ func (r *Request) Done(err error) {
 	conn.Close()
 }
 
-// Close stops the server and removes its socket.  Clients still waiting are
-// cut off without an answer, which tells them the editor has gone.
+// Close stops the server and removes its socket.  Clients still waiting are cut
+// off without an answer, which tells them the editor has gone.
 func (s *Server) Close() {
 	s.ln.Close()
 	os.Remove(s.Path)
@@ -234,8 +234,8 @@ func (s *Server) Close() {
 // ErrNoEditor is returned by Send and SendWait when no editor is running.
 var ErrNoEditor = errors.New("no running gamgee to send to")
 
-// ErrEnded is returned by SendWait when the editor goes before it has
-// closed the files, other than by q: it was killed, or it failed.
+// ErrEnded is returned by SendWait when the editor goes before it has closed
+// the files, other than by q: it was killed, or it failed.
 var ErrEnded = errors.New("the editor ended before the files were closed")
 
 // Send has a running editor run the given commands: the one named by
@@ -244,9 +244,9 @@ func Send(cmds []string) error {
 	return send(cmds, nil)
 }
 
-// SendWait is Send for commands that open the files named in wait, which
-// are absolute.  It returns once the editor has closed them all, or has
-// ended with q.
+// SendWait is Send for commands that open the files named in wait, which are
+// absolute.  It returns once the editor has closed them all, or has ended with
+// q.
 func SendWait(cmds, wait []string) error {
 	if len(wait) == 0 {
 		return errors.New("no files to wait for")

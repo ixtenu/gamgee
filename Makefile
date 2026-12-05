@@ -7,8 +7,8 @@
 #	make uninstall				with the PREFIX it was installed with
 #
 # Building needs what README.md says; in the nix shell it has it.  install
-# builds nothing if ./gamgee is newer than the source, so that `sudo make
-# install` after `make` does not run Go as root.
+# builds nothing if ./gamgee is newer than the source, so that
+# `sudo make install` after `make` does not run Go as root.
 
 PREFIX = /usr/local
 BINDIR = $(PREFIX)/bin
@@ -22,9 +22,9 @@ SRC = go.mod go.sum $(shell find cmd internal -name '*.go') $(PNGS)
 # For each PNG, n is its size, as in its name, gamgee-n.png.
 EACHPNG = for f in $(PNGS); do n=$${f\#\#*-}; n=$${n%.png};
 
-# Brings the caches of desktop entries and icons up to date, where there
-# are any and the programs that make them are here.  A package leaves this
-# to the system it is installed on.
+# Brings the caches of desktop entries and icons up to date, where there are any
+# and the programs that make them are here.  A package leaves this to the system
+# it is installed on.
 CACHES = if [ -z "$(DESTDIR)" ]; then \
 		if command -v update-desktop-database >/dev/null; then \
 			update-desktop-database -q "$(DATADIR)/applications"; fi; \
@@ -37,8 +37,8 @@ all: gamgee
 gamgee: $(SRC)
 	$(GO) build -o $@ ./cmd/gamgee
 
-# The desktop entry starts the program by its full path, since the
-# desktop's PATH may not have BINDIR in it.
+# The desktop entry starts the program by its full path, since the desktop's
+# PATH may not have BINDIR in it.
 install: gamgee
 	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(DATADIR)/applications" "$(DESTDIR)$(ICONDIR)/scalable/apps"
 	install -m 755 gamgee "$(DESTDIR)$(BINDIR)/gamgee"

@@ -1,4 +1,5 @@
-Double-click in a word adjacent to a C1 control rune (U+0080) exercises alnum 0x7F<=c<=0xA0.
+Double-click in a word adjacent to a C1 control rune (U+0080) exercises alnum
+0x7F<=c<=0xA0.
 
 -- input --
 abcd

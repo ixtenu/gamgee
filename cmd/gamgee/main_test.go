@@ -16,9 +16,9 @@ import (
 	"github.com/ixtenu/gamgee/internal/remote"
 )
 
-// gamgee runs the command in dir with the given arguments and input.
-// The user's own configuration is kept out of the way unless the test
-// puts one in dir/config/gamgee.
+// gamgee runs the command in dir with the given arguments and input.  The
+// user's own configuration is kept out of the way unless the test puts one in
+// dir/config/gamgee.
 func gamgee(t *testing.T, dir, stdin string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	t.Chdir(dir)
@@ -89,8 +89,8 @@ background = "seashell"
 		t.Errorf("the file's options did not arrive: %+v", got.core.Options)
 	}
 	// Unwritten changes are saved in the state directory, as the window
-	// goes as well as at the end, and the window opens again what was
-	// saved there.
+	// goes as well as at the end, and the window opens again what was saved
+	// there.
 	if want := filepath.Join(dir, ".local", "state", "gamgee"); got.core.SaveDir != want || !got.core.Restore || got.core.SaveIdle <= 0 {
 		t.Errorf("SaveDir, Restore, SaveIdle = %q, %v, %v; want %q, true, more than 0", got.core.SaveDir, got.core.Restore, got.core.SaveIdle, want)
 	}
@@ -115,8 +115,8 @@ background = "seashell"
 	}
 }
 
-// TestRemoteOpen checks that -B sends a running editor the commands that
-// open the named files.
+// TestRemoteOpen checks that -B sends a running editor the commands that open
+// the named files.
 func TestRemoteOpen(t *testing.T) {
 	dir := t.TempDir()
 	// A socket's path must be short; the test's directory may not be.
@@ -178,10 +178,10 @@ func TestRemoteOpen(t *testing.T) {
 	}
 }
 
-// TestWaitOpen checks that -E sends a running editor the commands that open
-// the named files, as -B does, and returns only once the editor says they
-// have been closed; and that with no editor running it starts one that runs
-// those commands.
+// TestWaitOpen checks that -E sends a running editor the commands that open the
+// named files, as -B does, and returns only once the editor says they have been
+// closed; and that with no editor running it starts one that runs those
+// commands.
 func TestWaitOpen(t *testing.T) {
 	dir := t.TempDir()
 	runtime, err := os.MkdirTemp("/tmp", "gg")
@@ -306,8 +306,8 @@ func TestBadFlags(t *testing.T) {
 	}
 }
 
-// The layers below .editorconfig: the configuration file overrides the
-// built-in defaults, and the command line overrides the configuration file.
+// The layers below .editorconfig: the configuration file overrides the built-in
+// defaults, and the command line overrides the configuration file.
 func TestConfigLayers(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), "[options]\ntab = 4\nexpand = true\n")

@@ -8,8 +8,8 @@ import (
 	"github.com/ixtenu/gamgee/internal/proto"
 )
 
-// scrpos returns the part of scroll bar r that stands for the text from p0
-// to p1 out of tot.  minh is the least height it may have.
+// scrpos returns the part of scroll bar r that stands for the text from p0 to
+// p1 out of tot.  minh is the least height it may have.
 func scrpos(r image.Rectangle, p0, p1, tot, minh int) image.Rectangle {
 	q := r
 	h := q.Max.Y - q.Min.Y
@@ -131,11 +131,11 @@ func abs(n int) int {
 }
 
 // A selectMode is button 1 held in a window's text: the selection runs from
-// where the button went down to the pointer.  It is kept in the window's p0
-// and p1 as it grows, so that it survives the window scrolling.
+// where the button went down to the pointer.  It is kept in the window's p0 and
+// p1 as it grows, so that it survives the window scrolling.
 //
-// While the pointer is above or below the text, the window scrolls toward it
-// a step at a time, as in acme, so that a selection can take in more than the
+// While the pointer is above or below the text, the window scrolls toward it a
+// step at a time, as in acme, so that a selection can take in more than the
 // window shows.  The first step is taken when the pointer leaves the text and
 // one more at each Tick after; the further away the pointer, the more lines a
 // step scrolls.  A step waits for the host to send the text that the last one
@@ -188,8 +188,8 @@ func (s *selectMode) mouse(t *Term) {
 		t.outcmd()
 	}
 	if t.buttons&^keys.B1 != 0 {
-		// Another button joined button 1 without making a chord.  Let it go
-		// before it is taken for a press of its own.
+		// Another button joined button 1 without making a chord.  Let
+		// it go before it is taken for a press of its own.
 		t.waitUp()
 	}
 }
@@ -209,12 +209,12 @@ func (s *selectMode) follow(t *Term) {
 	l.f.P0, l.f.P1, _ = flfp0p1(l)
 }
 
-// toward returns which way the window would scroll to bring the text nearer
-// the pointer: up (-1) if the pointer is above the text and the window does
-// not show the start of the file, down (1) if it is below and the window does
-// not show the end, and otherwise 0.  As in acme, the window stops scrolling
-// down once the end of the file is in view, rather than going on until the
-// last line is at the top.
+// toward returns which way the window would scroll to bring the text nearer the
+// pointer: up (-1) if the pointer is above the text and the window does not
+// show the start of the file, down (1) if it is below and the window does not
+// show the end, and otherwise 0.  As in acme, the window stops scrolling down
+// once the end of the file is in view, rather than going on until the last line
+// is at the top.
 func (s *selectMode) toward(t *Term) int {
 	l := s.l
 	switch {
@@ -226,10 +226,10 @@ func (s *selectMode) toward(t *Term) int {
 	return 0
 }
 
-// step scrolls the window toward the pointer, if a step is due and the host
-// has sent what the last one asked for.  It scrolls a line for each line's
-// height the pointer is beyond the text, and one more, but never more than
-// the window holds, so that every line passes through view.
+// step scrolls the window toward the pointer, if a step is due and the host has
+// sent what the last one asked for.  It scrolls a line for each line's height
+// the pointer is beyond the text, and one more, but never more than the window
+// holds, so that every line passes through view.
 func (s *selectMode) step(t *Term) {
 	l := s.l
 	dir := s.toward(t)
@@ -246,8 +246,7 @@ func (s *selectMode) step(t *Term) {
 	t.scrollby(l, dir*n)
 }
 
-// TickInterval is how often a front end calls Tick while Ticking reports
-// true.
+// TickInterval is how often a front end calls Tick while Ticking reports true.
 const TickInterval = 100 * time.Millisecond
 
 // Ticking reports whether something on the screen moves as time passes, with

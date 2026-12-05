@@ -161,9 +161,9 @@ func (s *Sam) exits(status string) {
 
 // rescue saves every unsaved, dirty, non-empty file, then marks the files
 // unusable (sam.c rescue()).  With a save directory they are saved there
-// (savefiles); otherwise, as sam does, to $HOME/sam.save as a shell script
-// that pipes each file's contents back through $PLAN9/bin/samsave.  Either
-// way a file whose rescue option is off is left out.
+// (savefiles); otherwise, as sam does, to $HOME/sam.save as a shell script that
+// pipes each file's contents back through $PLAN9/bin/samsave.  Either way a
+// file whose rescue option is off is left out.
 func (s *Sam) rescue() {
 	if s.rescuing != 0 {
 		// untested
@@ -234,17 +234,20 @@ func (s *Sam) rescue() {
 //		abort();
 //	}
 //
-// We drop C's ": %r" (Go has no global errstr) and abort() becomes exits("panic").
+// We drop C's ": %r" (Go has no global errstr) and abort() becomes
+// exits("panic").
 func (s *Sam) panic(msg string) {
 	if s.panicking == 0 {
 		s.panicking++
 		func() {
-			// C's setjmp(mainloop): the dprint below goes through Write, which
-			// can fail and panic (syserror -> error_s -> hiccough).  C catches
-			// that longjmp here so the abort() at the end of the block is
-			// skipped and panic returns instead of resuming the command loop;
-			// we recover the equivalent mainloopJump for the same reason.  The
-			// samExit from exits (and real panics) still propagate.
+			// C's setjmp(mainloop): the dprint below goes through
+			// Write, which can fail and panic (syserror -> error_s
+			// -> hiccough).  C catches that longjmp here so the
+			// abort() at the end of the block is skipped and panic
+			// returns instead of resuming the command loop; we
+			// recover the equivalent mainloopJump for the same
+			// reason.  The samExit from exits (and real panics)
+			// still propagate.
 			defer func() {
 				if r := recover(); r != nil {
 					if _, ok := r.(mainloopJump); !ok {
@@ -256,26 +259,27 @@ func (s *Sam) panic(msg string) {
 			s.downloaded = false
 			s.dprint("sam: panic: %s\n", msg)
 			if wasd {
-				// dprint's command-window target is unusable mid-panic, so C
-				// also writes the message straight to stderr (fprint(2, ...)).
+				// dprint's command-window target is unusable
+				// mid-panic, so C also writes the message
+				// straight to stderr (fprint(2, ...)).
 				fmt.Fprintf(s.err, "sam: panic: %s\n", msg)
 			}
 			s.rescue()
 			s.exits("abort")
 		}()
 	}
-	// A re-entrant panic (panicking != 0), or one whose body was interrupted by
-	// the recovered mainloopJump, returns to its caller -- as in C, where the
-	// if is false and panic() falls off the end.
+	// A re-entrant panic (panicking != 0), or one whose body was
+	// interrupted by the recovered mainloopJump, returns to its caller --
+	// as in C, where the if is false and panic() falls off the end.
 }
 
 // hiccough is error.c's hiccough(): bail out if already rescuing, print the
 // message (unless quiet), reset parser/executor/sys state, close any open io,
 // back out logged changes, resync, and finally unwind to the command loop.
 // error*/whichfile call it directly, deep in the call stack, so the rollback
-// happens at the point of the error as in C, and the closing panic(mainloopJump)
-// is C's longjmp(mainloop, 1).  msg=="" is C's hiccough((char*)0) (whichfile's
-// quiet case): roll back without printing.
+// happens at the point of the error as in C, and the closing
+// panic(mainloopJump) is C's longjmp(mainloop, 1).  msg=="" is C's
+// hiccough((char*)0) (whichfile's quiet case): roll back without printing.
 func (s *Sam) hiccough(msg string) {
 	if s.rescuing != 0 {
 		// untested
@@ -301,9 +305,10 @@ func (s *Sam) hiccough(msg string) {
 		}
 		if f.seq == s.seq {
 			if s.merge.f == f {
-				// The changes still being merged go too: left, they would
-				// be logged with the next change to f, or crash the host
-				// at the next change to another file.  sam leaves them.
+				// The changes still being merged go too: left,
+				// they would be logged with the next change to
+				// f, or crash the host at the next change to
+				// another file.  sam leaves them.
 				s.merge.f = nil
 				s.merge.n = 0
 				s.merge.nbuf = 0
@@ -322,10 +327,11 @@ func (s *Sam) hiccough(msg string) {
 	s.update()
 	if s.curfile != nil {
 		if s.curfile.unread {
-			// A file that could not be read is not read again.  sam marks
-			// the current file read whatever went wrong, so that one not
-			// yet read, as at the start, was then shown empty, and what
-			// was typed there, once written, replaced the file.
+			// A file that could not be read is not read again.  sam
+			// marks the current file read whatever went wrong, so
+			// that one not yet read, as at the start, was then
+			// shown empty, and what was typed there, once written,
+			// replaced the file.
 			if s.loading == s.curfile {
 				s.curfile.unread = false
 			}
@@ -339,11 +345,13 @@ func (s *Sam) hiccough(msg string) {
 
 func (s *Sam) trytoclose(f *File) {
 	if f == s.cmd { // possible?
-		// untested: rescue/dead/menu edge not reached by the differential cases
+		// untested: rescue/dead/menu edge not reached by the
+		// differential cases
 		return
 	}
 	if f.deleted {
-		// untested: rescue/dead/menu edge not reached by the differential cases
+		// untested: rescue/dead/menu edge not reached by the
+		// differential cases
 		return
 	}
 	if fileisdirty(f) && !f.closeok {
@@ -521,12 +529,12 @@ func (s *Sam) getname(f *File, t []rune, save bool) Posn {
 	return Posn(len(s.genstr)) // strlen(name)
 }
 
-// scanname reads a file name from t, starting at i and ending before the
-// first rune for which end is true, and returns it with the index after it.
-// A backslash before a space, a tab, or another backslash makes that rune part
-// of the name; any other backslash is itself part of the name.  sam has no way
-// to give a name with a space in it; deadpixi's sam takes a backslash before
-// any rune.
+// scanname reads a file name from t, starting at i and ending before the first
+// rune for which end is true, and returns it with the index after it.  A
+// backslash before a space, a tab, or another backslash makes that rune part of
+// the name; any other backslash is itself part of the name.  sam has no way to
+// give a name with a space in it; deadpixi's sam takes a backslash before any
+// rune.
 func scanname(t []rune, i int, end func(rune) bool) ([]rune, int) {
 	var name []rune
 	for i < len(t) {
@@ -585,8 +593,8 @@ func (s *Sam) filename(f *File) {
 	s.dprint("%c%c%c %s\n", mc, rc, cc, s.tilde(s.genc))
 }
 
-// undostep undoes or redoes f's latest change and returns where the text
-// it touched last now is.
+// undostep undoes or redoes f's latest change and returns where the text it
+// touched last now is.
 func (s *Sam) undostep(f *File, isundo bool) (q0, q1 Posn) {
 	mod := f.mod
 	q0, q1 = s.fileundo(f, isundo, true, true)
@@ -671,8 +679,8 @@ func (s *Sam) cd(str []rune) {
 	owd = slices.Clone(s.curwd)
 	s.getcurwd()
 	s.settempfile()
-	// Two passes so that if we have open /a/foo.c and /b/foo.c and cd from /b
-	// to /a, we don't ever have two foo.c simultaneously.
+	// Two passes so that if we have open /a/foo.c and /b/foo.c and cd from
+	// /b to /a, we don't ever have two foo.c simultaneously.
 	for _, f := range s.tempfile {
 		if f != s.cmd && len(f.name) != 0 && f.name[0] != '/' {
 			f.name = s.insertString(f.name, owd, 0)
@@ -682,7 +690,8 @@ func (s *Sam) cd(str []rune) {
 	}
 	for _, f := range s.tempfile {
 		if f != s.cmd && runesHasPrefix(f.name, s.curwd) {
-			// untested: rescue/dead/menu edge not reached by the differential cases
+			// untested: rescue/dead/menu edge not reached by the
+			// differential cases
 			f.name = s.fixname(f.name)
 			s.sortname(f)
 		}
@@ -717,7 +726,8 @@ func (s *Sam) loadflist(str []rune) rune {
 		if c != '\n' {
 			s.error(Eblank)
 		}
-		// untested: rescue/dead/menu edge not reached by the differential cases
+		// untested: rescue/dead/menu edge not reached by the
+		// differential cases
 		s.genstr = slices.Clone(empty)
 	}
 	s.genc = string(s.genstr)
@@ -750,8 +760,9 @@ func (s *Sam) readflist(readall, delete bool) *File {
 		typed, n = scanname(s.genstr, 0, func(c rune) bool { return c == ' ' || c == '\t' || c == '\n' })
 		i = Posn(n)
 		if i == 0 {
-			// unreachable: the preceding blank skip+delete leaves a non-blank
-			// first char, so the name scan always advances past 0
+			// unreachable: the preceding blank skip+delete leaves a
+			// non-blank first char, so the name scan always
+			// advances past 0
 			break
 		}
 		typed = s.expandS(typed)
@@ -772,9 +783,10 @@ func (s *Sam) readflist(readall, delete bool) *File {
 		}
 	}
 	// The C code wrote a NUL over the matched name's separating blank, so a
-	// later read of genstr (e.g. via filename) yielded just that name.  Without
-	// NULs, make genstr the matched name in the single-file case: as typed,
-	// but without the backslashes that quoted it, and with ~ expanded.
+	// later read of genstr (e.g. via filename) yielded just that name.
+	// Without NULs, make genstr the matched name in the single-file case:
+	// as typed, but without the backslashes that quoted it, and with ~
+	// expanded.
 	if !readall && !delete && typed != nil {
 		s.genstr = typed
 	}
@@ -804,7 +816,8 @@ func (s *Sam) getfile(str []rune) *File {
 		f = s.newfile()
 		s.logsetname(f, s.genstr)
 	} else if f = s.readflist(true, false); f == nil {
-		// untested: rescue/dead/menu edge not reached by the differential cases
+		// untested: rescue/dead/menu edge not reached by the
+		// differential cases
 		s.error(Eblank)
 	}
 	return s.current(f)

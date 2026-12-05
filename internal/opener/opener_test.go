@@ -34,11 +34,12 @@ func TestResolve(t *testing.T) {
 	write(`back\slash`, []byte("text\n"))
 	write("two\nlines/x.txt", []byte("text\n"))
 	write("empty", nil)
-	// Valid UTF-8 that is cut in the middle of a rune by the 8192-byte look.
+	// Valid UTF-8 that is cut in the middle of a rune by the 8192-byte
+	// look.
 	write("long.txt", []byte(strings.Repeat("x", 8191)+"é and more\n"))
 	in := func(name string) string { return filepath.Join(dir, name) }
-	// B is the command that opens the file name in dir, whose name may
-	// have spaces in it as well.
+	// B is the command that opens the file name in dir, whose name may have
+	// spaces in it as well.
 	B := func(name string) string { return "B " + core.QuoteName(in(name)) }
 
 	tests := []struct {
@@ -95,9 +96,9 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-// TestLaunch checks that Launch reports an opener that cannot be started,
-// and one that starts and then fails.  An xdg-open of its own stands in for
-// the system's.
+// TestLaunch checks that Launch reports an opener that cannot be started, and
+// one that starts and then fails.  An xdg-open of its own stands in for the
+// system's.
 func TestLaunch(t *testing.T) {
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		t.Skip("the opener is not xdg-open here")

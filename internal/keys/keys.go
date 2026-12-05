@@ -129,9 +129,9 @@ var keyNames = []string{
 	"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
 }
 
-// ParseKey parses a key written as modifiers and a key name joined by "-",
-// such as "C-a", "C-S-s", or "Escape".  The modifiers are C (Control), A (Alt),
-// and S (Shift).  Letters may be given in either case.
+// ParseKey parses a key written as modifiers and a key name joined by "-", such
+// as "C-a", "C-S-s", or "Escape".  The modifiers are C (Control), A (Alt), and
+// S (Shift).  Letters may be given in either case.
 func ParseKey(s string) (Key, error) {
 	var k Key
 	rest := s

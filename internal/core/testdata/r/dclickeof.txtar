@@ -1,4 +1,5 @@
-Double-click at end of a file with no trailing newline (right-match c='\\n' at EOF, line select).
+Double-click at end of a file with no trailing newline (right-match c='\\n' at
+EOF, line select).
 
 -- input --
 abc^D

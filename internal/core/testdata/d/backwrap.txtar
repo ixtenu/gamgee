@@ -1,5 +1,5 @@
-Backward search from the start wraps to the end; a backward search with no
-match wraps fully and fails.
+Backward search from the start wraps to the end; a backward search with no match
+wraps fully and fails.
 
 -- stdin --
 1

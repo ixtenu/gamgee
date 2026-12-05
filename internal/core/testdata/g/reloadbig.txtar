@@ -1,5 +1,5 @@
-A reload may bring in far more text than fits in one change-log block, and
-may shrink the file again.  Both directions undo.
+A reload may bring in far more text than fits in one change-log block, and may
+shrink the file again.  Both directions undo.
 
 -- stdin --
 !seq 1 3000 > input

@@ -25,17 +25,17 @@ import (
 )
 
 // iconLargest is the largest size of the icon the window offers on X11.  A
-// window manager scales the nearest; larger ones would only make the
-// property bigger.
+// window manager scales the nearest; larger ones would only make the property
+// bigger.
 const iconLargest = 128
 
 // setIcon gives the window its icon, if e says that the window is on X11.
-// There the window manager takes it from the window's _NET_WM_ICON, which
-// Gio does not set.  On Wayland the compositor finds it through the desktop
-// entry that the window's app_id names, so nothing need be done.
+// There the window manager takes it from the window's _NET_WM_ICON, which Gio
+// does not set.  On Wayland the compositor finds it through the desktop entry
+// that the window's app_id names, so nothing need be done.
 //
-// Gio has had Xlib made safe for threads, and calls it on this goroutine
-// in any case.
+// Gio has had Xlib made safe for threads, and calls it on this goroutine in any
+// case.
 func setIcon(e event.Event) {
 	v, ok := e.(app.X11ViewEvent)
 	if !ok || !v.Valid() {
@@ -57,8 +57,8 @@ func setIcon(e event.Event) {
 	C.XFlush(dpy)
 }
 
-// netWMIcon returns images as _NET_WM_ICON holds them: for each, its width
-// and height, then its pixels row by row as 0xAARRGGBB, not premultiplied.
+// netWMIcon returns images as _NET_WM_ICON holds them: for each, its width and
+// height, then its pixels row by row as 0xAARRGGBB, not premultiplied.
 func netWMIcon(ms []image.Image) []uint32 {
 	var vals []uint32
 	for _, m := range ms {

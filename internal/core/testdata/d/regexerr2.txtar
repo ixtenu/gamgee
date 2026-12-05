@@ -1,5 +1,5 @@
-More regexp errors and features: unmatched (, >10 groups, \n in regex,
-bad classes, leading operators.
+More regexp errors and features: unmatched (, >10 groups, \n in regex, bad
+classes, leading operators.
 
 -- stdin --
 g/(a/p

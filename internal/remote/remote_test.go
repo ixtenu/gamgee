@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// runtimeDir points the package at a private directory with a path short
-// enough for a socket.
+// runtimeDir points the package at a private directory with a path short enough
+// for a socket.
 func runtimeDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "gg")
@@ -74,8 +74,8 @@ func next(t *testing.T, srv *Server, woken <-chan struct{}) *Request {
 	}
 }
 
-// sendWait runs SendWait on a goroutine of its own and returns where its
-// result will arrive.
+// sendWait runs SendWait on a goroutine of its own and returns where its result
+// will arrive.
 func sendWait(cmds, wait []string) <-chan error {
 	c := make(chan error, 1)
 	go func() { c <- SendWait(cmds, wait) }()

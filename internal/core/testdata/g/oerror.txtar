@@ -1,5 +1,5 @@
-A setting that o does not understand is an error naming the offending word,
-and none of the settings on that line take effect.  o takes no address.
+A setting that o does not understand is an error naming the offending word, and
+none of the settings on that line take effect.  o takes no address.
 
 -- stdin --
 o tabs=4

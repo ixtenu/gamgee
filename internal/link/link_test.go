@@ -75,8 +75,8 @@ func TestSendEmpty(t *testing.T) {
 }
 
 // TestDeadline checks that a Read waiting for the terminal gives up at the
-// deadline, that bytes already sent are read whatever the deadline, and
-// that a cleared deadline waits again.
+// deadline, that bytes already sent are read whatever the deadline, and that a
+// cleared deadline waits again.
 func TestDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := New(nil)

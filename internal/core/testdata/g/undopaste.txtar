@@ -1,9 +1,9 @@
-Tundo with bit 0 (UndoPaste), which the terminal sends for a cut chord
-straight after a paste chord, undoes the paste.  A paste over a selection is
-a Tcut and a Tpaste, so the terminal sets bit 1 (UndoCut) as well, and the
-host undoes both, which puts back what was selected, selected again, and
-leaves the file clean as it was.  A paste at the cursor needs only bit 0.  If
-the file has changed since the paste, as by typing here, the paste stands.
+Tundo with bit 0 (UndoPaste), which the terminal sends for a cut chord straight
+after a paste chord, undoes the paste.  A paste over a selection is a Tcut and a
+Tpaste, so the terminal sets bit 1 (UndoCut) as well, and the host undoes both,
+which puts back what was selected, selected again, and leaves the file clean as
+it was.  A paste at the cursor needs only bit 0.  If the file has changed since
+the paste, as by typing here, the paste stands.
 
 -- input --
 alpha

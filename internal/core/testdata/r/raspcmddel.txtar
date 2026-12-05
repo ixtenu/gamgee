@@ -1,6 +1,6 @@
-Cutting a command-window range straddling cmdpt clamps cmdpt to p1 (raspdelete 113).
-After "1p" executes, cmdpt=25; typing unexecuted text past it then cutting across
-the boundary exercises the p2>cmdpt branch.
+Cutting a command-window range straddling cmdpt clamps cmdpt to p1 (raspdelete
+113).  After "1p" executes, cmdpt=25; typing unexecuted text past it then
+cutting across the boundary exercises the p2>cmdpt branch.
 
 -- input --
 hello world

@@ -1,5 +1,5 @@
-Small inserts/deletes/changes in the middle of a viewed file split, break,
-and merge terminal-known rasp spans.
+Small inserts/deletes/changes in the middle of a viewed file split, break, and
+merge terminal-known rasp spans.
 
 -- input --
 alpha

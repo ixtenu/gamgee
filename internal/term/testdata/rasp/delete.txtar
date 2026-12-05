@@ -1,5 +1,5 @@
-Delete runes from the middle, then clear (drop sections, keep length)
-and init (reset to empty).
+Delete runes from the middle, then clear (drop sections, keep length) and init
+(reset to empty).
 -- script --
 resize 0 0 10
 data 0 10 0123456789

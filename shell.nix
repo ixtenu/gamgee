@@ -18,8 +18,8 @@ pkgs.mkShell {
     libGL
     vulkan-headers
 
-    # The tests run the program under a headless compositor, and under an
-    # X server on it.
+    # The tests run the program under a headless compositor, and under an X
+    # server on it.
     weston
     xwayland
 

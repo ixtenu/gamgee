@@ -49,8 +49,8 @@ func (t *Term) menu2hit() {
 		items = t.genmenu2()
 	}
 	t.startmenu(keys.B2, items, lasthit, func(m int) {
-		// The window may have been locked, or even closed, while the menu
-		// was up.
+		// The window may have been locked, or even closed, while the
+		// menu was up.
 		if t.which == nil || t.which.text != tx || !tx.l[w].open {
 			return
 		}
@@ -152,8 +152,8 @@ func (t *Term) menu3hit() {
 	})
 }
 
-// sweeptext has the user sweep a window and opens a file in it: a new file,
-// or the one with the given tag.
+// sweeptext has the user sweep a window and opens a file in it: a new file, or
+// the one with the given tag.
 func (t *Term) sweeptext(isnew bool, tag int) {
 	t.startsweep(func(r image.Rectangle, ok bool) {
 		if !ok {
@@ -167,9 +167,9 @@ func (t *Term) sweeptext(isnew bool, tag int) {
 	})
 }
 
-// newtext opens a window in r on a new file, or on the file with the given
-// tag, and asks the host for its text.  The host makes it current once it
-// has answered.
+// newtext opens a window in r on a new file, or on the file with the given tag,
+// and asks the host for its text.  The host makes it current once it has
+// answered.
 func (t *Term) newtext(r image.Rectangle, isnew bool, tag int) *Text {
 	tx := new(Text)
 	t.inittext(tx)
@@ -186,8 +186,8 @@ func (t *Term) newtext(r image.Rectangle, isnew bool, tag int) *Text {
 	return tx
 }
 
-// pendingtext returns the text with the given tag whose window has been
-// opened but which the host has yet to bind to its file, if there is one.
+// pendingtext returns the text with the given tag whose window has been opened
+// but which the host has yet to bind to its file, if there is one.
 func (t *Term) pendingtext(tag int) *Text {
 	for _, tx := range t.texttoken {
 		if tx.tag == tag && tx.nwin > 0 {
@@ -197,9 +197,9 @@ func (t *Term) pendingtext(tag int) *Text {
 	return nil
 }
 
-// placerect returns where a window opens that is not swept: where a click
-// would put it, in the space below the command window, or if there is too
-// little room there, over the whole screen.
+// placerect returns where a window opens that is not swept: where a click would
+// put it, in the space below the command window, or if there is too little room
+// there, over the whole screen.
 func (t *Term) placerect() (image.Rectangle, bool) {
 	c := t.cmd.l[t.cmd.front].entire
 	p := image.Pt((c.Min.X+c.Max.X)/2, c.Max.Y)
@@ -382,9 +382,9 @@ func (t *Term) stringwidth(s string) int {
 	return w
 }
 
-// startmenu raises a menu under the pointer, with the item last chosen from
-// it under the pointer if the screen allows.  done is called with the index of
-// the chosen item, or -1, when the button is released.
+// startmenu raises a menu under the pointer, with the item last chosen from it
+// under the pointer if the screen allows.  done is called with the index of the
+// chosen item, or -1, when the button is released.
 func (t *Term) startmenu(but int, items []string, lasthit *int, done func(int)) {
 	m := &menuMode{but: but, items: items, lasthit: lasthit, done: done}
 	maxwid := 0

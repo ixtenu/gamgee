@@ -27,8 +27,8 @@ import (
 
 var pngDir = flag.String("png", "", "write the pictures TestPaint draws to this directory")
 
-// A session is a terminal and host joined by a link, as in the real program
-// but driven by the test rather than by a window.
+// A session is a terminal and host joined by a link, as in the real program but
+// driven by the test rather than by a window.
 type session struct {
 	t    *testing.T
 	link *link.Link
@@ -89,10 +89,10 @@ func (s *session) typ(text string) {
 	}
 }
 
-// TestPaint draws a session with Gio's renderer, off screen, and checks a
-// few pixels: enough to know that windows, text, and menus reach the screen in
-// the right places and colors.  With -png it also saves the pictures, for a
-// person to look at.
+// TestPaint draws a session with Gio's renderer, off screen, and checks a few
+// pixels: enough to know that windows, text, and menus reach the screen in the
+// right places and colors.  With -png it also saves the pictures, for a person
+// to look at.
 func TestPaint(t *testing.T) {
 	size := image.Pt(640, 400)
 	win, err := headless.NewWindow(size.X, size.Y)

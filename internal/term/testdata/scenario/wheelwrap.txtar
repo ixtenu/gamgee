@@ -1,5 +1,5 @@
-Where lines are too long for the window and wrap, the wheel still scrolls
-by the lines on the screen, in both directions.
+Where lines are too long for the window and wrap, the wheel still scrolls by the
+lines on the screen, in both directions.
 
 -- script --
 size 40 12

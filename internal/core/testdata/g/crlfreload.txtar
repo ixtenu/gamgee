@@ -1,5 +1,5 @@
-A reload reads the file's line endings again.  When only they have changed,
-as after dos2unix, there is nothing to reload, but w writes the new ones.
+A reload reads the file's line endings again.  When only they have changed, as
+after dos2unix, there is nothing to reload, but w writes the new ones.
 
 -- stdin --
 o

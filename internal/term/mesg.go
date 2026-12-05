@@ -46,9 +46,9 @@ func (t *Term) rcvchar() int {
 	return c
 }
 
-// rcv interprets the bytes waiting in hostq.  It stops early if a message
-// puts the terminal into a mode other than a selection, leaving the rest for
-// later; see pump.
+// rcv interprets the bytes waiting in hostq.  It stops early if a message puts
+// the terminal into a mode other than a selection, leaving the rest for later;
+// see pump.
 func (t *Term) rcv() {
 	for !t.exiting {
 		if _, ok := t.mode.(*selectMode); t.mode != nil && !ok {
@@ -171,11 +171,11 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		}
 		i := t.which != nil && t.which.text == &t.cmd && m != t.cmd.tag
 		if tx == nil {
-			// The file has no window, as after B.  samterm has the user
-			// sweep one; Gamgee opens one where a click would.  Either way
-			// it is the work window from here on, so that a command that
-			// follows, such as the line that gamgee -B sends after B,
-			// applies to this file.
+			// The file has no window, as after B.  samterm has the
+			// user sweep one; Gamgee opens one where a click would.
+			// Either way it is the work window from here on, so
+			// that a command that follows, such as the line that
+			// gamgee -B sends after B, applies to this file.
 			r, ok := t.placerect()
 			if !ok {
 				break
@@ -261,9 +261,9 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 				tx.origins = tx.origins[1:]
 			}
 			if req.l.open {
-				// The host worked the origin out from the file as it was
-				// when it was asked.  If text has been cut since, it may lie
-				// beyond the end.
+				// The host worked the origin out from the file
+				// as it was when it was asked.  If text has
+				// been cut since, it may lie beyond the end.
 				t.horigin(req.l, min(l, tx.rasp.nrunes))
 				if req.scroll {
 					t.scrolled(req.l)
@@ -410,10 +410,9 @@ func (t *Term) startnewfile(typ proto.Tmesg, tx *Text) {
 	t.outTv(typ, t.token(tx))
 }
 
-// The high bounds reach past len(indata) into its capacity: like the C
-// version, inmesg reads the m and l header fields before switching on the
-// type, even for messages too short to carry them.  The stale values go
-// unused.
+// The high bounds reach past len(indata) into its capacity: like the C version,
+// inmesg reads the m and l header fields before switching on the type, even for
+// messages too short to carry them.  The stale values go unused.
 func (t *Term) inshort(n int) int {
 	return int(binary.LittleEndian.Uint16(t.indata[n : n+2]))
 }
@@ -488,12 +487,12 @@ func (t *Term) outTsls(typ proto.Tmesg, s1, l1, s2 int) {
 
 // outstart begins a message to the host.
 //
-// Text that has been typed is in the terminal's copy of the file at once but
-// is reported to the host, with Ttype, only every so often.  Until it is, the
-// two disagree about every position after it, and anything the terminal said
-// about such a position would be misunderstood: a request for text would be
-// answered with text from one place along.  So whatever else the terminal has
-// to say, it reports the typing first.
+// Text that has been typed is in the terminal's copy of the file at once but is
+// reported to the host, with Ttype, only every so often.  Until it is, the two
+// disagree about every position after it, and anything the terminal said about
+// such a position would be misunderstood: a request for text would be answered
+// with text from one place along.  So whatever else the terminal has to say, it
+// reports the typing first.
 func (t *Term) outstart(typ proto.Tmesg) {
 	if !t.flushing && t.typestart != t.typeend && t.which != nil {
 		t.flushtyping(false)
@@ -612,8 +611,8 @@ func (t *Term) hcheck(m int) {
 		if !reqd {
 			n = tx.rasp.contig(a, a+TBLOCKSIZE, false)
 			if n <= 0 {
-				// Nothing is missing where the frame ends; there is
-				// nothing to ask for.
+				// Nothing is missing where the frame ends;
+				// there is nothing to ask for.
 				goto Checksel
 			}
 			t.outTsls(proto.Trequest, m, a, n)

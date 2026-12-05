@@ -4,6 +4,6 @@ package gui
 
 import "gioui.org/io/event"
 
-// setIcon does nothing where there is no X11: elsewhere the icon comes from
-// the desktop entry, or the program's package, not from the window.
+// setIcon does nothing where there is no X11: elsewhere the icon comes from the
+// desktop entry, or the program's package, not from the window.
 func setIcon(e event.Event) {}

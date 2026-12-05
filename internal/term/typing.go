@@ -51,30 +51,29 @@ func (t *Term) Type(s string) {
 	t.pump()
 }
 
-// Command runs text as a sam command, as if it had been typed on a line of
-// its own in the command window.
+// Command runs text as a sam command, as if it had been typed on a line of its
+// own in the command window.
 func (t *Term) Command(text string) {
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, cmd: keys.Send, arg: text})
 	t.pump()
 }
 
 // Quit asks the host to end, as a front end does when the user closes its
-// window.  The host ends as it does for q, unless files have unwritten
-// changes: the first time, it says so in the command window and goes on; if
-// asked again with nothing changed since, it saves them under the state
-// directory, to be opened again next time, and ends.  Either way the request
-// waits behind what was typed before it, so that the host knows of all of
-// it, and is sent once the host is free.
+// window.  The host ends as it does for q, unless files have unwritten changes:
+// the first time, it says so in the command window and goes on; if asked again
+// with nothing changed since, it saves them under the state directory, to be
+// opened again next time, and ends.  Either way the request waits behind what
+// was typed before it, so that the host knows of all of it, and is sent once
+// the host is free.
 func (t *Term) Quit() {
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, quit: true})
 	t.pump()
 }
 
-// Message shows text, one line, in the command window, where the host puts
-// its complaints.  A complaint starts with ?, as the host's do.  A front end
-// uses it for what goes wrong on its side, such as text that "open" cannot
-// open.  The line waits behind what was typed before it, and a long one is
-// cut short.
+// Message shows text, one line, in the command window, where the host puts its
+// complaints.  A complaint starts with ?, as the host's do.  A front end uses
+// it for what goes wrong on its side, such as text that "open" cannot open.
+// The line waits behind what was typed before it, and a long one is cut short.
 func (t *Term) Message(text string) {
 	const longest = 1000 // bytes; a message to the host holds twice that
 	if len(text) > longest {
@@ -88,24 +87,24 @@ func (t *Term) Message(text string) {
 	t.pump()
 }
 
-// Then calls fn once the host has run every command queued before it and
-// the terminal has read what came of them, and before anything queued after
-// it is sent.  fn is given the files open at that point.  It must not call
-// back into the Term.  It is not called if the host ends first.
+// Then calls fn once the host has run every command queued before it and the
+// terminal has read what came of them, and before anything queued after it is
+// sent.  fn is given the files open at that point.  It must not call back into
+// the Term.  It is not called if the host ends first.
 func (t *Term) Then(fn func(files []File)) {
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, then: fn})
 	t.pump()
 }
 
-// Busy reports whether the terminal has input it has not yet been able to
-// pass on, or is waiting for the host to finish with what it has.
+// Busy reports whether the terminal has input it has not yet been able to pass
+// on, or is waiting for the host to finish with what it has.
 func (t *Term) Busy() bool {
 	return len(t.kbdq) > 0 || t.hostlock != 0
 }
 
 // typing handles what is at the head of the keyboard queue: a run of typed
-// text, or one command.  It leaves the queue alone, and blocks the keyboard,
-// if the host or the file is busy.
+// text, or one command.  It leaves the queue alone, and blocks the keyboard, if
+// the host or the file is busy.
 func (t *Term) typing(l *Flayer) {
 	tx := l.text
 	if t.hostlock != 0 || tx.lock != 0 {
@@ -118,8 +117,8 @@ func (t *Term) typing(l *Flayer) {
 		t.chordedit = chordEdit{}
 	}
 	if k.then != nil {
-		// Not a key, and nothing for the host: the host is not locked, so
-		// it has answered all that went before.
+		// Not a key, and nothing for the host: the host is not locked,
+		// so it has answered all that went before.
 		t.kbdq = t.kbdq[1:]
 		k.then(t.Files())
 		return
@@ -132,13 +131,14 @@ func (t *Term) typing(l *Flayer) {
 	if a != l.p1 && !(k.iscmd && k.target == keys.Mouse) {
 		switch {
 		case !k.iscmd || k.cmd == keys.Tab:
-			// Typing replaces the selection.  The key stays queued and is
-			// handled once the host has dealt with the cut.
+			// Typing replaces the selection.  The key stays queued
+			// and is handled once the host has dealt with the cut.
 			t.flushtyping(true)
 			t.cut(tx, tx.front, keep, true)
 			return
 		case k.cmd == keys.DelBS || k.cmd == keys.Del:
-			// Unlike sam, which goes on to delete one more character.
+			// Unlike sam, which goes on to delete one more
+			// character.
 			t.kbdq = t.kbdq[1:]
 			t.flushtyping(true)
 			t.cut(tx, tx.front, keep, true)
@@ -213,12 +213,12 @@ func (t *Term) tabrunes(tx *Text, a int) []keystroke {
 	return ks
 }
 
-// updown moves the cursor in l to the line above or below, at the same
-// column.  Columns are counted with the file's tab stops, so that the cursor
-// goes straight down from a line indented with spaces to one indented with
-// tabs.  Up and Down pressed one after another aim for the column the first
-// started from, so that a line too short to reach it, or one where a tab
-// spans it, does not move the cursor to the left for good.
+// updown moves the cursor in l to the line above or below, at the same column.
+// Columns are counted with the file's tab stops, so that the cursor goes
+// straight down from a line indented with spaces to one indented with tabs.  Up
+// and Down pressed one after another aim for the column the first started from,
+// so that a line too short to reach it, or one where a tab spans it, does not
+// move the cursor to the left for good.
 func (t *Term) updown(l *Flayer, up bool) {
 	tx := l.text
 	r := &tx.rasp
@@ -233,8 +233,8 @@ func (t *Term) updown(l *Flayer, up bool) {
 	}
 	if up {
 		if bol > 0 && !t.have(r, bol-1) {
-			// The line above has not been loaded; bring it in and let the
-			// user try again.
+			// The line above has not been loaded; bring it in and
+			// let the user try again.
 			t.scrollby(l, -1)
 			return
 		}
@@ -254,8 +254,8 @@ func (t *Term) updown(l *Flayer, up bool) {
 	l.goal, l.goalat = goal, a
 }
 
-// linestart returns the start of the line that holds position a, or of as
-// much of it as the terminal holds.
+// linestart returns the start of the line that holds position a, or of as much
+// of it as the terminal holds.
 func (t *Term) linestart(r *Rasp, a int) int {
 	for a > 0 && t.have(r, a-1) && t.raspc(r, a-1) != '\n' {
 		a--
@@ -263,8 +263,8 @@ func (t *Term) linestart(r *Rasp, a int) int {
 	return a
 }
 
-// column returns the column at which position p of tx is shown, given bol,
-// the start of its line.
+// column returns the column at which position p of tx is shown, given bol, the
+// start of its line.
 func (t *Term) column(tx *Text, bol, p int) int {
 	col := 0
 	for q := bol; q < p; q++ {
@@ -273,9 +273,9 @@ func (t *Term) column(tx *Text, bol, p int) int {
 	return col
 }
 
-// tocolumn returns the position on the line of tx that starts at bol that
-// is shown at column col: before a tab that spans col, and at the end of a
-// line too short to reach it.
+// tocolumn returns the position on the line of tx that starts at bol that is
+// shown at column col: before a tab that spans col, and at the end of a line
+// too short to reach it.
 func (t *Term) tocolumn(tx *Text, bol, col int) int {
 	r := &tx.rasp
 	p, c := bol, 0
@@ -293,8 +293,8 @@ func (t *Term) tocolumn(tx *Text, bol, col int) int {
 	return p
 }
 
-// nextcolumn returns the column after a character c that starts at col,
-// with tab stops every tab columns.
+// nextcolumn returns the column after a character c that starts at col, with
+// tab stops every tab columns.
 func nextcolumn(col int, c rune, tab int) int {
 	if c == '\t' {
 		return col + tab - col%tab
@@ -425,8 +425,9 @@ func (t *Term) command(l *Flayer, k keystroke) {
 
 	case keys.Escape:
 		if t.typeesc >= 0 {
-			// Normally the typing began before the cursor, but be sure:
-			// a selection that runs backwards breaks everything after.
+			// Normally the typing began before the cursor, but be
+			// sure: a selection that runs backwards breaks
+			// everything after.
 			l.p0 = min(t.typeesc, a)
 			l.p1 = max(t.typeesc, a)
 			t.flushtyping(true)
@@ -461,7 +462,8 @@ func (t *Term) command(l *Flayer, k keystroke) {
 			if t.typestart >= 0 && t.typestart <= p0 && p1 <= t.typeend {
 				tx.lock++ // to call hcut
 				t.hcut(tx.tag, p0, p1-p0)
-				// hcheck is local because we know rasp is contiguous
+				// hcheck is local because we know rasp is
+				// contiguous
 				t.hcheck(tx.tag)
 			} else {
 				t.flushtyping(false)
@@ -495,8 +497,8 @@ func (t *Term) command(l *Flayer, k keystroke) {
 			// A second cut or paste in a row in one gesture does
 			// nothing, as in acme.
 		case c.follows(k) && c.l == l:
-			// A paste after a cut leaves what was cut snarfed, as if
-			// copied.
+			// A paste after a cut leaves what was cut snarfed, as
+			// if copied.
 			t.unchord(tx, c)
 		case k.cmd == keys.Cut:
 			cut := t.cut(tx, w, export, true)
@@ -538,8 +540,8 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		t.open(l)
 
 	case keys.Complete:
-		// The host, which has the files, works out what to add to the name
-		// before the cursor, and hcomplete types it.
+		// The host, which has the files, works out what to add to the
+		// name before the cursor, and hcomplete types it.
 		if l != t.which || a != l.p1 || tx.tag == Untagged {
 			break
 		}
@@ -550,8 +552,8 @@ func (t *Term) command(l *Flayer, k keystroke) {
 }
 
 // hcomplete types text, which completes the file name that ends at p in the
-// file with tag m, ahead of anything typed since completion was asked for.
-// If the cursor has moved from p in the meantime, the text is dropped.
+// file with tag m, ahead of anything typed since completion was asked for.  If
+// the cursor has moved from p in the meantime, the text is dropped.
 func (t *Term) hcomplete(m, p int, text []byte) {
 	l := t.which
 	if l == nil || l.text.tag != m || l.p0 != p || l.p1 != p {
@@ -586,14 +588,14 @@ func (t *Term) show(l *Flayer, a int) {
 	case a < end || a == end && !l.f.LastLineFull:
 		// in view
 	default:
-		// Put its line two thirds of the way down, which leaves room for
-		// long lines above it to wrap.
+		// Put its line two thirds of the way down, which leaves room
+		// for long lines above it to wrap.
 		t.outorigin(l, min(a, l.text.rasp.nrunes), max(2*l.f.MaxLines/3, 2))
 	}
 }
 
-// sendcmd types text and a newline at the end of the command window and has
-// the host run it.
+// sendcmd types text and a newline at the end of the command window and has the
+// host run it.
 func (t *Term) sendcmd(text string) {
 	if t.cmd.tag == Untagged {
 		return

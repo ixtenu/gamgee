@@ -21,8 +21,8 @@ import (
 //
 // sam's display is a grid of runes: every rune has its own place, found by
 // adding up the widths of those before it.  Font keeps to that.  Each rune is
-// shaped alone, so there are no ligatures or kerning, and where a rune is
-// drawn always agrees with where the frame thinks it is.
+// shaped alone, so there are no ligatures or kerning, and where a rune is drawn
+// always agrees with where the frame thinks it is.
 //
 // It implements frame.Measurer, in pixels.
 type Font struct {
@@ -52,8 +52,8 @@ func (f *Font) Set(face font.Font, px fixed.Int26_6) {
 	f.params = text.Parameters{
 		Font:    face,
 		PxPerEm: px,
-		// Room for any one rune; with no room the shaper draws an ellipsis
-		// in its place.
+		// Room for any one rune; with no room the shaper draws an
+		// ellipsis in its place.
 		MaxWidth:         1 << 20,
 		DisableSpaceTrim: true,
 	}
@@ -108,8 +108,8 @@ func (f *Font) lookup(r rune) *glyph {
 	}
 	g.advance = advance.Round()
 	if g.advance <= 0 && r != '\n' {
-		// A rune with no width could not be selected or seen.  Combining
-		// marks land here; give them room.
+		// A rune with no width could not be selected or seen.
+		// Combining marks land here; give them room.
 		g.advance = max(f.params.PxPerEm.Round()/2, 1)
 	}
 	if r == '\t' || r == '\n' {

@@ -82,9 +82,9 @@ type diskInfo struct {
 	size  int64
 }
 
-// known reports whether d describes a version that the file's text was
-// read from or written to.  It is false for a file that has never been on
-// disk and after the file is renamed.
+// known reports whether d describes a version that the file's text was read
+// from or written to.  It is false for a file that has never been on disk and
+// after the file is renamed.
 func (d diskInfo) known() bool { return d.qid != 0 || !d.mtime.IsZero() }
 
 // setdisk records di as the version on disk that f's text corresponds to.
@@ -93,17 +93,15 @@ func (f *File) setdisk(di diskInfo) {
 	f.diskseen = time.Now()
 }
 
-// Undo transcript.
-// delta/epsilon are stacks of Undo.
-// During a command, loginsert/logdelete batch changes through s.merge,
-// and flushmerge appends them to f.epsilon.
-// Fileupdate then replays epsilon onto f.b via fileundo(isundo=false),
-// recording inverses into f.delta.
+// Undo transcript.  delta/epsilon are stacks of Undo.  During a command,
+// loginsert/logdelete batch changes through s.merge, and flushmerge appends
+// them to f.epsilon.  Fileupdate then replays epsilon onto f.b via
+// fileundo(isundo=false), recording inverses into f.delta.
 
-// Undo is one entry in a File's undo/redo transcript.  The C code packs
-// an Undo struct into a rune Buffer that is read backwards; we use a typed
-// slice consumed LIFO instead.  Behavior (sequence grouping, replay chunking)
-// is preserved.
+// Undo is one entry in a File's undo/redo transcript.  The C code packs an Undo
+// struct into a rune Buffer that is read backwards; we use a typed slice
+// consumed LIFO instead.  Behavior (sequence grouping, replay chunking) is
+// preserved.
 type Undo struct {
 	typ   int  // Delete, Insert, Filename, Dot, Mark, Found
 	mod   bool // modify bit at time of change
@@ -199,7 +197,8 @@ func (s *Sam) mergeextend(f *File, p0 Posn) {
 func (s *Sam) loginsert(f *File, p0 Posn, str []rune) {
 	ns := Posn(len(str))
 	if f.rescuing {
-		// unreachable: rescue() is always followed by exits(), so nothing is logged while rescuing
+		// unreachable: rescue() is always followed by exits(), so
+		// nothing is logged while rescuing
 		return
 	}
 	if ns == 0 {
@@ -250,7 +249,8 @@ func (s *Sam) loginsert(f *File, p0 Posn, str []rune) {
 
 func (s *Sam) logdelete(f *File, p0, p1 Posn) {
 	if f.rescuing {
-		// unreachable: rescue() is always followed by exits(), so nothing is logged while rescuing
+		// unreachable: rescue() is always followed by exits(), so
+		// nothing is logged while rescuing
 		return
 	}
 	if p0 == p1 {
@@ -287,7 +287,8 @@ func (s *Sam) logdelete(f *File, p0, p1 Posn) {
 // logsetname is like fileunsetname, but gets the data from arguments.
 func (s *Sam) logsetname(f *File, str []rune) {
 	if f.rescuing {
-		// unreachable: rescue() is always followed by exits(), so nothing is logged while rescuing
+		// unreachable: rescue() is always followed by exits(), so
+		// nothing is logged while rescuing
 		return
 	}
 
@@ -315,12 +316,12 @@ func (s *Sam) logsetname(f *File, str []rune) {
 	}
 }
 
-// logfound records found as the options that f's text showed when it was
-// read from disk.  As with a new name, the change is pending until the
-// command's changes to f are applied, and goes with them: an error discards
-// it, and undoing them restores the options found before, so that the text
-// is written with the line endings it was read with.  When nothing else in f
-// is changing there is no change to go with, and found is set at once.
+// logfound records found as the options that f's text showed when it was read
+// from disk.  As with a new name, the change is pending until the command's
+// changes to f are applied, and goes with them: an error discards it, and
+// undoing them restores the options found before, so that the text is written
+// with the line endings it was read with.  When nothing else in f is changing
+// there is no change to go with, and found is set at once.
 func (s *Sam) logfound(f *File, found OptionSet) {
 	if f.unread || f.seq < s.seq {
 		f.found = found
@@ -368,7 +369,8 @@ func filereadc(f *File, q Posn) rune {
 
 func (s *Sam) filesetname(f *File, str []rune) {
 	if !f.unread {
-		// unreachable: the only caller (logsetname) calls filesetname only when f.unread
+		// unreachable: the only caller (logsetname) calls filesetname
+		// only when f.unread
 		s.fileunsetname(f, &f.delta)
 	}
 	f.name = slices.Clone(str)
@@ -432,18 +434,21 @@ func (s *Sam) fileload(f *File, p0 Posn, r io.Reader, raw *int, ends *lineends) 
 
 func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {
 	if f.rescuing {
-		// unreachable: rescue() is always followed by exits(), so no update runs while rescuing
+		// unreachable: rescue() is always followed by exits(), so no
+		// update runs while rescuing
 		return false
 	}
 
 	s.flushmerge()
 
-	// Fix the modification bit.  Subtle point: don't save it away in the log.
+	// Fix the modification bit.  Subtle point: don't save it away in the
+	// log.
 	//
-	// If another change is made, the correct f.mod state is saved in the undo
-	// log by filemark when setting the dot and mark.
+	// If another change is made, the correct f.mod state is saved in the
+	// undo log by filemark when setting the dot and mark.
 	//
-	// If the change is undone, the correct state is saved from f in the fileun... routines.
+	// If the change is undone, the correct state is saved from f in the
+	// fileun... routines.
 	mod := f.mod
 	f.mod = f.prevmod
 	if f == s.cmd {
@@ -595,8 +600,9 @@ func (s *Sam) fileundo(f *File, isundo, canredo, flag bool) (q0p, q1p Posn) {
 		*delta = (*delta)[:len(*delta)-1]
 	}
 	if isundo {
-		// unreachable: every edit leaves seq-0 baseline dot/mark records,
-		// so an undo (stop>=1) always early-returns above before delta drains.
+		// unreachable: every edit leaves seq-0 baseline dot/mark
+		// records, so an undo (stop>=1) always early-returns above
+		// before delta drains.
 		f.seq = 0
 	}
 	s.raspdone(f, flag)
@@ -613,7 +619,8 @@ func (s *Sam) fileclose(f *File) {
 
 func (s *Sam) filemark(f *File) {
 	if f.unread {
-		// unreachable: a file is always loaded (unread=false) before its first edit
+		// unreachable: a file is always loaded (unread=false) before
+		// its first edit
 		return
 	}
 	if len(f.epsilon) != 0 {

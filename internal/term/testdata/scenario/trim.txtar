@@ -1,5 +1,5 @@
-With the trim option set, writing a file takes the white space off the ends
-of its lines, in the window as on disk, and the cursor stays with its text.
+With the trim option set, writing a file takes the white space off the ends of
+its lines, in the window as on disk, and the cursor stays with its text.
 Undoing puts the white space back.
 
 -- script --

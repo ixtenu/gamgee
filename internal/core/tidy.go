@@ -1,25 +1,25 @@
 package core
 
-// Changes made to a file's text as it is written: removing white space from
-// the ends of lines, for files whose trim option is set, and ending the last
-// line with a newline, for files whose finalnl option is set.
+// Changes made to a file's text as it is written: removing white space from the
+// ends of lines, for files whose trim option is set, and ending the last line
+// with a newline, for files whose finalnl option is set.
 //
-// The text is changed in the file being edited as well as in what is
-// written, so that the two agree afterwards.  Both are one change, which u
-// undoes like any other.  Only spaces and tabs count as white space.  Neither
-// is done unless the whole file is written: w with an address writes just
-// what it is given.
+// The text is changed in the file being edited as well as in what is written,
+// so that the two agree afterwards.  Both are one change, which u undoes like
+// any other.  Only spaces and tabs count as white space.  Neither is done
+// unless the whole file is written: w with an address writes just what it is
+// given.
 
-// A tidy is what writing changes in one file, with what is needed to put
-// dot and the mark right once the change has been applied.
+// A tidy is what writing changes in one file, with what is needed to put dot
+// and the mark right once the change has been applied.
 type tidy struct {
 	f         *File
 	cuts      []Range // in the text as it was, in order
 	dot, mark Range   // as they were
 }
 
-// trailing returns the runs of spaces and tabs that end a line of text, or
-// the text itself.
+// trailing returns the runs of spaces and tabs that end a line of text, or the
+// text itself.
 func trailing(text []rune) []Range {
 	var cuts []Range
 	start := Posn(-1)
@@ -46,10 +46,10 @@ func trailing(text []rune) []Range {
 
 // tidy logs the changes that the options o make to f as the whole of it is
 // written: the removal of the white space that ends its lines, which it
-// returns, and the addition of a final newline, which it reports.  The
-// caller leaves the ranges out of what it writes and adds the newline; the
-// change itself is applied when the command's other changes are.  A file
-// that would be written empty is not given a newline.
+// returns, and the addition of a final newline, which it reports.  The caller
+// leaves the ranges out of what it writes and adds the newline; the change
+// itself is applied when the command's other changes are.  A file that would be
+// written empty is not given a newline.
 func (s *Sam) tidy(f *File, o Options) (cuts []Range, nl bool) {
 	if o.Trim {
 		cuts = trailing(f.b.c)
@@ -79,8 +79,8 @@ func (s *Sam) tidy(f *File, o Options) (cuts []Range, nl bool) {
 }
 
 // move maps a position in the text as it was to where that text is now.  A
-// final newline is added after every position that dot or the mark can
-// hold, so it moves none of them.
+// final newline is added after every position that dot or the mark can hold, so
+// it moves none of them.
 func (t *tidy) move(p Posn) Posn {
 	gone := Posn(0)
 	for _, c := range t.cuts {

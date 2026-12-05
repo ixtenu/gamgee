@@ -1,9 +1,8 @@
-With the finalnl option set, w ends a file whose last line has no newline
-with one, on disk and in the text being edited, and does not warn that the
-last character is not a newline.  Dot stays on the text it was on, before
-the newline.  The file is then unmodified; undoing the addition takes the
-newline away and leaves the file modified, since it no longer matches what
-was written.
+With the finalnl option set, w ends a file whose last line has no newline with
+one, on disk and in the text being edited, and does not warn that the last
+character is not a newline.  Dot stays on the text it was on, before the
+newline.  The file is then unmodified; undoing the addition takes the newline
+away and leaves the file modified, since it no longer matches what was written.
 
 -- stdin --
 o finalnl

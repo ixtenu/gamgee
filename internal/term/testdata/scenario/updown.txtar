@@ -1,10 +1,10 @@
-Up and Down keep the cursor's column as the file's tab stops lay the line
-out, so with tab=4 a line indented with a tab lines up with one indented
-with four spaces.  Pressed one after another they aim for the column the
-first started from: a line too short to reach it leaves the cursor at its
-end, and a tab that spans it leaves the cursor before the tab, but the next
-line that reaches the column gets the cursor back there.  Any other key, or
-a click, sets a new column.
+Up and Down keep the cursor's column as the file's tab stops lay the line out,
+so with tab=4 a line indented with a tab lines up with one indented with four
+spaces.  Pressed one after another they aim for the column the first started
+from: a line too short to reach it leaves the cursor at its end, and a tab that
+spans it leaves the cursor before the tab, but the next line that reaches the
+column gets the cursor back there.  Any other key, or a click, sets a new
+column.
 
 -- script --
 size 30 12

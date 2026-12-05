@@ -1,6 +1,6 @@
-A change that leaves the file's size alone, made in the same instant the
-file was read, cannot be seen in the file's size or modification time.  It is
-still noticed, because a file modified that recently is compared by content.
+A change that leaves the file's size alone, made in the same instant the file
+was read, cannot be seen in the file's size or modification time.  It is still
+noticed, because a file modified that recently is compared by content.
 
 -- stdin --
 !printf 'ONE\n' > input

@@ -6,8 +6,8 @@ import (
 	"github.com/ixtenu/gamgee/internal/frame"
 )
 
-// A Scene is everything the terminal has on the screen.  A front end paints
-// it; the terminal keeps no picture of its own.
+// A Scene is everything the terminal has on the screen.  A front end paints it;
+// the terminal keeps no picture of its own.
 type Scene struct {
 	Screen  image.Rectangle
 	Windows []Window         // from back to front
@@ -52,8 +52,8 @@ type MenuItem struct {
 	Selected bool
 }
 
-// Scene returns what the terminal shows now.  The result shares the
-// terminal's storage and is valid until the next event.
+// Scene returns what the terminal shows now.  The result shares the terminal's
+// storage and is valid until the next event.
 func (t *Term) Scene() *Scene {
 	s := &Scene{Screen: t.screen, Cursor: t.curnow}
 	for i := len(t.llist) - 1; i >= 0; i-- {
@@ -127,13 +127,13 @@ func (t *Term) menuscene(m *menuMode) *Menu {
 // A File is a file the host has open, as the menu of files shows it.
 type File struct {
 	Tag int // the host's tag for it, which stays the same when it is renamed
-	// Name is relative to the host's directory if the file lies within
-	// it, else absolute, with ~ for the home directory.
+	// Name is relative to the host's directory if the file lies within it,
+	// else absolute, with ~ for the home directory.
 	Name string
 }
 
-// Files returns the files the host has open, without the command window,
-// in the order of the menu.
+// Files returns the files the host has open, without the command window, in the
+// order of the menu.
 func (t *Term) Files() []File {
 	var files []File
 	for i, tag := range t.tag {
@@ -145,8 +145,8 @@ func (t *Term) Files() []File {
 	return files
 }
 
-// Tag returns the host's tag for the current file window, the one that
-// commands apply to, and whether there is one.
+// Tag returns the host's tag for the current file window, the one that commands
+// apply to, and whether there is one.
 func (t *Term) Tag() (int, bool) {
 	if t.work == nil {
 		return 0, false

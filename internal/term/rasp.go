@@ -9,8 +9,8 @@ type Rasp struct {
 	sect   *Section
 }
 
-// A Section is one span of a Rasp, representing nrunes runes,
-// possibly not yet loaded from the host (text == nil).
+// A Section is one span of a Rasp, representing nrunes runes, possibly not yet
+// loaded from the host (text == nil).
 type Section struct {
 	nrunes int
 	text   []rune
@@ -84,9 +84,8 @@ func (r *Rasp) split(s *Section, n0 int) {
 	s.nrunes = n0
 }
 
-// find returns a section starting at offset q,
-// splitting an existing section if necessary.
-// The search begins at section s, assumed to start at offset p.
+// find returns a section starting at offset q, splitting an existing section if
+// necessary.  The search begins at section s, assumed to start at offset p.
 func (r *Rasp) find(s *Section, p, q int) *Section {
 	if s == nil && p != q {
 		panic("find")
@@ -101,8 +100,8 @@ func (r *Rasp) find(s *Section, p, q int) *Section {
 	return s
 }
 
-// resize replaces the old runes at offset q with a hole of new runes.
-// The new span is expected to be filled in by [Rasp.data].
+// resize replaces the old runes at offset q with a hole of new runes.  The new
+// span is expected to be filled in by [Rasp.data].
 func (r *Rasp) resize(q, old, new int) {
 	s := r.find(r.sect, 0, q)
 	t := r.find(s, q, q+old)
@@ -120,8 +119,8 @@ func (r *Rasp) resize(q, old, new int) {
 	r.nrunes += new - old
 }
 
-// data fills [p0, p1) with the runes in cp.
-// The replaced sections must all be holes.
+// data fills [p0, p1) with the runes in cp.  The replaced sections must all be
+// holes.
 func (r *Rasp) data(p0, p1 int, cp []rune) {
 	s := r.find(r.sect, 0, p0)
 	t := r.find(s, p0, p1)
@@ -139,8 +138,8 @@ func (r *Rasp) data(p0, p1 int, cp []rune) {
 	s.nrunes = p1
 }
 
-// clean coalesces adjacent sections of the same kind,
-// keeping present sections no larger than TBLOCKSIZE.
+// clean coalesces adjacent sections of the same kind, keeping present sections
+// no larger than TBLOCKSIZE.
 func (r *Rasp) clean() {
 	for s := r.sect; s != nil; s = s.next {
 		for s.next != nil && (s.text != nil) == (s.next.text != nil) {
@@ -156,8 +155,8 @@ func (r *Rasp) clean() {
 	}
 }
 
-// load returns the present runes in [p0,p1), skipping holes.
-// The result aliases the Term's scratch buffer, valid until the next load.
+// load returns the present runes in [p0,p1), skipping holes.  The result
+// aliases the Term's scratch buffer, valid until the next load.
 func (t *Term) load(r *Rasp, p0, p1 int) []rune {
 	t.scratch = slices.Grow(t.scratch[:0], p1-p0+1)
 	p := 0
@@ -166,10 +165,10 @@ func (t *Term) load(r *Rasp, p0, p1 int) []rune {
 		p += s.nrunes
 	}
 	for p < p1 && s != nil {
-		// Subtle and important: If we are being called from [Rasp.data],
-		// it's because we have a [Rasp.resize]-generated hole here,
-		// so the screen doesn't have data for that space anyway
-		// (it got cut first).  So pretend it isn't there.
+		// Subtle and important: If we are being called from
+		// [Rasp.data], it's because we have a [Rasp.resize]-generated
+		// hole here, so the screen doesn't have data for that space
+		// anyway (it got cut first).  So pretend it isn't there.
 		if s.text != nil {
 			n := s.nrunes - (p0 - p)
 			if n > p1-p0 { // all in this section

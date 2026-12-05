@@ -1,6 +1,7 @@
-// Note: Most tests are in testdata scripts working at either the
-// sam -d command level (stream_test.go) or the sam wire protocol level (proto_test.go).
-// The tests in this file only cover details that cannot be tested by those end-to-end tests.
+// Note: Most tests are in testdata scripts working at either the sam -d command
+// level (stream_test.go) or the sam wire protocol level (proto_test.go).  The
+// tests in this file only cover details that cannot be tested by those
+// end-to-end tests.
 
 package core
 
@@ -28,8 +29,8 @@ func init() {
 	rescuePid = func() int { return 4711 }
 }
 
-// TestOSErr covers oserr in both modes and all fallback branches; these are
-// not reachable from the differential cases alone.
+// TestOSErr covers oserr in both modes and all fallback branches; these are not
+// reachable from the differential cases alone.
 func TestOSErr(t *testing.T) {
 	compatS := &Sam{compat: true}
 	plainS := &Sam{compat: false}
@@ -55,7 +56,8 @@ func TestOSErr(t *testing.T) {
 }
 
 // catchExit runs f, which is expected to end by calling s.exits (a samExit
-// panic), and returns the exit status.  It fails the test if f returns normally.
+// panic), and returns the exit status.  It fails the test if f returns
+// normally.
 func catchExit(t *testing.T, f func()) (status string) {
 	t.Helper()
 	defer func() {
@@ -81,8 +83,8 @@ func TestRcvEOFInHeader(t *testing.T) {
 	}
 }
 
-// TestRcvEOFInPayload covers rcv when the connection drops mid-payload:
-// a header promising 2 bytes followed by only 1, then EOF.  rcv returns 0.
+// TestRcvEOFInPayload covers rcv when the connection drops mid-payload: a
+// header promising 2 bytes followed by only 1, then EOF.  rcv returns 0.
 func TestRcvEOFInPayload(t *testing.T) {
 	s := newSam(bytes.NewReader([]byte{0x02, 2, 0, 'x'}), io.Discard, io.Discard)
 	if r := s.rcv(); r != 0 {
@@ -90,8 +92,8 @@ func TestRcvEOFInPayload(t *testing.T) {
 	}
 }
 
-// TestLoadflistNewline covers loadflist's inline-list collection stopping at a newline:
-// everything before the newline becomes the file name.
+// TestLoadflistNewline covers loadflist's inline-list collection stopping at a
+// newline: everything before the newline becomes the file name.
 func TestLoadflistNewline(t *testing.T) {
 	s := newSam(strings.NewReader(""), io.Discard, io.Discard)
 	r := s.loadflist([]rune(" foo\nbar"))
@@ -104,30 +106,30 @@ func TestLoadflistNewline(t *testing.T) {
 }
 
 // TestPanic drives a fatal panic the way it is actually reachable in practice:
-// a malformed protocol message in -R (downloaded) mode.
-// It covers the panic body, the downloaded ("wasd") branch
-// that writes the message straight to stderr,
-// and the recover that repanics the samExit from exits.
+// a malformed protocol message in -R (downloaded) mode.  It covers the panic
+// body, the downloaded ("wasd") branch that writes the message straight to
+// stderr, and the recover that repanics the samExit from exits.
 func TestPanic(t *testing.T) {
 	t.Chdir(t.TempDir())
 	var out, errb bytes.Buffer
-	// A message whose type byte is > TMAX makes inmesg call s.panic("inmesg").
+	// A message whose type byte is > TMAX makes inmesg call
+	// s.panic("inmesg").
 	status := Run(Config{}, bytes.NewReader([]byte{0xff, 0, 0}), &out, &errb)
 	if status != "abort" {
 		t.Errorf("status = %q, want %q", status, "abort")
 	}
-	// -R startup set downloaded, so panic clears it and dprints to stderr, and
-	// because it was downloaded it also writes the message straight to stderr
-	// (C's fprint(2,...)): two copies.
+	// -R startup set downloaded, so panic clears it and dprints to stderr,
+	// and because it was downloaded it also writes the message straight to
+	// stderr (C's fprint(2,...)): two copies.
 	if n := strings.Count(errb.String(), "sam: panic: inmesg"); n != 2 {
 		t.Errorf("panic message appeared %d times on stderr, want 2:\n%s", n, errb.String())
 	}
 }
 
 // TestPanicReentrant checks that a re-entrant panic (panicking already set)
-// returns to its caller without printing or exiting, mirroring C where the if is false
-// and panic falls off the end.
-// It is unclear whether this is correct behavior but it is at least consistent with C.
+// returns to its caller without printing or exiting, mirroring C where the if
+// is false and panic falls off the end.  It is unclear whether this is correct
+// behavior but it is at least consistent with C.
 func TestPanicReentrant(t *testing.T) {
 	var out, errb bytes.Buffer
 	s := newSam(strings.NewReader(""), &out, &errb)
@@ -148,11 +150,11 @@ type errWriter struct{}
 
 func (errWriter) Write(p []byte) (int, error) { return 0, errors.New("write failed") }
 
-// TestPanicWriteError covers C's setjmp(mainloop) in panic:
-// the panic message's dprint goes through Write, which here fails and panics
-// (syserror -> error_s -> hiccough -> mainloopJump).
-// panic recovers that and returns instead of letting it resume the command loop,
-// so the rescue/exits at the end are skipped.
+// TestPanicWriteError covers C's setjmp(mainloop) in panic: the panic message's
+// dprint goes through Write, which here fails and panics (syserror -> error_s
+// -> hiccough -> mainloopJump).  panic recovers that and returns instead of
+// letting it resume the command loop, so the rescue/exits at the end are
+// skipped.
 func TestPanicWriteError(t *testing.T) {
 	var out bytes.Buffer
 	s := newSam(strings.NewReader(""), &out, errWriter{})
@@ -172,9 +174,8 @@ type errCloser struct{}
 
 func (errCloser) Close() error { return errors.New("close failed") }
 
-// TestCloseError covers s.Close's error branch:
-// a failed close routes through syserror -> error_s -> hiccough,
-// which unwinds with mainloopJump.
+// TestCloseError covers s.Close's error branch: a failed close routes through
+// syserror -> error_s -> hiccough, which unwinds with mainloopJump.
 func TestCloseError(t *testing.T) {
 	var out, errb bytes.Buffer
 	s := newSam(strings.NewReader(""), &out, &errb)
@@ -188,8 +189,8 @@ func TestCloseError(t *testing.T) {
 }
 
 // TestStartup exercises the startup paths that the txtar cases don't reach:
-// line mode with no file argument, and a terminal session whose input hits
-// EOF at once (-> rescue).
+// line mode with no file argument, and a terminal session whose input hits EOF
+// at once (-> rescue).
 func TestStartup(t *testing.T) {
 	cases := []struct {
 		name string
@@ -202,7 +203,8 @@ func TestStartup(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			var out, errb bytes.Buffer
-			// Empty input: line mode reaches EOF immediately; a terminal session rescues on EOF.
+			// Empty input: line mode reaches EOF immediately; a
+			// terminal session rescues on EOF.
 			Run(tc.cfg, strings.NewReader(""), &out, &errb)
 		})
 	}
@@ -210,8 +212,8 @@ func TestStartup(t *testing.T) {
 
 // TestQuoteName checks that the commands that take file names take back the
 // name QuoteName gives, whatever blanks, backslashes, and tildes are in it: B
-// and b (readflist), w (getname), and D (readflist again).  A name that
-// begins with a directory called ~ is shown with ./ before it.
+// and b (readflist), w (getname), and D (readflist again).  A name that begins
+// with a directory called ~ is shown with ./ before it.
 func TestQuoteName(t *testing.T) {
 	names := []string{
 		"plain", "a b", "two  spaces", "tab\tx", " lead", "trail ",
@@ -251,8 +253,8 @@ func TestQuoteName(t *testing.T) {
 	}
 }
 
-// TestTildeName checks how a file's name is shown and how a typed name is
-// read, with each home directory: what is shown, expanded, names the file.
+// TestTildeName checks how a file's name is shown and how a typed name is read,
+// with each home directory: what is shown, expanded, names the file.
 func TestTildeName(t *testing.T) {
 	for _, c := range []struct {
 		home, name, shown string

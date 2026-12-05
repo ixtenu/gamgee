@@ -1,5 +1,5 @@
-The wheel scrolls as many lines up as down, however fast it turns: lines
-asked for while the host is still answering are not lost.
+The wheel scrolls as many lines up as down, however fast it turns: lines asked
+for while the host is still answering are not lost.
 
 -- script --
 size 40 15

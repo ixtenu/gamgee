@@ -1,5 +1,5 @@
-The arrow keys move the cursor, Home and End go to the ends of the line,
-and Page Down and Page Up scroll.
+The arrow keys move the cursor, Home and End go to the ends of the line, and
+Page Down and Page Up scroll.
 
 -- script --
 size 40 15

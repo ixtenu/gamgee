@@ -1,14 +1,14 @@
-Tcomplete asks for the completion of the file name that ends at a position,
-and Hcomplete answers with the text to type there: as much more of the name
-as the names in its directory agree on, with a slash after a directory's
-whole name.  A name in the command window is read as commands read it, after
-the last blank that no backslash quotes, and the answer is quoted the same
-way.  Names starting with a dot are offered only for a prefix that starts
-with one, and ~ is the home directory (here the directory sam starts in).
+Tcomplete asks for the completion of the file name that ends at a position, and
+Hcomplete answers with the text to type there: as much more of the name as the
+names in its directory agree on, with a slash after a directory's whole name.  A
+name in the command window is read as commands read it, after the last blank
+that no backslash quotes, and the answer is quoted the same way.  Names starting
+with a dot are offered only for a prefix that starts with one, and ~ is the home
+directory (here the directory sam starts in).
 
 In a file, a name is a run of the runes open takes, but for : and =, and
-relative names are in the file's directory, here sub.  Where the cursor is
-not at the end of a name, nothing is added.
+relative names are in the file's directory, here sub.  Where the cursor is not
+at the end of a name, nothing is added.
 
 -- args --
 -R sub/c.txt

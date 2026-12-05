@@ -1,5 +1,5 @@
-The n command (list files) skips the command window; X without a pattern
-loops over every file; a " address selects a file by name.
+The n command (list files) skips the command window; X without a pattern loops
+over every file; a " address selects a file by name.
 
 -- a --
 one

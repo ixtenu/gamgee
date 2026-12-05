@@ -13,8 +13,9 @@ import (
 // Config describes one editing session.
 type Config struct {
 	// Line selects line-editor mode (sam -d): commands are read from the
-	// input and results are printed, with no terminal attached.  When false,
-	// the session speaks the terminal protocol on its input and output.
+	// input and results are printed, with no terminal attached.  When
+	// false, the session speaks the terminal protocol on its input and
+	// output.
 	Line bool
 
 	// Files are the files to open, in order.
@@ -25,14 +26,14 @@ type Config struct {
 	// flags, by .editorconfig files, and by the o command.
 	Options OptionSet
 
-	// Shell is the program that runs shell commands, invoked as
-	// "shell -c command".  The default is DefaultShell.
+	// Shell is the program that runs shell commands, invoked as "shell -c
+	// command".  The default is DefaultShell.
 	Shell string
 
 	// SaveDir is where files with unwritten changes are saved if the
-	// session ends without them being written, as package rescue
-	// describes.  If it is empty they are saved as sam saves them, in a
-	// shell script, $HOME/sam.save, that needs plan9port's samsave.
+	// session ends without them being written, as package rescue describes.
+	// If it is empty they are saved as sam saves them, in a shell script,
+	// $HOME/sam.save, that needs plan9port's samsave.
 	SaveDir string
 
 	// NoRescue are patterns naming files that are never saved, whatever
@@ -40,33 +41,33 @@ type Config struct {
 	NoRescue []string
 
 	// SaveIdle, if not 0, has the host also save the files with unwritten
-	// changes in SaveDir as it goes, so that they survive the process
-	// being killed outright: once the terminal has sent nothing for that
-	// long since a change, or ten times that after the first change not
-	// yet saved if the terminal is never quiet for long enough.  It needs
-	// a terminal whose input has a SetReadDeadline method, as a net.Conn
-	// has, and is not done in line-editor mode.
+	// changes in SaveDir as it goes, so that they survive the process being
+	// killed outright: once the terminal has sent nothing for that long
+	// since a change, or ten times that after the first change not yet
+	// saved if the terminal is never quiet for long enough.  It needs a
+	// terminal whose input has a SetReadDeadline method, as a net.Conn has,
+	// and is not done in line-editor mode.
 	SaveIdle time.Duration
 
-	// Restore opens again, at the start of the session, the files saved
-	// in SaveDir by sessions that ended with changes unwritten.
+	// Restore opens again, at the start of the session, the files saved in
+	// SaveDir by sessions that ended with changes unwritten.
 	Restore bool
 
 	// Stop, if not nil, is closed when the terminal has gone.  A shell
-	// command still running then is killed, so that the host comes to
-	// the end of its input and saves the files.
+	// command still running then is killed, so that the host comes to the
+	// end of its input and saves the files.
 	Stop <-chan struct{}
 
 	// Warnings are said at the start of the session, each as a ?warning
-	// line in the command window, or on standard error in line-editor
-	// mode: problems with the configuration file, say.
+	// line in the command window, or on standard error in line-editor mode:
+	// problems with the configuration file, say.
 	Warnings []string
 
 	flagOptions OptionSet // from -o and -a
 }
 
-// RegisterFlags adds the session flags to fs, so that the command and the
-// test harness accept the same spelling.
+// RegisterFlags adds the session flags to fs, so that the command and the test
+// harness accept the same spelling.
 func (c *Config) RegisterFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&c.Line, "d", false, "line-editor mode: edit with the command language only")
 	fs.Func("o", "set default `options`, as the o command does: tab=N [no]expand [no]indent [no]trim [no]finalnl [no]reload [no]crlf [no]rescue", func(text string) error {
@@ -92,8 +93,9 @@ func (c *Config) defaults() Options {
 	return o
 }
 
-// If compatMode is true, every Sam created by Run sets s.compat (Unix C-style error formatting).
-// The flag stays false in the real binary; the test binary sets it via an init in a _test.go file.
+// If compatMode is true, every Sam created by Run sets s.compat (Unix C-style
+// error formatting).  The flag stays false in the real binary; the test binary
+// sets it via an init in a _test.go file.
 var compatMode bool
 
 // newSam constructs a Sam with fresh state, wired to the given streams.
@@ -123,8 +125,8 @@ func newSam(in io.Reader, out, err io.Writer) *Sam {
 	return s
 }
 
-// Run executes one session over the given streams, returning the exit
-// status string ("0" on success).
+// Run executes one session over the given streams, returning the exit status
+// string ("0" on success).
 func Run(cfg Config, in io.Reader, out, err io.Writer) (status string) {
 	s := newSam(in, out, err)
 	return s.run(cfg)
@@ -138,8 +140,9 @@ func (s *Sam) run(cfg Config) (status string) {
 				s.keepend(status)
 				return
 			}
-			// A fault in the editor itself.  Save the user's work, if the
-			// state it is in allows, before the process dies of it.
+			// A fault in the editor itself.  Save the user's work,
+			// if the state it is in allows, before the process dies
+			// of it.
 			s.rescuefault()
 			s.keepend("fault")
 			panic(r)
@@ -202,10 +205,10 @@ func (s *Sam) run(cfg Config) (status string) {
 
 // protect runs body at the command-loop boundary (C's setjmp(mainloop)).  An
 // error deep in body calls s.error -> s.hiccough, which rolls the command back
-// in place and then panics mainloopJump to unwind here -- C's
-// longjmp(mainloop, 1) returning nonzero into setjmp.  protect catches it and
-// reports completed=false so the caller re-runs; it returns true if body
-// completed normally.  samExit and other panics propagate to run's recover.
+// in place and then panics mainloopJump to unwind here -- C's longjmp(mainloop,
+// 1) returning nonzero into setjmp.  protect catches it and reports
+// completed=false so the caller re-runs; it returns true if body completed
+// normally.  samExit and other panics propagate to run's recover.
 func (s *Sam) protect(body func()) (completed bool) {
 	defer func() {
 		switch r := recover().(type) {

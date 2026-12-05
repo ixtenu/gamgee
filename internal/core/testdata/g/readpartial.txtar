@@ -1,6 +1,6 @@
-Command output that is an incomplete UTF-8 character (a lone 0xC3 lead
-byte) is kept as a raw rune, with a warning, and p prints the byte.  sam
-drops it, with the warning that NULs were dropped (testdata/d/readpartial).
+Command output that is an incomplete UTF-8 character (a lone 0xC3 lead byte) is
+kept as a raw rune, with a warning, and p prints the byte.  sam drops it, with
+the warning that NULs were dropped (testdata/d/readpartial).
 
 -- stdin --
 ,<printf '\303'

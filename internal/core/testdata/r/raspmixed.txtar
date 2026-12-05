@@ -1,6 +1,7 @@
-A big insert then a small insert (>50 apart, one command) flushes a pending grow (169).
-The undo log is built in increasing-position order; LIFO redo replays the high
-(big) insert first, leaving grown pending when the low (small) insert runs.
+A big insert then a small insert (>50 apart, one command) flushes a pending grow
+(169).  The undo log is built in increasing-position order; LIFO redo replays
+the high (big) insert first, leaving grown pending when the low (small) insert
+runs.
 
 -- input --
 a

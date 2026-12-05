@@ -7,17 +7,17 @@ import (
 	"github.com/ixtenu/gamgee/internal/proto"
 )
 
-// The snarf buffer lives in the host.  The terminal keeps the system
-// clipboard in step with it:
+// The snarf buffer lives in the host.  The terminal keeps the system clipboard
+// in step with it:
 //
-//   - After a cut or snarf that the user asked for, it fetches the buffer
-//     from the host and puts it on the clipboard.
+//   - After a cut or snarf that the user asked for, it fetches the buffer from
+//     the host and puts it on the clipboard.
 //   - Before a paste, it reads the clipboard, and if another program has
 //     changed it since, sends it to the host to be the snarf buffer.
 //
 // Text that is cut as a side effect of typing over a selection goes to the
-// snarf buffer, as in sam, but not to the clipboard.  A paste straight after
-// it therefore brings that text back, unless the clipboard has changed.
+// snarf buffer, as in sam, but not to the clipboard.  A paste straight after it
+// therefore brings that text back, unless the clipboard has changed.
 
 // A clipReq is something waiting for the clipboard's contents.
 type clipReq struct {
@@ -59,8 +59,8 @@ func (t *Term) importSnarf(data []byte) {
 }
 
 // startpaste replaces the selection of window w of tx with the snarf buffer,
-// after bringing in the clipboard if it has changed.  If a chord asked for
-// it, chord is its gesture.
+// after bringing in the clipboard if it has changed.  If a chord asked for it,
+// chord is its gesture.
 func (t *Term) startpaste(tx *Text, w int, chord int) {
 	if t.clip == nil || t.exporting > 0 {
 		// With an export on its way the clipboard is about to be ours.
@@ -70,8 +70,8 @@ func (t *Term) startpaste(tx *Text, w int, chord int) {
 	t.askclipboard(clipReq{tx: tx, w: w, chord: chord})
 }
 
-// startexchange snarfs the selection, puts it on the clipboard, and makes
-// what was on the clipboard the snarf buffer.
+// startexchange snarfs the selection, puts it on the clipboard, and makes what
+// was on the clipboard the snarf buffer.
 func (t *Term) startexchange(tx *Text, w int) {
 	if t.clip == nil {
 		return
@@ -79,17 +79,17 @@ func (t *Term) startexchange(tx *Text, w int) {
 	t.askclipboard(clipReq{exchange: true, tx: tx, w: w})
 }
 
-// askclipboard reads the clipboard for req.  Nothing else may happen until
-// the answer comes, so the terminal is locked as it is when the host is busy.
+// askclipboard reads the clipboard for req.  Nothing else may happen until the
+// answer comes, so the terminal is locked as it is when the host is busy.
 func (t *Term) askclipboard(req clipReq) {
 	t.clipq = append(t.clipq, req)
 	t.setlock()
 	t.clip.Read()
 }
 
-// Clipboard gives the terminal the contents of the system clipboard, in
-// answer to Clipboard.Read.  A front end that cannot read the clipboard must
-// still answer, with nil.
+// Clipboard gives the terminal the contents of the system clipboard, in answer
+// to Clipboard.Read.  A front end that cannot read the clipboard must still
+// answer, with nil.
 func (t *Term) Clipboard(text []byte) {
 	t.clipdata = slices.Clone(text)
 	t.cliphave = true
@@ -122,10 +122,10 @@ func (t *Term) clipboardArrived() {
 	t.paste(tx, req.w, req.chord)
 }
 
-// hsetsnarf answers sam's own request to exchange snarf buffers, which a
-// host sends only in reply to a Tstartsnarf.  Gamgee's terminal does not send
-// that, so this exists only to keep the conversation in step: it hands the
-// buffer straight back.
+// hsetsnarf answers sam's own request to exchange snarf buffers, which a host
+// sends only in reply to a Tstartsnarf.  Gamgee's terminal does not send that,
+// so this exists only to keep the conversation in step: it hands the buffer
+// straight back.
 func (t *Term) hsetsnarf(data []byte) {
 	t.snarflen = len(data)
 	t.outTs(proto.Tsetsnarf, len(data))

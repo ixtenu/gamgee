@@ -23,38 +23,40 @@ import (
 // Each testdata/*/*.txtar archive describes a test case.
 //
 //  - The comment documents the point of the case.
-//  - The args file, if present, specifies the command arguments.
-//     If omitted, the args are -d <list of inputs> or -R <list of inputs>,
-//     depending on whether the proto file is present.
+//  - The args file, if present, specifies the command arguments.  If omitted,
+//    the args are -d <list of inputs> or -R <list of inputs>, depending on
+//    whether the proto file is present.
 //  - The stdin file, if present, specifies the input to send to sam.
-//  - The stdout file, if present, specifies the stdout expected from sam.
-//    If missing, no stdout is expected.
-//  - The proto file, if present, contains a samterm wire protocol dump.
-//    This replaces stdin and stdout and changes the default args to use -R.
-//    The protocol sequence is replayed, sending T messages and expecting H messages.
-//  - The stderr file, if present, specifies the stderr expected from sam.
-//    If missing, no stderr is expected.
+//  - The stdout file, if present, specifies the stdout expected from sam.  If
+//    missing, no stdout is expected.
+//  - The proto file, if present, contains a samterm wire protocol dump.  This
+//    replaces stdin and stdout and changes the default args to use -R.  The
+//    protocol sequence is replayed, sending T messages and expecting H
+//    messages.
+//  - The stderr file, if present, specifies the stderr expected from sam.  If
+//    missing, no stderr is expected.
 //  - Files named <base>.out specify the final content of the file named <base>
 //    when sam finishes.
 //  - Other files name input files to write before starting sam.
 //
-// The files are lightly encoded in the txtar format: ^@ for a NUL byte, ^M for a
-// carriage return, ^x and two upper-case hexadecimal digits for a byte that is
-// not part of a UTF-8 character, ^J to mark an end of a line actually ending in
-// space or tab (to avoid losing them in editors), and ^D at the end of the last
-// line if the output does not end in a newline.
-// See internal/testar for details.
+// The files are lightly encoded in the txtar format: ^@ for a NUL byte, ^M for
+// a carriage return, ^x and two upper-case hexadecimal digits for a byte that
+// is not part of a UTF-8 character, ^J to mark an end of a line actually ending
+// in space or tab (to avoid losing them in editors), and ^D at the end of the
+// last line if the output does not end in a newline.  See internal/testar for
+// details.
 //
-// The -update flag regenerates the testdata with stdout, stderr, and output files
-// matching the current behavior.
+// The -update flag regenerates the testdata with stdout, stderr, and output
+// files matching the current behavior.
 //
 // The -oracle flag names another sam (for example -oracle '9 sam') to run each
-// case against as well, checking it against the same expectations.  The cases in
-// testdata/d and testdata/r were recorded from plan9port's C sam; the cases in
-// testdata/g cover Gamgee's own features and are never run against an oracle.
+// case against as well, checking it against the same expectations.  The cases
+// in testdata/d and testdata/r were recorded from plan9port's C sam; the cases
+// in testdata/g cover Gamgee's own features and are never run against an
+// oracle.
 //
-// By convention, the -d tests are in testdata/d/*.txtar and the -R tests are in testdata/r/*.txtar.
-// Cases in testdata/g may be either kind.
+// By convention, the -d tests are in testdata/d/*.txtar and the -R tests are in
+// testdata/r/*.txtar.  Cases in testdata/g may be either kind.
 
 var (
 	oracle = flag.String("oracle", "", "also run each imported case against this sam `command`")
@@ -74,23 +76,23 @@ func TestGamgee(t *testing.T) {
 	runScripts(t, "testdata/g/*.txtar", false)
 }
 
-// classicOptions lists the imported cases that assert behavior Gamgee
-// changes by default, with the options that restore that behavior for them.
-// The options are given to Gamgee only, never to an oracle.
+// classicOptions lists the imported cases that assert behavior Gamgee changes
+// by default, with the options that restore that behavior for them.  The
+// options are given to Gamgee only, never to an oracle.
 var classicOptions = map[string]string{
 	// Asserts that w warns after the file is touched on disk.  With reload
 	// on, the touch is noticed first and found to have changed nothing.
 	"datechange": "noreload",
 }
 
-// replacedCases lists the imported cases that assert behavior Gamgee changes
-// on purpose, with no option to restore it.  Each has a case of the same name
-// in testdata/g that asserts what Gamgee does instead, and is run only
-// against an oracle.
+// replacedCases lists the imported cases that assert behavior Gamgee changes on
+// purpose, with no option to restore it.  Each has a case of the same name in
+// testdata/g that asserts what Gamgee does instead, and is run only against an
+// oracle.
 var replacedCases = map[string]bool{
 	// sam drops NUL bytes and makes each other byte that is not part of a
-	// UTF-8 character U+FFFD, or drops it if it ends the text.  Gamgee keeps
-	// them, so that writing the text gives the bytes back.
+	// UTF-8 character U+FFFD, or drops it if it ends the text.  Gamgee
+	// keeps them, so that writing the text gives the bytes back.
 	"mbread":      true,
 	"nulfile":     true,
 	"readpartial": true,
@@ -225,7 +227,8 @@ func runScript(t *testing.T, dir, file string, run func(t *testing.T, dir string
 	}
 
 	// Read outputs: every regular file under dir that is new or changed.
-	// Other sams leave lock files and sockets named .sam.* in $HOME; skip those.
+	// Other sams leave lock files and sockets named .sam.* in $HOME; skip
+	// those.
 	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err

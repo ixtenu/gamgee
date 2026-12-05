@@ -6,20 +6,20 @@ import (
 	"time"
 )
 
-// racyWindow is how recently a file must have been modified, relative to
-// when the editor looked at it, for its modification time to be useless
-// for detecting a further change: a second write within the file system's
-// timestamp granularity leaves the time, and perhaps the size, as they were.
+// racyWindow is how recently a file must have been modified, relative to when
+// the editor looked at it, for its modification time to be useless for
+// detecting a further change: a second write within the file system's timestamp
+// granularity leaves the time, and perhaps the size, as they were.
 const racyWindow = 2 * time.Second
 
-// checkdisk looks at every loaded file for a change on disk made behind
-// the editor's back, typically by a shell command that rewrote the file.
-// A file with no unsaved edits is reloaded; one with unsaved edits is left
-// alone with a warning, and the usual check when it is next written still
-// protects the version on disk.  Files with the noreload option are skipped.
+// checkdisk looks at every loaded file for a change on disk made behind the
+// editor's back, typically by a shell command that rewrote the file.  A file
+// with no unsaved edits is reloaded; one with unsaved edits is left alone with
+// a warning, and the usual check when it is next written still protects the
+// version on disk.  Files with the noreload option are skipped.
 //
-// It must be called between commands, after update.  All the reloads it
-// makes are applied together, as one undo step.
+// It must be called between commands, after update.  All the reloads it makes
+// are applied together, as one undo step.
 func (s *Sam) checkdisk() {
 	var reloaded []reloaded
 	for _, f := range slices.Clone(s.file) {
@@ -33,8 +33,9 @@ func (s *Sam) checkdisk() {
 			continue
 		}
 		if f.mod {
-			// With unsaved edits the text says nothing about what is on
-			// disk, so only a changed stat shows that the disk moved on.
+			// With unsaved edits the text says nothing about what
+			// is on disk, so only a changed stat shows that the
+			// disk moved on.
 			if di != f.disk && di != f.diskwarned {
 				f.diskwarned = di
 				s.warn_S(Wreload, s.tildeS(f.name))
@@ -51,7 +52,8 @@ func (s *Sam) checkdisk() {
 			continue
 		}
 		// The line endings may have changed though the text has not, as
-		// when dos2unix has been run on the file: what w writes follows them.
+		// when dos2unix has been run on the file: what w writes follows
+		// them.
 		var ends lineends
 		text = ends.all(text)
 		if slices.Equal(text, f.b.c) {
@@ -81,8 +83,8 @@ func (s *Sam) checkdisk() {
 	}
 }
 
-// A reloaded describes one reload: old[pre:oldn-suf] was replaced, leaving
-// newn characters, and dot and mark are where they were beforehand.
+// A reloaded describes one reload: old[pre:oldn-suf] was replaced, leaving newn
+// characters, and dot and mark are where they were beforehand.
 type reloaded struct {
 	f          *File
 	pre, suf   Posn
@@ -105,10 +107,9 @@ func (r *reloaded) move(p Posn) Posn {
 }
 
 // reload logs the change that replaces f's text with text, the contents of
-// version di of the file on disk, which had raw bytes that were not text
-// and whose line endings ends counted.  Only the part that differs is
-// changed, so that the terminal's view of the rest of the file is
-// undisturbed.
+// version di of the file on disk, which had raw bytes that were not text and
+// whose line endings ends counted.  Only the part that differs is changed, so
+// that the terminal's view of the rest of the file is undisturbed.
 func (s *Sam) reload(f *File, text []rune, raw int, ends *lineends, di diskInfo) reloaded {
 	old := f.b.c
 	oldn, newn := Posn(len(old)), Posn(len(text))
@@ -122,7 +123,8 @@ func (s *Sam) reload(f *File, text []rune, raw int, ends *lineends, di diskInfo)
 	r := reloaded{f: f, pre: pre, suf: suf, oldn: oldn, newn: newn, dot: f.dot.r, mark: f.mark}
 
 	// Replace old[pre:oldn-suf] with text[pre:newn-suf].  Insertions are
-	// logged at the end of the deleted range, a block at a time, as edit does.
+	// logged at the end of the deleted range, a block at a time, as edit
+	// does.
 	s.logdelete(f, pre, oldn-suf)
 	for p := pre; p < newn-suf; {
 		n := min(newn-suf-p, BLOCKSIZE)

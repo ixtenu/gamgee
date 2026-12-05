@@ -1,5 +1,5 @@
-The o command with no arguments prints the current file's options.  The
-built-in defaults are 8-column hard tabs, no autoindent, and reload on.
+The o command with no arguments prints the current file's options.  The built-in
+defaults are 8-column hard tabs, no autoindent, and reload on.
 
 -- stdin --
 o

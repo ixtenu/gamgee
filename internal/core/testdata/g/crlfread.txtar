@@ -1,6 +1,6 @@
-r reads a file's CR LF line endings as LF, as reading the file to edit it
-does, but does not change the line endings the file is written with.  Text
-that a shell command gives keeps its CRs, and is written as it is.
+r reads a file's CR LF line endings as LF, as reading the file to edit it does,
+but does not change the line endings the file is written with.  Text that a
+shell command gives keeps its CRs, and is written as it is.
 
 -- args --
 -d input
