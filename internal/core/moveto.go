@@ -61,7 +61,7 @@ func (s *Sam) lookorigin(f *File, p0, ls Posn) {
 }
 
 func alnum(c rune) bool {
-	// Hard to get absolutely right. Use what we know about ASCII
+	// Hard to get absolutely right.  Use what we know about ASCII
 	// and assume anything above the Latin control characters is
 	// potentially an alphanumeric.
 	if c <= ' ' {

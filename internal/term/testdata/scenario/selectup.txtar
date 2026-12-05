@@ -1,7 +1,7 @@
 Button 1 held above a window's text scrolls the window up, a step when the
-pointer leaves the text and a step at each tick after. The window starts
+pointer leaves the text and a step at each tick after.  The window starts
 near the end of the file, so the terminal must ask the host for the text
-above, and the answers arrive while the button is held. The window stops at
+above, and the answers arrive while the button is held.  The window stops at
 the start of the file.
 
 -- script --

@@ -1,4 +1,4 @@
-The o command sets the options it names and leaves the rest alone. Setting
+The o command sets the options it names and leaves the rest alone.  Setting
 prints nothing; a later bare o shows the result.
 
 -- stdin --

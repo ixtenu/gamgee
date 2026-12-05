@@ -9,7 +9,7 @@ import (
 )
 
 // A keystroke is one thing from the keyboard queue: a rune to insert or a
-// command to run. Chords put commands on the queue too, so that they wait
+// command to run.  Chords put commands on the queue too, so that they wait
 // their turn behind what was typed before them.
 type keystroke struct {
 	r      rune
@@ -24,7 +24,7 @@ type keystroke struct {
 	then   func([]File) // in place of cmd: call back; see Then
 }
 
-// Key reports a key press. It returns false if the key has no binding, in
+// Key reports a key press.  It returns false if the key has no binding, in
 // which case the front end should let the key type its character.
 func (t *Term) Key(k keys.Key) bool {
 	a, ok := t.keys.Lookup(k)
@@ -59,10 +59,10 @@ func (t *Term) Command(text string) {
 }
 
 // Quit asks the host to end, as a front end does when the user closes its
-// window. The host ends as it does for q, unless files have unwritten
+// window.  The host ends as it does for q, unless files have unwritten
 // changes: the first time, it says so in the command window and goes on; if
 // asked again with nothing changed since, it saves them under the state
-// directory, to be opened again next time, and ends. Either way the request
+// directory, to be opened again next time, and ends.  Either way the request
 // waits behind what was typed before it, so that the host knows of all of
 // it, and is sent once the host is free.
 func (t *Term) Quit() {
@@ -71,9 +71,9 @@ func (t *Term) Quit() {
 }
 
 // Message shows text, one line, in the command window, where the host puts
-// its complaints. A complaint starts with ?, as the host's do. A front end
+// its complaints.  A complaint starts with ?, as the host's do.  A front end
 // uses it for what goes wrong on its side, such as text that "open" cannot
-// open. The line waits behind what was typed before it, and a long one is
+// open.  The line waits behind what was typed before it, and a long one is
 // cut short.
 func (t *Term) Message(text string) {
 	const longest = 1000 // bytes; a message to the host holds twice that
@@ -90,8 +90,8 @@ func (t *Term) Message(text string) {
 
 // Then calls fn once the host has run every command queued before it and
 // the terminal has read what came of them, and before anything queued after
-// it is sent. fn is given the files open at that point. It must not call
-// back into the Term. It is not called if the host ends first.
+// it is sent.  fn is given the files open at that point.  It must not call
+// back into the Term.  It is not called if the host ends first.
 func (t *Term) Then(fn func(files []File)) {
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, then: fn})
 	t.pump()
@@ -104,7 +104,7 @@ func (t *Term) Busy() bool {
 }
 
 // typing handles what is at the head of the keyboard queue: a run of typed
-// text, or one command. It leaves the queue alone, and blocks the keyboard,
+// text, or one command.  It leaves the queue alone, and blocks the keyboard,
 // if the host or the file is busy.
 func (t *Term) typing(l *Flayer) {
 	tx := l.text
@@ -132,7 +132,7 @@ func (t *Term) typing(l *Flayer) {
 	if a != l.p1 && !(k.iscmd && k.target == keys.Mouse) {
 		switch {
 		case !k.iscmd || k.cmd == keys.Tab:
-			// Typing replaces the selection. The key stays queued and is
+			// Typing replaces the selection.  The key stays queued and is
 			// handled once the host has dealt with the cut.
 			t.flushtyping(true)
 			t.cut(tx, tx.front, keep, true)
@@ -214,9 +214,9 @@ func (t *Term) tabrunes(tx *Text, a int) []keystroke {
 }
 
 // updown moves the cursor in l to the line above or below, at the same
-// column. Columns are counted with the file's tab stops, so that the cursor
+// column.  Columns are counted with the file's tab stops, so that the cursor
 // goes straight down from a line indented with spaces to one indented with
-// tabs. Up and Down pressed one after another aim for the column the first
+// tabs.  Up and Down pressed one after another aim for the column the first
 // started from, so that a line too short to reach it, or one where a tab
 // spans it, does not move the cursor to the left for good.
 func (t *Term) updown(l *Flayer, up bool) {

@@ -1,8 +1,8 @@
 Tcheckdisk, which the window sends when it gets the focus back, reads again
 a file that has changed on disk and sends the changes, and only then
-unlocks the terminal. The terminal holds its typing until then: typing that
+unlocks the terminal.  The terminal holds its typing until then: typing that
 arrived while the changes were being sent would be applied along with them,
-and the terminal would be told of neither. noreload keeps the shell command
+and the terminal would be told of neither.  noreload keeps the shell command
 from reading the file again itself.
 
 -- input --

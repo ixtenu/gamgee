@@ -69,7 +69,7 @@ func cleanname(p string) string {
 
 // ExpandName returns name as a command that takes file names reads it: a ~
 // that begins it, alone or before a slash, stands for the user's home
-// directory, as in a shell. ~user is left as it is.
+// directory, as in a shell.  ~user is left as it is.
 func ExpandName(name string) string {
 	return expandname(name, homedir())
 }
@@ -82,7 +82,7 @@ func expandname(name, home string) string {
 }
 
 // expandS is ExpandName for a name that a command was given, typed or
-// printed by the shell command of B <. A file's own name is never expanded:
+// printed by the shell command of B <.  A file's own name is never expanded:
 // it is a path, in which a ~ is a directory of that name.
 func (s *Sam) expandS(name []rune) []rune {
 	if len(name) == 0 || name[0] != '~' {
@@ -92,7 +92,7 @@ func (s *Sam) expandS(name []rune) []rune {
 }
 
 // tildename returns a file's name as it is shown, a path that is in home
-// with ~ in place of home. A relative path whose first directory is called
+// with ~ in place of home.  A relative path whose first directory is called
 // ~ is shown with ./ before it, so that every name shown names its file
 // when it is given back to a command.
 func tildename(name, home string) string {

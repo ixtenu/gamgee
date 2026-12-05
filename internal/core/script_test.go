@@ -49,7 +49,7 @@ import (
 // matching the current behavior.
 //
 // The -oracle flag names another sam (for example -oracle '9 sam') to run each
-// case against as well, checking it against the same expectations. The cases in
+// case against as well, checking it against the same expectations.  The cases in
 // testdata/d and testdata/r were recorded from plan9port's C sam; the cases in
 // testdata/g cover Gamgee's own features and are never run against an oracle.
 //
@@ -78,18 +78,18 @@ func TestGamgee(t *testing.T) {
 // changes by default, with the options that restore that behavior for them.
 // The options are given to Gamgee only, never to an oracle.
 var classicOptions = map[string]string{
-	// Asserts that w warns after the file is touched on disk. With reload
+	// Asserts that w warns after the file is touched on disk.  With reload
 	// on, the touch is noticed first and found to have changed nothing.
 	"datechange": "noreload",
 }
 
 // replacedCases lists the imported cases that assert behavior Gamgee changes
-// on purpose, with no option to restore it. Each has a case of the same name
+// on purpose, with no option to restore it.  Each has a case of the same name
 // in testdata/g that asserts what Gamgee does instead, and is run only
 // against an oracle.
 var replacedCases = map[string]bool{
 	// sam drops NUL bytes and makes each other byte that is not part of a
-	// UTF-8 character U+FFFD, or drops it if it ends the text. Gamgee keeps
+	// UTF-8 character U+FFFD, or drops it if it ends the text.  Gamgee keeps
 	// them, so that writing the text gives the bytes back.
 	"mbread":      true,
 	"nulfile":     true,

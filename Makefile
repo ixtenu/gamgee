@@ -6,7 +6,7 @@
 #	make install PREFIX=/usr DESTDIR=dir	into dir, as a package is made
 #	make uninstall				with the PREFIX it was installed with
 #
-# Building needs what README.md says; in the nix shell it has it. install
+# Building needs what README.md says; in the nix shell it has it.  install
 # builds nothing if ./gamgee is newer than the source, so that `sudo make
 # install` after `make` does not run Go as root.
 
@@ -23,7 +23,7 @@ SRC = go.mod go.sum $(shell find cmd internal -name '*.go') $(PNGS)
 EACHPNG = for f in $(PNGS); do n=$${f\#\#*-}; n=$${n%.png};
 
 # Brings the caches of desktop entries and icons up to date, where there
-# are any and the programs that make them are here. A package leaves this
+# are any and the programs that make them are here.  A package leaves this
 # to the system it is installed on.
 CACHES = if [ -z "$(DESTDIR)" ]; then \
 		if command -v update-desktop-database >/dev/null; then \

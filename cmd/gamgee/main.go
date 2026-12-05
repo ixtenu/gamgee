@@ -37,7 +37,7 @@ type guiConfig struct {
 	commands []string // sam commands to run once the host has started
 }
 
-// startGUI runs the graphical interface. It is a variable so that tests can
+// startGUI runs the graphical interface.  It is a variable so that tests can
 // stand in for it; the real one does not return.
 var startGUI = rungui
 
@@ -117,7 +117,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if !*proto {
 		// Unwritten changes are saved in gamgee's state directory, and the
-		// window opens them again. -R is sam's host for a sam terminal, so
+		// window opens them again.  -R is sam's host for a sam terminal, so
 		// it saves them in sam.save, as sam does.
 		cfg.SaveDir, _ = rescue.Dir()
 	}
@@ -134,10 +134,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 // loadConfig reads the configuration file, applies what it says about the
-// host to cfg, and returns it. With no path it reads the default file, which
-// need not exist. A default file that cannot be used does not stop the
+// host to cfg, and returns it.  With no path it reads the default file, which
+// need not exist.  A default file that cannot be used does not stop the
 // editor from starting; what it says about saving unwritten changes is
-// still used, and if that cannot be read, nothing is saved. Problems with
+// still used, and if that cannot be read, nothing is saved.  Problems with
 // the file go in cfg.Warnings, for the command window.
 func loadConfig(path string, cfg *core.Config) (*config.Config, error) {
 	none := &config.Config{Keys: keys.Default()}
@@ -198,7 +198,7 @@ func fileCommands(args []string) (cmds, names []string, err error) {
 
 // openCommands returns the sam commands that open a file named on the
 // command line: an absolute path, since the other process has its own
-// directory, and the line to go to if the name ends in one. It returns the
+// directory, and the line to go to if the name ends in one.  It returns the
 // absolute path as well.
 func openCommands(name string) (cmds []string, path string, err error) {
 	line := ""

@@ -1,5 +1,5 @@
 "open" in the button 2 menu hands the selected text to the front end, with
-the name of the file it is in. With nothing selected it takes the file name
+the name of the file it is in.  With nothing selected it takes the file name
 or address around the cursor.
 
 -- script --

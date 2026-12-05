@@ -14,7 +14,7 @@ func (s *Sam) syserror(a string, e error) {
 
 // Write writes p to w, mirroring sam.c's Write(): a short write (or error) is
 // routed through syserror("write"), which on the first failure unwinds via
-// s.error_s like C's error_s(Eio) longjmp. It returns the number of bytes written.
+// s.error_s like C's error_s(Eio) longjmp.  It returns the number of bytes written.
 func (s *Sam) Write(w io.Writer, p []byte) int {
 	m, err := w.Write(p)
 	if m != len(p) {

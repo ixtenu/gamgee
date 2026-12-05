@@ -1,5 +1,5 @@
 A shell command whose output exceeds 25 lines: checkerrs shows the first 25 and
-appends a "(sam: more in <errfile>)" note. $USER is fixed by the harness so the
+appends a "(sam: more in <errfile>)" note.  $USER is fixed by the harness so the
 error-file path is identical for Go and C.
 
 -- input --

@@ -2,7 +2,7 @@
 
 package core
 
-// Unix-specific file metadata and error rendering. Split out (per io.c being
+// Unix-specific file metadata and error rendering.  Split out (per io.c being
 // system glue) so Windows or Plan 9 can supply their own versions later.
 
 import (
@@ -43,7 +43,7 @@ func statFromInfo(fi os.FileInfo) diskInfo {
 	return di
 }
 
-// oserr renders err for an error message. Go's syscall.Errno strings are
+// oserr renders err for an error message.  Go's syscall.Errno strings are
 // libc's strerror with a lowercased first letter; in compat mode we restore
 // the capital so the output matches the C sam (Plan 9 %r) byte-for-byte, but
 // in ordinary use we keep Go's nicer lowercase form.

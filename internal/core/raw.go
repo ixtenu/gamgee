@@ -2,19 +2,19 @@ package core
 
 import "unicode/utf8"
 
-// Bytes that are not text. A file need not be UTF-8 throughout: it may be in
-// Latin-1, end in a character cut short, or hold NUL bytes. sam makes each
+// Bytes that are not text.  A file need not be UTF-8 throughout: it may be in
+// Latin-1, end in a character cut short, or hold NUL bytes.  sam makes each
 // byte that is not part of a character U+FFFD and drops each NUL, so writing
-// such a file changes it. Gamgee keeps them instead. Each is read as a raw
+// such a file changes it.  Gamgee keeps them instead.  Each is read as a raw
 // rune, U+DC00 plus the byte, and writing turns the raw rune back into the
-// byte, as Python's surrogateescape does. Raw runes are surrogates, which
+// byte, as Python's surrogateescape does.  Raw runes are surrogates, which
 // UTF-8 cannot encode, so decoding text never makes one, and no character of
 // the file can be taken for one.
 //
 // This applies to whatever is read as the text of a file: files, the output
-// of shell commands, and saves of unwritten changes. Writing files and saves,
+// of shell commands, and saves of unwritten changes.  Writing files and saves,
 // sending text to shell commands, and p in line-editor mode give the bytes
-// back. Text sent to the terminal, to be shown or put on the clipboard, is
+// back.  Text sent to the terminal, to be shown or put on the clipboard, is
 // UTF-8, in which a surrogate becomes U+FFFD, so a raw rune is shown as �.
 
 const rawbase = 0xDC00
@@ -26,8 +26,8 @@ func rawrune(c byte) rune { return rawbase + rune(c) }
 func israw(r rune) bool { return r&^0xFF == rawbase }
 
 // decode appends the runes of the bytes p to text, each NUL and each byte
-// that is not part of a UTF-8 character as a raw rune. It returns the runes,
-// how many bytes of p it used, and how many raw runes it made. Unless all is
+// that is not part of a UTF-8 character as a raw rune.  It returns the runes,
+// how many bytes of p it used, and how many raw runes it made.  Unless all is
 // set, a character cut short at the end of p is left unused, for the caller
 // to give again with the bytes that complete it.
 func decode(text []rune, p []byte, all bool) (_ []rune, used, raw int) {

@@ -1,5 +1,5 @@
 // Package opener decides what to do with a piece of text that the user asks
-// to open, such as a file name in a compiler's message. It stands in for
+// to open, such as a file name in a compiler's message.  It stands in for
 // Plan 9's plumber: text that names a text file is opened in the editor, and
 // anything else is handed to the system's opener, as xdg-open would.
 package opener
@@ -36,7 +36,7 @@ var (
 	lineRE = regexp.MustCompile(`^(.+?):(\d+)(?::\d+)?:?$`)
 )
 
-// Resolve works out what text refers to. A relative file name is taken to be
+// Resolve works out what text refers to.  A relative file name is taken to be
 // relative to the directory of base, the name of the file the text was found
 // in, or to the current directory if base is empty.
 func Resolve(text, base string) (Action, error) {
@@ -81,7 +81,7 @@ func Resolve(text, base string) (Action, error) {
 	return a, nil
 }
 
-// abs returns name as an absolute path. A name that starts with ~ is in the
+// abs returns name as an absolute path.  A name that starts with ~ is in the
 // home directory; base, a file's name as the editor shows it, may be too.
 func abs(name, base string) string {
 	name = core.ExpandName(name)
@@ -127,10 +127,10 @@ func isText(path string) bool {
 }
 
 // Launch hands target, a file name or URL, to the system's opener and does
-// not wait for it. It returns an error if the opener cannot be started. If
+// not wait for it.  It returns an error if the opener cannot be started.  If
 // the opener starts and then fails, as xdg-open does when no program is set
 // up to open target, failed is called with the reason, on a goroutine of
-// its own. That may be long after: some openers wait for the program they
+// its own.  That may be long after: some openers wait for the program they
 // start to end.
 func Launch(target string, failed func(error)) error {
 	var cmd *exec.Cmd

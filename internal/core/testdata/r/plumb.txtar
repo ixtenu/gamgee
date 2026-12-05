@@ -1,6 +1,6 @@
 Plumb messages: a swept selection, a bare click that expands to a word, and a
-click between blank lines that expands to nothing (no message). The host builds
-each plumb message (Hplumb) and writes the packed bytes to the terminal. The
+click between blank lines that expands to nothing (no message).  The host builds
+each plumb message (Hplumb) and writes the packed bytes to the terminal.  The
 payload's wdir is an absolute path, so the transcript shows only the message
 name while the raw-byte comparison checks the full content against C.
 

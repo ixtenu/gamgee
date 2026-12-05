@@ -7,7 +7,7 @@ import (
 	"gioui.org/io/event"
 )
 
-// isX11 reports which window system e says the window is on. ok is false if
+// isX11 reports which window system e says the window is on.  ok is false if
 // e does not say.
 func isX11(e event.Event) (x11, ok bool) {
 	switch e.(type) {

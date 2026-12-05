@@ -1,8 +1,8 @@
 A file that is not UTF-8 throughout keeps its bytes: each byte that is not
 part of a character is read as a raw rune, which p prints and w writes as
-the byte it was. Reading the file warns, with the number of such bytes, and
-it is not marked changed. Line endings are converted around raw runes as
-around characters. A U+FFFD in the file is a character like any other and
+the byte it was.  Reading the file warns, with the number of such bytes, and
+it is not marked changed.  Line endings are converted around raw runes as
+around characters.  A U+FFFD in the file is a character like any other and
 draws no warning.
 
 -- args --

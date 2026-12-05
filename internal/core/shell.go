@@ -120,7 +120,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 
 	case '<', '|':
 		// Downloaded mode routes stderr to the error file (a separate fd, no
-		// race with the readio below). Otherwise capture it and flush to s.err
+		// race with the readio below).  Otherwise capture it and flush to s.err
 		// after Wait, so it can't interleave with readio's own s.err writes.
 		if s.downloaded {
 			c.Stderr = errf
@@ -134,7 +134,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			closers = append(closers, stdin)
 			// Snapshot the piped text now, on this goroutine: C forks a separate
 			// process to feed the pipe, but a Go goroutine would share s.genbuf
-			// and the snarf buffers with the readio below. Collecting the bytes
+			// and the snarf buffers with the readio below.  Collecting the bytes
 			// here (sequential with the rest) leaves the writer goroutine
 			// touching no Sam state.
 			var piped bytes.Buffer
@@ -187,7 +187,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 
 // checkerrs shows the error file in the command window (shell.c checkerrs): the
 // first 25 lines, capped at BLOCKSIZE-11 bytes, then a "(sam: more in ...)" note
-// if there is more. An empty (or missing) file is removed.
+// if there is more.  An empty (or missing) file is removed.
 func (s *Sam) checkerrs(errfile string) {
 	fi, err := os.Stat(errfile)
 	if err != nil || fi.Size() == 0 {
@@ -235,7 +235,7 @@ func (s *Sam) pipeplan9buf(w io.Writer) {
 // killonstop kills c, which has been started, if the terminal goes away
 // before it finishes, and closes the host's ends of the pipes to it, which
 // a process that c started may still hold: the host can then come to the
-// end of its input and save the files. It returns a function to call once
+// end of its input and save the files.  It returns a function to call once
 // c has finished.
 func (s *Sam) killonstop(c *exec.Cmd, pipes ...io.Closer) (finished func()) {
 	if s.stop == nil {

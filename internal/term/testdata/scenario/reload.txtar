@@ -1,5 +1,5 @@
 When the editor's window gets the focus back, files that have changed on
-disk and have no unsaved changes are read again. A file with unsaved changes
+disk and have no unsaved changes are read again.  A file with unsaved changes
 is left alone, with a warning.
 
 -- script --

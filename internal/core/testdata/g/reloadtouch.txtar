@@ -1,5 +1,5 @@
 Touching a file without changing its contents is not a change: nothing is
-reloaded and nothing is announced, and a later w does not warn. (Compare
+reloaded and nothing is announced, and a later w does not warn.  (Compare
 testdata/d/datechange.txtar, which shows the warning with reload off.)
 
 -- stdin --

@@ -15,8 +15,8 @@ import (
 
 // An x11 is a connection to an X server that speaks just enough of the
 // protocol to do what a window manager does when the user presses a
-// window's close button: send the window a WM_DELETE_WINDOW message. It
-// also reads what a window manager reads, the window's properties. The
+// window's close button: send the window a WM_DELETE_WINDOW message.  It
+// also reads what a window manager reads, the window's properties.  The
 // tests run with no window manager, and cannot use Xlib, since a test
 // cannot use cgo.
 type x11 struct {
@@ -165,7 +165,7 @@ const (
 
 // property returns the value of property prop of window w if it is of the
 // given type, up to 4*words bytes of it, and its format: whether it is a
-// list of 8-, 16- or 32-bit values. The format is 0 if w has no such
+// list of 8-, 16- or 32-bit values.  The format is 0 if w has no such
 // property.
 func (x *x11) property(w, prop, typ, words uint32) (format byte, val []byte, err error) {
 	req := make([]byte, 24)
@@ -322,7 +322,7 @@ const (
 )
 
 // fake has the server act on input of the given kind, and waits until it
-// has. detail is the button pressed or released; a motion is to pt on the
+// has.  detail is the button pressed or released; a motion is to pt on the
 // root window.
 func (p *x11Pointer) fake(kind, detail byte, pt image.Point) error {
 	req := make([]byte, 36)

@@ -3,7 +3,7 @@ package core
 // Saving as one goes: while the terminal is quiet, the host saves the files
 // with unwritten changes in the save directory (rescue.Keeper), so that
 // little is lost if the process is killed outright, with no chance to save
-// at the end. Only the window does this; see Config.SaveIdle.
+// at the end.  Only the window does this; see Config.SaveIdle.
 
 import (
 	"errors"
@@ -26,9 +26,9 @@ type deadliner interface {
 // the first change not yet saved, for the terminal to be quiet.
 const keepMax = 10
 
-// keepwait is called when the host is about to wait for the terminal. If
+// keepwait is called when the host is about to wait for the terminal.  If
 // the files to save are not those saved last, it waits only until the
-// terminal has been quiet for long enough, and saves them. It reports
+// terminal has been quiet for long enough, and saves them.  It reports
 // whether it saved; if not, there is input to read, or the input has
 // ended.
 func (s *Sam) keepwait() bool {
@@ -66,7 +66,7 @@ func (s *Sam) keepwait() bool {
 	return true
 }
 
-// keep saves files as one goes. bufs are what savelist gave for them.
+// keep saves files as one goes.  bufs are what savelist gave for them.
 // What it saves is recorded whether it works or not, so that a save that
 // fails is tried again only once something has changed; the first failure
 // after a success is reported.
@@ -82,7 +82,7 @@ func (s *Sam) keep(files []*File, bufs []rescue.Buffer) {
 }
 
 // keepend stops saving as one goes, as the session ends with the given
-// status. A session that ends with "0" has nothing to keep: it was quit
+// status.  A session that ends with "0" has nothing to keep: it was quit
 // with every file written, or with q twice, which throws the changes away.
 // Otherwise rescue has saved what it could, and if it could not, what was
 // saved as the session went is left for the next session to open.
@@ -101,7 +101,7 @@ func (s *Sam) keepend(status string) {
 
 // savelist returns the files that a save would hold now: those with
 // unwritten changes, but not the command window, empty files, or those
-// with norescue, of which it returns how many there are. For each file it
+// with norescue, of which it returns how many there are.  For each file it
 // gives a Buffer with the file's full name, the version on disk the text
 // changes, and the version of the text, but not the text.
 func (s *Sam) savelist() (files []*File, bufs []rescue.Buffer, unsaved int) {

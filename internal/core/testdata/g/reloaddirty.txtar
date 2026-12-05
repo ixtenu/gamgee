@@ -1,4 +1,4 @@
-A file with unsaved edits is never reloaded. A change on disk is reported
+A file with unsaved edits is never reloaded.  A change on disk is reported
 once, and the check made when writing still protects the version on disk:
 the first w warns and a second one writes.
 

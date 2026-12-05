@@ -28,7 +28,7 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 // script prints with the "want" section.
 //
 // An archive holds a "script" section, a "want" section, and any number of
-// files, which are written to the directory the editor starts in. The script
+// files, which are written to the directory the editor starts in.  The script
 // has one command per line:
 //
 //	size W H		the screen, in cells; must come first (default 60 20)
@@ -75,7 +75,7 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //	# ...			comment
 //
 // The host is given time to finish after every command, so a script never
-// needs to wait for output. The screen is printed at the end of every script.
+// needs to wait for output.  The screen is printed at the end of every script.
 func TestScenario(t *testing.T) {
 	files, err := filepath.Glob("testdata/scenario/*.txtar")
 	if err != nil {
@@ -191,7 +191,7 @@ func (s *session) settle() {
 	const limit = 5000
 	for i := 0; ; i++ {
 		if i == limit-40 && !s.trace {
-			// Something is going round in circles. Record how.
+			// Something is going round in circles.  Record how.
 			s.trace = true
 			s.out.Reset()
 		}

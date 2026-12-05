@@ -22,7 +22,7 @@ func (b *Buffer) nc() Posn { return Posn(len(b.c)) }
 
 // The buffer routines that guard an invariant are *Sam methods so they can
 // reach s.panic (C's buff.c calls the global panic() directly); the receiver is
-// otherwise unused. bufreset/bufclose stay free.
+// otherwise unused.  bufreset/bufclose stay free.
 
 // bufinsert inserts str into b before position q0.
 func (s *Sam) bufinsert(b *Buffer, q0 Posn, str []rune) {
@@ -64,7 +64,7 @@ func bufclose(b *Buffer) { b.c, b.ver = nil, 0 }
 
 // bufload reads all of r, converts it to runes (with ends, if not nil,
 // converting line endings), inserts the result at q0, and returns the number
-// of runes inserted (C bufload). Bytes that are not text become raw runes,
+// of runes inserted (C bufload).  Bytes that are not text become raw runes,
 // which are counted in *raw.
 func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, raw *int, ends *lineends) Posn {
 	if q0 > b.nc() {

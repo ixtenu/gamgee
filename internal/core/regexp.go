@@ -15,7 +15,7 @@ const (
 	NSTACK  = 20
 	NSUBEXP = 10
 
-	// Actions and tokens. 0x10000xx are operators (value == precedence),
+	// Actions and tokens.  0x10000xx are operators (value == precedence),
 	// 0x20000xx are operands.
 	OPERATOR = 0x1000000    // bit set in all operators
 	START    = OPERATOR + 0 // start, used for marker on stack
@@ -50,7 +50,7 @@ type Rangeset struct {
 // Inst is one instruction of a compiled regular expression (regexp.c).
 // In the C struct, left and next share a union (the closure construction in
 // evaluntil relies on it: a STAR's OR gets its fall-through ".left" set later
-// when a following operand assigns ".next"). So they are one field, next, here.
+// when a following operand assigns ".next").  So they are one field, next, here.
 // subid/class/alt share the other C union but are never used together on a
 // single instruction, so they stay separate.
 type Inst struct {
@@ -433,7 +433,7 @@ func (s *Sam) classmatch(classno int, c rune, negate bool) bool {
 }
 
 // addinst adds inst to thread list l (a slice starting at the relevant point),
-// coalescing duplicate threads. It returns true if inst is newly added.
+// coalescing duplicate threads.  It returns true if inst is newly added.
 //
 // Note the optimization: l must be pending when addinst is called;
 // if l has already been looked at, the optimization is a bug.

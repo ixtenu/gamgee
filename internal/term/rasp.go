@@ -169,7 +169,7 @@ func (t *Term) load(r *Rasp, p0, p1 int) []rune {
 		// Subtle and important: If we are being called from [Rasp.data],
 		// it's because we have a [Rasp.resize]-generated hole here,
 		// so the screen doesn't have data for that space anyway
-		// (it got cut first). So pretend it isn't there.
+		// (it got cut first).  So pretend it isn't there.
 		if s.text != nil {
 			n := s.nrunes - (p0 - p)
 			if n > p1-p0 { // all in this section

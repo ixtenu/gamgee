@@ -24,14 +24,14 @@ import (
 	"github.com/ixtenu/gamgee/internal/desktop"
 )
 
-// iconLargest is the largest size of the icon the window offers on X11. A
+// iconLargest is the largest size of the icon the window offers on X11.  A
 // window manager scales the nearest; larger ones would only make the
 // property bigger.
 const iconLargest = 128
 
 // setIcon gives the window its icon, if e says that the window is on X11.
 // There the window manager takes it from the window's _NET_WM_ICON, which
-// Gio does not set. On Wayland the compositor finds it through the desktop
+// Gio does not set.  On Wayland the compositor finds it through the desktop
 // entry that the window's app_id names, so nothing need be done.
 //
 // Gio has had Xlib made safe for threads, and calls it on this goroutine

@@ -9,13 +9,13 @@
 //		files/home/u/src/notes.txt  a file's text, byte for byte
 //		nameless/1                  the text of a file with no name
 //
-// The texts can be copied back by hand. The first line of index gives the
+// The texts can be copied back by hand.  The first line of index gives the
 // time of the save and each further line one file: its name, where its text
-// is, and which version on disk the text was a change of. A save is written
+// is, and which version on disk the text was a change of.  A save is written
 // under a hidden name and renamed when complete.
 //
 // An editor with a window also saves as it goes, so as to lose little if it
-// is killed outright, with no chance to save at the end. A Keeper keeps
+// is killed outright, with no chance to save at the end.  A Keeper keeps
 // that save under Dir()/running; when the editor stops, it is moved to
 // saved, or deleted if there is nothing to save.
 //
@@ -73,7 +73,7 @@ type Buffer struct {
 	Disk *Disk // the version on disk that Text changes; nil if none
 
 	// Version, if not 0, stands for Text: two buffers with the same
-	// Version have the same text. A Keeper that holds a text of that
+	// Version have the same text.  A Keeper that holds a text of that
 	// Version does not write it again, and Text may then be nil.
 	Version uint64
 }
@@ -103,7 +103,7 @@ type header struct {
 }
 
 // Write saves bufs in a new save under base, naming it after when and pid,
-// and returns its directory. It saves what it can: a file that cannot be
+// and returns its directory.  It saves what it can: a file that cannot be
 // written is left out and reported in err, and if the save cannot be
 // completed it is left under its hidden name, where Claim finds it later.
 func Write(base string, when time.Time, pid int, bufs []Buffer) (dir string, err error) {
@@ -175,7 +175,7 @@ func writeLine(index *os.File, v any) error {
 // writeBuffer writes the text of b, the i'th buffer of a save and the
 // nameless'th of those with no name, in dir under prefix: in files/ under
 // its name, or in nameless/ under its number, or if that cannot be done, in
-// other/ under i+1. It returns the path it chose, relative to dir, and
+// other/ under i+1.  It returns the path it chose, relative to dir, and
 // marks it used.
 func writeBuffer(dir, prefix string, b Buffer, i, nameless int, used map[string]bool) (string, error) {
 	var rel string
@@ -227,7 +227,7 @@ func syncDir(dir string) {
 	}
 }
 
-// Read reads the save in dir. Of a save that was cut off, it returns the
+// Read reads the save in dir.  Of a save that was cut off, it returns the
 // files that were written completely.
 func Read(dir string) (*Save, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "index"))
@@ -259,9 +259,9 @@ func local(rel string) bool {
 }
 
 // Claim moves every save under base to where saves that have been restored
-// are kept, and returns their new directories, oldest first. It takes the
+// are kept, and returns their new directories, oldest first.  It takes the
 // saves of editors that have stopped, in saved, and those that editors
-// that were killed kept as they ran, in running (see Keeper). A save that
+// that were killed kept as they ran, in running (see Keeper).  A save that
 // another editor claims first is left to it.
 func Claim(base string) ([]string, error) {
 	c := claim{restored: filepath.Join(base, "restored")}
@@ -295,7 +295,7 @@ func (c *claim) saved(dir string) {
 }
 
 // running claims the saves in dir of the editors that no longer hold
-// their locks. Those that were being made or deleted then hold nothing to
+// their locks.  Those that were being made or deleted then hold nothing to
 // keep, and are deleted.
 func (c *claim) running(dir string) {
 	for _, name := range c.list(dir) {
@@ -354,7 +354,7 @@ func (c *claim) take(dir, name string) {
 
 // takeLock takes the lock of the save in dir, a directory of running,
 // and reports whether it could: whether the editor that kept the save has
-// gone. The lock is held until the file returned is closed; the file is
+// gone.  The lock is held until the file returned is closed; the file is
 // nil if there was no lock to take, in a directory left long enough
 // before its lock was made that its editor must have gone.
 func takeLock(dir string) (*os.File, bool) {

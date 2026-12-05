@@ -1,4 +1,4 @@
-Only writing the whole file trims. w with an address writes the lines it is
+Only writing the whole file trims.  w with an address writes the lines it is
 given as they are and leaves the text alone; w with another file's name and
 no address trims both, as w does.
 

@@ -91,7 +91,7 @@ func (s *session) typ(text string) {
 
 // TestPaint draws a session with Gio's renderer, off screen, and checks a
 // few pixels: enough to know that windows, text, and menus reach the screen in
-// the right places and colors. With -png it also saves the pictures, for a
+// the right places and colors.  With -png it also saves the pictures, for a
 // person to look at.
 func TestPaint(t *testing.T) {
 	size := image.Pt(640, 400)

@@ -20,7 +20,7 @@ import (
 // A Font measures and draws text one rune at a time.
 //
 // sam's display is a grid of runes: every rune has its own place, found by
-// adding up the widths of those before it. Font keeps to that. Each rune is
+// adding up the widths of those before it.  Font keeps to that.  Each rune is
 // shaped alone, so there are no ligatures or kerning, and where a rune is
 // drawn always agrees with where the frame thinks it is.
 //
@@ -46,7 +46,7 @@ func NewFont(shaper *text.Shaper, face font.Font, px fixed.Int26_6) *Font {
 	return f
 }
 
-// Set changes the face and size. Frames that measure with f must be laid out
+// Set changes the face and size.  Frames that measure with f must be laid out
 // again.
 func (f *Font) Set(face font.Font, px fixed.Int26_6) {
 	f.params = text.Parameters{
@@ -108,7 +108,7 @@ func (f *Font) lookup(r rune) *glyph {
 	}
 	g.advance = advance.Round()
 	if g.advance <= 0 && r != '\n' {
-		// A rune with no width could not be selected or seen. Combining
+		// A rune with no width could not be selected or seen.  Combining
 		// marks land here; give them room.
 		g.advance = max(f.params.PxPerEm.Round()/2, 1)
 	}
@@ -118,7 +118,7 @@ func (f *Font) lookup(r rune) *glyph {
 	return g
 }
 
-// Draw paints one line of text. xs[i] is the left edge of runes[i] and y the
+// Draw paints one line of text.  xs[i] is the left edge of runes[i] and y the
 // top of the line, both in pixels.
 func (f *Font) Draw(ops *op.Ops, col color.NRGBA, runes []rune, xs []int, y int) {
 	// A new slice each time: the shaper's cache keeps the one it is given.

@@ -1,5 +1,5 @@
 EditorConfig's insert_final_newline sets the finalnl option, for the files
-it applies to. Set to false, it leaves the end of a file as it is: a final
+it applies to.  Set to false, it leaves the end of a file as it is: a final
 newline that is missing is not added, and one that is there is kept.
 
 -- stdin --

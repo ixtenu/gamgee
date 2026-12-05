@@ -81,7 +81,7 @@ const (
 	stopTimeout = 30 * time.Second
 )
 
-// Main opens the editor's window and runs until the editor exits. It does
+// Main opens the editor's window and runs until the editor exits.  It does
 // not return.
 func Main(o Options) {
 	go func() {
@@ -135,7 +135,7 @@ type ui struct {
 
 	tickAt time.Time // when the terminal is next to be told that time has passed; zero if it does not ask
 
-	// The host's life. Both the window's goroutine and the one that
+	// The host's life.  Both the window's goroutine and the one that
 	// handles signals may end it.
 	hostMu      sync.Mutex
 	hostStarted bool          // start has set the host running
@@ -153,8 +153,8 @@ func (u *ui) Write(text []byte) { u.clipWrite = bytes.Clone(text) }
 
 func run(o Options) int {
 	// The window's app_id on Wayland and WM_CLASS on X11, by which the
-	// desktop finds its entry and so its icon. Gio would take the name the
-	// program was run by, which a link or a test changes. Gio reads it
+	// desktop finds its entry and so its icon.  Gio would take the name the
+	// program was run by, which a link or a test changes.  Gio reads it
 	// only when it makes the window.
 	app.ID = desktop.ID
 	u := &ui{o: o, w: new(app.Window), stop: make(chan struct{}), hostDone: make(chan struct{})}
@@ -177,7 +177,7 @@ func run(o Options) int {
 		u.paint.Theme = *o.Theme
 	}
 
-	// If anything here goes wrong, the host still holds the user's work. Let
+	// If anything here goes wrong, the host still holds the user's work.  Let
 	// it save what it can, as it does when a terminal is lost, before the
 	// process dies.
 	defer func() {
@@ -216,7 +216,7 @@ func run(o Options) int {
 				break
 			}
 			// Invalidate woke us, but the window system wants no frame:
-			// the window is hidden or minimized. The host and other
+			// the window is hidden or minimized.  The host and other
 			// programs must be served all the same.
 			if u.term != nil {
 				u.serve()
@@ -225,7 +225,7 @@ func run(o Options) int {
 	}
 }
 
-// wake has the window's loop call serve soon. It may be called from any
+// wake has the window's loop call serve soon.  It may be called from any
 // goroutine.
 func (u *ui) wake() {
 	u.pending.Store(true)
@@ -235,11 +235,11 @@ func (u *ui) wake() {
 	}
 }
 
-// kicker turns calls of wake into wake-ups of the window's loop. Gio's
+// kicker turns calls of wake into wake-ups of the window's loop.  Gio's
 // Invalidate does nothing unless the loop is waiting for an event at that
 // moment, so one call is not enough: a wake that arrives while the loop is
 // busy would be lost, and the editor would sit on what the host had written
-// until the user next touched it. The kicker repeats the call until the
+// until the user next touched it.  The kicker repeats the call until the
 // loop has taken notice.
 func (u *ui) kicker() {
 	for range u.kick {
@@ -252,7 +252,7 @@ func (u *ui) kicker() {
 
 // serve does the work that does not depend on the window being drawn: it
 // hands the terminal what the host has written and what other programs have
-// asked for. It reports whether there was anything to do.
+// asked for.  It reports whether there was anything to do.
 func (u *ui) serve() bool {
 	u.pending.Store(false)
 	busy := false
@@ -306,10 +306,10 @@ func (u *ui) serve() bool {
 }
 
 // closeRequested answers the window system's request to close the window,
-// which the user makes with its close button. The window stays, and the
+// which the user makes with its close button.  The window stays, and the
 // host is asked to end, as q would ask it, with one difference: where a
 // second q throws away unwritten changes, a second close saves them for the
-// next session. A request that comes while the host has yet to answer the
+// next session.  A request that comes while the host has yet to answer the
 // last one closes the window there and then, and stopping the host saves
 // what it can.
 func (u *ui) closeRequested(e *app.ClosingEvent) {
@@ -324,7 +324,7 @@ func (u *ui) closeRequested(e *app.ClosingEvent) {
 	u.term.Quit()
 }
 
-// shutdown is called when the window has gone. It lets the host finish, which
+// shutdown is called when the window has gone.  It lets the host finish, which
 // includes saving what it can if the window was closed with changes unsaved.
 func (u *ui) shutdown(err error) int {
 	status, finished := u.stopHost()
@@ -335,8 +335,8 @@ func (u *ui) shutdown(err error) int {
 }
 
 // stopHost ends the host, which saves the files with unwritten changes, and
-// waits for it to finish. It returns the host's exit status, "" if the host
-// never ran, and whether it finished in time. It may be called from any
+// waits for it to finish.  It returns the host's exit status, "" if the host
+// never ran, and whether it finished in time.  It may be called from any
 // goroutine, and more than once.
 func (u *ui) stopHost() (status string, finished bool) {
 	u.hostMu.Lock()
@@ -486,8 +486,8 @@ func (u *ui) frame(gtx layout.Context) {
 }
 
 // tick calls the terminal's Tick every term.TickInterval for as long as it
-// is Ticking. The pointer may be still, so there may be no event to come;
-// a frame is asked for at the time of the next tick. Like any other wake-up
+// is Ticking.  The pointer may be still, so there may be no event to come;
+// a frame is asked for at the time of the next tick.  Like any other wake-up
 // it lasts only until the next frame, so each frame asks again.
 func (u *ui) tick(gtx layout.Context) {
 	if !u.term.Ticking() {
@@ -660,7 +660,7 @@ func (u *ui) pointer(e pointer.Event) {
 }
 
 // wheelLines turns a distance scrolled, as Gio reports it, into a number of
-// lines: positive for down. What is left over is kept for next time.
+// lines: positive for down.  What is left over is kept for next time.
 //
 // Gio's distances are not in the same units from one window system to the
 // next, and a wheel and a touch pad want different treatment: a notch of a
@@ -677,12 +677,12 @@ func (u *ui) wheelLines(dy float32) int {
 	}
 	switch {
 	case u.x11:
-		// X11 has only wheel "buttons". Gio reports ten units when one
+		// X11 has only wheel "buttons".  Gio reports ten units when one
 		// goes down and ten more when it comes up: twenty to the notch.
 		u.wheel += dy / 20 * perNotch
 	case mag >= 100 && float32(int(mag/50))*50 == mag:
 		// On Wayland a notch arrives as a round number that depends on
-		// the compositor: 100 from some and 150 from others. The
+		// the compositor: 100 from some and 150 from others.  The
 		// smallest seen is taken to be one notch.
 		if u.notch == 0 || mag < u.notch {
 			u.notch = mag
@@ -752,11 +752,11 @@ func (u *ui) key(e key.Event) {
 	bound := u.term.Key(k)
 	if !bound && k.Mods&keys.Shift != 0 && !named && !unicode.IsLetter([]rune(name)[0]) {
 		// A shifted character already says so in its name: Shift and / is
-		// "?". Let a binding name it without the modifier.
+		// "?".  Let a binding name it without the modifier.
 		k.Mods &^= keys.Shift
 		bound = u.term.Key(k)
 	}
-	// A key that types a character sends that as text as well. If it ran a
+	// A key that types a character sends that as text as well.  If it ran a
 	// command instead, the text must not follow.
 	types := e.Modifiers&(key.ModCtrl|key.ModAlt|key.ModSuper|key.ModCommand) == 0 &&
 		(!named || e.Name == key.NameSpace)

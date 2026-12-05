@@ -1,5 +1,5 @@
 A file with no unsaved edits is reloaded when a shell command changes it on
-disk. The reload is announced, is one undo step, and leaves the file clean.
+disk.  The reload is announced, is one undo step, and leaves the file clean.
 Undoing it brings the old text back and marks the file modified, since that
 text is no longer what is on disk.
 

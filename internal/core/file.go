@@ -83,7 +83,7 @@ type diskInfo struct {
 }
 
 // known reports whether d describes a version that the file's text was
-// read from or written to. It is false for a file that has never been on
+// read from or written to.  It is false for a file that has never been on
 // disk and after the file is renamed.
 func (d diskInfo) known() bool { return d.qid != 0 || !d.mtime.IsZero() }
 
@@ -100,9 +100,9 @@ func (f *File) setdisk(di diskInfo) {
 // Fileupdate then replays epsilon onto f.b via fileundo(isundo=false),
 // recording inverses into f.delta.
 
-// Undo is one entry in a File's undo/redo transcript. The C code packs
+// Undo is one entry in a File's undo/redo transcript.  The C code packs
 // an Undo struct into a rune Buffer that is read backwards; we use a typed
-// slice consumed LIFO instead. Behavior (sequence grouping, replay chunking)
+// slice consumed LIFO instead.  Behavior (sequence grouping, replay chunking)
 // is preserved.
 type Undo struct {
 	typ   int  // Delete, Insert, Filename, Dot, Mark, Found
@@ -316,10 +316,10 @@ func (s *Sam) logsetname(f *File, str []rune) {
 }
 
 // logfound records found as the options that f's text showed when it was
-// read from disk. As with a new name, the change is pending until the
+// read from disk.  As with a new name, the change is pending until the
 // command's changes to f are applied, and goes with them: an error discards
 // it, and undoing them restores the options found before, so that the text
-// is written with the line endings it was read with. When nothing else in f
+// is written with the line endings it was read with.  When nothing else in f
 // is changing there is no change to go with, and found is set at once.
 func (s *Sam) logfound(f *File, found OptionSet) {
 	if f.unread || f.seq < s.seq {
@@ -438,7 +438,7 @@ func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {
 
 	s.flushmerge()
 
-	// Fix the modification bit. Subtle point: don't save it away in the log.
+	// Fix the modification bit.  Subtle point: don't save it away in the log.
 	//
 	// If another change is made, the correct f.mod state is saved in the undo
 	// log by filemark when setting the dot and mark.

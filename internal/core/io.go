@@ -90,10 +90,10 @@ func (s *Sam) writef(f *File) {
 	}
 }
 
-// readio reads s.ioR into f at the end of the address. If ends is not nil,
+// readio reads s.ioR into f at the end of the address.  If ends is not nil,
 // what is read is a file, whose CR LF line endings are made LF and counted
-// in ends; text from a shell command is read as it is. With setdate, what is
-// read is the version of the file on disk that f now holds. Either way,
+// in ends; text from a shell command is read as it is.  With setdate, what is
+// read is the version of the file on disk that f now holds.  Either way,
 // bytes that are not text become raw runes, with a warning.
 func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 	nt := Posn(0)
@@ -155,8 +155,8 @@ func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 }
 
 // writeio writes the addressed text of f, leaving out the ranges in skip,
-// which are in order, and with each LF made CR LF if crlf is set. Raw runes
-// are written as the bytes they stand for. It returns the number of
+// which are in order, and with each LF made CR LF if crlf is set.  Raw runes
+// are written as the bytes they stand for.  It returns the number of
 // characters of f written.
 func (s *Sam) writeio(f *File, skip []Range, crlf bool) Posn {
 	var written Posn

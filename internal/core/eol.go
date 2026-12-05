@@ -1,14 +1,14 @@
 package core
 
-// Line endings. A file whose lines end in CR LF is edited as though they
+// Line endings.  A file whose lines end in CR LF is edited as though they
 // ended in LF alone: reading a file turns each CR LF into LF, and writing a
-// file whose crlf option is set turns each LF back into CR LF. The option is
+// file whose crlf option is set turns each LF back into CR LF.  The option is
 // set for a file whose lines mostly ended in CR LF when it was read, so the
 // CRs never reach the text being edited, where they would show and get in the
 // way of patterns such as /x$/.
 //
 // Only reading and writing files converts: text from shell commands and text
-// sent to them are left alone. A CR that does not come before an LF is kept,
+// sent to them are left alone.  A CR that does not come before an LF is kept,
 // so a file all of whose lines end in CR LF is written back exactly as it was
 // read; one that mixes the two endings is written with only one of them.
 
@@ -19,7 +19,7 @@ type lineends struct {
 	cr       bool // the last piece ended in a CR, held back until what follows is seen
 }
 
-// convert returns text with each CR LF made LF, reusing text's storage. A CR
+// convert returns text with each CR LF made LF, reusing text's storage.  A CR
 // at the end of text is held back; finish returns it if no more text follows.
 func (e *lineends) convert(text []rune) []rune {
 	if e.cr {
@@ -74,7 +74,7 @@ func (e *lineends) found() OptionSet {
 
 // warneol warns if writing f, which has just been read as the file name,
 // would change some of the line endings that e saw: if the file mixed the
-// two kinds, or if an option set elsewhere asks for the other kind. The
+// two kinds, or if an option set elsewhere asks for the other kind.  The
 // name and what e found may not yet be f's: both are logged changes.
 func (s *Sam) warneol(f *File, name []rune, e *lineends) {
 	if s.optionsnamed(f, name, e.found()).CRLF {

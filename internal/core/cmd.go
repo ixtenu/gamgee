@@ -288,7 +288,7 @@ func (s *Sam) cmdloop() {
 func newcmd() *Cmd   { return new(Cmd) }
 func newaddr() *Addr { return new(Addr) }
 
-// newstring returns a non-nil empty rune slice. The non-nil-ness matters: a
+// newstring returns a non-nil empty rune slice.  The non-nil-ness matters: a
 // command's ctext is nil when no text was collected for that command, but
 // []rune{} (len 0) when an empty token/text was, mirroring C's newstring()
 // returning a non-nil String* (see the cp.ctext != nil test in cmdexec).

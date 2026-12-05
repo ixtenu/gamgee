@@ -1,5 +1,5 @@
 Reading a file with multibyte runes and a NUL into a loaded file keeps the
-NUL, and p prints it. sam drops it (testdata/d/mbread).
+NUL, and p prints it.  sam drops it (testdata/d/mbread).
 
 -- args --
 -d input

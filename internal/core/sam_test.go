@@ -18,7 +18,7 @@ import (
 )
 
 // The test binary compares the in-process Go sam against the C sam, so it
-// formats errors the C way (capitalized %r). The real binary leaves this off.
+// formats errors the C way (capitalized %r).  The real binary leaves this off.
 func init() { compatMode = true }
 
 // Saves are named after a time and a process; make the names the same each
@@ -55,7 +55,7 @@ func TestOSErr(t *testing.T) {
 }
 
 // catchExit runs f, which is expected to end by calling s.exits (a samExit
-// panic), and returns the exit status. It fails the test if f returns normally.
+// panic), and returns the exit status.  It fails the test if f returns normally.
 func catchExit(t *testing.T, f func()) (status string) {
 	t.Helper()
 	defer func() {
@@ -82,7 +82,7 @@ func TestRcvEOFInHeader(t *testing.T) {
 }
 
 // TestRcvEOFInPayload covers rcv when the connection drops mid-payload:
-// a header promising 2 bytes followed by only 1, then EOF. rcv returns 0.
+// a header promising 2 bytes followed by only 1, then EOF.  rcv returns 0.
 func TestRcvEOFInPayload(t *testing.T) {
 	s := newSam(bytes.NewReader([]byte{0x02, 2, 0, 'x'}), io.Discard, io.Discard)
 	if r := s.rcv(); r != 0 {
@@ -210,7 +210,7 @@ func TestStartup(t *testing.T) {
 
 // TestQuoteName checks that the commands that take file names take back the
 // name QuoteName gives, whatever blanks, backslashes, and tildes are in it: B
-// and b (readflist), w (getname), and D (readflist again). A name that
+// and b (readflist), w (getname), and D (readflist again).  A name that
 // begins with a directory called ~ is shown with ./ before it.
 func TestQuoteName(t *testing.T) {
 	names := []string{

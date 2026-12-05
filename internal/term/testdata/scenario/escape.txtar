@@ -1,6 +1,6 @@
-Escape selects what has just been typed. Moving the cursor ends that: the
+Escape selects what has just been typed.  Moving the cursor ends that: the
 text typed before the move is no longer "just typed", so Escape then selects
-nothing. (In sam, moving left past the start of the typing and pressing
+nothing.  (In sam, moving left past the start of the typing and pressing
 Escape leaves a selection that runs backwards, and the next cut fails.)
 
 -- script --

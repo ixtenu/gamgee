@@ -14,10 +14,10 @@ import (
 
 const BLOCKSIZE = 2048
 
-// Sam holds all of sam's state. In C these are global variables; gathering
+// Sam holds all of sam's state.  In C these are global variables; gathering
 // them here lets the Go sam run in-process so each test gets a fresh Sam.
 type Sam struct {
-	// I/O. These replace fds 0/1/2 (and the protocol connection for -R).
+	// I/O.  These replace fds 0/1/2 (and the protocol connection for -R).
 	in  io.Reader
 	out io.Writer
 	err io.Writer
@@ -44,7 +44,7 @@ type Sam struct {
 	tidies       []tidy          // changes made by w, awaiting tidydone
 
 	// compat makes error text match the C sam byte-for-byte (capitalized %r
-	// strings). Off in ordinary use (Go's lowercase errors read better and
+	// strings).  Off in ordinary use (Go's lowercase errors read better and
 	// match Plan 9); the tests turn it on to compare against the C oracle.
 	compat     bool
 	panicking  int
@@ -52,7 +52,7 @@ type Sam struct {
 	bpipeok    bool
 	termlocked int
 
-	// core editor state (sam.c). The C global fd `io` becomes ioR/ioW/ioC.
+	// core editor state (sam.c).  The C global fd `io` becomes ioR/ioW/ioC.
 	genbuf   [BLOCKSIZE]rune
 	ioR      io.Reader
 	ioW      io.Writer
@@ -160,9 +160,9 @@ func (s *Sam) exits(status string) {
 }
 
 // rescue saves every unsaved, dirty, non-empty file, then marks the files
-// unusable (sam.c rescue()). With a save directory they are saved there
+// unusable (sam.c rescue()).  With a save directory they are saved there
 // (savefiles); otherwise, as sam does, to $HOME/sam.save as a shell script
-// that pipes each file's contents back through $PLAN9/bin/samsave. Either
+// that pipes each file's contents back through $PLAN9/bin/samsave.  Either
 // way a file whose rescue option is off is left out.
 func (s *Sam) rescue() {
 	if s.rescuing != 0 {
@@ -223,8 +223,8 @@ func (s *Sam) rescue() {
 }
 
 // panic is a fatal internal error: it prints the message, rescues unsaved work,
-// and exits. It is mainly for "can't happen" situations but is also reachable
-// via malformed protocol messages. Mirrors sam.c panic():
+// and exits.  It is mainly for "can't happen" situations but is also reachable
+// via malformed protocol messages.  Mirrors sam.c panic():
 //
 //	if(!panicking++ && !setjmp(mainloop)){
 //		wasd = downloaded; downloaded = 0;
@@ -240,10 +240,10 @@ func (s *Sam) panic(msg string) {
 		s.panicking++
 		func() {
 			// C's setjmp(mainloop): the dprint below goes through Write, which
-			// can fail and panic (syserror -> error_s -> hiccough). C catches
+			// can fail and panic (syserror -> error_s -> hiccough).  C catches
 			// that longjmp here so the abort() at the end of the block is
 			// skipped and panic returns instead of resuming the command loop;
-			// we recover the equivalent mainloopJump for the same reason. The
+			// we recover the equivalent mainloopJump for the same reason.  The
 			// samExit from exits (and real panics) still propagate.
 			defer func() {
 				if r := recover(); r != nil {
@@ -274,7 +274,7 @@ func (s *Sam) panic(msg string) {
 // back out logged changes, resync, and finally unwind to the command loop.
 // error*/whichfile call it directly, deep in the call stack, so the rollback
 // happens at the point of the error as in C, and the closing panic(mainloopJump)
-// is C's longjmp(mainloop, 1). msg=="" is C's hiccough((char*)0) (whichfile's
+// is C's longjmp(mainloop, 1).  msg=="" is C's hiccough((char*)0) (whichfile's
 // quiet case): roll back without printing.
 func (s *Sam) hiccough(msg string) {
 	if s.rescuing != 0 {
@@ -303,7 +303,7 @@ func (s *Sam) hiccough(msg string) {
 			if s.merge.f == f {
 				// The changes still being merged go too: left, they would
 				// be logged with the next change to f, or crash the host
-				// at the next change to another file. sam leaves them.
+				// at the next change to another file.  sam leaves them.
 				s.merge.f = nil
 				s.merge.n = 0
 				s.merge.nbuf = 0
@@ -322,7 +322,7 @@ func (s *Sam) hiccough(msg string) {
 	s.update()
 	if s.curfile != nil {
 		if s.curfile.unread {
-			// A file that could not be read is not read again. sam marks
+			// A file that could not be read is not read again.  sam marks
 			// the current file read whatever went wrong, so that one not
 			// yet read, as at the start, was then shown empty, and what
 			// was typed there, once written, replaced the file.
@@ -524,7 +524,7 @@ func (s *Sam) getname(f *File, t []rune, save bool) Posn {
 // scanname reads a file name from t, starting at i and ending before the
 // first rune for which end is true, and returns it with the index after it.
 // A backslash before a space, a tab, or another backslash makes that rune part
-// of the name; any other backslash is itself part of the name. sam has no way
+// of the name; any other backslash is itself part of the name.  sam has no way
 // to give a name with a space in it; deadpixi's sam takes a backslash before
 // any rune.
 func scanname(t []rune, i int, end func(rune) bool) ([]rune, int) {
@@ -549,7 +549,7 @@ func quotedname(c rune) bool {
 
 // QuoteName returns name as it is given to a command that takes file names,
 // such as B or w: with a backslash before each space, tab, and backslash, and
-// with ./ before a ~ that the command would take for the home directory. A
+// with ./ before a ~ that the command would take for the home directory.  A
 // name with a newline in it cannot be given at all.
 func QuoteName(name string) string {
 	if name == "~" || strings.HasPrefix(name, "~/") {
@@ -772,7 +772,7 @@ func (s *Sam) readflist(readall, delete bool) *File {
 		}
 	}
 	// The C code wrote a NUL over the matched name's separating blank, so a
-	// later read of genstr (e.g. via filename) yielded just that name. Without
+	// later read of genstr (e.g. via filename) yielded just that name.  Without
 	// NULs, make genstr the matched name in the single-file case: as typed,
 	// but without the backslashes that quoted it, and with ~ expanded.
 	if !readall && !delete && typed != nil {

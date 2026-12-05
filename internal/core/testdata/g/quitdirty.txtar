@@ -1,5 +1,5 @@
-Tquit with a file changed warns, as q does, and the host goes on. A change
-after the warning makes the next Tquit warn again. A Tquit straight after a
+Tquit with a file changed warns, as q does, and the host goes on.  A change
+after the warning makes the next Tquit warn again.  A Tquit straight after a
 warning saves the file, here to sam.save since no save directory is set, and
 ends the host, where a second q would throw the change away.
 

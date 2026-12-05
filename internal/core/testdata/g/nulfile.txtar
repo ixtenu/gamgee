@@ -1,5 +1,5 @@
-A NUL byte in a file is kept, shown as U+FFFD, with a warning. sam drops it
-(testdata/d/nulfile). Since the text read is what is on disk, the file is
+A NUL byte in a file is kept, shown as U+FFFD, with a warning.  sam drops it
+(testdata/d/nulfile).  Since the text read is what is on disk, the file is
 not marked changed, and q ends the session.
 
 -- stdin --

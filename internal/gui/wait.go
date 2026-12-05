@@ -34,7 +34,7 @@ func (u *ui) wait(req *remote.Request) {
 	// The files are looked for as soon as the commands have run, before
 	// anything sent later, which might close them.
 	u.term.Then(func(files []term.File) {
-		// The host's directory, since the host is in this process. It
+		// The host's directory, since the host is in this process.  It
 		// is waiting for the terminal, so it is not changing it.
 		dir, _ := os.Getwd()
 		w.found = true
@@ -43,8 +43,8 @@ func (u *ui) wait(req *remote.Request) {
 }
 
 // checkWaits answers the programs waiting for files that have all been
-// closed, or that will never be because the files were not opened. A file is
-// followed by its tag, so a new name does not end the wait. When the host
+// closed, or that will never be because the files were not opened.  A file is
+// followed by its tag, so a new name does not end the wait.  When the host
 // ends with q, every file is closed.
 func (u *ui) checkWaits() {
 	if len(u.waits) == 0 {

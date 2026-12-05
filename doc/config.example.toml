@@ -1,8 +1,8 @@
 # Example configuration for Gamgee.
 #
 # Gamgee reads $XDG_CONFIG_HOME/gamgee/config.toml (~/.config/gamgee/config.toml
-# if XDG_CONFIG_HOME is unset), or the file named by -config. Every setting is
-# optional. The values shown here are the built-in defaults, except where a
+# if XDG_CONFIG_HOME is unset), or the file named by -config.  Every setting is
+# optional.  The values shown here are the built-in defaults, except where a
 # line is commented out to show something that has no default.
 
 # The program that runs !, <, >, and | commands, as "shell -c command".
@@ -12,17 +12,17 @@ shell = "/bin/sh"
 # Files whose text must not be copied out of where it is kept, such as those
 # on an encrypted mount: a change to one of them is never saved in the state
 # directory for the next gamgee to open, neither as gamgee goes nor when it
-# ends, whatever its rescue option says (below). Each pattern is a glob of the kind .editorconfig
+# ends, whatever its rescue option says (below).  Each pattern is a glob of the kind .editorconfig
 # files use (*, **, ?, [...], {a,b}) and starts with /, with ~ for the home
-# directory, or with **. It is matched against a file's full name and every
-# directory above it, so a directory covers everything in it. Symbolic links
-# are followed. A mistake elsewhere in the file does not stop the patterns
+# directory, or with **.  It is matched against a file's full name and every
+# directory above it, so a directory covers everything in it.  Symbolic links
+# are followed.  A mistake elsewhere in the file does not stop the patterns
 # being used, and if they cannot be read, nothing is saved.
 norescue = []
 # norescue = ["~/Private", "/dev/shm", "/media/*/vault"]
 
-# Default editing options for every file. These are the same options that the
-# o command sets for one file and the -o flag sets for one session. A file's
+# Default editing options for every file.  These are the same options that the
+# o command sets for one file and the -o flag sets for one session.  A file's
 # .editorconfig, and then the o command, override them.
 [options]
 tab = 8          # width of a tab stop, in columns (1 to 32)
@@ -37,8 +37,8 @@ rescue = true    # save a file's unwritten changes in the state directory, as
                  # gamgee goes and when it ends, for the next gamgee to open;
                  # false keeps the text of secret files from being copied there
 
-# The font for all text. family is an installed typeface; commas separate
-# fallbacks. The Go fonts ("Go Mono", "Go") are built in.
+# The font for all text.  family is an installed typeface; commas separate
+# fallbacks.  The Go fonts ("Go Mono", "Go") are built in.
 [font]
 family = "Go Mono"
 size = 12        # in points
@@ -46,12 +46,12 @@ size = 12        # in points
 [mouse]
 wheel = 3        # lines scrolled by one notch of the wheel
 
-# Colors are SVG names ("seashell") or "#rrggbb". With none set, Gamgee uses
+# Colors are SVG names ("seashell") or "#rrggbb".  With none set, Gamgee uses
 # sam's colors: pale yellow windows, a pale blue command window, green menus.
 # Setting foreground or background gives one scheme for everything instead,
 # with highlights and menus worked out from the two.
 #
-# background may be a list. Each new window takes the next color in it,
+# background may be a list.  Each new window takes the next color in it,
 # starting again from the first when they run out.
 #
 # [colors]
@@ -59,10 +59,10 @@ wheel = 3        # lines scrolled by one notch of the wheel
 # background = ["white", "seashell", "oldlace"]
 # border = "gray"
 
-# Key bindings. A key is written as modifiers and a key name joined by "-":
+# Key bindings.  A key is written as modifiers and a key name joined by "-":
 # C (Control), A (Alt), and S (Shift), then a letter, a digit, a punctuation
 # mark, or one of Escape, Return, Tab, Space, Backspace, Delete, Up, Down,
-# Left, Right, Home, End, PageUp, PageDown, F1 to F12. Bindings given here are
+# Left, Right, Home, End, PageUp, PageDown, F1 to F12.  Bindings given here are
 # added to the defaults, replacing any default for the same key.
 #
 # A key is bound to one of these commands:
@@ -115,7 +115,7 @@ wheel = 3        # lines scrolled by one notch of the wheel
 "C-q" = "exchange"
 "C-s" = "write"
 # Return and Control-J type a newline and Control-Tab a tab; those cannot be
-# written here yet. Some more that are not defaults:
+# written here yet.  Some more that are not defaults:
 # "C-z" = { send = "u" }
 # "C-S-s" = { send = "X w" }
 # "C-n" = "search"
@@ -123,12 +123,12 @@ wheel = 3        # lines scrolled by one notch of the wheel
 # "C-d" = "none"
 
 # Mouse chords: a command run when the set of held buttons changes from one
-# combination to another. Buttons are numbered 1 to 5; 4 and 5 are the wheel
-# turning up and down, and "" is no buttons. The command applies to the
-# current window or the one under the pointer. As in acme, a paste chord
+# combination to another.  Buttons are numbered 1 to 5; 4 and 5 are the wheel
+# turning up and down, and "" is no buttons.  The command applies to the
+# current window or the one under the pointer.  As in acme, a paste chord
 # that follows a cut chord in the same window, before every button is let
 # go, undoes the cut instead, and a cut chord after a paste chord undoes the
-# paste; a second of the same kind in a row does nothing. The defaults:
+# paste; a second of the same kind in a row does nothing.  The defaults:
 [[chord]]
 from = "1"
 to = "12"

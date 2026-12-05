@@ -154,7 +154,7 @@ var wmsg = []string{
 }
 
 // mainloopJump is panicked by hiccough to unwind to the command-loop boundary
-// after it has already rolled the failed command back in place. It is C's
+// after it has already rolled the failed command back in place.  It is C's
 // longjmp(mainloop, 1).
 type mainloopJump struct{}
 
@@ -182,7 +182,7 @@ func (s *Sam) warn_SS(w Warn, a, b []rune) {
 	s.dprint("?warning: %s: `%s' and `%s'\n", wmsg[w], string(a), string(b))
 }
 
-// dprint formats and writes diagnostic/menu output. When not downloaded it
+// dprint formats and writes diagnostic/menu output.  When not downloaded it
 // goes to stderr; when downloaded it is inserted into the command window
 // (error.c dprint -> termwrite).
 func (s *Sam) dprint(format string, a ...any) {

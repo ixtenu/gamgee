@@ -52,7 +52,7 @@ func readFile(t *testing.T, name string) string {
 
 // replay runs a recorded terminal session, such as "r/rescuesave" from
 // testdata, against a host configured by cfg, and returns what the host
-// wrote to standard error and the status it ended with. Only the terminal's
+// wrote to standard error and the status it ended with.  Only the terminal's
 // side of the recording is sent; what the host answers is not checked.
 func replay(t *testing.T, name string, cfg Config) (stderr, status string) {
 	t.Helper()
@@ -363,7 +363,7 @@ func TestSaveFault(t *testing.T) {
 //
 // The window sends a command's standard output and error to files, as the
 // line editor does to its own when they are files, so they are files here
-// too. The line editor collects the error output of < and | through a pipe,
+// too.  The line editor collects the error output of < and | through a pipe,
 // which the window does not; the commands send it elsewhere.
 func TestKillOnStop(t *testing.T) {
 	for _, cmd := range []string{
@@ -428,7 +428,7 @@ func TestRestore(t *testing.T) {
 	}
 
 	stdout, stderr := restoreRun(t, base, "=\n,p\nX/./=\nX/ (a|b|new)$/w\nq\n", "a")
-	// Dot is on what changed. q refuses while the nameless file is changed.
+	// Dot is on what changed.  q refuses while the nameless file is changed.
 	wantErr := "changes not written when gamgee stopped on Wed Dec  2 14:30:\n" +
 		"'-. a\n" +
 		"'-  b\n" +

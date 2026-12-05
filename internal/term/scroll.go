@@ -9,7 +9,7 @@ import (
 )
 
 // scrpos returns the part of scroll bar r that stands for the text from p0
-// to p1 out of tot. minh is the least height it may have.
+// to p1 out of tot.  minh is the least height it may have.
 func scrpos(r image.Rectangle, p0, p1, tot, minh int) image.Rectangle {
 	q := r
 	h := q.Max.Y - q.Min.Y
@@ -42,7 +42,7 @@ func (t *Term) thumb(l *Flayer) image.Rectangle {
 	return scrpos(l.scroll, l.origin, l.origin+l.f.NumChars, t.scrtotal(l), t.met.MinThumb)
 }
 
-// A scrollMode is a button held in a scroll bar. The bar follows the pointer
+// A scrollMode is a button held in a scroll bar.  The bar follows the pointer
 // to show where the text would go, and the text moves when the button is
 // released.
 type scrollMode struct {
@@ -69,7 +69,7 @@ func (s *scrollMode) track(t *Term) {
 	l := s.l
 	sc := l.scroll
 	x := sc.Min.X + t.met.ScrollWidth/2
-	// samterm holds the pointer inside the bar by moving it. A front end
+	// samterm holds the pointer inside the bar by moving it.  A front end
 	// cannot be relied on to do that, so the pointer may stray a few bar
 	// widths to either side instead; further away abandons the scroll.
 	s.in = abs(x-t.pt.X) <= 3*t.met.ScrollWidth+t.met.ScrollWidth/2
@@ -131,14 +131,14 @@ func abs(n int) int {
 }
 
 // A selectMode is button 1 held in a window's text: the selection runs from
-// where the button went down to the pointer. It is kept in the window's p0
+// where the button went down to the pointer.  It is kept in the window's p0
 // and p1 as it grows, so that it survives the window scrolling.
 //
 // While the pointer is above or below the text, the window scrolls toward it
 // a step at a time, as in acme, so that a selection can take in more than the
-// window shows. The first step is taken when the pointer leaves the text and
+// window shows.  The first step is taken when the pointer leaves the text and
 // one more at each Tick after; the further away the pointer, the more lines a
-// step scrolls. A step waits for the host to send the text that the last one
+// step scrolls.  A step waits for the host to send the text that the last one
 // brought into view, which is why the terminal reads from the host during a
 // selection and during no other gesture.
 type selectMode struct {
@@ -188,7 +188,7 @@ func (s *selectMode) mouse(t *Term) {
 		t.outcmd()
 	}
 	if t.buttons&^keys.B1 != 0 {
-		// Another button joined button 1 without making a chord. Let it go
+		// Another button joined button 1 without making a chord.  Let it go
 		// before it is taken for a press of its own.
 		t.waitUp()
 	}
@@ -212,7 +212,7 @@ func (s *selectMode) follow(t *Term) {
 // toward returns which way the window would scroll to bring the text nearer
 // the pointer: up (-1) if the pointer is above the text and the window does
 // not show the start of the file, down (1) if it is below and the window does
-// not show the end, and otherwise 0. As in acme, the window stops scrolling
+// not show the end, and otherwise 0.  As in acme, the window stops scrolling
 // down once the end of the file is in view, rather than going on until the
 // last line is at the top.
 func (s *selectMode) toward(t *Term) int {
@@ -227,7 +227,7 @@ func (s *selectMode) toward(t *Term) int {
 }
 
 // step scrolls the window toward the pointer, if a step is due and the host
-// has sent what the last one asked for. It scrolls a line for each line's
+// has sent what the last one asked for.  It scrolls a line for each line's
 // height the pointer is beyond the text, and one more, but never more than
 // the window holds, so that every line passes through view.
 func (s *selectMode) step(t *Term) {
@@ -252,7 +252,7 @@ const TickInterval = 100 * time.Millisecond
 
 // Ticking reports whether something on the screen moves as time passes, with
 // the mouse still, so that the front end should call Tick every TickInterval
-// until it reports false. That is so while button 1 sweeps text with the
+// until it reports false.  That is so while button 1 sweeps text with the
 // pointer above or below the window, which then scrolls toward it.
 func (t *Term) Ticking() bool {
 	s, ok := t.mode.(*selectMode)

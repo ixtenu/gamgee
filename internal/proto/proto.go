@@ -37,7 +37,7 @@ const (
 	Texit
 	Tplumb
 
-	// The messages below are Gamgee's additions to sam's protocol. A host
+	// The messages below are Gamgee's additions to sam's protocol.  A host
 	// sends the H messages only in answer to the T messages, so a terminal
 	// that never sends those never sees these.
 	Texportsnarf // send me the snarf buffer, however long (answered by Hsnarf)

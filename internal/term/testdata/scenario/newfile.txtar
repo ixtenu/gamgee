@@ -1,4 +1,4 @@
-"new" in the button 3 menu makes a window on a new, unnamed file. Writing
+"new" in the button 3 menu makes a window on a new, unnamed file.  Writing
 it needs a name, which the f command gives.
 
 -- script --

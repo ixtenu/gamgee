@@ -1,4 +1,4 @@
-Options belong to a file, not to the session. X applies o to several files.
+Options belong to a file, not to the session.  X applies o to several files.
 
 -- args --
 -d a.c b.c notes

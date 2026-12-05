@@ -1,6 +1,6 @@
-The window's close button asks the host to end. Text typed into a file and
+The window's close button asks the host to end.  Text typed into a file and
 not yet passed on reaches the host first, so the file counts as changed: the
-host says so in the command window and goes on. Asked again, it saves the
+host says so in the command window and goes on.  Asked again, it saves the
 file and ends.
 
 -- script --

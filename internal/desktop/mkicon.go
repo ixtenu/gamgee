@@ -2,10 +2,10 @@
 
 // mkicon draws Gamgee's placeholder icon, "gg" in Go Bold on a square in the
 // colors of a sam window, and writes it as gamgee.svg and as a PNG of each
-// size the desktop wants, gamgee-16.png to gamgee-256.png. Every size is
+// size the desktop wants, gamgee-16.png to gamgee-256.png.  Every size is
 // drawn from the same outlines as the SVG.
 //
-// It is run by go generate in this directory. A real icon would replace its
+// It is run by go generate in this directory.  A real icon would replace its
 // output, and it.
 package main
 
@@ -129,7 +129,7 @@ func textOutline(s string) []seg {
 	return segs
 }
 
-// bounds returns the smallest rectangle that holds the outline. A curve's
+// bounds returns the smallest rectangle that holds the outline.  A curve's
 // control points may lie outside it, so the curves are followed.
 func bounds(segs []seg) (minx, miny, maxx, maxy float64) {
 	minx, miny, maxx, maxy = math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)

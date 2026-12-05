@@ -16,9 +16,9 @@ const racyWindow = 2 * time.Second
 // the editor's back, typically by a shell command that rewrote the file.
 // A file with no unsaved edits is reloaded; one with unsaved edits is left
 // alone with a warning, and the usual check when it is next written still
-// protects the version on disk. Files with the noreload option are skipped.
+// protects the version on disk.  Files with the noreload option are skipped.
 //
-// It must be called between commands, after update. All the reloads it
+// It must be called between commands, after update.  All the reloads it
 // makes are applied together, as one undo step.
 func (s *Sam) checkdisk() {
 	var reloaded []reloaded
@@ -106,7 +106,7 @@ func (r *reloaded) move(p Posn) Posn {
 
 // reload logs the change that replaces f's text with text, the contents of
 // version di of the file on disk, which had raw bytes that were not text
-// and whose line endings ends counted. Only the part that differs is
+// and whose line endings ends counted.  Only the part that differs is
 // changed, so that the terminal's view of the rest of the file is
 // undisturbed.
 func (s *Sam) reload(f *File, text []rune, raw int, ends *lineends, di diskInfo) reloaded {
@@ -121,7 +121,7 @@ func (s *Sam) reload(f *File, text []rune, raw int, ends *lineends, di diskInfo)
 	}
 	r := reloaded{f: f, pre: pre, suf: suf, oldn: oldn, newn: newn, dot: f.dot.r, mark: f.mark}
 
-	// Replace old[pre:oldn-suf] with text[pre:newn-suf]. Insertions are
+	// Replace old[pre:oldn-suf] with text[pre:newn-suf].  Insertions are
 	// logged at the end of the deleted range, a block at a time, as edit does.
 	s.logdelete(f, pre, oldn-suf)
 	for p := pre; p < newn-suf; {
@@ -131,7 +131,7 @@ func (s *Sam) reload(f *File, text []rune, raw int, ends *lineends, di diskInfo)
 	}
 	s.logfound(f, ends.found())
 
-	// The text now matches the disk, so the file is clean. But undoing the
+	// The text now matches the disk, so the file is clean.  But undoing the
 	// reload must leave it marked modified, since the old text is no longer
 	// what is on disk: record the state before this change as modified.
 	f.prevmod = true
@@ -145,7 +145,7 @@ func (s *Sam) reload(f *File, text []rune, raw int, ends *lineends, di diskInfo)
 }
 
 // readrunes reads the named file as readio does, with each byte that is not
-// text as a raw rune, and returns the text and the number of raw runes. Line
+// text as a raw rune, and returns the text and the number of raw runes.  Line
 // endings are left as they are.
 func readrunes(name string) (text []rune, raw int, err error) {
 	data, err := os.ReadFile(name)

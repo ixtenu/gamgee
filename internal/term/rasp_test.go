@@ -14,7 +14,7 @@ import (
 var update = flag.Bool("update", false, "rewrite the expected output in testdata")
 
 // TestRaspScript runs each testdata/rasp/*.txtar script against a Rasp and
-// compares what the queries print with the "output" section. The cases come
+// compares what the queries print with the "output" section.  The cases come
 // from plan9port's Go port, where the same scripts are also run against the C
 // implementation.
 //

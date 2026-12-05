@@ -1,5 +1,5 @@
 With both the trim and finalnl options set, w takes the white space off the
-end of the last line before it adds the newline. With trim alone, a last
+end of the last line before it adds the newline.  With trim alone, a last
 line of nothing but white space is taken away, and w does not warn, since
 what it writes ends with a newline.
 

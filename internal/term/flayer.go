@@ -128,7 +128,7 @@ func (t *Term) flupfront(l *Flayer) {
 	}
 }
 
-// newvisibilities works out again how much of each window can be seen. A
+// newvisibilities works out again how much of each window can be seen.  A
 // window that is hidden altogether gives up its text; one that comes back
 // into view is filled again.
 func (t *Term) newvisibilities() {
@@ -185,7 +185,7 @@ func (t *Term) flsetselect(l *Flayer, p0, p1 int) {
 	l.f.P0, l.f.P1, _ = flfp0p1(l)
 }
 
-// flfp0p1 converts the selection of l to offsets in its frame. ticked
+// flfp0p1 converts the selection of l to offsets in its frame.  ticked
 // reports whether the selection is empty and in view, so that it shows as a
 // tick.
 func flfp0p1(l *Flayer) (pp0, pp1 int, ticked bool) {
@@ -251,7 +251,7 @@ func (t *Term) flresize(dr image.Rectangle) {
 }
 
 // flprepare makes sure the frame of l holds its text, loading it from the
-// rasp if the window has just come into view. It reports whether the window
+// rasp if the window has just come into view.  It reports whether the window
 // can be seen at all.
 func (t *Term) flprepare(l *Flayer) bool {
 	if l.visible == visNone {

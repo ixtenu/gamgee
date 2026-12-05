@@ -1,6 +1,6 @@
 With the finalnl option set, writing a file whose last line has no newline
 adds one, in the window as on disk, and the cursor stays where it was.
-Typing at the end of the file then starts a new line. Undoing the write
+Typing at the end of the file then starts a new line.  Undoing the write
 takes the newline away again.
 
 -- script --

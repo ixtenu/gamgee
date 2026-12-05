@@ -1,4 +1,4 @@
-Typing goes into the current window at the cursor. Escape selects what was
+Typing goes into the current window at the cursor.  Escape selects what was
 typed, and typing over a selection replaces it.
 
 -- script --

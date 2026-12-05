@@ -4,13 +4,13 @@ package main
 
 // The tests in this file run the program itself, window and all, under a
 // headless Wayland compositor, weston, and for X11 under an X server on
-// that compositor, Xwayland. They drive the editor through the socket that
+// that compositor, Xwayland.  They drive the editor through the socket that
 // -B sends to, send it signals, and on X11 stand in for the window manager
-// to press the close button. The compositor asks for frames as a real one
+// to press the close button.  The compositor asks for frames as a real one
 // does while its output is awake; one test lets the output go to sleep,
 // after which it asks for none, as for a window that is hidden.
 //
-// They need weston, and Xwayland for X11, which shell.nix provides. Without
+// They need weston, and Xwayland for X11, which shell.nix provides.  Without
 // them, or with -short, they are skipped.
 
 import (
@@ -72,7 +72,7 @@ type compositor struct {
 }
 
 // The compositor that most tests share, which the first to need it starts
-// and TestMain stops. It never lets its output sleep.
+// and TestMain stops.  It never lets its output sleep.
 var shared struct {
 	once sync.Once
 	c    *compositor
@@ -91,7 +91,7 @@ func waylandSocket(t *testing.T) string {
 	return shared.c.socket
 }
 
-// westonPath returns where weston is installed. It skips the test if it is
+// westonPath returns where weston is installed.  It skips the test if it is
 // not, or if only short tests are to be run.
 func westonPath(t *testing.T) string {
 	t.Helper()
@@ -105,7 +105,7 @@ func westonPath(t *testing.T) string {
 	return path
 }
 
-// startCompositor starts the weston at path. If idle is not 0, its output
+// startCompositor starts the weston at path.  If idle is not 0, its output
 // goes to sleep after that many seconds.
 func startCompositor(path string, idle int) (*compositor, error) {
 	dir, err := shortTempDir()
@@ -298,7 +298,7 @@ type editor struct {
 }
 
 // startEditor runs gamgee with the given arguments in home, with a window
-// that display puts on a screen. The state directory, where unwritten
+// that display puts on a screen.  The state directory, where unwritten
 // changes are saved, is home/state/gamgee.
 func startEditor(t *testing.T, home string, display map[string]string, args ...string) *editor {
 	t.Helper()
@@ -405,7 +405,7 @@ func (e *editor) send(cmds ...string) {
 	}
 }
 
-// sync waits until the editor has run the commands sent before. The first
+// sync waits until the editor has run the commands sent before.  The first
 // call also waits for the host to start, which it does on the first frame.
 func (e *editor) sync() {
 	e.t.Helper()
@@ -706,9 +706,9 @@ func TestWindowEditAlone(t *testing.T) {
 }
 
 // TestWindowHidden checks that an editor whose window is hidden still does
-// what other programs ask. A hidden window gets no frames: Gio wakes the
+// what other programs ask.  A hidden window gets no frames: Gio wakes the
 // window's loop with other events, and the editor must serve the host and
-// the socket from there. Here the compositor's output goes to sleep after a
+// the socket from there.  Here the compositor's output goes to sleep after a
 // second, and from then on the compositor asks for no frames.
 func TestWindowHidden(t *testing.T) {
 	t.Parallel()
@@ -727,7 +727,7 @@ func TestWindowHidden(t *testing.T) {
 		return strings.Contains(c.log.String(), "entering sleep mode")
 	})
 
-	// Each of these wakes the loop on its own. Gio may draw one frame for
+	// Each of these wakes the loop on its own.  Gio may draw one frame for
 	// the first, but then it waits for the compositor, which sends nothing.
 	if out, err := e.command("-B", "b.txt:2").CombinedOutput(); err != nil {
 		t.Fatalf("gamgee -B b.txt:2: %v\n%s", err, out)
@@ -1027,7 +1027,7 @@ func TestWindowIconX11(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The window is there before the editor's loop has seen it. The
+	// The window is there before the editor's loop has seen it.  The
 	// connection gives up first if the icon never comes.
 	var got []uint32
 	e.waitFor("_NET_WM_ICON", func() bool {
@@ -1076,7 +1076,7 @@ func TestWindowLostDisplay(t *testing.T) {
 // TestWindowSelectScroll checks that button 1 held above a window's text
 // scrolls the window with the pointer still, so that a selection can take in
 // more than the window shows: the window's loop must call the terminal's
-// Tick with no event to wake it. The pointer is moved through XTEST, on X11;
+// Tick with no event to wake it.  The pointer is moved through XTEST, on X11;
 // the compositor offers no way to move it.
 func TestWindowSelectScroll(t *testing.T) {
 	t.Parallel()
@@ -1112,7 +1112,7 @@ func TestWindowSelectScroll(t *testing.T) {
 	press := func(b byte) func() error { return func() error { return p.press(b) } }
 	release := func(b byte) func() error { return func() error { return p.release(b) } }
 
-	// The command window takes the top fifth of the window. Open the file
+	// The command window takes the top fifth of the window.  Open the file
 	// in the rest, as the user does: button 3 brings up the menu with the
 	// command window's item under the pointer, and the file's next below,
 	// a line of text and a little further down; then a click of button 3

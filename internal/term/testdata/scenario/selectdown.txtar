@@ -1,8 +1,8 @@
 Button 1 held below a window's text scrolls the window down: a step when
 the pointer leaves the text and a step at each tick after, of more lines the
-further the pointer is from the text. The selection takes in what scrolls
-past. The terminal has only the start of the file at first; what it has not
-been sent arrives from the host while the button is held. The window stops
+further the pointer is from the text.  The selection takes in what scrolls
+past.  The terminal has only the start of the file at first; what it has not
+been sent arrives from the host while the button is held.  The window stops
 once the end of the file is in view.
 
 -- script --

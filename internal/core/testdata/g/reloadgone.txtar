@@ -1,4 +1,4 @@
-A file that disappears from disk is left alone in the editor. One that is
+A file that disappears from disk is left alone in the editor.  One that is
 emptied is reloaded as empty, and one that reappears with contents is
 reloaded again.
 

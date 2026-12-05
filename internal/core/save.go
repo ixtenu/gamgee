@@ -14,15 +14,15 @@ import (
 	"github.com/ixtenu/gamgee/internal/rescue"
 )
 
-// The time and process a save is named after. Tests replace them.
+// The time and process a save is named after.  Tests replace them.
 var (
 	rescueTime = time.Now
 	rescuePid  = os.Getpid
 )
 
-// savefiles is rescue for a session with a save directory. A file with
+// savefiles is rescue for a session with a save directory.  A file with
 // norescue is not saved, and only how many there were is said, since the
-// name of a secret can be a secret too. A session that saves as it goes
+// name of a secret can be a secret too.  A session that saves as it goes
 // brings that save up to date and moves it to where the saves of sessions
 // that have ended are.
 func (s *Sam) savefiles() {
@@ -57,7 +57,7 @@ func (s *Sam) rescuefault() {
 }
 
 // restoresaves opens again the files that sessions which ended with changes
-// unwritten saved in the save directory. Each file has the text that was
+// unwritten saved in the save directory.  Each file has the text that was
 // saved, as a change to what is on disk now, so that w puts it back and u
 // shows what is there.
 func (s *Sam) restoresaves() {

@@ -12,7 +12,7 @@ import (
 )
 
 // CheckPattern reports what is wrong with p as a pattern of files never to
-// be saved, if anything. A pattern is a glob of the kind .editorconfig
+// be saved, if anything.  A pattern is a glob of the kind .editorconfig
 // files use, matched against absolute names, so it starts with "/", with
 // "~" for the home directory, or with "**".
 func CheckPattern(p string) error {
@@ -27,7 +27,7 @@ func CheckPattern(p string) error {
 
 // Excluded reports whether one of patterns, each of which CheckPattern
 // accepts, matches path, which is absolute, or a directory above it, so
-// that a pattern naming a directory covers everything in it. A leading ~ in
+// that a pattern naming a directory covers everything in it.  A leading ~ in
 // a pattern stands for home.
 //
 // Symbolic links are followed both in path and in the part of a pattern
@@ -67,7 +67,7 @@ func expand(p, home string) string {
 }
 
 // literal splits glob before the first element of its path that has a
-// wildcard in it. The first part is "" if there is nothing before it.
+// wildcard in it.  The first part is "" if there is nothing before it.
 func literal(glob string) (lit, rest string) {
 	i := strings.IndexAny(glob, `*?[{\`)
 	if i < 0 {

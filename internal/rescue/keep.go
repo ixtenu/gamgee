@@ -22,7 +22,7 @@ import (
 const lockName = "lock"
 
 // A Keeper keeps a save of the files of an editor that is running, and
-// updates it as they change. The save is in a directory of Dir()/running,
+// updates it as they change.  The save is in a directory of Dir()/running,
 // named as a save in saved is, and in the same form, with two additions:
 // the editor holds a lock on the file "lock" in it for as long as it runs,
 // and each text is written once, under the number of the update that wrote
@@ -40,7 +40,7 @@ const lockName = "lock"
 // Claim takes the save once no editor holds its lock.
 //
 // When the editor stops, Finish moves the save to saved, where it is like
-// any other, or Discard deletes it if there is nothing to keep. A Keeper
+// any other, or Discard deletes it if there is nothing to keep.  A Keeper
 // is used from one goroutine.
 type Keeper struct {
 	base   string
@@ -82,10 +82,10 @@ func (k *Keeper) find(version uint64) (kept, bool) {
 func (k *Keeper) dir() string { return filepath.Join(k.base, "running", k.name) }
 
 // Update makes the save hold bufs, saved at when, in place of what it
-// held. A text that the save holds already, by its version, is not written
-// again. It saves what it can: a file whose text cannot be written keeps
+// held.  A text that the save holds already, by its version, is not written
+// again.  It saves what it can: a file whose text cannot be written keeps
 // the text that the save held for a file of its name, if any, and is
-// reported in err. With no bufs, the save is deleted.
+// reported in err.  With no bufs, the save is deleted.
 func (k *Keeper) Update(when time.Time, bufs []Buffer) error {
 	if k.done {
 		return errors.New("saving as one goes: already stopped")
@@ -280,8 +280,8 @@ func (k *Keeper) release() {
 
 // Finish ends the save as the editor stops: it updates the save to hold
 // bufs, saved at when, and moves it to saved, where it is like the saves
-// that Write makes, and returns its directory there. With no bufs it
-// deletes the save and returns "". If the save cannot be moved, it is left
+// that Write makes, and returns its directory there.  With no bufs it
+// deletes the save and returns "".  If the save cannot be moved, it is left
 // in running for the next editor to claim, and that is the directory
 // returned.
 func (k *Keeper) Finish(when time.Time, bufs []Buffer) (dir string, err error) {

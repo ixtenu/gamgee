@@ -96,7 +96,7 @@ func TestResolve(t *testing.T) {
 }
 
 // TestLaunch checks that Launch reports an opener that cannot be started,
-// and one that starts and then fails. An xdg-open of its own stands in for
+// and one that starts and then fails.  An xdg-open of its own stands in for
 // the system's.
 func TestLaunch(t *testing.T) {
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {

@@ -3,7 +3,7 @@
 // It keeps the contract of Plan 9's libframe, which sam's terminal is written
 // against: a frame holds only the text that fits in its rectangle, text is
 // inserted and deleted by offset within the frame, and offsets can be
-// converted to and from points. Unlike libframe it does not draw. It lays the
+// converted to and from points.  Unlike libframe it does not draw.  It lays the
 // whole frame out again after each change and leaves painting to the caller,
 // which reads the result with Line.
 //
@@ -52,7 +52,7 @@ func (f *Frame) Init(r image.Rectangle, m Measurer, tab int) {
 	f.SetRect(r)
 }
 
-// SetRect empties the frame and gives it a new rectangle. The caller is
+// SetRect empties the frame and gives it a new rectangle.  The caller is
 // expected to insert the text again.
 func (f *Frame) SetRect(r image.Rectangle) {
 	f.R = r
@@ -76,8 +76,8 @@ func (f *Frame) Clear() {
 	f.layout()
 }
 
-// Insert inserts r at offset p0. Text pushed past the end of the frame is
-// dropped. An insertion beyond the text in the frame is ignored.
+// Insert inserts r at offset p0.  Text pushed past the end of the frame is
+// dropped.  An insertion beyond the text in the frame is ignored.
 func (f *Frame) Insert(r []rune, p0 int) {
 	if p0 < 0 || p0 > f.NumChars || len(r) == 0 || f.MaxLines == 0 {
 		return
@@ -92,7 +92,7 @@ func (f *Frame) Insert(r []rune, p0 int) {
 	f.layout()
 }
 
-// Delete removes the text in [p0, p1). Text after it moves up, leaving room
+// Delete removes the text in [p0, p1).  Text after it moves up, leaving room
 // at the end of the frame that the caller may fill.
 func (f *Frame) Delete(p0, p1 int) {
 	p0 = max(p0, 0)
@@ -185,7 +185,7 @@ func (f *Frame) lineOf(p int) int {
 	return sort.Search(len(f.start), func(i int) bool { return f.start[i] > p }) - 1
 }
 
-// PointOf returns the top left corner of the rune at offset p. For p at or
+// PointOf returns the top left corner of the rune at offset p.  For p at or
 // past the end of the text it returns where the next rune would go, which may
 // be below the frame.
 func (f *Frame) PointOf(p int) image.Point {
@@ -197,7 +197,7 @@ func (f *Frame) PointOf(p int) image.Point {
 	return image.Pt(f.x[p], f.R.Min.Y+f.lineOf(p)*h)
 }
 
-// CharOf returns the offset of the rune that covers pt. A point to the right
+// CharOf returns the offset of the rune that covers pt.  A point to the right
 // of a line gives the offset of the newline that ends it; a point below the
 // text gives NumChars.
 func (f *Frame) CharOf(pt image.Point) int {
@@ -227,9 +227,9 @@ func (f *Frame) lineRange(line int) (p0, p1 int) {
 	return p0, p1
 }
 
-// A Line is one line of laid-out text. Runes[i] is at offset P0+i in the
-// frame and occupies the columns from X[i] to X[i]+W[i]. A newline is
-// included, with no width. The slices belong to the frame and are valid until
+// A Line is one line of laid-out text.  Runes[i] is at offset P0+i in the
+// frame and occupies the columns from X[i] to X[i]+W[i].  A newline is
+// included, with no width.  The slices belong to the frame and are valid until
 // its next change.
 type Line struct {
 	P0    int // offset in the frame of the first rune
@@ -266,7 +266,7 @@ func (f *Frame) LineStart(n int) int {
 }
 
 // SelectionRects returns the rectangles that the text in [p0, p1) covers,
-// for highlighting. A selection that runs past the end of a line covers the
+// for highlighting.  A selection that runs past the end of a line covers the
 // rest of that line's width.
 func (f *Frame) SelectionRects(p0, p1 int) []image.Rectangle {
 	p0 = max(p0, 0)

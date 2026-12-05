@@ -1,4 +1,4 @@
-A file whose lines end in CR LF is shown without the CRs. A line typed into
+A file whose lines end in CR LF is shown without the CRs.  A line typed into
 it is written ending in CR LF, like the others.
 
 -- script --

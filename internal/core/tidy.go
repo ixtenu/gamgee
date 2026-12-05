@@ -5,8 +5,8 @@ package core
 // line with a newline, for files whose finalnl option is set.
 //
 // The text is changed in the file being edited as well as in what is
-// written, so that the two agree afterwards. Both are one change, which u
-// undoes like any other. Only spaces and tabs count as white space. Neither
+// written, so that the two agree afterwards.  Both are one change, which u
+// undoes like any other.  Only spaces and tabs count as white space.  Neither
 // is done unless the whole file is written: w with an address writes just
 // what it is given.
 
@@ -46,9 +46,9 @@ func trailing(text []rune) []Range {
 
 // tidy logs the changes that the options o make to f as the whole of it is
 // written: the removal of the white space that ends its lines, which it
-// returns, and the addition of a final newline, which it reports. The
+// returns, and the addition of a final newline, which it reports.  The
 // caller leaves the ranges out of what it writes and adds the newline; the
-// change itself is applied when the command's other changes are. A file
+// change itself is applied when the command's other changes are.  A file
 // that would be written empty is not given a newline.
 func (s *Sam) tidy(f *File, o Options) (cuts []Range, nl bool) {
 	if o.Trim {
@@ -71,14 +71,14 @@ func (s *Sam) tidy(f *File, o Options) (cuts []Range, nl bool) {
 	if nl {
 		s.loginsert(f, f.b.nc(), []rune{'\n'})
 	}
-	// The file will be written and so unmodified. Undoing the change must
+	// The file will be written and so unmodified.  Undoing the change must
 	// leave it marked modified, since the text will no longer be what is on
 	// disk: record the state before this change as modified.
 	f.prevmod = true
 	return cuts, nl
 }
 
-// move maps a position in the text as it was to where that text is now. A
+// move maps a position in the text as it was to where that text is now.  A
 // final newline is added after every position that dot or the mark can
 // hold, so it moves none of them.
 func (t *tidy) move(p Posn) Posn {

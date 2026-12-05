@@ -1,4 +1,4 @@
-Windows overlap. A click in a window behind brings it to the front; text
+Windows overlap.  A click in a window behind brings it to the front; text
 that arrives for a hidden window is shown when it is uncovered.
 
 -- script --

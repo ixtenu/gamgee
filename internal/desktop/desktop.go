@@ -1,6 +1,6 @@
 // Package desktop holds what puts Gamgee on a Linux desktop: its desktop
 // entry, gamgee.desktop, and its icon, as gamgee.svg and a PNG of each size
-// the desktop wants. `make install` copies them into place; the window sets
+// the desktop wants.  `make install` copies them into place; the window sets
 // the icon itself on X11, where the window manager may not look for it
 // anywhere else.
 //

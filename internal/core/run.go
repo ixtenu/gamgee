@@ -13,25 +13,25 @@ import (
 // Config describes one editing session.
 type Config struct {
 	// Line selects line-editor mode (sam -d): commands are read from the
-	// input and results are printed, with no terminal attached. When false,
+	// input and results are printed, with no terminal attached.  When false,
 	// the session speaks the terminal protocol on its input and output.
 	Line bool
 
 	// Files are the files to open, in order.
 	Files []string
 
-	// Options are the option settings from the configuration file. They
+	// Options are the option settings from the configuration file.  They
 	// override the built-in defaults and are overridden by the -o and -a
 	// flags, by .editorconfig files, and by the o command.
 	Options OptionSet
 
 	// Shell is the program that runs shell commands, invoked as
-	// "shell -c command". The default is DefaultShell.
+	// "shell -c command".  The default is DefaultShell.
 	Shell string
 
 	// SaveDir is where files with unwritten changes are saved if the
 	// session ends without them being written, as package rescue
-	// describes. If it is empty they are saved as sam saves them, in a
+	// describes.  If it is empty they are saved as sam saves them, in a
 	// shell script, $HOME/sam.save, that needs plan9port's samsave.
 	SaveDir string
 
@@ -43,7 +43,7 @@ type Config struct {
 	// changes in SaveDir as it goes, so that they survive the process
 	// being killed outright: once the terminal has sent nothing for that
 	// long since a change, or ten times that after the first change not
-	// yet saved if the terminal is never quiet for long enough. It needs
+	// yet saved if the terminal is never quiet for long enough.  It needs
 	// a terminal whose input has a SetReadDeadline method, as a net.Conn
 	// has, and is not done in line-editor mode.
 	SaveIdle time.Duration
@@ -52,7 +52,7 @@ type Config struct {
 	// in SaveDir by sessions that ended with changes unwritten.
 	Restore bool
 
-	// Stop, if not nil, is closed when the terminal has gone. A shell
+	// Stop, if not nil, is closed when the terminal has gone.  A shell
 	// command still running then is killed, so that the host comes to
 	// the end of its input and saves the files.
 	Stop <-chan struct{}
@@ -138,7 +138,7 @@ func (s *Sam) run(cfg Config) (status string) {
 				s.keepend(status)
 				return
 			}
-			// A fault in the editor itself. Save the user's work, if the
+			// A fault in the editor itself.  Save the user's work, if the
 			// state it is in allows, before the process dies of it.
 			s.rescuefault()
 			s.keepend("fault")
@@ -200,12 +200,12 @@ func (s *Sam) run(cfg Config) (status string) {
 	return "0"
 }
 
-// protect runs body at the command-loop boundary (C's setjmp(mainloop)). An
+// protect runs body at the command-loop boundary (C's setjmp(mainloop)).  An
 // error deep in body calls s.error -> s.hiccough, which rolls the command back
 // in place and then panics mainloopJump to unwind here -- C's
-// longjmp(mainloop, 1) returning nonzero into setjmp. protect catches it and
+// longjmp(mainloop, 1) returning nonzero into setjmp.  protect catches it and
 // reports completed=false so the caller re-runs; it returns true if body
-// completed normally. samExit and other panics propagate to run's recover.
+// completed normally.  samExit and other panics propagate to run's recover.
 func (s *Sam) protect(body func()) (completed bool) {
 	defer func() {
 		switch r := recover().(type) {

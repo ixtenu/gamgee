@@ -1,11 +1,11 @@
 When the host makes current a file that has no window, as B does, the
 terminal opens one where a click would put it during a sweep, below the
-command window, and commands apply to that file from then on. So the line
+command window, and commands apply to that file from then on.  So the line
 that gamgee -B and "open" send after B is found in the file B opened, not in
-the one that was current. samterm has the user sweep the window instead.
+the one that was current.  samterm has the user sweep the window instead.
 
 Typed in the command window, B leaves the keyboard there, as in sam; from
-elsewhere the new window takes it. A file that has a window is brought to
+elsewhere the new window takes it.  A file that has a window is brought to
 the front.
 
 -- script --

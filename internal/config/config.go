@@ -35,7 +35,7 @@ type Config struct {
 	// ends with them changed, as rescue.Excluded matches them.
 	NoRescue []string
 
-	// Font is the font for text. An empty family or a zero size means the
+	// Font is the font for text.  An empty family or a zero size means the
 	// built-in default.
 	Font Font
 
@@ -100,8 +100,8 @@ func Path() (string, error) {
 
 // Rescue reads what the configuration file at path says about saving
 // unwritten changes, for when the file cannot be used as a whole: its
-// norescue patterns, and its rescue option, which is nil if not set. A
-// mistake elsewhere in the file does not matter. known is false if what
+// norescue patterns, and its rescue option, which is nil if not set.  A
+// mistake elsewhere in the file does not matter.  known is false if what
 // the file says about them cannot be read: if the file cannot be read, if
 // it cannot be parsed and has "rescue" in it anywhere, or if either setting
 // is wrong.
@@ -147,7 +147,7 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 	}
 	for _, key := range md.Undecoded() {
 		// The decoder cannot see into values whose type is left open, and
-		// reports what is inside them. Those are checked below.
+		// reports what is inside them.  Those are checked below.
 		if key[0] == "keys" || len(key) > 2 && key[0] == "chord" && key[1] == "command" {
 			continue
 		}

@@ -168,7 +168,7 @@ func (t *Term) sweeptext(isnew bool, tag int) {
 }
 
 // newtext opens a window in r on a new file, or on the file with the given
-// tag, and asks the host for its text. The host makes it current once it
+// tag, and asks the host for its text.  The host makes it current once it
 // has answered.
 func (t *Term) newtext(r image.Rectangle, isnew bool, tag int) *Text {
 	tx := new(Text)
@@ -383,7 +383,7 @@ func (t *Term) stringwidth(s string) int {
 }
 
 // startmenu raises a menu under the pointer, with the item last chosen from
-// it under the pointer if the screen allows. done is called with the index of
+// it under the pointer if the screen allows.  done is called with the index of
 // the chosen item, or -1, when the button is released.
 func (t *Term) startmenu(but int, items []string, lasthit *int, done func(int)) {
 	m := &menuMode{but: but, items: items, lasthit: lasthit, done: done}
@@ -478,7 +478,7 @@ type sweepMode struct {
 }
 
 // startsweep has the user sweep a rectangle for a window and calls done with
-// it. ok is false if the sweep was abandoned or the rectangle is too small.
+// it.  ok is false if the sweep was abandoned or the rectangle is too small.
 func (t *Term) startsweep(done func(r image.Rectangle, ok bool)) {
 	s := &sweepMode{done: done}
 	if t.buttons == 0 {
@@ -532,7 +532,7 @@ type pickMode struct {
 	done func(l *Flayer)
 }
 
-// pick has the user choose a window and calls done with it. If the user
+// pick has the user choose a window and calls done with it.  If the user
 // presses another button, or points at no window, nothing happens.
 func (t *Term) pick(done func(l *Flayer)) {
 	t.untilUp = false

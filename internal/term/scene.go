@@ -6,7 +6,7 @@ import (
 	"github.com/ixtenu/gamgee/internal/frame"
 )
 
-// A Scene is everything the terminal has on the screen. A front end paints
+// A Scene is everything the terminal has on the screen.  A front end paints
 // it; the terminal keeps no picture of its own.
 type Scene struct {
 	Screen  image.Rectangle
@@ -52,7 +52,7 @@ type MenuItem struct {
 	Selected bool
 }
 
-// Scene returns what the terminal shows now. The result shares the
+// Scene returns what the terminal shows now.  The result shares the
 // terminal's storage and is valid until the next event.
 func (t *Term) Scene() *Scene {
 	s := &Scene{Screen: t.screen, Cursor: t.curnow}

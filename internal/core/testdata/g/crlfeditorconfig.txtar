@@ -1,6 +1,6 @@
 EditorConfig's end_of_line decides the line endings a file is written with,
 over the ones it had when read; reading such a file warns that its lines
-will change. end_of_line = cr is ignored.
+will change.  end_of_line = cr is ignored.
 
 -- args --
 -d a.txt b.bat c.mac

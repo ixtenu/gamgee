@@ -2,7 +2,7 @@
 //
 // It is the message-packing half of plan9port's plumb package, kept so that
 // the host's reply to a terminal "plumb" request stays byte-compatible with
-// the recorded protocol tests. It never talks to a plumber.
+// the recorded protocol tests.  It never talks to a plumber.
 package plumbmsg
 
 import (
@@ -29,7 +29,7 @@ type Attribute struct {
 	Next  *Attribute
 }
 
-// Send writes the message to the writer. The message will be sent with
+// Send writes the message to the writer.  The message will be sent with
 // a single call to Write.
 func (m *Message) Send(w io.Writer) error {
 	var buf bytes.Buffer

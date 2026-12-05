@@ -88,7 +88,7 @@ func (c Command) String() string {
 	return fmt.Sprintf("Command(%d)", int(c))
 }
 
-// ParseCommand returns the command with the given name. Send and Cmd take an
+// ParseCommand returns the command with the given name.  Send and Cmd take an
 // argument and are not accepted here; see Action.
 func ParseCommand(name string) (Command, bool) {
 	for c, n := range commandNames {
@@ -115,7 +115,7 @@ const (
 	Shift
 )
 
-// A Key is a key press with its modifiers. Name is an upper-case letter, a
+// A Key is a key press with its modifiers.  Name is an upper-case letter, a
 // digit or punctuation mark, or one of the names in keyNames.
 type Key struct {
 	Mods Mod
@@ -130,8 +130,8 @@ var keyNames = []string{
 }
 
 // ParseKey parses a key written as modifiers and a key name joined by "-",
-// such as "C-a", "C-S-s", or "Escape". The modifiers are C (Control), A (Alt),
-// and S (Shift). Letters may be given in either case.
+// such as "C-a", "C-S-s", or "Escape".  The modifiers are C (Control), A (Alt),
+// and S (Shift).  Letters may be given in either case.
 func ParseKey(s string) (Key, error) {
 	var k Key
 	rest := s
@@ -177,7 +177,7 @@ func (k Key) String() string {
 	return b.String()
 }
 
-// Mouse buttons, as bits of a button state. Buttons 4 and 5 are the wheel
+// Mouse buttons, as bits of a button state.  Buttons 4 and 5 are the wheel
 // turning up and down.
 const (
 	B1 = 1 << iota
@@ -204,7 +204,7 @@ type Chord struct {
 }
 
 // ParseButtons parses a set of buttons written as digits, such as "12" for
-// buttons 1 and 2 held together. The empty string is no buttons.
+// buttons 1 and 2 held together.  The empty string is no buttons.
 func ParseButtons(s string) (int, error) {
 	b := 0
 	for _, r := range s {

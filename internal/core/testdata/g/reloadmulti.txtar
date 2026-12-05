@@ -1,4 +1,4 @@
-One shell command may change several files. Each is reloaded, and since the
+One shell command may change several files.  Each is reloaded, and since the
 reloads happen together a single u undoes them all.
 
 -- args --

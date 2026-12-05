@@ -61,7 +61,7 @@ func DefaultTheme() Theme {
 }
 
 // ThemeFromColors returns the default theme with the given colors put in
-// place of its own. With a foreground or backgrounds given, the command
+// place of its own.  With a foreground or backgrounds given, the command
 // window and the menus are drawn in them too, and highlights are worked out
 // from them, so that the whole display agrees.
 func ThemeFromColors(fg *color.NRGBA, bg []color.NRGBA, bord *color.NRGBA) Theme {

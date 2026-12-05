@@ -1,6 +1,6 @@
 package core
 
-// Saving as one goes. The host runs over a link, as in the window, so that
+// Saving as one goes.  The host runs over a link, as in the window, so that
 // it can stop waiting for the terminal, with a scripted terminal in a
 // synctest bubble, whose clock moves only when everything waits.
 
@@ -52,7 +52,7 @@ func (e *termEnd) Close() error {
 	return nil
 }
 
-// A keepSession is a host that saves as it goes, with a terminal. It must
+// A keepSession is a host that saves as it goes, with a terminal.  It must
 // be made inside a synctest bubble.
 type keepSession struct {
 	t      *testing.T

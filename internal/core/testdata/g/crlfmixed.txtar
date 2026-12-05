@@ -1,5 +1,5 @@
 In a file that mixes the two line endings, the one most lines have is the
-one the file is written with. Reading it warns that the others will change.
+one the file is written with.  Reading it warns that the others will change.
 An even split counts as LF.
 
 -- args --

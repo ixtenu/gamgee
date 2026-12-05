@@ -1,6 +1,6 @@
 // Package cells draws a terminal's scene on a grid of character cells.
 //
-// It serves two purposes. Tests print the grid as text and compare it with a
+// It serves two purposes.  Tests print the grid as text and compare it with a
 // golden copy, which checks what the editor shows without a graphics stack.
 // And a text-mode front end can paint the same grid on a real terminal.
 package cells
@@ -93,7 +93,7 @@ const (
 	dotBox   = "┄┆┌┐┘└"
 )
 
-// Render draws a scene. The scene's coordinates must be in cells, as they
+// Render draws a scene.  The scene's coordinates must be in cells, as they
 // are when the terminal was given Measurer and term.CellMetrics.
 func Render(s *term.Scene) *Grid {
 	g := &Grid{Size: s.Screen.Size()}
@@ -166,7 +166,7 @@ func Render(s *term.Scene) *Grid {
 }
 
 // Rows returns the grid as text: one string per row with trailing blanks
-// removed, and for each a line of marks, empty if the row needs none. The
+// removed, and for each a line of marks, empty if the row needs none.  The
 // marks are '~' under each cell of selected text or of the chosen menu item,
 // and '^' under the cell a tick stands before.
 func (g *Grid) Rows() (rows, marks []string) {

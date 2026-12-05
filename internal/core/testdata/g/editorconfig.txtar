@@ -1,6 +1,6 @@
 A file's options come from the .editorconfig files that apply to its path.
 With indent_style = space the indent size is the tab stop; with
-indent_style = tab the tab width is. Settings made with o override
+indent_style = tab the tab width is.  Settings made with o override
 .editorconfig and stay with the file when it is renamed, while the
 .editorconfig settings follow the new name.
 

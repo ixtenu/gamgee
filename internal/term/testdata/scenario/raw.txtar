@@ -1,6 +1,6 @@
-A byte of a file that is not UTF-8 text is shown as U+FFFD. It can be cut
+A byte of a file that is not UTF-8 text is shown as U+FFFD.  It can be cut
 and pasted like a character, and writing the file puts the byte where it
-was pasted. The system clipboard gets U+FFFD, since it holds text.
+was pasted.  The system clipboard gets U+FFFD, since it holds text.
 
 -- script --
 size 40 15

@@ -2,7 +2,7 @@ An e that fails takes nothing from the file it read, line endings included.
 Undoing e restores the line endings of the file that e replaced, along with
 its text and name, and redoing it brings back those of the file e read, so
 each text is written with the line endings it was read with: a.txt is
-written back as it was. The first w warns, since the version on disk is not
+written back as it was.  The first w warns, since the version on disk is not
 undone.
 
 -- args --

@@ -129,7 +129,7 @@ func (s *Sam) rcvchar() int {
 }
 
 // rcv reads one framed message (type byte, 2-byte count, count payload bytes)
-// and dispatches it, returning inmesg's result, or 0 at EOF. rcvchar buffers and
+// and dispatches it, returning inmesg's result, or 0 at EOF.  rcvchar buffers and
 // blocks for input; it returns -1 only once the input has closed, which is
 // permanent, so unlike C's static state machine rcv need not resume a partial
 // message on a later call.
@@ -304,7 +304,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		// A chord that undoes the one before it, as in acme: a paste
 		// straight after a cut undoes the cut, and a cut after a paste
 		// undoes the paste, with the Tcut that went before it if the
-		// paste replaced a selection. Each is undone only if nothing
+		// paste replaced a selection.  Each is undone only if nothing
 		// else has changed the file since, and undoing it puts back the
 		// file's changed state as well as the text.
 		f := s.whichfile(s.inshort())
@@ -509,7 +509,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		}
 
 	case Tquit:
-		// The window's close button. As q, it warns once while files have
+		// The window's close button.  As q, it warns once while files have
 		// unwritten changes; asked again, it keeps them, as the end of a
 		// lost terminal does, rather than throwing them away.
 		s.termlocked++
@@ -532,7 +532,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.moveto(s.cmd, Range{end, end})
 
 	case Tcomplete:
-		// Completion of the file name before the terminal's cursor. The
+		// Completion of the file name before the terminal's cursor.  The
 		// answer is the text to type there, which the terminal types once
 		// it is unlocked.
 		s.termlocked++

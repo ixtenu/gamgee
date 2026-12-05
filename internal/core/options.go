@@ -50,7 +50,7 @@ func (o Options) String() string {
 		flag(o.Reload, "reload"), flag(o.CRLF, "crlf"), flag(o.Rescue, "rescue"))
 }
 
-// An OptionSet holds settings for some of the options. A nil field leaves
+// An OptionSet holds settings for some of the options.  A nil field leaves
 // that option as it was.
 type OptionSet struct {
 	Tab     *int  `toml:"tab"`
@@ -130,7 +130,7 @@ func (set OptionSet) Validate() error {
 // ParseOptions parses a list of option settings separated by white space,
 // as given to the o command and the -o flag: tab=N, and expand, indent,
 // trim, finalnl, reload, crlf, and rescue, each of which may be prefixed with
-// "no". On error, the returned error's text is the offending word.
+// "no".  On error, the returned error's text is the offending word.
 func ParseOptions(text string) (OptionSet, error) {
 	var set OptionSet
 	for _, word := range strings.Fields(text) {
@@ -191,9 +191,9 @@ func (s *Sam) optionsnamed(f *File, name []rune, found OptionSet) Options {
 }
 
 // norescued reports whether the configuration file's norescue patterns
-// name f if it has the given name, the name that a save would record. As
+// name f if it has the given name, the name that a save would record.  As
 // with .editorconfig, the answer is worked out again only when that name
-// changes. A name that cannot be made absolute counts as named, since
+// changes.  A name that cannot be made absolute counts as named, since
 // where the file is cannot be known.
 func (s *Sam) norescued(f *File, name []rune) bool {
 	if len(s.norescue) == 0 || len(name) == 0 {
@@ -208,7 +208,7 @@ func (s *Sam) norescued(f *File, name []rune) bool {
 }
 
 // editorconfig returns the options that .editorconfig files set for f if it
-// has the given name. The lookup is repeated only when the absolute path
+// has the given name.  The lookup is repeated only when the absolute path
 // changes.
 func (s *Sam) editorconfig(f *File, name []rune) OptionSet {
 	if len(name) == 0 {
@@ -245,7 +245,7 @@ func editorconfigOptions(path string) OptionSet {
 		off := false
 		set.Expand = &off
 	}
-	// There is one width here where EditorConfig has two. With soft tabs
+	// There is one width here where EditorConfig has two.  With soft tabs
 	// the indent size is what the Tab key should produce; with hard tabs
 	// only the displayed width of a tab matters.
 	size, _ := strconv.Atoi(def.IndentSize) // 0 if unset or "tab"

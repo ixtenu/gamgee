@@ -1,5 +1,5 @@
 // Package link joins the host (package core) and a terminal inside one
-// process. It carries the bytes of sam's protocol in both directions and can
+// process.  It carries the bytes of sam's protocol in both directions and can
 // tell when the host has nothing left to do, which lets tests wait for a
 // command to finish instead of sleeping.
 package link
@@ -28,9 +28,9 @@ type Link struct {
 	timer    *time.Timer // wakes a Read that waits at the deadline
 }
 
-// New returns a link. If notify is not nil it is called, on the host's
+// New returns a link.  If notify is not nil it is called, on the host's
 // goroutine, whenever there may be something new for the terminal: bytes to
-// receive, or the host becoming idle or finishing. It must not block and
+// receive, or the host becoming idle or finishing.  It must not block and
 // must not call back into the link.
 func New(notify func()) *Link {
 	l := &Link{notify: notify}
@@ -44,8 +44,8 @@ func (l *Link) wake() {
 	}
 }
 
-// Host returns the host's end of the link. Read blocks until the terminal
-// has sent something and returns io.EOF once the link is closed. The end
+// Host returns the host's end of the link.  Read blocks until the terminal
+// has sent something and returns io.EOF once the link is closed.  The end
 // also has a SetReadDeadline method, as a net.Conn has.
 func (l *Link) Host() io.ReadWriter { return host{l} }
 
@@ -86,7 +86,7 @@ func (h host) Read(p []byte) (int, error) {
 }
 
 // SetReadDeadline has a Read that is waiting for the terminal give up at
-// t, returning os.ErrDeadlineExceeded. The zero time means never.
+// t, returning os.ErrDeadlineExceeded.  The zero time means never.
 func (h host) SetReadDeadline(t time.Time) error {
 	l := h.l
 	l.mu.Lock()
@@ -120,7 +120,7 @@ func (h host) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Send queues bytes for the host. It does not block.
+// Send queues bytes for the host.  It does not block.
 func (l *Link) Send(p []byte) {
 	if len(p) == 0 {
 		return
@@ -166,7 +166,7 @@ func (l *Link) Finished() bool {
 }
 
 // Idle reports whether the host is waiting for the terminal with nothing
-// left to read, or has finished. Bytes it wrote may still be waiting for
+// left to read, or has finished.  Bytes it wrote may still be waiting for
 // Recv.
 func (l *Link) Idle() bool {
 	l.mu.Lock()

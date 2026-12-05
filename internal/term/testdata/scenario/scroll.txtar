@@ -1,6 +1,6 @@
 The scroll bar: button 3 moves the line at the pointer to the top, button 1
 moves the top line down to the pointer, and button 2 jumps to a place in the
-file. The wheel scrolls a line at a time.
+file.  The wheel scrolls a line at a time.
 
 -- script --
 size 40 15
