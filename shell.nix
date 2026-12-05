@@ -3,6 +3,7 @@
 pkgs.mkShell {
   packages = with pkgs; [
     go
+    gopls # language server
     plan9port # the reference sam, used as a test oracle
     python3 # so coding agents can write throwaway scripts
 
