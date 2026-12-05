@@ -376,9 +376,22 @@ func (t *Term) SetMetrics(m Metrics) {
 // pump does whatever work is waiting and can be done now. Bytes from the
 // host come first. Keys wait while a gesture is in progress or the host is
 // busy, as they do in samterm, where the corresponding loops read only the
-// mouse.
+// mouse. So do the host's bytes, except during a selection, which may scroll
+// its window and then needs the text the host sends.
 func (t *Term) pump() {
-	for t.mode == nil && !t.exiting {
+	for !t.exiting {
+		if t.mode != nil {
+			s, ok := t.mode.(*selectMode)
+			if !ok || len(t.hostq) == 0 {
+				return
+			}
+			t.kbdblocked = false
+			t.rcv()
+			if t.mode == s {
+				s.follow(t)
+			}
+			continue
+		}
 		switch {
 		case len(t.hostq) > 0:
 			t.kbdblocked = false
@@ -522,6 +535,11 @@ func (t *Term) close(l *Flayer) {
 		return
 	}
 	t.flclose(l)
+	if s, ok := t.mode.(*selectMode); ok && s.l == l {
+		// The host closed the window text was being selected in.
+		t.mode = nil
+		t.waitUp()
+	}
 	if l == t.which {
 		t.which = nil
 		t.current(t.flfront())

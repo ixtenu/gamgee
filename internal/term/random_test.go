@@ -8,8 +8,10 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/term"
 )
 
 var (
@@ -87,6 +89,16 @@ func TestRandomInput(t *testing.T) {
 					log = append(log, fmt.Sprintf("wheel %d", b))
 					s.mouse(pt, buttons|b)
 					s.mouse(pt, buttons)
+				case n < 70: // time passes with the mouse still
+					k := 1 + rng.IntN(5)
+					log = append(log, fmt.Sprintf("tick %d", k))
+					for range k {
+						s.msec += uint32(term.TickInterval / time.Millisecond)
+						if s.term.Ticking() {
+							s.term.Tick()
+							s.settle()
+						}
+					}
 				case n < 85:
 					r := alphabet[rng.IntN(len(alphabet))]
 					log = append(log, fmt.Sprintf("type %q", r))

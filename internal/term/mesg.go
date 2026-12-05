@@ -47,9 +47,13 @@ func (t *Term) rcvchar() int {
 }
 
 // rcv interprets the bytes waiting in hostq. It stops early if a message
-// puts the terminal into a mode, leaving the rest for later.
+// puts the terminal into a mode other than a selection, leaving the rest for
+// later; see pump.
 func (t *Term) rcv() {
-	for t.mode == nil && !t.exiting {
+	for !t.exiting {
+		if _, ok := t.mode.(*selectMode); t.mode != nil && !ok {
+			return
+		}
 		if t.rawneed > 0 {
 			n := min(t.rawneed, len(t.hostq))
 			if n == 0 {

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"net"
 	"slices"
@@ -263,3 +264,84 @@ func (x *x11) deleteWindow(w uint32) error {
 	_, err = x.request([]byte{43, 0, 1, 0}, true) // GetInputFocus, to wait
 	return err
 }
+
+// geometry returns where window w lies on the root window, and its size.
+func (x *x11) geometry(w uint32) (image.Rectangle, error) {
+	req := make([]byte, 8)
+	req[0] = 14 // GetGeometry
+	le.PutUint16(req[2:], 2)
+	le.PutUint32(req[4:], w)
+	r, err := x.request(req, true)
+	if err != nil {
+		return image.Rectangle{}, err
+	}
+	size := image.Pt(int(le.Uint16(r[16:])), int(le.Uint16(r[18:])))
+	req = make([]byte, 16)
+	req[0] = 40 // TranslateCoordinates, of w's origin to the root's
+	le.PutUint16(req[2:], 4)
+	le.PutUint32(req[4:], w)
+	le.PutUint32(req[8:], x.root)
+	r, err = x.request(req, true)
+	if err != nil {
+		return image.Rectangle{}, err
+	}
+	at := image.Pt(int(int16(le.Uint16(r[12:]))), int(int16(le.Uint16(r[14:]))))
+	return image.Rectangle{Min: at, Max: at.Add(size)}, nil
+}
+
+// An x11Pointer moves the pointer and presses its buttons as though the user
+// did, through the XTEST extension.
+type x11Pointer struct {
+	x      *x11
+	opcode byte // XTEST's
+}
+
+// pointer returns an x11Pointer, if the server has XTEST.
+func (x *x11) pointer() (*x11Pointer, error) {
+	const name = "XTEST"
+	req := make([]byte, 8+pad4(len(name)))
+	req[0] = 98 // QueryExtension
+	le.PutUint16(req[2:], uint16(len(req)/4))
+	le.PutUint16(req[4:], uint16(len(name)))
+	copy(req[8:], name)
+	r, err := x.request(req, true)
+	if err != nil {
+		return nil, err
+	}
+	if r[8] == 0 {
+		return nil, errors.New("X server has no XTEST")
+	}
+	return &x11Pointer{x: x, opcode: r[9]}, nil
+}
+
+// Kinds of input that an x11Pointer fakes.
+const (
+	x11ButtonPress   = 4
+	x11ButtonRelease = 5
+	x11MotionNotify  = 6
+)
+
+// fake has the server act on input of the given kind, and waits until it
+// has. detail is the button pressed or released; a motion is to pt on the
+// root window.
+func (p *x11Pointer) fake(kind, detail byte, pt image.Point) error {
+	req := make([]byte, 36)
+	req[0] = p.opcode
+	req[1] = 2 // FakeInput
+	le.PutUint16(req[2:], 9)
+	req[4] = kind
+	req[5] = detail
+	// at once (time 0), on the root window
+	le.PutUint32(req[12:], p.x.root)
+	le.PutUint16(req[24:], uint16(int16(pt.X)))
+	le.PutUint16(req[26:], uint16(int16(pt.Y)))
+	if _, err := p.x.request(req, false); err != nil {
+		return err
+	}
+	_, err := p.x.request([]byte{43, 0, 1, 0}, true) // GetInputFocus, to wait
+	return err
+}
+
+func (p *x11Pointer) move(pt image.Point) error { return p.fake(x11MotionNotify, 0, pt) }
+func (p *x11Pointer) press(b byte) error        { return p.fake(x11ButtonPress, b, image.Point{}) }
+func (p *x11Pointer) release(b byte) error      { return p.fake(x11ButtonRelease, b, image.Point{}) }

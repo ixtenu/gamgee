@@ -80,11 +80,7 @@ func (t *Term) Scene() *Scene {
 		for j := range l.f.Lines() {
 			w.Lines = append(w.Lines, l.f.Line(j))
 		}
-		p0, p1 := l.f.P0, l.f.P1
-		ticked := p0 == p1
-		if sel, ok := t.mode.(*selectMode); !ok || sel.l != l {
-			p0, p1, ticked = flfp0p1(l)
-		}
+		p0, p1, ticked := flfp0p1(l)
 		w.Selection = l.f.SelectionRects(p0, p1)
 		if ticked {
 			w.TickAt = l.f.PointOf(p0)

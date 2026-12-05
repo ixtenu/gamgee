@@ -197,6 +197,18 @@ Differences from samterm that are meant:
   except when scrolling up into text the terminal has not been sent, where
   the host counts and a wrapped line counts once.
 - Page Up and Page Down scroll by a window less one line, in the same way.
+- Button 1 held with the pointer above or below a window's text scrolls the
+  window toward it, as in acme, so that a selection can take in more than
+  the window shows. Neither sam does; plan9port's libframe can, for acme,
+  but samterm does not ask it to. The window scrolls a step when the
+  pointer leaves the text and another every tenth of a second after, while
+  the button is held: a line for each line's height that the pointer is
+  beyond the text, and one more, but no more than the window holds. A step
+  waits until the host has sent the text that the last one brought into
+  view. Scrolling down stops once the end of the file is in view, as in
+  acme. So that the text can arrive, the terminal reads what the host sends
+  while a selection is being made; samterm reads it once the button is let
+  go, as it still does for the other gestures.
 - The button 2 menu has `open` in place of `plumb`, and no `<rio>`. The
   exchange with the window system's snarf buffer that `<rio>` did by hand
   happens by itself: see "The clipboard" in the README. The `exchange`

@@ -17,6 +17,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"image"
 	"image/color"
 	"io"
 	"maps"
@@ -1065,4 +1066,70 @@ func TestWindowLostDisplay(t *testing.T) {
 		t.Errorf("a.txt holds %q, want it untouched", got)
 	}
 	checkSave(t, home, a, "ONE\n")
+}
+
+// TestWindowSelectScroll checks that button 1 held above a window's text
+// scrolls the window with the pointer still, so that a selection can take in
+// more than the window shows: the window's loop must call the terminal's
+// Tick with no event to wake it. The pointer is moved through XTEST, on X11;
+// the compositor offers no way to move it.
+func TestWindowSelectScroll(t *testing.T) {
+	t.Parallel()
+	display := startXwayland(t, waylandSocket(t)).display
+	home := t.TempDir()
+	var text strings.Builder
+	for i := 1; i <= 120; i++ {
+		fmt.Fprintf(&text, "line %03d\n", i)
+	}
+	writeFile(t, filepath.Join(home, "a.txt"), text.String())
+	e := startEditor(t, home, onX11(display), "a.txt")
+	e.sync()
+	x, w := e.x11Window(display)
+	defer x.Close()
+	r, err := x.geometry(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := x.pointer()
+	if err != nil {
+		t.Skip(err)
+	}
+	do := func(steps ...func() error) {
+		t.Helper()
+		for _, step := range steps {
+			if err := step(); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	at := func(x, y int) func() error { return func() error { return p.move(r.Min.Add(image.Pt(x, y))) } }
+	press := func(b byte) func() error { return func() error { return p.press(b) } }
+	release := func(b byte) func() error { return func() error { return p.release(b) } }
+
+	// The command window takes the top fifth of the window. Open the file
+	// in the rest, as the user does: button 3 brings up the menu with the
+	// command window's item under the pointer, and the file's next below,
+	// a line of text and a little further down; then a click of button 3
+	// takes the default place for the window.
+	mid, top := r.Dx()/2, r.Dy()/5
+	do(at(mid, r.Dy()/2), press(3), at(mid, r.Dy()/2+24), release(3))
+	do(press(3), release(3))
+	e.send("120")
+	e.sync()
+	// Press on the first line of the file's window, to the right of the
+	// text, go up into the command window, and wait there.
+	do(at(mid, top+10), press(1), at(mid, 10))
+	// Long enough to reach the start of the file at a line a tick, and it
+	// goes faster than that.
+	time.Sleep(3 * time.Second)
+	do(release(1))
+	sel := filepath.Join(home, "sel.txt")
+	e.send(">cat >" + sel)
+	e.sync()
+	// From the start of the file to the end of a line near its end.
+	got := readFile(t, sel)
+	if !strings.HasPrefix(text.String(), got+"\n") || strings.Count(got, "\n") < 100 {
+		t.Errorf("selected %d bytes, %.20q...%q; want the file from its start to the end of a line past the 100th", len(got), got, got[max(len(got)-20, 0):])
+	}
 }

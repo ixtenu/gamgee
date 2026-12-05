@@ -48,6 +48,9 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //				a point, all at once: the host gets no chance to
 //				answer one before the next
 //	wait MS			let time pass (events are 10 ms apart otherwise)
+//	tick [N]		let term.TickInterval pass N times (default 1) with the
+//				mouse still, calling Tick each time if the terminal is
+//				Ticking and otherwise printing "not ticking"
 //	resize W H		change the screen's size
 //	clipboard TEXT		put TEXT on the system clipboard
 //	command TEXT		run TEXT as a sam command, as a front end may
@@ -444,6 +447,20 @@ func runScenario(t *testing.T, script string) string {
 			}
 			s.pt = p
 			s.settle()
+		case "tick":
+			n := 1
+			if len(f) > 0 {
+				n = atoi(f[0])
+			}
+			for range n {
+				s.msec += uint32(term.TickInterval / time.Millisecond)
+				if !s.term.Ticking() {
+					fmt.Fprintf(&s.out, "not ticking\n")
+					continue
+				}
+				s.term.Tick()
+				s.settle()
+			}
 		case "wait":
 			need(1)
 			s.msec += uint32(atoi(f[0]))

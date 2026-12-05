@@ -63,7 +63,9 @@ it. In brief:
 
 - **Button 1** (left) selects text, and makes the window under it current. A
   double click selects a word, a line, or the text between brackets or
-  quotes.
+  quotes. Held with the pointer above or below the window's text, it
+  scrolls the window that way, faster the further the pointer is from the
+  text, so a selection can be longer than the window.
 - **Button 2** (middle) is the editing menu: cut, paste, snarf, look, open,
   and the last search. In the command window the last item is send.
   Shift with the right button also acts as button 2.
@@ -351,9 +353,9 @@ likely they are to need attention:
 - The tests in `cmd/gamgee` named `TestWindow...` run the program itself,
   window and all, under a headless Wayland compositor (weston) and an X
   server on it (Xwayland), which nix-shell provides. They send it commands
-  through the socket that `-B` uses, and signals, press its close button on
-  X11, and check what it writes and saves. `-short` leaves them out, as does
-  a shell without weston.
+  through the socket that `-B` uses, and signals, press its close button and
+  drive its mouse on X11, and check what it writes and saves. `-short`
+  leaves them out, as does a shell without weston.
 
 ## Layout
 

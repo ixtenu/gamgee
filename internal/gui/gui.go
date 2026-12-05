@@ -133,6 +133,8 @@ type ui struct {
 	clipRead  bool
 	clipAsked time.Time // when the clipboard was asked for; zero if not waiting
 
+	tickAt time.Time // when the terminal is next to be told that time has passed; zero if it does not ask
+
 	// The host's life. Both the window's goroutine and the one that
 	// handles signals may end it.
 	hostMu      sync.Mutex
@@ -453,6 +455,7 @@ func (u *ui) frame(gtx layout.Context) {
 
 	u.serve()
 	u.input(gtx)
+	u.tick(gtx)
 	u.open()
 	if !u.clipAsked.IsZero() {
 		if wait := clipboardTimeout - gtx.Now.Sub(u.clipAsked); wait <= 0 {
@@ -480,6 +483,28 @@ func (u *ui) frame(gtx layout.Context) {
 	event.Op(gtx.Ops, u)
 	cursors[scene.Cursor].Add(gtx.Ops)
 	area.Pop()
+}
+
+// tick calls the terminal's Tick every term.TickInterval for as long as it
+// is Ticking. The pointer may be still, so there may be no event to come;
+// a frame is asked for at the time of the next tick. Like any other wake-up
+// it lasts only until the next frame, so each frame asks again.
+func (u *ui) tick(gtx layout.Context) {
+	if !u.term.Ticking() {
+		u.tickAt = time.Time{}
+		return
+	}
+	if u.tickAt.IsZero() {
+		u.tickAt = gtx.Now.Add(term.TickInterval)
+	} else if !gtx.Now.Before(u.tickAt) {
+		u.term.Tick()
+		if !u.term.Ticking() {
+			u.tickAt = time.Time{}
+			return
+		}
+		u.tickAt = gtx.Now.Add(term.TickInterval)
+	}
+	gtx.Execute(op.InvalidateCmd{At: u.tickAt})
 }
 
 // open deals with what the user asked to open during this frame: text files
