@@ -1,6 +1,6 @@
 # To do
 
-What is known to be wrong, missing or unproven in Gamgee, so that it is not
+What is known to be wrong, missing, or unproven in Gamgee, so that it is not
 forgotten, most pressing first. [doc/compat.md](doc/compat.md) lists the
 differences from sam that are meant.
 
@@ -8,8 +8,8 @@ Gamgee exists because one sam loses work and the other lacks conveniences,
 so the order is: anything that can lose a file or change it unasked, with
 the tests that would show it does not; then what keeps Gamgee from being an
 everyday editor on Linux; then polish, and things nobody has checked yet;
-last, other platforms, other scripts and large rewrites. Each item ends with
-a guess at the work: small (under a day), medium (a day or two) or large.
+last, other platforms, other scripts, and large rewrites. Each item ends with
+a guess at the work: small (under a day), medium (a day or two), or large.
 New items go in the section that fits, with a word on why.
 
 ## When convenient
@@ -121,7 +121,7 @@ New items go in the section that fits, with a word on why.
   but a line that wraps starts its tab stops again on each row. Small to
   medium.
 - **Keys that type cannot be bound in the configuration file.** Return,
-  Control-J and Control-Tab insert a character through built-in bindings;
+  Control-J, and Control-Tab insert a character through built-in bindings;
   there is no syntax for adding more. Those three cover the usual needs.
 - **The speed of the wheel on Wayland is a guess.** Gio reports a distance,
   not notches, and the distance for a notch differs between compositors. The
@@ -129,7 +129,7 @@ New items go in the section that fits, with a word on why.
   is worked out from Gio's source for the two cases known, 100 and 150; it
   has not been confirmed on a compositor. The wheel has been used on Wayland
   without trouble; look again if a compositor shows the guess wrong.
-- **Insert, F13 and above, the Super key and keys outside ASCII** cannot be
+- **Insert, F13 and above, the Super key, and keys outside ASCII** cannot be
   bound; Gio does not report them usefully. Only a change to Gio would help.
 - **The primary selection** (select to copy, middle button to paste between
   programs) is not supported; Gio offers only the clipboard. It would take a

@@ -103,7 +103,7 @@ func (s *Sam) keepend(status string) {
 // unwritten changes, but not the command window, empty files, or those
 // with norescue, of which it returns how many there are. For each file it
 // gives a Buffer with the file's full name, the version on disk the text
-// changes and the version of the text, but not the text.
+// changes, and the version of the text, but not the text.
 func (s *Sam) savelist() (files []*File, bufs []rescue.Buffer, unsaved int) {
 	for _, f := range s.file {
 		if f == s.cmd || f.b.nc() == 0 || !fileisdirty(f) {

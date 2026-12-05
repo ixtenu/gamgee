@@ -209,7 +209,7 @@ func TestStartup(t *testing.T) {
 }
 
 // TestQuoteName checks that the commands that take file names take back the
-// name QuoteName gives, whatever blanks, backslashes and tildes are in it: B
+// name QuoteName gives, whatever blanks, backslashes, and tildes are in it: B
 // and b (readflist), w (getname), and D (readflist again). A name that
 // begins with a directory called ~ is shown with ./ before it.
 func TestQuoteName(t *testing.T) {

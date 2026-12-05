@@ -47,7 +47,7 @@ func (t *Term) thumb(l *Flayer) image.Rectangle {
 // released.
 type scrollMode struct {
 	l      *Flayer
-	but    int // 1, 2 or 3
+	but    int // 1, 2, or 3
 	in     bool
 	scr    image.Rectangle // the thumb when the button went down
 	y, my  int

@@ -302,7 +302,7 @@ func parseAction(v any) (keys.Action, error) {
 	return keys.Action{}, fmt.Errorf("%v is not a command", v)
 }
 
-// parseColor interprets a color written as "#rrggbb", "#rgb" or an SVG
+// parseColor interprets a color written as "#rrggbb", "#rgb", or an SVG
 // color name such as "seashell".
 func parseColor(s string) (color.NRGBA, error) {
 	if hex, ok := strings.CutPrefix(s, "#"); ok {

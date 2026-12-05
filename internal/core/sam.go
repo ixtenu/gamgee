@@ -523,7 +523,7 @@ func (s *Sam) getname(f *File, t []rune, save bool) Posn {
 
 // scanname reads a file name from t, starting at i and ending before the
 // first rune for which end is true, and returns it with the index after it.
-// A backslash before a space, a tab or another backslash makes that rune part
+// A backslash before a space, a tab, or another backslash makes that rune part
 // of the name; any other backslash is itself part of the name. sam has no way
 // to give a name with a space in it; deadpixi's sam takes a backslash before
 // any rune.
@@ -548,7 +548,7 @@ func quotedname(c rune) bool {
 }
 
 // QuoteName returns name as it is given to a command that takes file names,
-// such as B or w: with a backslash before each space, tab and backslash, and
+// such as B or w: with a backslash before each space, tab, and backslash, and
 // with ./ before a ~ that the command would take for the home directory. A
 // name with a newline in it cannot be given at all.
 func QuoteName(name string) string {

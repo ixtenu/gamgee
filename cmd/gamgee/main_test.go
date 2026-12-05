@@ -50,7 +50,7 @@ func TestLineMode(t *testing.T) {
 }
 
 // TestStartsGUI checks that without -d the command starts the graphical
-// interface, handing it the files, the options and the configuration file's
+// interface, handing it the files, the options, and the configuration file's
 // settings for the display.
 func TestStartsGUI(t *testing.T) {
 	var got guiConfig

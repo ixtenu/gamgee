@@ -20,7 +20,7 @@ import (
 
 // ID is the name that ties the window to the desktop entry: the entry's
 // file name and StartupWMClass, the icon's name, the window's app_id on
-// Wayland and its WM_CLASS on X11.
+// Wayland, and its WM_CLASS on X11.
 const ID = "gamgee"
 
 //go:embed gamgee-*.png

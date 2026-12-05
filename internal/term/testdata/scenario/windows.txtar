@@ -1,5 +1,5 @@
 The button 3 menu makes a second window on a file (zerox), reshapes a
-window (resize) and closes one. Each asks for a window to be pointed at with
+window (resize), and closes one. Each asks for a window to be pointed at with
 button 3, and zerox and resize then ask for a rectangle to be swept.
 
 -- script --

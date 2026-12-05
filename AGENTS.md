@@ -74,7 +74,7 @@ until it is quit, so it is not a way to check a change. Instead:
 - For how things are painted, run `TestPaint` with `-png DIR` and look at the
   pictures.
 - For the real program (start-up, the event loop, `-B`, signals, the close
-  button, saving and opening saves), use the tests in
+  button, saving, and opening saves), use the tests in
   `cmd/gamgee/window_test.go`. They run the test binary as gamgee under a
   headless Wayland compositor, weston, and on X11 under Xwayland on that
   compositor; the nix shell has both, and without them, or with `-short`,
@@ -86,7 +86,7 @@ until it is quit, so it is not a way to check a change. Instead:
   presses its buttons; the compositor offers no way to do that on
   Wayland). It can run another gamgee beside it, as
   `-B` or `-E` is run (`start`), and wait until that one has had a file
-  opened (`waitOpen`). A change to how the program starts, ends or saves
+  opened (`waitOpen`). A change to how the program starts, ends, or saves
   gets a test there.
 
       nix-shell --run 'go test ./cmd/gamgee -run TestWindow -v'
@@ -130,7 +130,7 @@ one process:
   tests wait without sleeping.
 - `internal/term` is the terminal: windows, menus, selection, typing, and the
   rasp, its partial copy of each file's text. It draws nothing and never
-  blocks. Its methods (`Mouse`, `Key`, `HostData`, `Resize` and so on) are
+  blocks. Its methods (`Mouse`, `Key`, `HostData`, `Resize`, and so on) are
   called from one goroutine and return at once. Where samterm had a loop
   waiting on the mouse there is a mode object (`selectMode`, `menuMode`,
   `sweepMode`), and where it waited on the host there is state that the

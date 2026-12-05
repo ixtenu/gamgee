@@ -5,10 +5,10 @@
 // It is derived from the Go port of samterm in plan9port, with two changes of
 // shape. It does not draw: a front end asks for a Scene and paints it. And it
 // does not block: where samterm loops reading the mouse (to select text,
-// track a menu, sweep a window or drag the scroll bar), Term enters a mode
+// track a menu, sweep a window, or drag the scroll bar), Term enters a mode
 // that the following mouse events feed. Every entry point returns as soon as
 // the event has been dealt with, so a Term can be driven by a test, a
-// graphical toolkit or a terminal emulator alike.
+// graphical toolkit, or a terminal emulator alike.
 //
 // A Term is not safe for concurrent use.
 package term
@@ -742,7 +742,7 @@ func (t *Term) paste(tx *Text, w int, chord int) {
 }
 
 // pathrune reports whether c is the sort of rune that file names, line
-// references and URLs are made of.
+// references, and URLs are made of.
 func pathrune(c rune) bool {
 	if alnum(c) {
 		return true

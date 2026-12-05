@@ -43,7 +43,7 @@ type Frame struct {
 	end   image.Point // where the next rune would go
 }
 
-// Init empties the frame and sets its rectangle, measurer and the distance
+// Init empties the frame and sets its rectangle, measurer, and the distance
 // between tab stops.
 func (f *Frame) Init(r image.Rectangle, m Measurer, tab int) {
 	f.m = m

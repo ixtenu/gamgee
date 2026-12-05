@@ -304,7 +304,7 @@ func (t *Term) genmenu3() []string {
 }
 
 // filemenu returns the menu line for file n: marks for modified, number of
-// windows and current file, then the name.
+// windows, and current file, then the name.
 func (t *Term) filemenu(n int) string {
 	if n == 0 { // unless we've been fooled, this is cmd
 		return string(t.name[n][1:])

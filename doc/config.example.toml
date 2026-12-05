@@ -5,7 +5,7 @@
 # optional. The values shown here are the built-in defaults, except where a
 # line is commented out to show something that has no default.
 
-# The program that runs !, <, > and | commands, as "shell -c command".
+# The program that runs !, <, >, and | commands, as "shell -c command".
 # A bare name is looked up in $PATH.
 shell = "/bin/sh"
 
@@ -60,7 +60,7 @@ wheel = 3        # lines scrolled by one notch of the wheel
 # border = "gray"
 
 # Key bindings. A key is written as modifiers and a key name joined by "-":
-# C (Control), A (Alt) and S (Shift), then a letter, a digit, a punctuation
+# C (Control), A (Alt), and S (Shift), then a letter, a digit, a punctuation
 # mark, or one of Escape, Return, Tab, Space, Backspace, Delete, Up, Down,
 # Left, Right, Home, End, PageUp, PageDown, F1 to F12. Bindings given here are
 # added to the defaults, replacing any default for the same key.

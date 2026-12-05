@@ -84,7 +84,7 @@ func (x *x11) setup() error {
 		return errors.New("X server wants authorisation")
 	}
 	// The first screen begins with its root window, after the fixed part,
-	// the vendor's name and the pixmap formats.
+	// the vendor's name, and the pixmap formats.
 	if len(data) < 32 {
 		return errors.New("X server sent too short a setup")
 	}

@@ -7,11 +7,11 @@ Plan 9 from User Space.
 ## Status
 
 Both halves of sam exist: the command language (`gamgee -d` is a line editor,
-as `sam -d` is) and the graphical interface, with sam's windows, menus and
+as `sam -d` is) and the graphical interface, with sam's windows, menus, and
 mouse.
 
 The graphical interface is new. It has had a first look by a person, under
-Wayland and X11, which found typing, chords and the wheel working; it has not
+Wayland and X11, which found typing, chords, and the wheel working; it has not
 yet had daily use. Beyond that it is tested by scripts that drive it on a
 grid of characters, by random input, by drawing it off screen and checking
 pixels, and by running the real program under a headless Wayland compositor.
@@ -31,8 +31,8 @@ Linux is the only platform tried.
     ./gamgee -E file[:line] ... # the same, and wait until they are closed
 
 Go 1.26 or later is required. The graphical interface is drawn with
-[Gio](https://gioui.org), which needs a C compiler, `pkg-config` and the
-development files for Wayland, X11, xkbcommon, EGL and Vulkan; `shell.nix`
+[Gio](https://gioui.org), which needs a C compiler, `pkg-config`, and the
+development files for Wayland, X11, xkbcommon, EGL, and Vulkan; `shell.nix`
 provides them, along with plan9port's sam for cross-checking.
 
 To build without any of that, leaving the line editor only:
@@ -177,7 +177,7 @@ being edited, as one change that `u` undoes (with the white space that
 `trim` takes off, if both are set). An empty file stays empty.
 
 **File names with spaces.** In a file name given to a command (`B`, `b`,
-`D`, `e`, `r`, `w`, `f`, `cd`), a backslash before a space, a tab or
+`D`, `e`, `r`, `w`, `f`, `cd`), a backslash before a space, a tab, or
 another backslash makes it part of the name: `B my\ notes.txt` opens
 `my notes.txt`. Any other backslash is part of the name, as in sam. Names are
 shown without the backslashes; `open` and `gamgee -B` add them themselves.
@@ -208,7 +208,7 @@ window at once and stops any shell command that is running.
 **Unwritten changes.** If gamgee ends while files have changes that have not
 been written, because the close button was pressed twice, a signal ended it
 (the terminal it was started from went away, Control-C there, or the session
-ended) or it failed, it saves those files whole under
+ended), or it failed, it saves those files whole under
 `$XDG_STATE_HOME/gamgee` (`~/.local/state/gamgee`), each under its full name
 in a directory of its own, and says where on standard error. The next gamgee
 started opens them again, marked changed, and lists them in the command
@@ -284,14 +284,14 @@ else the newest. `gamgee -B file:12` selects line 12 of it. It returns at
 once. `gamgee -E file` does the same but
 returns only once the file has been closed there, with `D` or by closing
 its last window, or the editor has quit; so `EDITOR='gamgee -E'` serves git,
-`crontab -e` and `sudoedit`, which wait for their editor to finish. It exits
+`crontab -e`, and `sudoedit`, which wait for their editor to finish. It exits
 with 1 if the editor is killed first. With no gamgee running, `-E` starts
 one, which it then is, so it returns when that is quit. Do not let one of
 the editor's own shell commands, such as `!git commit`, run `gamgee -E`:
 the editor waits for the command and the command for the editor, until the
 window is closed twice.
 
-**Configuration.** Fonts, colors, keys, chords, the wheel, the shell and
+**Configuration.** Fonts, colors, keys, chords, the wheel, the shell, and
 default options: see [doc/config.example.toml](doc/config.example.toml).
 Problems with the file are reported in the command window as gamgee starts.
 If the default file has a mistake in it, gamgee starts with the built-in
@@ -329,11 +329,11 @@ likely they are to need attention:
   monospaced, and scripts other than Latin. Each character is drawn on its
   own, so there are no ligatures and a combining mark gets a place of its own.
 - A scale factor that is not a whole number on X11, where it comes from
-  `Xft.dpi`, or from GNOME's text scaling. Margins, borders and the scroll
+  `Xft.dpi`, or from GNOME's text scaling. Margins, borders, and the scroll
   bar should keep their proportions to the text. KDE Plasma's Wayland
   session has been tried at 135%, with the window moved between that screen
   and one at 100%; KWin scales the window itself there.
-- `EDITOR='gamgee -E'` with git, `crontab -e` and `sudoedit`. The tests
+- `EDITOR='gamgee -E'` with git, `crontab -e`, and `sudoedit`. The tests
   check the waiting, not those programs.
 
 ## Testing
@@ -371,7 +371,7 @@ likely they are to need attention:
     internal/cells    draws the terminal's display in characters, for tests
     internal/link     joins host and terminal in one process
     internal/proto    the messages they exchange
-    internal/keys     commands, key bindings and chords
+    internal/keys     commands, key bindings, and chords
     internal/config   the configuration file
     internal/remote   the socket behind -B and -E
     internal/opener   what "open" does with a piece of text

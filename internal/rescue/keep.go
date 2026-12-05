@@ -1,7 +1,7 @@
 package rescue
 
 // Saving as one goes, so that an editor killed outright, by SIGKILL, the
-// kernel's out-of-memory killer or a power cut, loses only what changed
+// kernel's out-of-memory killer, or a power cut, loses only what changed
 // since it last saved.
 
 import (
@@ -49,7 +49,7 @@ type Keeper struct {
 	lock   *os.File // held while there is a directory
 	update int      // the number of the last update
 	index  []kept   // what the index lists
-	done   bool     // Finish, Discard or Close has been called
+	done   bool     // Finish, Discard, or Close has been called
 }
 
 // kept is a file in a Keeper's index.

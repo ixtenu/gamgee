@@ -342,7 +342,7 @@ func (s *Sam) getrhs(str []rune, delim, cmd rune) []rune {
 		}
 		str = s.appendString(str, c)
 	}
-	s.ungetch() // let client read whether delimiter, '\n' or whatever
+	s.ungetch() // let client read whether delimiter, '\n', or whatever
 	return str
 }
 
@@ -363,7 +363,7 @@ func (s *Sam) collecttoken(end string) []rune {
 		}
 		str = s.appendString(str, c)
 		// A blank that a backslash quotes is part of a file name (scanname),
-		// so it does not end the word that e, r, w, f and cd take.
+		// so it does not end the word that e, r, w, f, and cd take.
 		if c == '\\' && quotedname(s.nextc()) {
 			str = s.appendString(str, s.getch())
 		}

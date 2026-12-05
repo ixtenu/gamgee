@@ -564,7 +564,7 @@ func (t *Term) hcomplete(m, p int, text []byte) {
 	t.kbdq = append(ks, t.kbdq...)
 }
 
-// moveto puts the cursor at a in l, scrolls it into view and tells the host.
+// moveto puts the cursor at a in l, scrolls it into view, and tells the host.
 func (t *Term) moveto(l *Flayer, a int) {
 	t.flsetselect(l, a, a)
 	t.show(l, a)

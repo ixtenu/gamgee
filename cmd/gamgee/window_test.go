@@ -992,7 +992,7 @@ func TestWindowCloseX11(t *testing.T) {
 // TestWindowIconX11 checks that on X11 the window names itself as the
 // desktop entry does, in WM_CLASS, whatever the program was run as, and
 // carries the icon, in _NET_WM_ICON: each size of it up to 128, as its
-// width, its height and its pixels in ARGB.
+// width, its height, and its pixels in ARGB.
 func TestWindowIconX11(t *testing.T) {
 	wl := waylandSocket(t)
 	display := startXwayland(t, wl).display

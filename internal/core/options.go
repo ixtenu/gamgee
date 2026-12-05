@@ -129,7 +129,7 @@ func (set OptionSet) Validate() error {
 
 // ParseOptions parses a list of option settings separated by white space,
 // as given to the o command and the -o flag: tab=N, and expand, indent,
-// trim, finalnl, reload, crlf and rescue, each of which may be prefixed with
+// trim, finalnl, reload, crlf, and rescue, each of which may be prefixed with
 // "no". On error, the returned error's text is the offending word.
 func ParseOptions(text string) (OptionSet, error) {
 	var set OptionSet

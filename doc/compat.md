@@ -74,30 +74,30 @@ protocol is a different version, so the protocol cases do not apply.
   sent U+FFFD instead. Files and the output of shell commands are read alike,
   and reading either warns `N bytes that are not UTF-8 text are shown as �`.
   A file read with NULs is no longer marked changed. NULs in commands are
-  still dropped, with sam's warning. The recorded cases `nulfile`, `mbread`
+  still dropped, with sam's warning. The recorded cases `nulfile`, `mbread`,
   and `readpartial` assert sam's behavior, so they run only against another
   sam; cases of the same names in `testdata/g` assert Gamgee's.
 - Files changed on disk by a shell command are reloaded if they have no
   unsaved edits. One imported case, `datechange`, asserts the classic
   behavior (a touched file makes `w` warn) and so runs with `-o noreload`.
   The others that run against Gamgee pass with reload on.
-- In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f` or `cd`, a
-  backslash before a space, a tab or another backslash makes that character
+- In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f`, or `cd`, a
+  backslash before a space, a tab, or another backslash makes that character
   part of the name, so `B my\ notes` opens `my notes`. In sam a name ends at
   the first blank and a backslash is always part of it; before any other
   character it still is. deadpixi's sam takes a backslash before any
-  character, and its `e`, `r`, `w` and `f` take the rest of the line. Names
+  character, and its `e`, `r`, `w`, and `f` take the rest of the line. Names
   are printed as they are, without backslashes. `-B` and `open` add the
   backslashes to the commands they give. A name with a newline in it still
   cannot be given. No recorded case has a backslash in a name.
-- In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f` or `cd`, a `~`
+- In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f`, or `cd`, a `~`
   that begins it, alone or before a `/`, stands for the home directory
   (`$HOME`), as in a shell; `~user` does not. sam takes the `~` as part of
   the name. Names on the command line are taken as they are, since the shell
   has seen them. A file in the home directory is shown with `~` in its place
   unless it is in the current directory, where sam already names it relative
   to that: in the menu (the name in `Hmovname`), in the lines that `b`, `B`,
-  `e`, `f` and `n` print, in what `w` prints, and in messages. `X` and `Y`
+  `e`, `f`, and `n` print, in what `w` prints, and in messages. `X` and `Y`
   match the name as it is shown, and the files are in the order of their
   names as shown, so `n` lists them in the menu's order. A relative name
   whose first directory is called `~` is shown, as `QuoteName` gives it,
@@ -129,7 +129,7 @@ protocol is a different version, so the protocol cases do not apply.
   as changes to what is on disk. A fault in the host (a Go runtime error, not
   only sam's own `panic`) saves them too. With `-R`, where the host serves a
   sam terminal, it still writes `sam.save`, which is what the recorded cases
-  `rescuesave`, `rescuenameless`, `eofrescue` and `panicrescue` assert.
+  `rescuesave`, `rescuenameless`, `eofrescue`, and `panicrescue` assert.
   Either way a file with the `norescue` option, or that a `norescue` pattern
   in the configuration file names, is left out, and a session whose default
   is `norescue` opens no saves.
@@ -167,7 +167,7 @@ Differences from samterm that are meant:
   selection without moving further.
 - Moving the cursor with a key ends the run of typing that Escape selects.
   In samterm and in deadpixi's sam the left and right keys do not, so typing,
-  moving left past where the typing began and pressing Escape gives a
+  moving left past where the typing began, and pressing Escape gives a
   selection that runs backwards.
 - Text that has been typed is reported to the host before anything else is
   said to it. samterm can ask the host about positions that lie after typing
@@ -251,7 +251,7 @@ Differences from samterm that are meant:
   waits closes the window at once, and the host saves what it can. Closing
   samterm's window ends the session as a lost terminal, which saves to
   `sam.save`.
-- SIGHUP, SIGINT and SIGTERM end the session in the same way, and a shell
+- SIGHUP, SIGINT, and SIGTERM end the session in the same way, and a shell
   command still running is killed so that the host can save. sam saves on
   SIGHUP and ignores SIGINT. A broken pipe on standard error is ignored.
 

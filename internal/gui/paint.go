@@ -40,7 +40,7 @@ func rgb(c uint32) color.NRGBA {
 }
 
 // DefaultTheme is the colors of sam on Plan 9: pale yellow windows, a pale
-// blue command window and green menus.
+// blue command window, and green menus.
 func DefaultTheme() Theme {
 	return Theme{
 		Screen:     rgb(0xFFFFFF),

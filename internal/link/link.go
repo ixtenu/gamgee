@@ -17,7 +17,7 @@ type Link struct {
 	notify func()
 
 	mu      sync.Mutex
-	cond    sync.Cond // signaled when toHost, reading, closed or done changes
+	cond    sync.Cond // signaled when toHost, reading, closed, or done changes
 	toHost  []byte    // sent by the terminal, not yet read by the host
 	toTerm  []byte    // written by the host, not yet received by the terminal
 	reading bool      // the host is blocked in Read
