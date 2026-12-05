@@ -64,6 +64,7 @@ type Sam struct {
 	cmdstr   []rune
 	genc     string
 	curfile  *File
+	loading  *File // the file load is reading, if an error comes while it does
 	flist    *File
 	cmd      *File
 	lastfile *File
@@ -321,12 +322,18 @@ func (s *Sam) hiccough(msg string) {
 	s.update()
 	if s.curfile != nil {
 		if s.curfile.unread {
-			// untested: rescue/dead/menu edge not reached by the differential cases
-			s.curfile.unread = false
+			// A file that could not be read is not read again. sam marks
+			// the current file read whatever went wrong, so that one not
+			// yet read, as at the start, was then shown empty, and what
+			// was typed there, once written, replaced the file.
+			if s.loading == s.curfile {
+				s.curfile.unread = false
+			}
 		} else if s.downloaded {
 			s.outTs(Hcurrent, s.curfile.tag)
 		}
 	}
+	s.loading = nil
 	panic(mainloopJump{})
 }
 
@@ -369,7 +376,9 @@ func (s *Sam) load(f *File) {
 	s.filename(f)
 	if len(f.name) != 0 {
 		saveaddr := s.addr
+		s.loading = f
 		s.edit(f, 'I')
+		s.loading = nil
 		s.addr = saveaddr
 	} else {
 		f.unread = false

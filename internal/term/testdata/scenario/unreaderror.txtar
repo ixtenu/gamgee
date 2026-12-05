@@ -1,0 +1,49 @@
+A command that fails before the file named at start-up has been read
+leaves the file to be read when it is wanted. sam marks it read, so that a
+window on it then showed it empty, and what was typed there, once written,
+replaced the file.
+
+-- script --
+size 40 10
+args f.txt
+type zzz\n
+menu 3 20 5 f.txt
+click 3 20 5
+show
+type x
+key C-k
+# The first w only warns that the file may have changed on disk.
+type w\n
+type w\n
+showfile f.txt
+-- f.txt --
+f one
+f two
+-- want --
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌█─────────────────────────────────────┐
+ 1 └──────────────────────────────────────┘
+ 2 ╔══════════════════════════════════════╗
+ 3 ║█f one                                ║
+     ^
+ 4 ║█f two                                ║
+ 5 ║█                                     ║
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ╚══════════════════════════════════════╝
+f.txt holds "xf one\nf two\n"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔█═════════════════════════════════════╗
+ 1 ╚══════════════════════════════════════╝
+ 2 ┌──────────────────────────────────────┐
+ 3 │█xf one                               │
+      ^
+ 4 │█f two                                │
+ 5 │█                                     │
+ 6 │█                                     │
+ 7 │█                                     │
+ 8 │█                                     │
+ 9 └──────────────────────────────────────┘

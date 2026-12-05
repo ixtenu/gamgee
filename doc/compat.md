@@ -114,6 +114,14 @@ protocol is a different version, so the protocol cases do not apply.
   error message into the command window first, which logs them with the
   rest, so the fault shows mainly in line-editor mode. The case `errormerge`
   in `testdata/g` shows both.
+- A command that fails leaves the current file unread if it has not been
+  read yet, as the file named at start-up has not before the first command
+  that needs it. sam marks it read whatever the failure, without reading
+  it, so a window opened on it afterwards showed it empty, and what was
+  typed there, once written, replaced the file. Only a failure to read the
+  file itself marks it read, as in sam, so that it is not read again. Line-
+  editor mode reads the current file before each command, so only a
+  terminal sees the difference: the scenario `unreaderror` shows it.
 - Remote mode (`-r`, `-s`, `-t`) is gone.
 - When the session ends with changes unwritten, the files are saved whole
   under `$XDG_STATE_HOME/gamgee` (`~/.local/state/gamgee`), one directory to
