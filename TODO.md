@@ -112,7 +112,7 @@ New items go in the section that fits, with a word on why.
 - **Scrolling up through text that has not been loaded counts lines of the
   file**, not rows of the window, so wrapped lines scroll faster there than
   elsewhere. The scroll bar's button 1 always does. Only the speed is off.
-- **Lines that end in CR alone**, as on old Macs, are not recognised: the
+- **Lines that end in CR alone**, as on old Macs, are not recognized: the
   file reads as one line with CRs in it. Such files are rare now. Small.
 - **Up and Down count every character but a tab as one column**, so with a
   font that is not monospaced, or characters that a monospaced font draws

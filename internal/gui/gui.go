@@ -216,7 +216,7 @@ func run(o Options) int {
 				break
 			}
 			// Invalidate woke us, but the window system wants no frame:
-			// the window is hidden or minimised. The host and other
+			// the window is hidden or minimized. The host and other
 			// programs must be served all the same.
 			if u.term != nil {
 				u.serve()

@@ -13,7 +13,7 @@ import (
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
-// A Theme is the colours the editor is drawn in.
+// A Theme is the colors the editor is drawn in.
 type Theme struct {
 	Screen color.NRGBA // behind the windows
 
@@ -39,7 +39,7 @@ func rgb(c uint32) color.NRGBA {
 	return color.NRGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 0xFF}
 }
 
-// DefaultTheme is the colours of sam on Plan 9: pale yellow windows, a pale
+// DefaultTheme is the colors of sam on Plan 9: pale yellow windows, a pale
 // blue command window and green menus.
 func DefaultTheme() Theme {
 	return Theme{
@@ -60,7 +60,7 @@ func DefaultTheme() Theme {
 	}
 }
 
-// ThemeFromColors returns the default theme with the given colours put in
+// ThemeFromColors returns the default theme with the given colors put in
 // place of its own. With a foreground or backgrounds given, the command
 // window and the menus are drawn in them too, and highlights are worked out
 // from them, so that the whole display agrees.
@@ -103,7 +103,7 @@ func ThemeFromColors(fg *color.NRGBA, bg []color.NRGBA, bord *color.NRGBA) Theme
 	return th
 }
 
-// mix returns the colour a fraction t of the way from a to b.
+// mix returns the color a fraction t of the way from a to b.
 func mix(a, b color.NRGBA, t float32) color.NRGBA {
 	f := func(x, y uint8) uint8 { return uint8(float32(x) + (float32(y)-float32(x))*t + 0.5) }
 	return color.NRGBA{R: f(a.R, b.R), G: f(a.G, b.G), B: f(a.B, b.B), A: 0xFF}
@@ -167,7 +167,7 @@ func (p *Painter) window(ops *op.Ops, w *term.Window) {
 	fill(ops, w.R, back)
 	border(ops, w.R, w.Border, bord)
 
-	// The scroll bar is a trough in the border's colour with a gap in it,
+	// The scroll bar is a trough in the border's color with a gap in it,
 	// the thumb, where the background shows through.
 	fill(ops, w.Scroll, bord)
 	thumb := w.Thumb

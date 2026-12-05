@@ -75,11 +75,11 @@ protocol is a different version, so the protocol cases do not apply.
   and reading either warns `N bytes that are not UTF-8 text are shown as �`.
   A file read with NULs is no longer marked changed. NULs in commands are
   still dropped, with sam's warning. The recorded cases `nulfile`, `mbread`
-  and `readpartial` assert sam's behaviour, so they run only against another
+  and `readpartial` assert sam's behavior, so they run only against another
   sam; cases of the same names in `testdata/g` assert Gamgee's.
 - Files changed on disk by a shell command are reloaded if they have no
   unsaved edits. One imported case, `datechange`, asserts the classic
-  behaviour (a touched file makes `w` warn) and so runs with `-o noreload`.
+  behavior (a touched file makes `w` warn) and so runs with `-o noreload`.
   The others that run against Gamgee pass with reload on.
 - In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f` or `cd`, a
   backslash before a space, a tab or another backslash makes that character

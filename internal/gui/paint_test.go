@@ -91,7 +91,7 @@ func (s *session) typ(text string) {
 
 // TestPaint draws a session with Gio's renderer, off screen, and checks a
 // few pixels: enough to know that windows, text and menus reach the screen in
-// the right places and colours. With -png it also saves the pictures, for a
+// the right places and colors. With -png it also saves the pictures, for a
 // person to look at.
 func TestPaint(t *testing.T) {
 	size := image.Pt(640, 400)
@@ -144,7 +144,7 @@ func TestPaint(t *testing.T) {
 			t.Errorf("%s: pixel at %d,%d is %v, want %v", what, x, y, got, want)
 		}
 	}
-	// ink reports whether any pixel in r is the text colour.
+	// ink reports whether any pixel in r is the text color.
 	ink := func(img *image.RGBA, r image.Rectangle) bool {
 		for y := r.Min.Y; y < r.Max.Y; y++ {
 			for x := r.Min.X; x < r.Max.X; x++ {

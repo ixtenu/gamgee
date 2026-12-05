@@ -36,7 +36,7 @@ func (e *x11Error) Error() string {
 const x11BadWindow = 3
 
 // dialX11 connects to the X server of the given display number, which must
-// let local clients in without authorisation, as an Xwayland started with
+// let local clients in without authorization, as an Xwayland started with
 // no -auth does.
 func dialX11(display int) (*x11, error) {
 	var conn net.Conn
@@ -63,7 +63,7 @@ func dialX11(display int) (*x11, error) {
 func (x *x11) Close() error { return x.conn.Close() }
 
 // setup opens the connection: little-endian, protocol 11.0, no
-// authorisation.
+// authorization.
 func (x *x11) setup() error {
 	if _, err := x.conn.Write([]byte{'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0}); err != nil {
 		return err
@@ -80,7 +80,7 @@ func (x *x11) setup() error {
 	case 0: // failed, with a reason
 		return fmt.Errorf("X server refused the connection: %s", data[:min(int(head[1]), len(data))])
 	case 1:
-	default: // wants authorisation
+	default: // wants authorization
 		return errors.New("X server wants authorisation")
 	}
 	// The first screen begins with its root window, after the fixed part,

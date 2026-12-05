@@ -39,7 +39,7 @@ type Config struct {
 	// built-in default.
 	Font Font
 
-	// Colors are the colours the file sets; those it does not are nil.
+	// Colors are the colors the file sets; those it does not are nil.
 	Colors Colors
 
 	// Keys are the key bindings and mouse chords: the built-in ones as
@@ -57,7 +57,7 @@ type Font struct {
 	Size   float64 `toml:"size"`   // in points
 }
 
-// Colors are the colours of the display.
+// Colors are the colors of the display.
 type Colors struct {
 	Foreground *color.NRGBA  // text
 	Background []color.NRGBA // windows, taken in turn
@@ -72,7 +72,7 @@ type file struct {
 	Font     Font           `toml:"font"`
 	Colors   struct {
 		Foreground string `toml:"foreground"`
-		Background any    `toml:"background"` // a colour or a list of them
+		Background any    `toml:"background"` // a color or a list of them
 		Border     string `toml:"border"`
 	} `toml:"colors"`
 	Mouse struct {
@@ -302,8 +302,8 @@ func parseAction(v any) (keys.Action, error) {
 	return keys.Action{}, fmt.Errorf("%v is not a command", v)
 }
 
-// parseColor interprets a colour written as "#rrggbb", "#rgb" or an SVG
-// colour name such as "seashell".
+// parseColor interprets a color written as "#rrggbb", "#rgb" or an SVG
+// color name such as "seashell".
 func parseColor(s string) (color.NRGBA, error) {
 	if hex, ok := strings.CutPrefix(s, "#"); ok {
 		if len(hex) == 3 {

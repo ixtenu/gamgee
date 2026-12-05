@@ -46,12 +46,12 @@ size = 12        # in points
 [mouse]
 wheel = 3        # lines scrolled by one notch of the wheel
 
-# Colours are SVG names ("seashell") or "#rrggbb". With none set, Gamgee uses
-# sam's colours: pale yellow windows, a pale blue command window, green menus.
+# Colors are SVG names ("seashell") or "#rrggbb". With none set, Gamgee uses
+# sam's colors: pale yellow windows, a pale blue command window, green menus.
 # Setting foreground or background gives one scheme for everything instead,
 # with highlights and menus worked out from the two.
 #
-# background may be a list. Each new window takes the next colour in it,
+# background may be a list. Each new window takes the next color in it,
 # starting again from the first when they run out.
 #
 # [colors]

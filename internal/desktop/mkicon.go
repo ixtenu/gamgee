@@ -1,7 +1,7 @@
 //go:build ignore
 
 // mkicon draws Gamgee's placeholder icon, "gg" in Go Bold on a square in the
-// colours of a sam window, and writes it as gamgee.svg and as a PNG of each
+// colors of a sam window, and writes it as gamgee.svg and as a PNG of each
 // size the desktop wants, gamgee-16.png to gamgee-256.png. Every size is
 // drawn from the same outlines as the SVG.
 //
@@ -84,7 +84,7 @@ func main() {
 }
 
 // textOutline returns the outline of s in Go Bold, as wide as ink and
-// centred on the square.
+// centered on the square.
 func textOutline(s string) []seg {
 	f, err := sfnt.Parse(gobold.TTF)
 	if err != nil {

@@ -52,10 +52,10 @@ Most tests are golden files, one subtest per file, named after it:
   the case asserts, list it in `replacedCases` instead, which runs it only
   against an oracle, and give `testdata/g` a case of the same name that
   asserts what Gamgee does.
-- New host behaviour gets a case in `testdata/g`. The comment at the top of
+- New host behavior gets a case in `testdata/g`. The comment at the top of
   `internal/core/script_test.go` gives the format. Write the input sections,
   run with `-update`, then read what was recorded.
-- New terminal behaviour gets a scenario. The comment above `TestScenario` in
+- New terminal behavior gets a scenario. The comment above `TestScenario` in
   `internal/term/scenario_test.go` lists the script commands.
   `-update-scenarios` rewrites the expected screens with whatever the code
   drew, so read the diff.
@@ -201,7 +201,7 @@ deliver some keys; `TODO.md` lists them.
 ## Documents to keep in step
 
 - `README.md`: anything a user can see.
-- `doc/compat.md`: every difference in behaviour from plan9port's sam, and
+- `doc/compat.md`: every difference in behavior from plan9port's sam, and
   the protocol additions.
 - `doc/config.example.toml`: every setting, with its default.
 - `TODO.md`: known problems. Add what you find and do not fix; delete what

@@ -291,7 +291,7 @@ the editor's own shell commands, such as `!git commit`, run `gamgee -E`:
 the editor waits for the command and the command for the editor, until the
 window is closed twice.
 
-**Configuration.** Fonts, colours, keys, chords, the wheel, the shell and
+**Configuration.** Fonts, colors, keys, chords, the wheel, the shell and
 default options: see [doc/config.example.toml](doc/config.example.toml).
 Problems with the file are reported in the command window as gamgee starts.
 If the default file has a mistake in it, gamgee starts with the built-in
@@ -313,7 +313,7 @@ mistake in it stops gamgee from starting.
 
 Remote editing (`-r`) is gone.
 
-[doc/compat.md](doc/compat.md) lists every known difference in behaviour, and
+[doc/compat.md](doc/compat.md) lists every known difference in behavior, and
 [TODO.md](TODO.md) what is known to be wrong or missing.
 
 ## Trying the graphical interface
