@@ -20,6 +20,9 @@ pkgs.mkShell {
     # X server on it.
     weston
     xwayland
+
+    # desktop-file-validate, which checks the desktop entry.
+    desktop-file-utils
   ];
 
   # And what it loads when it runs.

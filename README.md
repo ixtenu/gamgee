@@ -39,6 +39,23 @@ To build without any of that, leaving the line editor only:
 
     go build -tags nogui ./cmd/gamgee
 
+### Installing
+
+    nix-shell --run make                # builds ./gamgee
+    make install PREFIX=$HOME/.local    # for yourself
+    sudo make install                   # or for everyone, under /usr/local
+    make uninstall PREFIX=...           # with the PREFIX it was installed with
+
+This installs the program, its icon, and a desktop entry that puts Gamgee
+among the desktop's programs and offers it for text files. The entry starts
+the program by its full path, so `PREFIX/bin` need not be in the desktop's
+`PATH`. `DESTDIR` puts the files in a directory of their own, as a package is
+made. `make install` builds nothing if `./gamgee` is up to date, so it can be
+run outside the nix shell after `make` inside it.
+
+On Wayland the window's icon comes from the desktop entry, so a gamgee that
+has not been installed has none there. On X11 the window sets its own.
+
 ## Using the graphical interface
 
 It works as sam does; `sam(1)` and the paper *The Text Editor sam* describe

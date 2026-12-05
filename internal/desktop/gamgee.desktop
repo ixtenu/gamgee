@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Gamgee
+GenericName=Text Editor
+Comment=Edit text with the command language of sam
+Keywords=sam;editor;text;
+Exec=gamgee %F
+TryExec=gamgee
+Icon=gamgee
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;
+StartupNotify=false
+StartupWMClass=gamgee

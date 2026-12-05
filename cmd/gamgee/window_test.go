@@ -17,6 +17,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"image/color"
 	"io"
 	"maps"
 	"net"
@@ -32,6 +33,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ixtenu/gamgee/internal/desktop"
 	"github.com/ixtenu/gamgee/internal/remote"
 	"github.com/ixtenu/gamgee/internal/rescue"
 )
@@ -441,27 +443,37 @@ func (e *editor) wait() int {
 	}
 }
 
-// closeWindow does what a window manager does when the user presses the
-// close button of the editor's window on X11.
-func (e *editor) closeWindow(display int) {
+// x11Window waits for the editor's window on X11 and returns it, and a
+// connection to the server for the caller to close.
+func (e *editor) x11Window(display int) (*x11, uint32) {
 	e.t.Helper()
 	x, err := dialX11(display)
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	defer x.Close()
 	var ws []uint32
 	e.waitFor("the editor's window", func() bool {
 		ws, err = x.closable()
 		return err != nil || len(ws) > 0
 	})
 	if err != nil {
+		x.Close()
 		e.t.Fatal(err)
 	}
 	if len(ws) != 1 {
+		x.Close()
 		e.t.Fatalf("%d windows on display :%d, want 1", len(ws), display)
 	}
-	if err := x.deleteWindow(ws[0]); err != nil {
+	return x, ws[0]
+}
+
+// closeWindow does what a window manager does when the user presses the
+// close button of the editor's window on X11.
+func (e *editor) closeWindow(display int) {
+	e.t.Helper()
+	x, w := e.x11Window(display)
+	defer x.Close()
+	if err := x.deleteWindow(w); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -969,6 +981,65 @@ func TestWindowCloseX11(t *testing.T) {
 		}
 		checkSave(t, home, a, "ONE\n")
 	})
+}
+
+// TestWindowIconX11 checks that on X11 the window names itself as the
+// desktop entry does, in WM_CLASS, whatever the program was run as, and
+// carries the icon, in _NET_WM_ICON: each size of it up to 128, as its
+// width, its height and its pixels in ARGB.
+func TestWindowIconX11(t *testing.T) {
+	wl := waylandSocket(t)
+	display := startXwayland(t, wl).display
+	e := startEditor(t, t.TempDir(), onX11(display))
+	x, w := e.x11Window(display)
+	defer x.Close()
+
+	class, err := x.atom("WM_CLASS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, val, err := x.property(w, class, x11String, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := desktop.ID + "\x00" + desktop.ID + "\x00"; string(val) != want {
+		t.Errorf("WM_CLASS is %q, want %q", val, want)
+	}
+
+	var want []uint32
+	for _, m := range desktop.Icons(128) {
+		r := m.Bounds()
+		want = append(want, uint32(r.Dx()), uint32(r.Dy()))
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				c := color.NRGBAModel.Convert(m.At(x, y)).(color.NRGBA)
+				want = append(want, uint32(c.A)<<24|uint32(c.R)<<16|uint32(c.G)<<8|uint32(c.B))
+			}
+		}
+	}
+	icon, err := x.atom("_NET_WM_ICON")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The window is there before the editor's loop has seen it. The
+	// connection gives up first if the icon never comes.
+	var got []uint32
+	e.waitFor("_NET_WM_ICON", func() bool {
+		got, err = x.cardinals(w, icon, x11Cardinal, uint32(len(want)+1))
+		return err != nil || got != nil
+	})
+	if err != nil {
+		t.Fatalf("waiting for _NET_WM_ICON: %v", err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("_NET_WM_ICON has %d values, starting %x; want %d, starting %x",
+			len(got), got[:min(len(got), 4)], len(want), want[:4])
+	}
+
+	e.send("q")
+	if code := e.wait(); code != 0 {
+		t.Errorf("gamgee exited with status %d, want 0", code)
+	}
 }
 
 // TestWindowLostDisplay checks that the editor saves the files with

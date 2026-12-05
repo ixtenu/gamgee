@@ -21,6 +21,7 @@ the shell is not the nix shell: either run the command through
     go build -tags nogui ./cmd/gamgee                  # line editor only
     go vet -tags nogui ./... && go test -tags nogui ./...
     gofmt -l .                                         # should print nothing
+    make install PREFIX=DIR                            # with the desktop entry and icon
 
 Run the tests both ways before calling a change done: each build compiles
 files the other leaves out.
@@ -80,10 +81,11 @@ until it is quit, so it is not a way to check a change. Instead:
   the tests are skipped. An `editor` there takes any sam commands through
   the socket `-B` uses (`send`), waits until they have run (`sync`), and on
   X11 has its close button pressed as a window manager presses it
-  (`closeWindow`, with the little X11 client in `x11_test.go`). It can run
-  another gamgee beside it, as `-B` or `-E` is run (`start`), and wait
-  until that one has had a file opened (`waitOpen`). A change to how the
-  program starts, ends or saves gets a test there.
+  (`closeWindow`, with the little X11 client in `x11_test.go`, which also
+  reads the window's properties). It can run another gamgee beside it, as
+  `-B` or `-E` is run (`start`), and wait until that one has had a file
+  opened (`waitOpen`). A change to how the program starts, ends or saves
+  gets a test there.
 
       nix-shell --run 'go test ./cmd/gamgee -run TestWindow -v'
 
@@ -141,6 +143,11 @@ one process:
 - `internal/cells` paints a scene as a grid of characters. The scenario tests
   compare those grids, so the terminal is tested against the real host with
   no display.
+- `internal/desktop` holds the desktop entry and the icon, which the
+  `Makefile` installs. The window takes its app_id and WM_CLASS from
+  `desktop.ID`, which the entry's name must match, and on X11 sets its own
+  icon from the PNGs (`internal/gui/icon_x11.go`); on Wayland the
+  compositor finds it through the entry.
 
 What follows from that:
 

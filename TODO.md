@@ -93,6 +93,18 @@ New items go in the section that fits, with a word on why.
   send one; the code it reaches is the X11 close button's, which
   `TestWindowCloseX11` presses. sway, run headless (`WLR_BACKENDS=headless`),
   sends one on `swaymsg kill` and might do for a test.
+- **On Wayland a window has an icon only if its desktop entry is
+  installed.** The compositor finds the icon through the entry that the
+  window's app_id names. The staging protocol xdg-toplevel-icon-v1 lets a
+  window send its own, as it does on X11; KWin has it, GNOME does not. Gio
+  does not speak it, but hands over the `xdg_toplevel`
+  (`app.WaylandViewEvent`), so it would take the protocol's generated code,
+  an event queue of our own on Gio's connection, and the icon in a shared
+  memory buffer. Medium.
+- **The icon is a placeholder**, "gg" drawn by
+  `internal/desktop/mkicon.go`. A real one goes in its place as
+  `gamgee.svg` and `gamgee-N.png` for each size, and `mkicon.go` and its
+  `go:generate` line go. Small, once there is a picture.
 - **Text typed but not yet sent to the host is not in any save**, at the
   end or as the editor goes. The terminal passes typing on at each newline,
   after a hundred characters, and before any other message, so that much is

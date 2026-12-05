@@ -38,6 +38,7 @@ import (
 	"golang.org/x/image/math/fixed"
 
 	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/desktop"
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/link"
 	"github.com/ixtenu/gamgee/internal/opener"
@@ -149,6 +150,11 @@ func (u *ui) Read()             { u.clipRead = true }
 func (u *ui) Write(text []byte) { u.clipWrite = bytes.Clone(text) }
 
 func run(o Options) int {
+	// The window's app_id on Wayland and WM_CLASS on X11, by which the
+	// desktop finds its entry and so its icon. Gio would take the name the
+	// program was run by, which a link or a test changes. Gio reads it
+	// only when it makes the window.
+	app.ID = desktop.ID
 	u := &ui{o: o, w: new(app.Window), stop: make(chan struct{}), hostDone: make(chan struct{})}
 	u.w.Option(app.Title("gamgee"), app.Size(900, 700))
 	u.kick = make(chan struct{}, 1)
@@ -204,6 +210,7 @@ func run(o Options) int {
 		default:
 			if x11, ok := isX11(e); ok {
 				u.x11 = x11
+				setIcon(e)
 				break
 			}
 			// Invalidate woke us, but the window system wants no frame:

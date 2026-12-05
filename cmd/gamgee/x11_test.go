@@ -14,7 +14,8 @@ import (
 
 // An x11 is a connection to an X server that speaks just enough of the
 // protocol to do what a window manager does when the user presses a
-// window's close button: send the window a WM_DELETE_WINDOW message. The
+// window's close button: send the window a WM_DELETE_WINDOW message. It
+// also reads what a window manager reads, the window's properties. The
 // tests run with no window manager, and cannot use Xlib, since a test
 // cannot use cgo.
 type x11 struct {
@@ -154,27 +155,53 @@ func (x *x11) children(w uint32) ([]uint32, error) {
 	return ws, nil
 }
 
-// atoms returns the value of property prop of window w, a list of atoms.
-func (x *x11) atoms(w, prop uint32) ([]uint32, error) {
+// Types of property.
+const (
+	x11Atom     = 4
+	x11Cardinal = 6
+	x11String   = 31
+)
+
+// property returns the value of property prop of window w if it is of the
+// given type, up to 4*words bytes of it, and its format: whether it is a
+// list of 8-, 16- or 32-bit values. The format is 0 if w has no such
+// property.
+func (x *x11) property(w, prop, typ, words uint32) (format byte, val []byte, err error) {
 	req := make([]byte, 24)
 	req[0] = 20 // GetProperty
 	le.PutUint16(req[2:], 6)
 	le.PutUint32(req[4:], w)
 	le.PutUint32(req[8:], prop)
-	le.PutUint32(req[12:], 4)   // of type ATOM
-	le.PutUint32(req[20:], 256) // as much as anyone sets
+	le.PutUint32(req[12:], typ)
+	le.PutUint32(req[20:], words)
 	r, err := x.request(req, true)
 	if err != nil {
+		return 0, nil, err
+	}
+	if le.Uint32(r[8:]) != typ {
+		return 0, nil, nil // none, or of another type
+	}
+	n := int(le.Uint32(r[16:])) * int(r[1]) / 8
+	return r[1], r[32 : 32+n], nil
+}
+
+// cardinals returns the value of property prop of window w, a list of
+// 32-bit numbers, up to words of them.
+func (x *x11) cardinals(w, prop, typ, words uint32) ([]uint32, error) {
+	format, val, err := x.property(w, prop, typ, words)
+	if err != nil || format != 32 {
 		return nil, err
 	}
-	if r[1] != 32 {
-		return nil, nil // no such property
+	vs := make([]uint32, len(val)/4)
+	for i := range vs {
+		vs[i] = le.Uint32(val[4*i:])
 	}
-	as := make([]uint32, le.Uint32(r[16:]))
-	for i := range as {
-		as[i] = le.Uint32(r[32+4*i:])
-	}
-	return as, nil
+	return vs, nil
+}
+
+// atoms returns the value of property prop of window w, a list of atoms.
+func (x *x11) atoms(w, prop uint32) ([]uint32, error) {
+	return x.cardinals(w, prop, x11Atom, 256) // as many as anyone sets
 }
 
 // closable returns the top-level windows that accept WM_DELETE_WINDOW.
