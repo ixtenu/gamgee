@@ -1,155 +1,180 @@
 # To do
 
-What is known to be wrong, missing, or unproven in Gamgee, so that it is not
-forgotten, most pressing first.  [doc/compat.md](doc/compat.md) lists the
-differences from sam that are meant.
+Known bugs, missing features, and untested areas in Gamgee, listed from most to
+least pressing.  [doc/compat.md](doc/compat.md) lists intentional differences
+from sam.
 
-Gamgee exists because one sam loses work and the other lacks conveniences, so
-the order is: anything that can lose a file or change it unasked, with the tests
-that would show it does not; then what keeps Gamgee from being an everyday
-editor on Linux; then polish, and things nobody has checked yet; last, other
-platforms, other scripts, and large rewrites.  Each item ends with a guess at
-the work: small (under a day), medium (a day or two), or large.  New items go in
-the section that fits, with a word on why.
+Gamgee exists because one sam loses work and the other lacks modern
+conveniences, so items are prioritized as follows: first, anything that can lose
+or unexpectedly modify a file (along with tests to prove it does not); next,
+issues that keep Gamgee from serving as an everyday Linux editor; then polish
+and untested areas; and finally, other platforms, non-Latin scripts, and large
+rewrites.  Each item ends with a rough effort estimate: small (under a day),
+medium (a day or two), or large.  Add new items to the appropriate section with
+a brief explanation of why they belong there.
 
 ## When convenient
 
-- **`gamgee -E` run by one of the editor's own shell commands never returns**,
-  as when `!git commit` runs `$EDITOR`: the host waits for the command before it
-  runs the `B` that `-E` sent, and the command waits for `-E`.  Closing the
-  window twice ends it, saving the changes for the next session.  `-E` could
-  start an editor of its own instead, as it does when none is running, if it
-  knew the editor was waiting for it: say the host gave each shell command a
-  token in its environment and told the window which one it was waiting for, and
-  `-E` sent the token with its request.  Small to medium.
-- **On X11, losing the display skips the save at the end.**  Xlib's default
-  handler exits the process when the connection to the X server breaks, and Gio
-  installs no other: killing the Xwayland under an editor in the window tests
-  ends it with "X connection to :2 broken".  What was saved as the editor went
-  is opened by the next one, so only the last two seconds or so are lost, as
-  when the process is killed.  On Wayland Gio sends a `DestroyEvent` and the
-  host saves (`TestWindowLostDisplay`).  An I/O error handler installed through
-  cgo could have the host save before the process ends; the fix should come with
-  an X11 case beside the Wayland one.  Medium.
-- **A host that is busy, other than with a shell command, is waited for thirty
-  seconds** when the close button is pressed a second time before it has
-  answered the first, or a signal arrives (`stopTimeout` in
-  `internal/gui/gui.go`), and then gamgee ends without the save at the end.  A
-  long `x` loop or search is enough.  The next editor opens what was saved as
-  the editor went, which is from before the host became busy, since it saves
-  only while waiting for the window.  A shell command is killed, along with the
-  pipes to anything it started, so it does not hold the host up.  Loops and
-  searches could check a flag and stop.  Medium.
-- **In line-editor mode (`-d`) a signal still ends gamgee without saving**, and
-  it does not save as it goes.  Only the window handles signals, and only the
-  window's host can stop waiting for its input to save.  Line-editor mode is
-  mostly run from scripts, which can be run again.  Small for the signals.
-- **The protocol additions have no cases of their own in `internal/core`.**
-  `Hoptions` and the snarf messages are exercised only through the terminal's
-  scenarios.  Small.
-- **A menu that had to be shifted to fit the screen** still highlights the item
-  last used, though it is no longer under the pointer, and releasing the button
-  without moving chooses it.  sam moves the pointer there; a Wayland client
-  cannot.  Decide whether such a menu should start with nothing chosen.  It
-  probably should: as it is, a click can choose `close` or `write` from the
-  button-3 menu with neither under the pointer.  Small once decided.
-- **Text pasted from the system clipboard keeps its CRs**, so text copied from a
-  program that puts CR LF on the clipboard shows them.  Only reading files
-  converts line endings; the terminal could do the same on paste.  Small.
-- **Bytes that are not text cannot be searched for.**  They are shown as �, but
-  a pattern holding � matches only U+FFFD itself.  Having � in a pattern match
-  them as well would do.  Small.
-- **File names that are not UTF-8 cannot be opened.**  Each byte of the name
-  that is not part of a character becomes U+FFFD, so the file is not found, and
-  `w` makes a new one under the changed name.  Raw runes could carry names as
-  they carry text, but names are made strings in many places.  Medium.
-- **Drawing speed has not been measured.**  Every frame repaints everything.
-  There is work here only if it proves slow, which measuring would show.  Small
-  to measure.
-- **A font named in the configuration file that is not installed** draws no
-  complaint; some other font is used.  What exactly happens has not been looked
-  at.  The complaint, once there is one, belongs in the command window.  Small.
-- **Input methods and dead keys** have not been tried.  They matter to anyone
-  who types letters their keyboard does not have.  Small to try.
-- **`{ cmd = "..." }` bindings show their command.**  They behave as `send`.
-  Running a command without typing it into the command window needs a new
-  message to the host.  Only how it looks is wrong.  Medium.
-- **The terminal has not been compared with another samterm.**  Its scenarios
-  were written for it.  plan9port's Go port has about 180 scripted cases for its
-  samterm, with pictures as the expected results, that could be adapted.  They
-  would catch wrong results, which the random test does not look for (it fails
-  only on panics and on exchanges that never end), but this is the largest job
-  in the section.  Large.
+- **Running `gamgee -E` from one of the editor's own shell commands deadlocks**,
+  such as when `!git commit` invokes `$EDITOR`: the host waits for the shell
+  command to finish before running the `B` command sent by `-E`, while the shell
+  command waits for `-E` to exit.  Closing the window twice terminates the
+  session and saves unwritten changes for the next session.  Instead, `-E` could
+  launch its own editor window (just as it does when no Gamgee is running) if it
+  could detect that the target editor is waiting on it: for example, the host
+  could pass a unique token in each shell command's environment and tell the
+  window which token it is waiting on, and `-E` could send that token with its
+  request.  Small to medium.
+- **On X11, losing the display skips the shutdown save.**  Xlib's default I/O
+  error handler terminates the process immediately when the X server connection
+  breaks, and Gio does not override it: killing Xwayland under an editor in the
+  window tests terminates it with `"X connection to :2 broken"`.  The next
+  session still restores the periodic `running` save, so only the last two
+  seconds or so of edits are lost (just as when the process is killed).  On
+  Wayland, Gio delivers a `DestroyEvent` and the host saves
+  (`TestWindowLostDisplay`).  Installing an Xlib I/O error handler via cgo could
+  let the host save before exiting; the fix should add an X11 test alongside the
+  Wayland one.  Medium.
+- **Forced shutdown waits thirty seconds when the host is busy with a non-shell
+  operation** (such as a long `x` loop or search).  If the close button is
+  pressed a second time before the host responds to the first, or a termination
+  signal arrives, Gamgee waits up to `stopTimeout` (in `internal/gui/gui.go`)
+  and then exits without performing a shutdown save.  The next session restores
+  the last periodic `running` save, which reflects the state before the host
+  became busy (since periodic saves happen only while waiting for input from the
+  terminal).  Shell commands do not cause this delay because Gamgee kills them
+  along with the pipes to any child processes.  Long-running loops and searches
+  could periodically check a cancellation flag and stop early.  Medium.
+- **In line-editor mode (`-d`), signals terminate Gamgee without saving**, and
+  periodic saving is disabled.  Only the graphical front end handles termination
+  signals, and only its host uses a read deadline to wake up and save while
+  idle.  Line-editor mode is mostly used in repeatable scripts, so this is lower
+  priority.  Small for signal handling.
+- **Protocol additions lack dedicated tests in `internal/core`.**  `Hoptions`
+  and the snarf messages are currently exercised only through the terminal
+  scenario tests.  Small.
+- **A menu shifted to fit on screen still highlights the last-used item** even
+  though it is no longer under the pointer, so releasing the button without
+  moving selects it anyway.  sam warps the pointer onto that item, which Wayland
+  clients cannot do.  We need to decide whether a shifted menu should start with
+  no item selected instead; it probably should, since a quick click can
+  currently trigger `close` or `write` from the button 3 menu when neither item
+  is under the pointer.  Small once decided.
+- **Text pasted from the system clipboard retains CR characters**, so text
+  copied from applications that place CR LF on the clipboard displays stray CRs.
+  Currently only file reads convert line endings; the terminal could normalize
+  them on paste as well.  Small.
+- **Non-UTF-8 raw bytes cannot be searched for.**  They are displayed as �, but
+  searching for � matches only literal U+FFFD characters.  Making � in a pattern
+  also match preserved raw bytes would solve this.  Small.
+- **Non-UTF-8 file names cannot be opened.**  Invalid bytes in a file name are
+  converted to U+FFFD, so the original file is not found and `w` creates a new
+  file under the mangled name.  Raw runes could represent file names just as
+  they represent buffer text, but file names are converted to Go strings in many
+  places.  Medium.
+- **Rendering performance has not been measured.**  Every frame repaints the
+  entire window.  Optimization is needed only if profiling shows it is slow.
+  Small to measure.
+- **Configuring a font that is not installed produces no warning**; Gamgee
+  silently falls back to another font.  The exact fallback behavior has not been
+  investigated yet.  Once detected, the warning should be reported in the
+  command window.  Small.
+- **Input methods (IMEs) and dead keys have not been tested.**  These are
+  essential for users who type characters not directly on their keyboard layout.
+  Small to test.
+- **`{ cmd = "..." }` key bindings echo their command in the command window**
+  because they currently behave like `send`.  Executing a command without
+  inserting it into the command window requires a new protocol message to the
+  host.  The issue is purely visual.  Medium.
+- **The terminal has not been cross-checked against another samterm.**  Its
+  existing scenarios were written specifically for Gamgee.  plan9port's Go port
+  includes roughly 180 scripted samterm test cases with image-based expected
+  outputs that could be adapted.  These would catch incorrect display results,
+  which `TestRandomInput` does not check (it catches only panics and infinite
+  protocol loops), though adapting them is the largest task in this section.
+  Large.
 
 ## Later
 
-- **A Wayland compositor's request to close is checked only by hand.**  Under
-  KDE Plasma it behaves as `q` does.  Headless weston cannot be made to send
-  one; the code it reaches is the X11 close button's, which `TestWindowCloseX11`
-  presses.  sway, run headless (`WLR_BACKENDS=headless`), sends one on
-  `swaymsg kill` and might do for a test.
-- **On Wayland a window has an icon only if its desktop entry is installed.**
-  The compositor finds the icon through the entry that the window's app_id
-  names.  The staging protocol xdg-toplevel-icon-v1 lets a window send its own,
-  as it does on X11; KWin has it, GNOME does not.  Gio does not speak it, but
-  hands over the `xdg_toplevel` (`app.WaylandViewEvent`), so it would take the
-  protocol's generated code, an event queue of our own on Gio's connection, and
-  the icon in a shared memory buffer.  Medium.
-- **The icon is a placeholder**, "gg" drawn by `internal/desktop/mkicon.go`.  A
-  real one goes in its place as `gamgee.svg` and `gamgee-N.png` for each size,
-  and `mkicon.go` and its `go:generate` line go.  Small, once there is a
-  picture.
-- **Text typed but not yet sent to the host is not in any save**, at the end or
-  as the editor goes.  The terminal passes typing on at each newline, after a
-  hundred characters, and before any other message, so that much is at stake:
-  part of one line at most.
-- **Scrolling up through text that has not been loaded counts lines of the
-  file**, not rows of the window, so wrapped lines scroll faster there than
-  elsewhere.  The scroll bar's button 1 always does.  Only the speed is off.
-- **Lines that end in CR alone**, as on old Macs, are not recognized: the file
-  reads as one line with CRs in it.  Such files are rare now.  Small.
-- **Up and Down count every character but a tab as one column**, so with a font
-  that is not monospaced, or characters that a monospaced font draws two columns
-  wide, as in Chinese and Japanese, the cursor does not go straight down.
-  Measuring with the font, as the frame does, would fix both, but a line that
-  wraps starts its tab stops again on each row.  Small to medium.
-- **Keys that type cannot be bound in the configuration file.**  Return,
-  Control-J, and Control-Tab insert a character through built-in bindings; there
-  is no syntax for adding more.  Those three cover the usual needs.
-- **The speed of the wheel on Wayland is a guess.**  Gio reports a distance, not
-  notches, and the distance for a notch differs between compositors.  The editor
-  takes the smallest round distance it has seen to be one notch.  That is worked
-  out from Gio's source for the two cases known, 100 and 150; it has not been
-  confirmed on a compositor.  The wheel has been used on Wayland without
-  trouble; look again if a compositor shows the guess wrong.
-- **Insert, F13 and above, the Super key, and keys outside ASCII** cannot be
-  bound; Gio does not report them usefully.  Only a change to Gio would help.
-- **The primary selection** (select to copy, middle button to paste between
-  programs) is not supported; Gio offers only the clipboard.  It would take a
-  change to Gio, or calling out to `wl-paste` and `xclip`.
-- **Text is drawn one character at a time.**  No ligatures (meant), but also
-  combining marks beside rather than on their letters, no joining in Arabic or
-  Indic scripts, and no right-to-left text.  `internal/frame` measures one
-  character at a time too, so this is a large change; combining marks would be
-  the cheapest part.  Large.
-- **Text is one slice of runes per file.**  Editing a very large file copies
-  much of it for each change.  Measure before changing it, along with drawing
-  speed: open a file of a hundred megabytes and type in it.  Saving as one goes,
-  too, writes each changed file whole and waits for the disk, on the host's
-  goroutine: under 50 ms for a hundred megabytes on an SSD, but a slow disk
-  would hold the host up for longer each time the user pauses.  Large.
-- **The host is C written in Go**: one struct for all state, panics for errors,
-  names from the C.  The plan was to restructure it step by step under the tests
-  (the regular expression engine first); only what new features touched has
-  been.  Not a task of its own: keep restructuring what new features touch.
-- **deadpixi's additions to the command language** are absent: `P`, fuzzy
-  matching in `b`.  Move them up if they are missed in use.
-- **Windows and macOS do not build.**  The host's file handling is written for
-  Unix (`internal/core/io_unix.go`), and the window code has only been run on
-  Linux, under Wayland and X11.  Large.
-- **A text-mode front end.**  `internal/cells` already draws the display in
-  characters for the tests; a terminal front end would need input handling and
-  wide characters.  Large.
+- **Wayland close requests are tested only manually.**  Under KDE Plasma,
+  closing the window behaves like `q`.  Headless weston provides no way to
+  trigger a close request; the Wayland close event reaches the same handler as
+  the X11 close button, which `TestWindowCloseX11` exercises.  Running sway
+  headless (`WLR_BACKENDS=headless`) and sending `swaymsg kill` might enable an
+  automated Wayland test.
+- **On Wayland, the window has an icon only when the desktop entry is
+  installed.**  The compositor looks up the icon via the desktop entry matching
+  the window's `app_id`.  The staging `xdg-toplevel-icon-v1` protocol allows a
+  client to supply its own icon (as on X11); KWin supports it, while GNOME does
+  not.  Gio does not implement this protocol, but it exposes the `xdg_toplevel`
+  handle via `app.WaylandViewEvent`, so supporting it would require generated
+  Wayland protocol bindings, a dedicated event queue on Gio's connection, and
+  passing the icon in a shared-memory buffer.  Medium.
+- **The application icon is a placeholder**: `"gg"` generated by
+  `internal/desktop/mkicon.go`.  Replacing it requires supplying a real
+  `gamgee.svg` and sized `gamgee-N.png` files, then removing `mkicon.go` and its
+  `go:generate` directive.  Small once artwork is available.
+- **Buffered typing not yet sent to the host is excluded from rescue saves**,
+  both periodic and at shutdown.  The terminal flushes typed text at every
+  newline, after 100 characters, and before any other protocol message, so at
+  most part of a single line can be lost.
+- **Scrolling up through unloaded text counts logical file lines rather than
+  wrapped display rows**, so wrapped lines scroll faster there than in loaded
+  text.  (Scrollbar button 1 always counts logical lines too.)  Only the scroll
+  distance is affected.
+- **Standalone CR line endings** (from classic Mac OS) are not recognized: the
+  entire file is read as a single line containing literal CR characters.  Such
+  files are rare today.  Small.
+- **Up and Down count every non-tab character as one column**, so in
+  proportional fonts—or with double-width CJK characters in a monospaced
+  font—the cursor drifts horizontally instead of moving straight down.
+  Measuring column offsets using font metrics (as `internal/frame` does) would
+  fix both cases, though wrapped lines restart their tab stops on each visual
+  row.  Small to medium.
+- **Bindings that insert literal characters cannot be configured in
+  `config.toml`.**  Return, Control-J, and Control-Tab insert characters via
+  built-in bindings, and there is no configuration syntax to define additional
+  character-inserting bindings.  Those three cover the common cases.
+- **Scroll-wheel speed on Wayland relies on a heuristic.**  Gio reports scroll
+  distances rather than discrete notches, and the distance per notch varies by
+  compositor.  Gamgee treats the smallest round distance it observes as one
+  notch, derived from Gio's source code for the two known values (100 and 150)
+  rather than verified across compositors.  The wheel has worked without issue
+  on Wayland so far; revisit this if a compositor breaks the heuristic.
+- **Insert, F13 and above, the Super key, and non-ASCII keys cannot be bound**
+  because Gio does not report them usefully.  Fixing this would require changes
+  to Gio.
+- **The X11/Wayland primary selection** (select to copy, middle-click to paste
+  between applications) is not supported because Gio exposes only the clipboard.
+  Supporting it would require modifying Gio or shelling out to `wl-paste` and
+  `xclip`.
+- **Text is shaped and drawn one character at a time.**  While disabling
+  ligatures is intentional, this also places combining marks beside rather than
+  over their base letters, prevents cursive joining in Arabic and Indic scripts,
+  and omits right-to-left layout.  Because `internal/frame` also measures one
+  character at a time, fixing this is a major change; supporting combining marks
+  would be the easiest part.  Large.
+- **Each file's buffer is stored as a single slice of runes**, so editing a very
+  large file copies much of the slice on every edit.  Benchmark this alongside
+  rendering speed before replacing it (e.g., open a 100 MB file and type in it).
+  Periodic saving also writes each modified file in full synchronously on the
+  host's goroutine: under 50 ms for 100 MB on an SSD, but a slow disk could
+  stall the host whenever the user pauses.  Large.
+- **The host is essentially C written in Go**: all state lives in one struct,
+  errors are handled via panics, and identifiers retain their C names.  The
+  original plan was to refactor it incrementally under test coverage (starting
+  with the regular-expression engine), though so far only areas touched by new
+  features have been restructured.  This is not a standalone task; continue
+  refactoring incrementally as new features touch the code.
+- **deadpixi sam's command-language additions are not implemented**,
+  specifically `P` and fuzzy matching in `b`.  Reprioritize them if they are
+  missed in daily use.
+- **Windows and macOS are not supported.**  The host's file I/O targets Unix
+  (`internal/core/io_unix.go`), and the GUI code has only been run on Linux
+  under Wayland and X11.  Large.
+- **A text-mode front end.**  `internal/cells` already renders the display to a
+  character grid for tests; a text-mode front end would also need input handling
+  and wide-character support.  Large.
 
 ## Before publishing
 

@@ -7,7 +7,7 @@ pkgs.mkShell {
     plan9port # the reference sam, used as a test oracle
     python3 # so coding agents can write throwaway scripts
 
-    # What Gio, the toolkit of the graphical interface, builds against.
+    # Build dependencies for Gio, the graphical interface toolkit.
     pkg-config
     wayland
     libxkbcommon
@@ -18,8 +18,7 @@ pkgs.mkShell {
     libGL
     vulkan-headers
 
-    # The tests run the program under a headless compositor, and under an X
-    # server on it.
+    # Headless Wayland compositor and Xwayland for running the window tests.
     weston
     xwayland
 
@@ -27,7 +26,7 @@ pkgs.mkShell {
     desktop-file-utils
   ];
 
-  # And what it loads when it runs.
+  # Runtime libraries loaded by Gio.
   LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (with pkgs; [
     libGL
     vulkan-loader

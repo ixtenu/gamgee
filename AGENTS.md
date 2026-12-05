@@ -3,17 +3,18 @@
 This file provides guidance to AI/LLM coding agents when working with code in
 this repository.
 
-Gamgee is a variant of the sam text editor, written in Go as one executable.
-`README.md` describes it for a user, `doc/compat.md` records every known
-difference from plan9port's sam, and `TODO.md` lists what is known to be wrong
-or missing.
+Gamgee is a variant of the sam text editor, written in Go as a single
+executable.  `README.md` describes it for users, `doc/compat.md` records every
+known difference from plan9port's sam, and `TODO.md` lists what is known to be
+wrong or missing.
 
 ## Commands
 
-The graphical interface is drawn with Gio, which needs cgo and system libraries
-that `shell.nix` provides.  If `go build ./...` fails in `pkg-config`, the shell
-is not the nix shell: either run the command through `nix-shell --run '...'`, or
-pass `-tags nogui`, which leaves out `internal/gui` and needs nothing but Go.
+The graphical interface is drawn with Gio, which requires cgo and system
+libraries provided by `shell.nix`.  If `go build ./...` fails in `pkg-config`,
+you are not inside the nix shell: either run the command via
+`nix-shell --run '...'`, or pass `-tags nogui` (which omits `internal/gui` and
+requires only Go).
 
     nix-shell --run 'go build ./cmd/gamgee'            # with the interface
     nix-shell --run 'go vet ./... && go test ./...'
@@ -23,9 +24,9 @@ pass `-tags nogui`, which leaves out `internal/gui` and needs nothing but Go.
     make install PREFIX=DIR                            # with the desktop entry and icon
 
 Run the tests both ways before calling a change done: each build compiles files
-the other leaves out.
+that the other excludes.
 
-Most tests are golden files, one subtest per file, named after it:
+Most tests use golden files, with one subtest per file named after the file:
 
     go test -tags nogui ./internal/core -run 'TestStream/NAME$'     # testdata/d, line-editor mode
     go test -tags nogui ./internal/core -run 'TestProto2/NAME$'     # testdata/r, recorded protocol
@@ -35,65 +36,65 @@ Most tests are golden files, one subtest per file, named after it:
     nix-shell --run 'go test ./cmd/gamgee -run TestWindow'          # the program itself, under weston
 
     go test -tags nogui ./internal/term -run TestRandomInput -random-seeds 1500 -random-events 2000
-    nix-shell --run 'go test ./internal/gui -run TestPaint -png DIR'   # save what the drawing test draws
+    nix-shell --run 'go test ./internal/gui -run TestPaint -png DIR'   # save the images drawn by the paint test
 
-`doc/compat.md` says how to run the recorded cases against another sam
-(`-oracle`).
+`doc/compat.md` explains how to run the recorded cases against another sam
+binary (`-oracle`).
 
 ### Golden files
 
 - `internal/core/testdata/d` and `testdata/r` were recorded from plan9port's C
-  sam.  They say what sam does; do not regenerate them to suit a change.
-  `-update` rewrites whatever cases run, so always give it with
+  sam.  They document sam's reference behavior; do not regenerate them to suit a
+  change.  Because `-update` rewrites every case that runs, always pair it with
   `-run 'TestGamgee/NAME$'`.  When Gamgee changes a default that a recorded case
-  asserts, add the case to `classicOptions` in `script_test.go` and record the
-  difference in `doc/compat.md`.  When no option restores what the case asserts,
-  list it in `replacedCases` instead, which runs it only against an oracle, and
-  give `testdata/g` a case of the same name that asserts what Gamgee does.
-- New host behavior gets a case in `testdata/g`.  The comment at the top of
-  `internal/core/script_test.go` gives the format.  Write the input sections,
-  run with `-update`, then read what was recorded.
-- New terminal behavior gets a scenario.  The comment above `TestScenario` in
-  `internal/term/scenario_test.go` lists the script commands.
-  `-update-scenarios` rewrites the expected screens with whatever the code drew,
-  so read the diff.
-- After changing how either side handles messages, run `TestRandomInput` with
-  the larger numbers above.  It fails if either side panics or the two never
-  stop exchanging messages.  It does not check that results are right.
+  asserts, add that case to `classicOptions` in `script_test.go` and document
+  the difference in `doc/compat.md`.  When no option restores the behavior the
+  case asserts, add it to `replacedCases` instead (so it runs only against an
+  oracle) and add a same-named case to `testdata/g` asserting Gamgee's behavior.
+- New host behavior gets a case in `testdata/g` (see the top comment of
+  `internal/core/script_test.go` for the format).  Write the input sections, run
+  with `-update`, and inspect the recorded output.
+- New terminal behavior gets a scenario (see the comment above `TestScenario` in
+  `internal/term/scenario_test.go` for the script commands).  Because
+  `-update-scenarios` rewrites the expected screens with whatever the code
+  produced, always inspect the diff.
+- After changing how either side handles protocol messages, run
+  `TestRandomInput` with the larger `-random-seeds` and `-random-events` values
+  shown above.  It fails if either side panics or the two enter an infinite
+  message exchange, though it does not verify that results are correct.
 
 ### Running the program
 
-`./gamgee -d` is the line editor on standard input and output, so it can be
+`./gamgee -d` runs the line editor on standard input and output, so it can be
 scripted: `printf 'a\nhello\n.\n,p\n' | ./gamgee -d`.
 
-Without `-d` the program opens a window on the session's display and runs until
-it is quit, so it is not a way to check a change.  Instead:
+Without `-d`, the program opens a window on the session's display and runs until
+quit, so running it directly is not suitable for verifying a change.  Instead:
 
-- For how things are painted, run `TestPaint` with `-png DIR` and look at the
-  pictures.
-- For the real program (start-up, the event loop, `-B`, signals, the close
-  button, saving, and opening saves), use the tests in
-  `cmd/gamgee/window_test.go`.  They run the test binary as gamgee under a
-  headless Wayland compositor, weston, and on X11 under Xwayland on that
-  compositor; the nix shell has both, and without them, or with `-short`, the
-  tests are skipped.  An `editor` there takes any sam commands through the
-  socket `-B` uses (`send`), waits until they have run (`sync`), and on X11 has
-  its close button pressed as a window manager presses it (`closeWindow`, with
-  the little X11 client in `x11_test.go`, which also reads the window's
-  properties and, through XTEST, moves the pointer and presses its buttons; the
-  compositor offers no way to do that on Wayland).  It can run another gamgee
-  beside it, as `-B` or `-E` is run (`start`), and wait until that one has had a
-  file opened (`waitOpen`).  A change to how the program starts, ends, or saves
-  gets a test there.
+- To inspect rendering, run `TestPaint` with `-png DIR` and examine the
+  generated PNG images.
+- To test the full program (startup, the event loop, `-B`, signals, the close
+  button, saving, and restoring saves), use `cmd/gamgee/window_test.go`.  These
+  tests run the test binary as `gamgee` under a headless Wayland compositor
+  (weston) and on X11 via Xwayland on that compositor; `nix-shell` provides
+  both, and the tests are skipped if either is missing or `-short` is passed.
+  The `editor` test helper can send sam commands over the `-B` socket (`send`),
+  wait for them to finish (`sync`), launch another `gamgee` instance such as
+  `-B` or `-E` (`start`), and wait for a file to be opened (`waitOpen`).  On
+  X11, it can also trigger the close button the way a window manager does
+  (`closeWindow`), using the minimal X11 client in `x11_test.go`—which can also
+  read window properties and, via XTEST, move the pointer and press buttons
+  (capabilities weston does not expose on Wayland).  Any change to how the
+  program starts, exits, or saves should add a test there.
 
       nix-shell --run 'go test ./cmd/gamgee -run TestWindow -v'
 
-  The compositor asks for frames while its output is awake.  Started with
-  `--idle-time=N` it puts the output to sleep after N seconds and logs
-  `entering sleep mode`; from then on it asks for no frames, as for a hidden
-  window (`TestWindowHidden`).
+  The compositor requests frames while its output is awake.  When started with
+  `--idle-time=N`, it puts the output to sleep after N seconds and logs
+  `entering sleep mode`; afterward it requests no more frames, simulating a
+  hidden window (`TestWindowHidden`).
 
-  To try something by hand, the same set-up as a script, in the nix shell:
+  To reproduce the same setup manually inside the nix shell:
 
       export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ggXXXXXX)   # a socket's path must be short
       unset DISPLAY GAMGEE_SOCKET
@@ -109,91 +110,94 @@ it is quit, so it is not a way to check a change.  Instead:
 
 ## Architecture
 
-sam is two programs, a host that edits and a terminal that displays, which
-exchange messages.  Gamgee keeps both halves and the messages but runs them in
-one process:
+sam consists of two programs that exchange protocol messages: a host that edits
+files and a terminal that displays them.  Gamgee keeps both halves and the
+protocol, but runs them in a single process:
 
     core (host)   <-- T messages --   term (terminal)   <-- input --   gui (Gio), or a test
     own goroutine --- H messages -->  state machine     --- Scene -->  gui, or cells in tests
 
-- `internal/core` is the host: the command language, files, undo, shell
+- `internal/core` is the host: the command language, files, undo, and shell
   commands.  In `-d` mode it runs alone.  It comes from `src/cmd/sam` on the
-  `goport` branch of plan9port and is still C written in Go: all state is in one
-  `Sam` struct, errors are panics that the command loop recovers, and the names
-  are the C's.  Keep to that style inside it; the recorded cases are what make
-  changes to it safe.
-- `internal/proto` defines the messages, and `internal/link` carries them
-  between the halves.  The link knows when the host is idle, which is how tests
-  wait without sleeping.
+  `goport` branch of plan9port and is still C written in Go: all state lives in
+  one `Sam` struct, errors are panics recovered by the command loop, and
+  identifiers keep their C names.  Preserve that style inside `internal/core`;
+  the recorded cases are what make changes to it safe.
+- `internal/proto` defines the protocol messages, and `internal/link` carries
+  them between the halves.  The link tracks when the host is idle, allowing
+  tests to wait without sleeping.
 - `internal/term` is the terminal: windows, menus, selection, typing, and the
-  rasp, its partial copy of each file's text.  It draws nothing and never
+  rasp (its partial copy of each file's text).  It draws nothing and never
   blocks.  Its methods (`Mouse`, `Key`, `HostData`, `Resize`, and so on) are
-  called from one goroutine and return at once.  Where samterm had a loop
-  waiting on the mouse there is a mode object (`selectMode`, `menuMode`,
-  `sweepMode`), and where it waited on the host there is state that the answer
-  completes later (`scrollby` and `scrolled` are an example).  `Scene()` returns
-  what should be on the screen.
-- `internal/frame` lays out one window's text.  It measures through the
-  `Measurer` interface, which the interface's font implements in pixels and
-  `internal/cells` implements in character cells.
-- `internal/gui` is the only package that imports Gio.  It turns Gio's events
-  into calls on the terminal and paints the scene.  Every file in it starts with
+  called from a single goroutine and return immediately.  Where samterm used a
+  blocking loop waiting on mouse events, Gamgee uses a mode object
+  (`selectMode`, `menuMode`, `sweepMode`); where samterm blocked waiting on the
+  host, Gamgee stores pending state that is completed when the response arrives
+  (for example, `scrollby` and `scrolled`).  `Scene()` returns what should be on
+  the screen.
+- `internal/frame` lays out a single window's text.  It measures text via the
+  `Measurer` interface, implemented in pixels by `internal/gui`'s font and in
+  character cells by `internal/cells`.
+- `internal/gui` is the only package that imports Gio.  It turns Gio events into
+  calls on the terminal and paints the scene.  Every file in it starts with
   `//go:build !nogui`, as does `cmd/gamgee/gui.go`.
-- `internal/cells` paints a scene as a grid of characters.  The scenario tests
-  compare those grids, so the terminal is tested against the real host with no
-  display.
-- `internal/desktop` holds the desktop entry and the icon, which the `Makefile`
-  installs.  The window takes its app_id and WM_CLASS from `desktop.ID`, which
-  the entry's name must match, and on X11 sets its own icon from the PNGs
-  (`internal/gui/icon_x11.go`); on Wayland the compositor finds it through the
-  entry.
+- `internal/cells` renders a scene as a grid of characters.  The scenario tests
+  compare those grids, allowing the terminal to be tested against the real host
+  with no display.
+- `internal/desktop` holds the desktop entry and icon, which the `Makefile`
+  installs.  The window takes its `app_id` and `WM_CLASS` from `desktop.ID`,
+  which must match the desktop entry's file name.  On X11, the window sets its
+  own icon from the PNGs (`internal/gui/icon_x11.go`); on Wayland, the
+  compositor finds it through the desktop entry.
 
-What follows from that:
+Key consequences:
 
-- **A fault in the display is usually in `term`, not `gui`.**  Reproduce it as a
-  scenario first; `trace on` in a script prints the messages exchanged.
-- **Additions to the protocol are opt-in.**  The terminal says what it
-  understands with `Tfeatures`, and the host sends a new H message only if
-  asked, so the recorded protocol cases stay valid byte for byte.  List new
+- **A display bug is usually in `term`, not `gui`.**  Reproduce it as a scenario
+  first; `trace on` in a script prints the protocol messages exchanged.
+- **Protocol additions are opt-in.**  The terminal advertises supported
+  extensions via `Tfeatures`, and the host sends new `H` messages only when
+  asked, keeping the recorded protocol cases valid byte for byte.  Document new
   messages in the table at the end of `doc/compat.md`.
-- **The window's host saves as it goes** (`internal/core/keep.go`,
-  `rescue.Keeper`).  With `Config.SaveIdle` set, which only the window sets, the
-  host waits for the terminal with a read deadline (the link's
-  `SetReadDeadline`) and, when it passes, saves the changed files under
-  `running/` in the state directory, so it can be at work while the link has
-  reported it idle.  Tests of it run in a synctest bubble (`keep_test.go`) or
-  watch the files (`TestWindowKill`).
-- **Options belong to the host.**  A file's options come from, weakest first:
-  built-in defaults, the configuration file, `-o`, `.editorconfig`, the `o`
-  command.  The terminal learns the ones it needs (tab width, expand, indent)
-  from `Hoptions`.
-- **Gio's event loop has traps** that `gui.go` works around; keep the
-  workarounds.  `Window.Invalidate` does nothing unless the loop is waiting, so
-  `wake` and `kicker` repeat it until `serve` has run.  A hidden window gets no
-  frame events, so `serve` runs on every event, not only frames
-  (`TestWindowHidden`).  Text is shaped one character at a time.  The wheel
-  reports different units on X11 and Wayland (`wheelLines`).
+- **The GUI host saves periodically while running** (`internal/core/keep.go`,
+  `rescue.Keeper`).  When `Config.SaveIdle` is set (GUI mode only), the host
+  waits for terminal input with a read deadline (via the link's
+  `SetReadDeadline`) and, when it expires, saves changed files under `running/`
+  in the state directory.  Consequently, the host can be actively writing a save
+  even after the link reports it idle.  Tests cover this in a synctest bubble
+  (`keep_test.go`) or by watching the save files (`TestWindowKill`).
+- **Options belong to the host.**  A file's options are layered from lowest to
+  highest precedence: built-in defaults, the configuration file, `-o`,
+  `.editorconfig`, and the `o` command.  The terminal learns the subset it needs
+  (tab width, expand, and indent) from `Hoptions`.
+- **Gio's event loop has quirks** that `gui.go` works around; preserve those
+  workarounds.  `Window.Invalidate` does nothing unless the loop is waiting for
+  an event, so `wake` and `kicker` repeat it until `serve` has run.  A hidden
+  window receives no frame events, so `serve` runs on every event rather than
+  only on frame events (`TestWindowHidden`).  Text is shaped one character at a
+  time.  The scroll wheel reports different units on X11 and Wayland
+  (`wheelLines`).
 
 ### Adding an option
 
-- `internal/core/options.go`: `Options`, `OptionSet` (its `toml` tag is what
-  puts it in the configuration file) and the methods beside them,
-  `ParseOptions`, `String`, and `editorconfigOptions` if EditorConfig has a
-  property for it.
-- The help text of `-o` in `internal/core/run.go`.
-- `doc/config.example.toml`, which `TestExampleFile` holds to the built-in
-  defaults, and the table in `README.md`.
-- Every golden that prints `o`'s output changes: cases in `testdata/g`, and
-  strings in `cmd/gamgee/main_test.go`.
-- If the terminal needs it: a flag in `Hoptions` (`internal/proto`),
-  `telloptions` in core, and `Text` in `internal/term`.
+- `internal/core/options.go`: update `Options`, `OptionSet` (its `toml` tag
+  exposes the setting in the configuration file) and its helper methods,
+  `ParseOptions`, `String`, and `editorconfigOptions` if EditorConfig defines a
+  corresponding property.
+- Update the `-o` help text in `internal/core/run.go`.
+- Update `doc/config.example.toml` (which `TestExampleFile` checks against the
+  built-in defaults) and the options table in `README.md`.
+- Update every golden test that prints `o`'s output: cases in `testdata/g` and
+  expected strings in `cmd/gamgee/main_test.go`.
+- If the terminal needs the option: add a flag to `Hoptions` (`internal/proto`),
+  update `telloptions` in `internal/core`, and handle it in `Text` in
+  `internal/term`.
 
 ### Adding a command for keys and chords
 
-A constant and a name in `internal/keys/keys.go` (and `Default()` if it is bound
-by default), its effect in `command` in `internal/term/typing.go`, then
-`doc/config.example.toml` and the key table in `README.md`.  Gio cannot deliver
-some keys; `TODO.md` lists them.
+Add a constant and name in `internal/keys/keys.go` (and bind it in `Default()`
+if it should be bound by default), implement its behavior in `command` in
+`internal/term/typing.go`, and document it in `doc/config.example.toml` and the
+key table in `README.md`.  Gio cannot deliver some keys; `TODO.md` lists them.
 
 ## Documents to keep in step
 

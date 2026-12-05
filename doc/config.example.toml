@@ -1,58 +1,59 @@
 # Example configuration for Gamgee.
 #
 # Gamgee reads $XDG_CONFIG_HOME/gamgee/config.toml (~/.config/gamgee/config.toml
-# if XDG_CONFIG_HOME is unset), or the file named by -config.  Every setting is
-# optional.  The values shown here are the built-in defaults, except where a
-# line is commented out to show something that has no default.
+# if XDG_CONFIG_HOME is unset), or the file specified by -config.  Every setting
+# is optional.  The values shown here are the built-in defaults, except for
+# commented-out lines, which illustrate settings that have no default.
 
-# The program that runs !, <, >, and | commands, as "shell -c command".  A bare
-# name is looked up in $PATH.
+# The shell used to run !, <, >, and | commands, invoked as "shell -c command".
+# A bare command name is looked up in $PATH.
 shell = "/bin/sh"
 
-# Files whose text must not be copied out of where it is kept, such as those on
-# an encrypted mount: a change to one of them is never saved in the state
-# directory for the next gamgee to open, neither as gamgee goes nor when it
-# ends, whatever its rescue option says (below).  Each pattern is a glob of the
-# kind .editorconfig files use (*, **, ?, [...], {a,b}) and starts with /, with
-# ~ for the home directory, or with **.  It is matched against a file's full
-# name and every directory above it, so a directory covers everything in it.
-# Symbolic links are followed.  A mistake elsewhere in the file does not stop
-# the patterns being used, and if they cannot be read, nothing is saved.
+# Files whose text must not be copied outside their original location, such as
+# those on an encrypted mount.  Changes to matching files are never saved in the
+# state directory for the next Gamgee session, either periodically while running
+# or at shutdown, regardless of the rescue option below.  Patterns use
+# .editorconfig glob syntax (*, **, ?, [...], {a,b}) and must start with /, ~
+# (for the home directory), or **.  Each pattern is matched against a file's
+# full path and every ancestor directory, so naming a directory covers
+# everything inside it.  Symbolic links are followed.  An error elsewhere in
+# this file does not prevent these patterns from taking effect, and if they
+# cannot be read, Gamgee saves no unwritten changes for that session.
 norescue = []
 # norescue = ["~/Private", "/dev/shm", "/media/*/vault"]
 
 # Default editing options for every file.  These are the same options that the o
-# command sets for one file and the -o flag sets for one session.  A file's
-# .editorconfig, and then the o command, override them.
+# command sets for one file and the -o flag sets for one session.  In turn, -o,
+# a file's .editorconfig, and the o command override them.
 [options]
 tab = 8          # width of a tab stop, in columns (1 to 32)
 expand = false   # typing a tab inserts spaces up to the next tab stop
-indent = false   # a new line starts with the indentation of the one before
-trim = false     # writing a file removes spaces and tabs from the ends of its lines
-finalnl = false  # writing a file ends its last line with a newline if it has none
-reload = true    # reload a file that changes on disk and has no unsaved edits
-crlf = false     # write lines ending in CR LF; a file read from disk instead
-                 # keeps the ending that most of its lines had
-rescue = true    # save a file's unwritten changes in the state directory, as
-                 # gamgee goes and when it ends, for the next gamgee to open;
-                 # false keeps the text of secret files from being copied there
+indent = false   # new lines copy the previous line's indentation
+trim = false     # writing the file strips trailing spaces and tabs from lines
+finalnl = false  # writing the file adds a trailing newline if the last line lacks one
+reload = true    # reload files that change on disk while having no unsaved edits
+crlf = false     # write CR LF line endings; files read from disk instead
+                 # keep whichever ending most of their lines had
+rescue = true    # save unwritten changes in the state directory while running
+                 # and at shutdown for the next Gamgee session to restore;
+                 # set to false to keep sensitive text from being copied there
 
-# The font for all text.  family is an installed typeface; commas separate
-# fallbacks.  The Go fonts ("Go Mono", "Go") are built in.
+# Font for all text.  family names an installed typeface, with comma-separated
+# fallbacks.  The Go fonts ("Go Mono" and "Go") are built in.
 [font]
 family = "Go Mono"
 size = 12        # in points
 
 [mouse]
-wheel = 3        # lines scrolled by one notch of the wheel
+wheel = 3        # lines scrolled per scroll-wheel notch
 
-# Colors are SVG names ("seashell") or "#rrggbb".  With none set, Gamgee uses
-# sam's colors: pale yellow windows, a pale blue command window, green menus.
-# Setting foreground or background gives one scheme for everything instead, with
-# highlights and menus worked out from the two.
+# Colors use SVG names ("seashell") or "#rrggbb" hex values.  When none are set,
+# Gamgee uses sam's colors: pale yellow windows, a pale blue command window, and
+# green menus.  Setting foreground or background switches to a unified color
+# scheme, with highlight and menu colors derived from those two.
 #
-# background may be a list.  Each new window takes the next color in it,
-# starting again from the first when they run out.
+# background may be a list.  Each new window takes the next color in the list,
+# cycling back to the first once the list is exhausted.
 #
 # [colors]
 # foreground = "black"
@@ -60,34 +61,34 @@ wheel = 3        # lines scrolled by one notch of the wheel
 # border = "gray"
 
 # Key bindings.  A key is written as modifiers and a key name joined by "-": C
-# (Control), A (Alt), and S (Shift), then a letter, a digit, a punctuation mark,
-# or one of Escape, Return, Tab, Space, Backspace, Delete, Up, Down, Left,
-# Right, Home, End, PageUp, PageDown, F1 to F12.  Bindings given here are added
-# to the defaults, replacing any default for the same key.
+# (Control), A (Alt), and S (Shift), followed by a letter, a digit, a
+# punctuation mark, or one of Escape, Return, Tab, Space, Backspace, Delete, Up,
+# Down, Left, Right, Home, End, PageUp, PageDown, or F1 to F12.  Bindings given
+# here are added to the defaults, overriding any default for the same key.
 #
-# A key is bound to one of these commands:
+# A key can be bound to one of these commands:
 #
 #   charleft charright lineup linedown bol eol   move the cursor
 #   scrollup scrolldown                          scroll by a window
 #   scrollupline scrolldownline                  scroll by a line
-#   del delbs delword delbol                     delete forwards, backwards, a word, to the start of the line
-#   cut snarf paste exchange                     the snarf buffer
+#   del delbs delword delbol                     delete forward, backward, a word, or to the start of the line
+#   cut snarf paste exchange                     snarf buffer and clipboard operations
 #   escape                                       select what was just typed
-#   jump                                         go between the command window and the file
-#   look search                                  find the selection; find the last pattern again
+#   jump                                         jump between the command window and the file
+#   look search                                  find the selection; repeat the last search pattern
 #   write                                        write the file
 #   open                                         open what the selection names
-#   tab                                          a tab, or spaces if the file expands tabs
+#   tab                                          insert a tab, or spaces if expand is enabled
 #   complete                                     complete the file name before the cursor
 #
-# or to:
+# or to one of these forms:
 #
 #   { send = "text" }   type text in the command window and run it
-#   { cmd = "text" }    for now the same as send; meant to run text unseen
-#   "none"              do nothing, and do not type the key's character
-#   "unbound"           remove a default binding, so the key types its character
+#   { cmd = "text" }    currently identical to send; intended to run commands without printing them
+#   "none"              do nothing and suppress the key's character
+#   "unbound"           remove a default binding so the key inserts its character
 #
-# The defaults:
+# Defaults:
 [keys]
 "Up" = "lineup"
 "Down" = "linedown"
@@ -114,21 +115,23 @@ wheel = 3        # lines scrolled by one notch of the wheel
 "C-v" = "paste"
 "C-q" = "exchange"
 "C-s" = "write"
-# Return and Control-J type a newline and Control-Tab a tab; those cannot be
-# written here yet.  Some more that are not defaults:
+# Return and Control-J insert a newline, and Control-Tab inserts a tab; those
+# built-in bindings cannot be expressed in this file yet.  Examples of
+# non-default bindings:
 # "C-z" = { send = "u" }
 # "C-S-s" = { send = "X w" }
 # "C-n" = "search"
 # "A-n" = "scrolldownline"
 # "C-d" = "none"
 
-# Mouse chords: a command run when the set of held buttons changes from one
-# combination to another.  Buttons are numbered 1 to 5; 4 and 5 are the wheel
-# turning up and down, and "" is no buttons.  The command applies to the current
-# window or the one under the pointer.  As in acme, a paste chord that follows a
-# cut chord in the same window, before every button is let go, undoes the cut
-# instead, and a cut chord after a paste chord undoes the paste; a second of the
-# same kind in a row does nothing.  The defaults:
+# Mouse chords run a command when the set of held buttons changes from one
+# combination to another.  Buttons are numbered 1 to 5: 4 and 5 are the scroll
+# wheel turning up and down, and "" means no buttons held.  target sets whether
+# the command applies to the current window ("current") or the window under the
+# pointer ("mouse").  As in acme, a paste chord that follows a cut chord in the
+# same window (before all buttons are released) undoes the cut instead, and a
+# cut chord after a paste chord undoes the paste; repeating the same chord in a
+# row does nothing.  Defaults:
 [[chord]]
 from = "1"
 to = "12"
