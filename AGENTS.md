@@ -204,6 +204,19 @@ some keys; `TODO.md` lists them.
 - `TODO.md`: known problems.  Add what you find and do not fix; delete what you
   fix.
 
+## Prose and comments
+
+Follow these conventions in documentation, code comments, configuration and
+build file comments, and test archive headers:
+
+- Use American spellings (e.g., `color`, `behavior`, `canceled`).
+- Use the serial (Oxford) comma.
+- Put two spaces between sentences.
+- Wrap lines greedily at 80 columns, counting a tab stop every 8 columns.
+  Exceptions: you may wrap early to keep an inline command intact on one line,
+  and you do not need to wrap end-of-line comments that follow code, compiler
+  directives, or formatted tables and code blocks.
+
 ## Commit messages
 
 - Prefix commits specific to a component with its subsystem name, as in Linux:
