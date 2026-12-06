@@ -157,6 +157,8 @@ func (t *Term) flselect(l *Flayer) {
 	s := &selectMode{l: l, b: t.buttons, p0: l.p0, click: l.click, due: true}
 	q := l.origin + l.f.CharOf(t.pt)
 	l.p0, l.p1 = q, q
+	l.selback = false
+	l.cleargoal()
 	l.f.P0, l.f.P1, _ = flfp0p1(l)
 	t.mode = s
 }
@@ -179,6 +181,7 @@ func (s *selectMode) mouse(t *Term) {
 	} else {
 		l.click = 0
 	}
+	l.selback = s.back && l.p0 != l.p1
 	l.cleargoal()
 	tx := l.text
 	if dclick {

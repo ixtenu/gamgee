@@ -31,7 +31,8 @@ func TestRandomInput(t *testing.T) {
 	seeds, events := *randomSeeds, *randomEvents
 	alphabet := []rune("abcdefxyz  ,.;:(){}0123\t\n\n")
 	boundKeys := []string{
-		"Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown",
+		"Up", "Down", "Left", "Right", "S-Up", "S-Down", "S-Left", "S-Right",
+		"Home", "End", "PageUp", "PageDown",
 		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-h",
 		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab", "C-f",
 	}

@@ -15,6 +15,7 @@ func TestParseKey(t *testing.T) {
 		{"escape", Key{0, "Escape"}},
 		{"C-pagedown", Key{Ctrl, "PageDown"}},
 		{"C-Backspace", Key{Ctrl, "Backspace"}},
+		{"S-Up", Key{Shift, "Up"}},
 		{"F12", Key{0, "F12"}},
 		{"C--", Key{Ctrl, "-"}},
 		{"-", Key{0, "-"}},
@@ -87,6 +88,17 @@ func TestTable(t *testing.T) {
 	k, _ := ParseKey("C-a")
 	if a, ok := tab.Lookup(k); !ok || a.Command != Bol {
 		t.Errorf("default C-a = %v, %v; want bol", a, ok)
+	}
+	for name, want := range map[string]Command{
+		"S-Up":    SelectLineUp,
+		"S-Down":  SelectLineDown,
+		"S-Left":  SelectCharLeft,
+		"S-Right": SelectCharRight,
+	} {
+		sk, _ := ParseKey(name)
+		if a, ok := tab.Lookup(sk); !ok || a.Command != want {
+			t.Errorf("default %s = %v, %v; want %v", name, a, ok, want)
+		}
 	}
 	tab.Bind(k, Action{Command: Eol})
 	if a, _ := tab.Lookup(k); a.Command != Eol {

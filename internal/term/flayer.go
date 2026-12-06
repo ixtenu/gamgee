@@ -21,17 +21,19 @@ const clicktime = 1000 // milliseconds between the clicks of a double click
 // A Flayer is one window on a Text: a frame of text with a scroll bar, stacked
 // among the other windows.
 type Flayer struct {
-	f        frame.Frame
-	origin   int // offset in the file of the first rune in the frame
-	p0, p1   int // selection, as offsets in the file
-	click    uint32
-	goal     int  // horizontal offset Up and Down aim for while the cursor is at goalat
-	goalat   int  // where Up or Down last left the cursor, or -1
-	goalpend bool // Down stopped at unloaded text; finish moving to goal once loaded
-	open     bool
-	text     *Text
-	entire   image.Rectangle
-	scroll   image.Rectangle
+	f          frame.Frame
+	origin     int  // offset in the file of the first rune in the frame
+	p0, p1     int  // selection, as offsets in the file
+	selback    bool // selection runs backward: anchor is p1, active end is p0
+	click      uint32
+	goal       int  // horizontal offset Up and Down aim for while the active end is at goalat
+	goalat     int  // where Up or Down last left the active end, or -1
+	goalpend   bool // Down stopped at unloaded text; finish moving to goal once loaded
+	goalextend bool // the pending Down is extending a selection from its anchor
+	open       bool
+	text       *Text
+	entire     image.Rectangle
+	scroll     image.Rectangle
 
 	color int // counts up as windows are made; see Window.Color
 
@@ -47,6 +49,23 @@ type Flayer struct {
 func (l *Flayer) cleargoal() {
 	l.goalat = -1
 	l.goalpend = false
+	l.goalextend = false
+}
+
+// selanchor returns the fixed end of l's selection.
+func (l *Flayer) selanchor() int {
+	if l.selback {
+		return l.p1
+	}
+	return l.p0
+}
+
+// selactive returns the moving end of l's selection.
+func (l *Flayer) selactive() int {
+	if l.selback {
+		return l.p0
+	}
+	return l.p1
 }
 
 func (t *Term) flnew(l *Flayer, tx *Text) {
@@ -90,6 +109,7 @@ func (t *Term) flinit(l *Flayer, r image.Rectangle) {
 	l.origin = 0
 	l.p0 = 0
 	l.p1 = 0
+	l.selback = false
 	l.click = 0
 	l.cleargoal()
 	l.marked = false
@@ -182,6 +202,7 @@ func (t *Term) fldelete(l *Flayer, p0, p1 int) {
 // flsetselect sets the selection of l and shows it in the frame.
 func (t *Term) flsetselect(l *Flayer, p0, p1 int) {
 	l.click = 0
+	l.selback = false
 	l.cleargoal()
 	l.p0 = p0
 	l.p1 = p1

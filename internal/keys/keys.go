@@ -28,6 +28,10 @@ const (
 	CharLeft
 	LineDown
 	LineUp
+	SelectCharRight
+	SelectCharLeft
+	SelectLineDown
+	SelectLineUp
 	DelWord // delete the word before the cursor
 	DelBol  // delete to the beginning of the line
 	DelBS   // delete the character before the cursor
@@ -50,35 +54,39 @@ const (
 )
 
 var commandNames = [numCommands]string{
-	None:           "none",
-	Escape:         "escape",
-	ScrollDown:     "scrolldown",
-	ScrollUp:       "scrollup",
-	ScrollDownLine: "scrolldownline",
-	ScrollUpLine:   "scrollupline",
-	Jump:           "jump",
-	CharRight:      "charright",
-	CharLeft:       "charleft",
-	LineDown:       "linedown",
-	LineUp:         "lineup",
-	DelWord:        "delword",
-	DelBol:         "delbol",
-	DelBS:          "delbs",
-	Del:            "del",
-	Snarf:          "snarf",
-	Cut:            "cut",
-	Paste:          "paste",
-	Exchange:       "exchange",
-	Eol:            "eol",
-	Bol:            "bol",
-	Tab:            "tab",
-	Send:           "send",
-	Cmd:            "cmd",
-	Look:           "look",
-	Search:         "search",
-	Write:          "write",
-	Open:           "open",
-	Complete:       "complete",
+	None:            "none",
+	Escape:          "escape",
+	ScrollDown:      "scrolldown",
+	ScrollUp:        "scrollup",
+	ScrollDownLine:  "scrolldownline",
+	ScrollUpLine:    "scrollupline",
+	Jump:            "jump",
+	CharRight:       "charright",
+	CharLeft:        "charleft",
+	LineDown:        "linedown",
+	LineUp:          "lineup",
+	SelectCharRight: "selectcharright",
+	SelectCharLeft:  "selectcharleft",
+	SelectLineDown:  "selectlinedown",
+	SelectLineUp:    "selectlineup",
+	DelWord:         "delword",
+	DelBol:          "delbol",
+	DelBS:           "delbs",
+	Del:             "del",
+	Snarf:           "snarf",
+	Cut:             "cut",
+	Paste:           "paste",
+	Exchange:        "exchange",
+	Eol:             "eol",
+	Bol:             "bol",
+	Tab:             "tab",
+	Send:            "send",
+	Cmd:             "cmd",
+	Look:            "look",
+	Search:          "search",
+	Write:           "write",
+	Open:            "open",
+	Complete:        "complete",
 }
 
 func (c Command) String() string {
@@ -287,6 +295,10 @@ func Default() *Table {
 	cmd("Down", LineDown)
 	cmd("Left", CharLeft)
 	cmd("Right", CharRight)
+	cmd("S-Up", SelectLineUp)
+	cmd("S-Down", SelectLineDown)
+	cmd("S-Left", SelectCharLeft)
+	cmd("S-Right", SelectCharRight)
 	cmd("Home", Bol)
 	cmd("End", Eol)
 	cmd("PageUp", ScrollUp)

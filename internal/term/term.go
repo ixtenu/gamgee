@@ -584,6 +584,7 @@ func (t *Term) duplicate(l *Flayer, r image.Rectangle, closeit bool) {
 		rp := t.gettext(l, l.f.NumChars)
 		t.flinsert(nl, rp, l.origin)
 		t.flsetselect(nl, l.p0, l.p1)
+		nl.selback = l.selback && l.p0 != l.p1
 		if closeit {
 			t.flclose(l)
 			if l == t.which {

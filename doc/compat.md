@@ -175,6 +175,13 @@ Intentional differences from samterm:
   though this has not been verified by running it.
 - Pressing Left or Right with text selected collapses the cursor to the
   corresponding end of the selection without moving past it.
+- Shift with the arrow keys (`selectcharleft`, `selectcharright`,
+  `selectlineup`, and `selectlinedown`) starts, extends, or shrinks the
+  selection, keeping the anchor fixed and moving the active end (which begins at
+  the end of a programmatic or forward-dragged selection, and at the start of a
+  backward-dragged selection).  Shift-Up and Shift-Down preserve the horizontal
+  target offset like Up and Down.  Neither plan9port's nor deadpixi's sam
+  supports Shift-arrow selection.
 - Moving the cursor with a key ends the current typing run (which Escape
   selects).  In samterm and deadpixi's sam, Left and Right do not end the run,
   so typing, moving left past where typing began, and pressing Escape produces a

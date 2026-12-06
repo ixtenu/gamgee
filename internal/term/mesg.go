@@ -628,9 +628,17 @@ func (t *Term) hcheck(m int) {
 		l.click = 0
 		if l.goalpend && tx.lock == 0 && len(tx.origins) == 0 {
 			l.goalpend = false
-			if l.goalat == l.p0 && l.p0 == l.p1 {
-				if a, _ := t.tox(tx, t.linestart(&tx.rasp, l.p0), l.goal); a != l.p0 {
-					l.p0, l.p1 = a, a
+			cur := l.selactive()
+			if l.goalat == cur && (l.goalextend || l.p0 == l.p1) {
+				if a, _ := t.tox(tx, t.linestart(&tx.rasp, cur), l.goal); a != cur {
+					if l.goalextend {
+						anc := l.selanchor()
+						l.p0, l.p1 = min(anc, a), max(anc, a)
+						l.selback = a < anc
+					} else {
+						l.p0, l.p1 = a, a
+						l.selback = false
+					}
 					l.goalat = a
 					t.show(l, a)
 					if l == t.work {
@@ -761,6 +769,9 @@ func (t *Term) hcut(m, a, old int) {
 			l.p1 -= old
 		} else if a <= l.p1 {
 			l.p1 = a
+		}
+		if l.p0 == l.p1 {
+			l.selback = false
 		}
 	}
 	tx.rasp.resize(a, old, 0)

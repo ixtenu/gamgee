@@ -69,6 +69,8 @@ wheel = 3        # lines scrolled per scroll-wheel notch
 # A key can be bound to one of these commands:
 #
 #   charleft charright lineup linedown bol eol   move the cursor
+#   selectcharleft selectcharright               extend or shrink the selection by a character
+#   selectlineup selectlinedown                  extend or shrink the selection by a line
 #   scrollup scrolldown                          scroll by a window
 #   scrollupline scrolldownline                  scroll by a line
 #   del delbs delword delbol                     delete forward, backward, a word, or to the start of the line
@@ -94,6 +96,10 @@ wheel = 3        # lines scrolled per scroll-wheel notch
 "Down" = "linedown"
 "Left" = "charleft"
 "Right" = "charright"
+"S-Up" = "selectlineup"
+"S-Down" = "selectlinedown"
+"S-Left" = "selectcharleft"
+"S-Right" = "selectcharright"
 "Home" = "bol"
 "End" = "eol"
 "PageUp" = "scrollup"

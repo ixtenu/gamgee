@@ -133,6 +133,7 @@ Default key bindings:
 | Key | Action |
 |---|---|
 | Arrow keys | move the cursor; Up and Down preserve its horizontal position across tabs, wide characters, and proportional fonts |
+| Shift-Arrow keys | start, extend, or shrink the selection by a character or a line |
 | Home, End (Control-A, Control-E) | move to the start or end of the line |
 | Page Up, Page Down | scroll by a window |
 | Backspace (Control-H), Delete | delete a character |

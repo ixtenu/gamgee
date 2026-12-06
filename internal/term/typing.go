@@ -123,7 +123,8 @@ func (t *Term) typing(l *Flayer) {
 		k.then(t.Files())
 		return
 	}
-	if !k.iscmd || k.cmd != keys.LineUp && k.cmd != keys.LineDown {
+	if !k.iscmd || k.cmd != keys.LineUp && k.cmd != keys.LineDown &&
+		k.cmd != keys.SelectLineUp && k.cmd != keys.SelectLineDown {
 		// Typing, or any other key, sets a new target offset for Up and
 		// Down.
 		l.cleargoal()
@@ -178,6 +179,7 @@ func (t *Term) typing(l *Flayer) {
 		a += len(buf)
 		l.p0 = a
 		l.p1 = a
+		l.selback = false
 		t.typeend = a
 		last := buf[len(buf)-1]
 		if tx.indent && last == '\n' && tx != &t.cmd {
@@ -221,31 +223,39 @@ func (t *Term) tabrunes(tx *Text, a int) []keystroke {
 	return ks
 }
 
-// updown moves the cursor in l to the line above or below, at the same
-// horizontal offset.  Offsets are measured with the terminal's Measurer and the
-// file's tab stops, matching how package frame lays out an unwrapped line, so
-// the cursor moves straight up and down across tabs, wide characters, and
-// proportional fonts.  Up and Down pressed one after another aim for the offset
-// the first started from, so that a line too short to reach it, or a character
-// or tab that spans it, does not shift the cursor sideways for good.
-func (t *Term) updown(l *Flayer, up bool) {
+// updown moves the cursor, or the active end of the selection when extend is
+// true, in l to the line above or below, at the same horizontal offset.
+// Offsets are measured with the terminal's Measurer and the file's tab stops,
+// matching how package frame lays out an unwrapped line, so movement goes
+// straight up and down across tabs, wide characters, and proportional fonts.
+// Consecutive vertical moves aim for the offset the first started from, so that
+// a line too short to reach it, or a character or tab that spans it, does not
+// shift the cursor sideways for good.
+func (t *Term) updown(l *Flayer, up, extend bool) {
 	tx := l.text
 	r := &tx.rasp
+	anchor := 0
 	a := l.p0
-	if !up {
+	if extend {
+		anchor, a = l.selanchor(), l.selactive()
+	} else if !up {
 		a = l.p1
 	}
 	bol := t.linestart(r, a)
 	goal := l.goal
 	pend := false
-	if l.goalat != a || l.p0 != l.p1 {
+	if l.goalat != a || !extend && l.p0 != l.p1 {
 		goal = t.xoffset(tx, bol, a)
 	}
 	if up {
 		if bol > 0 && !t.have(r, bol-1) {
 			// The line above has not been loaded; bring it in and
 			// let the user try again.
-			t.scrollby(l, -1)
+			if bol == l.origin {
+				t.scrollby(l, -1)
+			} else {
+				t.show(l, bol-1)
+			}
 			return
 		}
 		if bol > 0 {
@@ -259,11 +269,15 @@ func (t *Term) updown(l *Flayer, up bool) {
 		if eol < r.nrunes && t.have(r, eol) {
 			a, pend = t.tox(tx, eol+1, goal)
 		} else if eol < r.nrunes {
-			pend = l.goalpend && l.goalat == a && l.p0 == l.p1
+			pend = l.goalpend && l.goalat == a && (extend || l.p0 == l.p1)
 		}
 	}
-	t.moveto(l, a)
-	l.goal, l.goalat, l.goalpend = goal, a, pend
+	if extend {
+		t.selectto(l, anchor, a)
+	} else {
+		t.moveto(l, a)
+	}
+	l.goal, l.goalat, l.goalpend, l.goalextend = goal, a, pend, extend
 }
 
 // linestart returns the start of the line that holds position a, or of as much
@@ -423,6 +437,22 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		}
 		t.moveto(l, a)
 
+	case keys.SelectCharLeft:
+		t.flushtyping(true)
+		anchor, active := l.selanchor(), l.selactive()
+		if active > 0 {
+			active--
+		}
+		t.selectto(l, anchor, active)
+
+	case keys.SelectCharRight:
+		t.flushtyping(true)
+		anchor, active := l.selanchor(), l.selactive()
+		if active < r.nrunes {
+			active++
+		}
+		t.selectto(l, anchor, active)
+
 	case keys.Eol:
 		t.flushtyping(true)
 		a = l.p1
@@ -440,7 +470,11 @@ func (t *Term) command(l *Flayer, k keystroke) {
 
 	case keys.LineUp, keys.LineDown:
 		t.flushtyping(true)
-		t.updown(l, k.cmd == keys.LineUp)
+		t.updown(l, k.cmd == keys.LineUp, false)
+
+	case keys.SelectLineUp, keys.SelectLineDown:
+		t.flushtyping(true)
+		t.updown(l, k.cmd == keys.SelectLineUp, true)
 
 	case keys.Jump:
 		cl := &t.cmd.l[t.cmd.front]
@@ -603,6 +637,17 @@ func (t *Term) hcomplete(m, p int, text []byte) {
 func (t *Term) moveto(l *Flayer, a int) {
 	t.flsetselect(l, a, a)
 	t.show(l, a)
+	if l.text != &t.cmd {
+		t.outcmd()
+	}
+}
+
+// selectto sets the selection of l from anchor to active, scrolls active into
+// view, and tells the host.
+func (t *Term) selectto(l *Flayer, anchor, active int) {
+	t.flsetselect(l, min(anchor, active), max(anchor, active))
+	l.selback = active < anchor
+	t.show(l, active)
 	if l.text != &t.cmd {
 		t.outcmd()
 	}

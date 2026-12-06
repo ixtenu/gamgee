@@ -1,0 +1,274 @@
+Shift with the arrow keys starts, extends, and shrinks a selection while keeping
+the anchor fixed.  Shift-Up and Shift-Down keep the horizontal target offset
+across short lines and tabs, and scrolling keeps the active end in view.  After
+a mouse drag, Shift-arrow moves whichever end the drag finished at; after a
+double click or command, it moves the end of the selection.
+
+-- script --
+size 36 15
+args f.txt
+# Open f.txt in the default window with 4-column tabs.
+menu 3 18 8 f.txt
+click 3 18 8
+command o tab=4
+# Start on line 1 between 'b' and 'c' (col 6, offset 6).
+click 1 8 4
+# Extend right three characters ("cde"), then shrink back by one ("cd").
+key S-Right
+key S-Right
+key S-Right
+key S-Left
+command =
+show
+# Shrink past the anchor to select backward ("ab").
+key S-Left
+key S-Left
+key S-Left
+key S-Left
+command =
+show
+# Extend vertically down through a tabbed line, a short line, a spanning tab,
+# and another full line, keeping the column of 'a' (col 4).
+key S-Down
+key S-Down
+key S-Down
+key S-Down
+command =
+show
+# Shrink back up to line 1; anchor is still after 'b', so crossing back selects
+# "ab" again.
+key S-Up
+key S-Up
+key S-Up
+key S-Up
+command =
+show
+# Drag backward from 'g' to 'd' on line 1, then extend further left with S-Left
+# to include 'c'.
+drag 1 12 4 9 4
+key S-Left
+command =
+show
+# Drag forward from 'c' to 'f' on line 1 ("cde"), then extend right with
+# S-Right to include 'f'.
+drag 1 8 4 11 4
+key S-Right
+command =
+show
+# Double-click on "abcdefgh" on line 1, then shrink from its end with S-Left.
+click 1 8 4
+click 1 8 4
+key S-Left
+command =
+show
+# Type text, select backward over it with S-Left, and replace it by typing.
+click 1 14 4
+type XY
+key S-Left
+key S-Left
+type Z
+# Escape must select only Z, not what was typed before S-Left.
+key Escape
+command =
+show
+# Extend past the bottom of the window with S-Down, scrolling the active end
+# into view.
+click 1 4 4
+key S-Down
+key S-Down
+key S-Down
+key S-Down
+key S-Down
+key S-Down
+key S-Down
+key S-Down
+key S-Down
+key S-Down
+key S-Down
+command =
+-- f.txt --
+    abcdefgh
+	abcdefgh
+ab
+		x
+    abcdefgh
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+-- want --
+   0         1         2         3
+   012345678901234567890123456789012345
+ 0 ┌──────────────────────────────────┐
+ 1 │█1; #6,#8                         │
+ 2 └──────────────────────────────────┘
+ 3 ╔══════════════════════════════════╗
+ 4 ║█    abcdefgh                     ║
+           ~~
+ 5 ║█    abcdefgh                     ║
+ 6 ║█ab                               ║
+ 7 ║█        x                        ║
+ 8 ║█    abcdefgh                     ║
+ 9 ║█line 06                          ║
+10 ║█line 07                          ║
+11 ║█line 08                          ║
+12 ║█line 09                          ║
+13 ║░line 10                          ║
+14 ╚══════════════════════════════════╝
+   0         1         2         3
+   012345678901234567890123456789012345
+ 0 ┌──────────────────────────────────┐
+ 1 │█1; #4,#6                         │
+ 2 └──────────────────────────────────┘
+ 3 ╔══════════════════════════════════╗
+ 4 ║█    abcdefgh                     ║
+         ~~
+ 5 ║█    abcdefgh                     ║
+ 6 ║█ab                               ║
+ 7 ║█        x                        ║
+ 8 ║█    abcdefgh                     ║
+ 9 ║█line 06                          ║
+10 ║█line 07                          ║
+11 ║█line 08                          ║
+12 ║█line 09                          ║
+13 ║░line 10                          ║
+14 ╚══════════════════════════════════╝
+   0         1         2         3
+   012345678901234567890123456789012345
+ 0 ┌──────────────────────────────────┐
+ 1 │█1,5; #6,#34                      │
+ 2 └──────────────────────────────────┘
+ 3 ╔══════════════════════════════════╗
+ 4 ║█    abcdefgh                     ║
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 5 ║█    abcdefgh                     ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 6 ║█ab                               ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 7 ║█        x                        ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 8 ║█    abcdefgh                     ║
+     ~~~~
+ 9 ║█line 06                          ║
+10 ║█line 07                          ║
+11 ║█line 08                          ║
+12 ║█line 09                          ║
+13 ║░line 10                          ║
+14 ╚══════════════════════════════════╝
+   0         1         2         3
+   012345678901234567890123456789012345
+ 0 ┌──────────────────────────────────┐
+ 1 │█1; #4,#6                         │
+ 2 └──────────────────────────────────┘
+ 3 ╔══════════════════════════════════╗
+ 4 ║█    abcdefgh                     ║
+         ~~
+ 5 ║█    abcdefgh                     ║
+ 6 ║█ab                               ║
+ 7 ║█        x                        ║
+ 8 ║█    abcdefgh                     ║
+ 9 ║█line 06                          ║
+10 ║█line 07                          ║
+11 ║█line 08                          ║
+12 ║█line 09                          ║
+13 ║░line 10                          ║
+14 ╚══════════════════════════════════╝
+   0         1         2         3
+   012345678901234567890123456789012345
+ 0 ┌──────────────────────────────────┐
+ 1 │█1; #6,#10                        │
+ 2 └──────────────────────────────────┘
+ 3 ╔══════════════════════════════════╗
+ 4 ║█    abcdefgh                     ║
+           ~~~~
+ 5 ║█    abcdefgh                     ║
+ 6 ║█ab                               ║
+ 7 ║█        x                        ║
+ 8 ║█    abcdefgh                     ║
+ 9 ║█line 06                          ║
+10 ║█line 07                          ║
+11 ║█line 08                          ║
+12 ║█line 09                          ║
+13 ║░line 10                          ║
+14 ╚══════════════════════════════════╝
+   0         1         2         3
+   012345678901234567890123456789012345
+ 0 ┌──────────────────────────────────┐
+ 1 │█1; #6,#10                        │
+ 2 └──────────────────────────────────┘
+ 3 ╔══════════════════════════════════╗
+ 4 ║█    abcdefgh                     ║
+           ~~~~
+ 5 ║█    abcdefgh                     ║
+ 6 ║█ab                               ║
+ 7 ║█        x                        ║
+ 8 ║█    abcdefgh                     ║
+ 9 ║█line 06                          ║
+10 ║█line 07                          ║
+11 ║█line 08                          ║
+12 ║█line 09                          ║
+13 ║░line 10                          ║
+14 ╚══════════════════════════════════╝
+   0         1         2         3
+   012345678901234567890123456789012345
+ 0 ┌──────────────────────────────────┐
+ 1 │█1; #4,#11                        │
+ 2 └──────────────────────────────────┘
+ 3 ╔══════════════════════════════════╗
+ 4 ║█    abcdefgh                     ║
+         ~~~~~~~
+ 5 ║█    abcdefgh                     ║
+ 6 ║█ab                               ║
+ 7 ║█        x                        ║
+ 8 ║█    abcdefgh                     ║
+ 9 ║█line 06                          ║
+10 ║█line 07                          ║
+11 ║█line 08                          ║
+12 ║█line 09                          ║
+13 ║░line 10                          ║
+14 ╚══════════════════════════════════╝
+   0         1         2         3
+   012345678901234567890123456789012345
+ 0 ┌──────────────────────────────────┐
+ 1 │█1; #12,#13                       │
+ 2 └──────────────────────────────────┘
+ 3 ╔══════════════════════════════════╗
+ 4 ║█    abcdefghZ                    ║
+                 ~
+ 5 ║█    abcdefgh                     ║
+ 6 ║█ab                               ║
+ 7 ║█        x                        ║
+ 8 ║█    abcdefgh                     ║
+ 9 ║█line 06                          ║
+10 ║█line 07                          ║
+11 ║█line 08                          ║
+12 ║█line 09                          ║
+13 ║░line 10                          ║
+14 ╚══════════════════════════════════╝
+   0         1         2         3
+   012345678901234567890123456789012345
+ 0 ┌──────────────────────────────────┐
+ 1 │█1,12; #2,#94                     │
+ 2 └──────────────────────────────────┘
+ 3 ╔══════════════════════════════════╗
+ 4 ║░line 06                          ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 5 ║░line 07                          ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 6 ║░line 08                          ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 7 ║░line 09                          ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 8 ║█line 10                          ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 9 ║█line 11                          ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+10 ║█line 12                          ║
+     ~~
+11 ║█                                 ║
+12 ║█                                 ║
+13 ║█                                 ║
+14 ╚══════════════════════════════════╝
