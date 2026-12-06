@@ -42,10 +42,14 @@ func writeFile(t *testing.T, path, text string) {
 
 func TestLineMode(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "f"), "hello\n")
+	writeFile(t, filepath.Join(dir, "f"), "hello\nworld\n")
 	code, stdout, stderr := gamgee(t, dir, ",p\n", "-d", "f")
-	if code != 0 || stdout != "hello\n" || stderr != " -. f\n" {
-		t.Errorf("gamgee -d f = %d, %q, %q; want 0, %q, %q", code, stdout, stderr, "hello\n", " -. f\n")
+	if code != 0 || stdout != "hello\nworld\n" || stderr != " -. f\n" {
+		t.Errorf("gamgee -d f = %d, %q, %q; want 0, %q, %q", code, stdout, stderr, "hello\nworld\n", " -. f\n")
+	}
+	code, stdout, stderr = gamgee(t, dir, "p\n", "-d", "f:2")
+	if code != 0 || stdout != "world\n" || stderr != " -. f\n" {
+		t.Errorf("gamgee -d f:2 = %d, %q, %q; want 0, %q, %q", code, stdout, stderr, "world\n", " -. f\n")
 	}
 }
 
@@ -140,7 +144,7 @@ func TestRemoteOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	code, _, stderr = gamgee(t, dir, "", "-B", "a.go:12", "new.txt", "odd:7", "my file.txt:3", `back\slash`)
+	code, _, stderr = gamgee(t, dir, "", "-B", "a.go:12", "a.go:12:3:", "new.txt", "odd:7", "odd:7:3", "my file.txt:3", `back\slash`)
 	if code != 0 || stderr != "" {
 		t.Fatalf("gamgee -B = %d, %q; want 0 and no complaint", code, stderr)
 	}
@@ -148,8 +152,10 @@ func TestRemoteOpen(t *testing.T) {
 	B := func(name string) string { return "B " + core.QuoteName(filepath.Join(dir, name)) }
 	want := []string{
 		B("a.go"), "12",
+		B("a.go"), "12",
 		B("new.txt"),
 		B("odd:7"),
+		B("odd:7"), "3",
 		B("my file.txt"), "3",
 		B(`back\slash`),
 	}

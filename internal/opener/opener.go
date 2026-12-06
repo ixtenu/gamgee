@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -29,12 +30,7 @@ type Action struct {
 	External string
 }
 
-var (
-	urlRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:(//|[^/0-9])`)
-	// A file name followed by a line number and perhaps a column, as
-	// compilers and grep print them.
-	lineRE = regexp.MustCompile(`^(.+?):(\d+)(?::\d+)?:?$`)
-)
+var urlRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:(//|[^/0-9])`)
 
 // Resolve works out what text refers to.  A relative file name is taken to be
 // relative to the directory of base, the name of the file the text was found
@@ -51,10 +47,16 @@ func Resolve(text, base string) (Action, error) {
 	path := abs(name, base)
 	fi, err := os.Stat(path)
 	if err != nil {
-		if m := lineRE.FindStringSubmatch(text); m != nil {
-			name, line = m[1], m[2]
-			path = abs(name, base)
-			fi, err = os.Stat(path)
+		for i, ref := range core.SplitLine(text) {
+			p := abs(ref.Name, base)
+			f, e := os.Stat(p)
+			if e == nil && !f.IsDir() {
+				name, line, path, fi, err = ref.Name, strconv.Itoa(ref.Line), p, f, nil
+				break
+			}
+			if i == 0 {
+				name = ref.Name
+			}
 		}
 	}
 	if err != nil {

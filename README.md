@@ -70,10 +70,10 @@ To build only the line editor, without any of the graphical dependencies:
 
 To run:
 
-    ./gamgee [file ...]         # the graphical interface
-    ./gamgee -d [file ...]      # the line editor
-    ./gamgee -B file[:line] ... # open files in a running Gamgee
-    ./gamgee -E file[:line] ... # like -B, but wait until the files are closed
+    ./gamgee [file[:line] ...]     # the graphical interface
+    ./gamgee -d [file[:line] ...]  # the line editor
+    ./gamgee -B file[:line] ...    # open files in a running Gamgee
+    ./gamgee -E file[:line] ...    # like -B, but wait until the files are closed
 
 ### Installing
 
@@ -232,6 +232,16 @@ same way in the file menu and in command output, except for files inside the
 current directory, which are shown relative to it as in sam.  `X` matches file
 names as displayed.  `~user` is not expanded, and a file in a directory
 literally named `~` is displayed (and can be specified) as `./~/name`.
+
+**Line numbers on file names.**  In `B`, `b`, `e`, and command-line arguments
+(including `-B` and `-E`), a file name may end in `:line`, `:line:`,
+`:line:col`, or `:line:col:`, as compilers and `grep` print them; any column
+number is ignored, and Gamgee selects that line and scrolls it into view.  An
+existing file or open buffer with the literal name always takes precedence;
+otherwise, in `B`, `b`, `e`, and startup arguments, the suffix is stripped only
+if the base file exists (in the menu or on disk).  If the line is past the end
+of the file, the file still opens and Gamgee reports `?address range`.  `D`,
+`r`, `w`, `f`, and `cd` always treat their arguments literally.
 
 **Reloading.**  A file that changes on disk while it has no unsaved edits is
 automatically reloaded, with a notice in the command window.  Gamgee checks for

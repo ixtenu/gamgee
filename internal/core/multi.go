@@ -1,8 +1,10 @@
 package core
 
 import (
+	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -173,4 +175,64 @@ func (s *Sam) lookfile(str []rune) *File {
 		}
 	}
 	return nil
+}
+
+// A LineRef is a file name and line number split from a reference such as
+// foo.go:12 or foo.go:12:3.
+type LineRef struct {
+	Name string
+	Line int
+}
+
+// SplitLine splits a trailing line reference (:line, :line:, :line:col, or
+// :line:col:, as compilers and grep print them) from s.  Any column number is
+// discarded.  When s ends in two numbers (such as name:12:5), SplitLine
+// returns both interpretations: first (name, 12) as line and column, then
+// (name:12, 5) in case the file's own name ends in :12.  It returns nil if s
+// does not end in a line reference.
+func SplitLine(s string) []LineRef {
+	base, n, ok := splitNumSuffix(strings.TrimSuffix(s, ":"))
+	if !ok {
+		return nil
+	}
+	if base2, n2, ok2 := splitNumSuffix(base); ok2 {
+		return []LineRef{{Name: base2, Line: n2}, {Name: base, Line: n}}
+	}
+	return []LineRef{{Name: base, Line: n}}
+}
+
+// splitNumSuffix splits a trailing ":digits" from s when the basename before
+// the colon is non-empty and the digits fit in a 31-bit non-negative integer.
+func splitNumSuffix(s string) (base string, n int, ok bool) {
+	i := strings.LastIndexByte(s, ':')
+	if i <= 0 || s[i-1] == '/' || i == len(s)-1 {
+		return "", 0, false
+	}
+	digits := s[i+1:]
+	for j := range len(digits) {
+		if digits[j] < '0' || digits[j] > '9' {
+			return "", 0, false
+		}
+	}
+	v, err := strconv.ParseUint(digits, 10, 31)
+	if err != nil {
+		return "", 0, false
+	}
+	return s[:i], int(v), true
+}
+
+func fileExists(name string) bool {
+	if name == "" {
+		return false
+	}
+	_, err := os.Stat(name)
+	return err == nil
+}
+
+func nonDirExists(name string) bool {
+	if name == "" {
+		return false
+	}
+	fi, err := os.Stat(name)
+	return err == nil && !fi.IsDir()
 }

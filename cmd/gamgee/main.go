@@ -204,12 +204,17 @@ func fileCommands(args []string) (cmds, names []string, err error) {
 func openCommands(name string) (cmds []string, path string, err error) {
 	line := ""
 	if _, err := os.Stat(name); err != nil {
-		// name:12 means line 12 of name, unless a file has that very
-		// name.
-		if i := strings.LastIndexByte(name, ':'); i > 0 {
-			if _, err := strconv.ParseUint(name[i+1:], 10, 31); err == nil {
-				name, line = name[:i], name[i+1:]
+		// name:12 (or name:12:3) means line 12 of name, unless a file
+		// has that very name.
+		if refs := core.SplitLine(name); len(refs) > 0 {
+			chosen := refs[0]
+			for _, ref := range refs {
+				if fi, err := os.Stat(ref.Name); err == nil && !fi.IsDir() {
+					chosen = ref
+					break
+				}
 			}
+			name, line = chosen.Name, strconv.Itoa(chosen.Line)
 		}
 	}
 	path, err = filepath.Abs(name)

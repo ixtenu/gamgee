@@ -380,6 +380,8 @@ func (s *Sam) trytoquit() {
 }
 
 func (s *Sam) load(f *File) {
+	line, hasline := f.initline, f.hasinitline
+	f.hasinitline = false
 	s.genstr = slices.Clone(f.name)
 	s.filename(f)
 	if len(f.name) != 0 {
@@ -393,6 +395,32 @@ func (s *Sam) load(f *File) {
 		f.cleanseq = f.seq
 	}
 	s.fileupdate(f, true, true)
+	if hasline {
+		s.gotoline(f, line)
+	}
+}
+
+// gotoline selects line in f and, if f has a window, scrolls it into view.
+func (s *Sam) gotoline(f *File, line Posn) {
+	a := s.lineaddr(line, f.dot, 0)
+	s.moveto(f, a.r)
+	f.ndot = f.dot
+}
+
+// resolveStartFile resolves a command-line file argument, splitting a trailing
+// line reference when the literal path does not exist and the base file does.
+func (s *Sam) resolveStartFile(arg string) (name []rune, line Posn, hasline bool) {
+	name = s.fixname([]rune(arg))
+	if fileExists(string(name)) {
+		return name, 0, false
+	}
+	for _, ref := range SplitLine(arg) {
+		ct := s.fixname([]rune(ref.Name))
+		if nonDirExists(string(ct)) {
+			return ct, Posn(ref.Line), true
+		}
+	}
+	return name, 0, false
 }
 
 func (s *Sam) cmdupdate() {
@@ -494,6 +522,11 @@ func (s *Sam) edit(f *File, cmd rune) {
 }
 
 func (s *Sam) getname(f *File, t []rune, save bool) Posn {
+	n, _, _ := s.getname1(f, t, save, false)
+	return n
+}
+
+func (s *Sam) getname1(f *File, t []rune, save, allowLine bool) (n, line Posn, hasline bool) {
 	s.genstr = nil
 	s.genc = ""
 	if len(t) == 0 { // no name provided
@@ -508,12 +541,23 @@ func (s *Sam) getname(f *File, t []rune, save bool) Posn {
 		for i < len(t) && (t[i] == ' ' || t[i] == '\t') {
 			i++
 		}
-		s.genstr, i = scanname(t, i, func(c rune) bool { return c <= ' ' })
+		var raw []rune
+		raw, i = scanname(t, i, func(c rune) bool { return c <= ' ' })
 		if i < len(t) {
 			// untested
 			s.error(Enewline)
 		}
-		s.genstr = s.fixname(s.expandS(s.genstr))
+		s.genstr = s.fixname(s.expandS(raw))
+		if allowLine && !fileExists(string(s.genstr)) {
+			for _, ref := range SplitLine(string(raw)) {
+				ct := s.fixname(s.expandS([]rune(ref.Name)))
+				if nonDirExists(string(ct)) {
+					s.genstr = ct
+					line, hasline = Posn(ref.Line), true
+					break
+				}
+			}
+		}
 		if f != nil && (save || len(f.name) == 0) {
 			s.logsetname(f, s.genstr)
 			if runesCompare(f.name, s.genstr) != 0 {
@@ -526,7 +570,7 @@ func (s *Sam) getname(f *File, t []rune, save bool) Posn {
 		}
 	}
 	s.genc = string(s.genstr)
-	return Posn(len(s.genstr)) // strlen(name)
+	return Posn(len(s.genstr)), line, hasline // strlen(name)
 }
 
 // scanname reads a file name from t, starting at i and ending before the first
@@ -737,13 +781,31 @@ func (s *Sam) loadflist(str []rune) rune {
 	return s.genstr[0]
 }
 
-func (s *Sam) readflist(readall, delete bool) *File {
+// fileJump records a line jump to perform on an already-loaded file after
+// readflist finishes scanning its list of names.
+type fileJump struct {
+	f    *File
+	line Posn
+}
+
+func addJump(jumps []fileJump, f *File, line Posn) []fileJump {
+	for i := range jumps {
+		if jumps[i].f == f {
+			jumps[i].line = line
+			return jumps
+		}
+	}
+	return append(jumps, fileJump{f: f, line: line})
+}
+
+func (s *Sam) readflist(readall, delete bool) (*File, []fileJump) {
 	var f *File
 	var t []rune
+	var jumps []fileJump
 	t = nil
 
 	i := Posn(0)
-	var typed []rune // the last name read, before fixname
+	var shown []rune // the last name read, before fixname
 	for f == nil || readall || delete {
 		s.genstr = slices.Delete(s.genstr, 0, int(i))
 		for i = 0; i < Posn(len(s.genstr)); i++ {
@@ -756,8 +818,9 @@ func (s *Sam) readflist(readall, delete bool) *File {
 			break
 		}
 		s.genstr = slices.Delete(s.genstr, 0, int(i))
+		var raw []rune
 		var n int
-		typed, n = scanname(s.genstr, 0, func(c rune) bool { return c == ' ' || c == '\t' || c == '\n' })
+		raw, n = scanname(s.genstr, 0, func(c rune) bool { return c == ' ' || c == '\t' || c == '\n' })
 		i = Posn(n)
 		if i == 0 {
 			// unreachable: the preceding blank skip+delete leaves a
@@ -765,8 +828,8 @@ func (s *Sam) readflist(readall, delete bool) *File {
 			// advances past 0
 			break
 		}
-		typed = s.expandS(typed)
-		t = s.fixname(slices.Clone(typed))
+		shown = s.expandS(raw)
+		t = s.fixname(slices.Clone(shown))
 		f = s.lookfile(t)
 		if delete {
 			if f == nil {
@@ -774,9 +837,39 @@ func (s *Sam) readflist(readall, delete bool) *File {
 			} else {
 				s.trytoclose(f)
 			}
-		} else if f == nil && readall {
-			f = s.newfile()
-			s.logsetname(f, t)
+		} else {
+			var line Posn
+			hasline := false
+			if f == nil && (!readall || !fileExists(string(t))) {
+				for _, ref := range SplitLine(string(raw)) {
+					ce := s.expandS([]rune(ref.Name))
+					ct := s.fixname(slices.Clone(ce))
+					if cf := s.lookfile(ct); cf != nil {
+						f = cf
+						shown = ce
+						t = ct
+						line, hasline = Posn(ref.Line), true
+						break
+					}
+					if readall && nonDirExists(string(ct)) {
+						shown = ce
+						t = ct
+						line, hasline = Posn(ref.Line), true
+						break
+					}
+				}
+			}
+			if f == nil && readall {
+				f = s.newfile()
+				s.logsetname(f, t)
+			}
+			if f != nil && hasline {
+				if f.unread {
+					f.initline, f.hasinitline = line, true
+				} else {
+					jumps = addJump(jumps, f, line)
+				}
+			}
 		}
 		if i < Posn(len(s.genstr)) {
 			i++ // skip the separating blank
@@ -785,42 +878,44 @@ func (s *Sam) readflist(readall, delete bool) *File {
 	// The C code wrote a NUL over the matched name's separating blank, so a
 	// later read of genstr (e.g. via filename) yielded just that name.
 	// Without NULs, make genstr the matched name in the single-file case:
-	// as typed, but without the backslashes that quoted it, and with ~
-	// expanded.
-	if !readall && !delete && typed != nil {
-		s.genstr = typed
+	// as typed (without any stripped line suffix), without the backslashes
+	// that quoted it, and with ~ expanded.
+	if !readall && !delete && shown != nil {
+		s.genstr = shown
 	}
 	t = nil
-	return f
+	return f, jumps
 }
 
-func (s *Sam) tofile(str []rune) *File {
+func (s *Sam) tofile(str []rune) (*File, []fileJump) {
 	if len(str) == 0 || str[0] != ' ' {
 		s.error(Eblank)
 	}
 	var f *File
+	var jumps []fileJump
 	if s.loadflist(str) == 0 {
 		f = s.lookfile(s.genstr) // empty string ==> nameless file
 	} else {
-		f = s.readflist(false, false)
+		f, jumps = s.readflist(false, false)
 	}
 	if f == nil {
 		s.error_s(Emenu, s.genc)
 	}
-	return s.current(f)
+	return s.current(f), jumps
 }
 
-func (s *Sam) getfile(str []rune) *File {
+func (s *Sam) getfile(str []rune) (*File, []fileJump) {
 	var f *File
+	var jumps []fileJump
 	if s.loadflist(str) == 0 {
 		f = s.newfile()
 		s.logsetname(f, s.genstr)
-	} else if f = s.readflist(true, false); f == nil {
+	} else if f, jumps = s.readflist(true, false); f == nil {
 		// untested: rescue/dead/menu edge not reached by the
 		// differential cases
 		s.error(Eblank)
 	}
-	return s.current(f)
+	return s.current(f), jumps
 }
 
 func (s *Sam) closefiles(f *File, str []rune) {

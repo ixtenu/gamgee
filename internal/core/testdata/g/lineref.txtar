@@ -1,0 +1,184 @@
+A trailing :line, :line:, :line:col, or :line:col: suffix on a file name
+selects that line in B, b, e, and startup arguments when no file or open buffer
+has the literal name and the base file exists (in the menu or on disk).  A
+literal file ending in :digits wins over a line reference, and name:12:3 falls
+back to name:12 at line 3 if name does not exist.  Out-of-range lines still
+open or switch to the file and report ?address range.  D, w, f, and r keep
+their arguments literal.
+
+-- args --
+-d a.txt:2 b.txt:3:4: odd:12 sub:2 brandnew:5
+-- stdin --
+=
+p
+"b.txt"p
+b odd:12
+p
+B a.txt:3
+=
+p
+B a.txt:1:5:
+p
+B a.txt:0
+=
+B my\ file.txt:2
+p
+B ~/a.txt:2
+p
+B odd:12:2
+p
+B <echo b.txt:1:
+p
+B sub/inner.txt:2
+p
+cd sub
+B ../a.txt:3
+p
+b ~/b.txt:2
+p
+cd ..
+B scratch
+a
+s1
+s2
+s3
+.
+b a.txt
+B scratch:2
+p
+b scratch:3
+p
+b missing:2 a.txt:1
+p
+B a.txt:2 b.txt:3
+=
+b a.txt
+=
+B b.txt:1 a.txt:999 a.txt:2
+=
+b b.txt
+=
+e a.txt:3
+=
+p
+u
+=
+p
+u-1
+=
+p
+e a.txt:999
+=
+e missing:2
+=
+B a.txt:999
+=
+b odd:12:999
+=
+b missing:999
+D a.txt:2
+n
+w out:2
+r a.txt:2
+-- a.txt --
+a1
+a2
+a3
+-- b.txt --
+b1
+b2
+b3
+-- odd:12 --
+odd1
+odd2
+-- my file.txt --
+m1
+m2
+-- sub/inner.txt --
+i1
+i2
+-- stdout --
+a2
+b3
+a3
+a1
+m2
+a2
+odd2
+b1
+i2
+a3
+b2
+s2
+s3
+a1
+a3
+b1
+-- stderr --
+ -. a.txt
+2; #3,#6
+ -  b.txt
+ -. odd:12
+ -. ^J
+3; #6,#9
+ -. ^J
+ -. ^J
+1; #0
+ -. my file.txt
+ -. ^J
+ -. ^J
+!
+ -. ^J
+ -. sub/inner.txt
+!
+ -. ^J
+ -. ~/b.txt
+!
+ -. scratch
+?can't open "scratch": No such file or directory
+ -. a.txt
+'-. ^J
+'-. scratch
+ -. a.txt
+ -. ^J
+3; #6,#9
+ -. a.txt
+2; #3,#6
+ -. ^J
+2; #3,#6
+ -. b.txt
+1; #0,#3
+ -. a.txt
+?warning: duplicate file name `a.txt'
+3; #6,#9
+1; #0,#3
+?warning: duplicate file name `a.txt'
+4; #9
+ -. a.txt
+?warning: duplicate file name `a.txt'
+?address range
+1; #0
+?can't open "missing:2": No such file or directory
+1; #0
+ -. ^J
+?address range
+2; #3,#6
+ -. odd:12
+?address range
+2; #5,#10
+?not in menu: "missing:999"
+?warning: no such file `a.txt:2'
+ -  a.txt
+ -  a.txt
+ -  brandnew:5
+ -  my file.txt
+ -. odd:12
+'-  scratch
+ -  sub/inner.txt
+ -  sub:2
+out:2: #10
+?can't open "a.txt:2": No such file or directory
+?changed files
+-- out:2.out --
+odd1
+odd2

@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -288,6 +289,42 @@ func TestTildeName(t *testing.T) {
 	} {
 		if got := expandname(c.name, c.home); got != c.want {
 			t.Errorf("expandname(%q, %q) = %q; want %q", c.name, c.home, got, c.want)
+		}
+	}
+}
+
+// TestSplitLine checks how SplitLine parses trailing line and column
+// references.
+func TestSplitLine(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want []LineRef
+	}{
+		{"foo.go:12", []LineRef{{"foo.go", 12}}},
+		{"foo.go:12:", []LineRef{{"foo.go", 12}}},
+		{"foo.go:12:3", []LineRef{{"foo.go", 12}, {"foo.go:12", 3}}},
+		{"foo.go:12:3:", []LineRef{{"foo.go", 12}, {"foo.go:12", 3}}},
+		{"foo.go:0", []LineRef{{"foo.go", 0}}},
+		{"a:b:12:3:", []LineRef{{"a:b", 12}, {"a:b:12", 3}}},
+		{"a:b:12", []LineRef{{"a:b", 12}}},
+		{"dir/foo:7", []LineRef{{"dir/foo", 7}}},
+		{"foo.go:2147483647", []LineRef{{"foo.go", 2147483647}}},
+		{"foo.go:2147483648", nil},
+		{"foo.go:12::", nil},
+		{"foo.go:", nil},
+		{"foo.go:abc", nil},
+		{"foo.go:-1", nil},
+		{"foo.go:+1", nil},
+		{":12", nil},
+		{"/:12", nil},
+		{"./:12", nil},
+		{"dir/:12", nil},
+		{"dir/:12:3", []LineRef{{"dir/:12", 3}}},
+		{"plain", nil},
+		{"", nil},
+	} {
+		if got := SplitLine(c.in); !slices.Equal(got, c.want) {
+			t.Errorf("SplitLine(%q) = %v; want %v", c.in, got, c.want)
 		}
 	}
 }

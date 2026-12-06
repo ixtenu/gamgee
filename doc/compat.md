@@ -109,6 +109,18 @@ uses a different protocol version, so the protocol cases do not apply.
   underlying path is unchanged, and `$samfile` still holds it.  Because the
   recorded cases run with the current directory set as `$HOME`, none of their
   displayed names change.
+- In `B`, `b`, `e`, and command-line file arguments, a trailing `:line`,
+  `:line:`, `:line:col`, or `:line:col:` suffix selects that line (ignoring any
+  column number) and, in terminal mode, scrolls the file's window to it.  For a
+  file added unread (such as at startup or before the last name in `B`), the
+  line is selected when the file is first loaded.  A file or open buffer with
+  the literal name always takes precedence; if neither the literal name nor the
+  base file exists (in the menu or on disk), the name is kept literally.  For a
+  two-number suffix such as `name:12:3`, if no file named `name` exists, Gamgee
+  also checks `name:12` at line `3`.  An out-of-range line leaves the file open
+  and reports `?address range`.  `D`, `r`, `w`, `f`, and `cd` treat their
+  arguments literally.  sam always treats `:line` as part of the file name.  No
+  recorded case is affected.
 - The write-time check ("write might change good version") compares full
   modification timestamps rather than truncating to whole seconds, so it also
   catches changes made within a second of the last read.

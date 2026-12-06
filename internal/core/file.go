@@ -32,12 +32,14 @@ const (
 
 // File is a file and its undo state.
 type File struct {
-	b       Buffer   // the data
-	delta   []Undo   // transcript of changes (undo)
-	epsilon []Undo   // inverse of delta (redo)
-	name    []rune   // name of associated file
-	disk    diskInfo // the version on disk when last read or written
-	unread  bool     // file has not been read from disk
+	b           Buffer   // the data
+	delta       []Undo   // transcript of changes (undo)
+	epsilon     []Undo   // inverse of delta (redo)
+	name        []rune   // name of associated file
+	disk        diskInfo // the version on disk when last read or written
+	unread      bool     // file has not been read from disk
+	initline    Posn     // line to select when first loaded, if hasinitline is set
+	hasinitline bool
 
 	opts   OptionSet // options set explicitly with the o command
 	ec     OptionSet // options from .editorconfig for ecpath

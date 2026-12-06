@@ -57,11 +57,11 @@ func (s *Sam) address(ap *Addr, a Address, sign int) Address {
 			a.r = s.sel.p[0]
 
 		case '"':
-			a = s.matchfile(ap.are).dot
-			f = a.f
+			f = s.matchfile(ap.are)
 			if f.unread {
 				s.load(f)
 			}
+			a = f.dot
 
 		case '*':
 			a.r.p1 = 0

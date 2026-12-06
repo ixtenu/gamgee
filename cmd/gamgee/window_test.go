@@ -560,6 +560,10 @@ func TestWindowRemote(t *testing.T) {
 		t.Errorf("a.txt holds %q, want %q", got, "one\n")
 	}
 
+	// B with a :line suffix in the command window does the same.
+	e.send(`B b\ file.txt:3`, `c/THREE\n/`, "w")
+	e.waitFor("b file.txt line 3 to be written", func() bool { return readFile(t, b) == "x\nTWO\nTHREE\n" })
+
 	e.send("q")
 	if code := e.wait(); code != 0 {
 		t.Errorf("gamgee exited with status %d after q, want 0", code)

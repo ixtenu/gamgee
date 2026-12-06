@@ -71,15 +71,19 @@ func (s *Sam) a_cmd(f *File, cp *Cmd) bool {
 }
 
 func (s *Sam) b_cmd(f *File, cp *Cmd) bool {
+	var jumps []fileJump
 	if cp.cmdc == 'b' {
-		f = s.tofile(cp.ctext)
+		f, jumps = s.tofile(cp.ctext)
 	} else {
-		f = s.getfile(cp.ctext)
+		f, jumps = s.getfile(cp.ctext)
 	}
 	if f.unread {
 		s.load(f)
 	} else if s.nest == 0 {
 		s.filename(f)
+	}
+	for _, j := range jumps {
+		s.gotoline(j.f, j.line)
 	}
 	return true
 }
@@ -104,10 +108,21 @@ func (s *Sam) D_cmd(f *File, cp *Cmd) bool {
 }
 
 func (s *Sam) e_cmd(f *File, cp *Cmd) bool {
-	if s.getname(f, cp.ctext, cp.cmdc == 'e') == 0 {
+	n, line, hasline := s.getname1(f, cp.ctext, cp.cmdc == 'e', cp.cmdc == 'e')
+	if n == 0 {
 		s.error(Enoname)
 	}
 	s.edit(f, cp.cmdc)
+	if hasline {
+		// Commit the read before resolving the line so lineaddr counts
+		// lines in the new text and an out-of-range line leaves the
+		// file open rather than rolling e back.
+		if f.seq == s.seq && s.fileupdate(f, false, s.downloaded) {
+			s.seq++
+		}
+		f.tdot.p1 = -1 // Hcut/Hgrow moved the terminal's selection
+		s.gotoline(f, line)
+	}
 	return true
 }
 

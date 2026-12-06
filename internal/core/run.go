@@ -173,9 +173,13 @@ func (s *Sam) run(cfg Config) (status string) {
 
 	for _, arg := range files {
 		s.protect(func() {
-			s.genstr = []rune(arg)
-			s.genstr = s.fixname(s.genstr)
-			s.logsetname(s.newfile(), s.genstr)
+			name, line, hasline := s.resolveStartFile(arg)
+			s.genstr = name
+			f := s.newfile()
+			if hasline {
+				f.initline, f.hasinitline = line, true
+			}
+			s.logsetname(f, s.genstr)
 		})
 	}
 	if len(files) == 0 && !s.downloaded {
