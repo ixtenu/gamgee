@@ -288,9 +288,10 @@ Intentional differences from samterm:
 - A scrollbar does not warp the pointer into itself.  Instead, the pointer may
   stray up to three scrollbar widths to either side while a button is held;
   beyond that distance, releasing the button cancels the scroll.
-- Opening a menu does not warp the pointer onto the last-chosen item.  If the
-  menu had to be shifted to fit within the screen, that item remains highlighted
-  and releasing the button without moving still selects it.
+- Opening a menu does not warp the pointer onto the last-chosen item.  If
+  shifting the menu to fit within the screen moves that item away from the
+  pointer, no item starts highlighted, so releasing the button without moving
+  cancels the menu; moving the pointer highlights the item under it as usual.
 - Text is segmented into Unicode extended grapheme clusters (UAX #29), and each
   cluster is laid out, shaped, and drawn as one unit.  There are no
   cross-cluster ligatures or kerning, while combining marks and multi-codepoint

@@ -367,6 +367,8 @@ type menuMode struct {
 	textr     image.Rectangle // the items shown
 	scrollr   image.Rectangle // the scroll bar of a long menu
 	hi        int             // the highlighted item, counted from off; -1 if none
+	waitMove  bool            // ignore events at origin until the pointer moves
+	origin    image.Point     // where the pointer was when the menu opened
 	done      func(hit int)
 }
 
@@ -386,8 +388,10 @@ func (t *Term) stringwidth(s string) int {
 }
 
 // startmenu raises a menu under the pointer, with the item last chosen from it
-// under the pointer if the screen allows.  done is called with the index of the
-// chosen item, or -1, when the button is released.
+// under the pointer if the screen allows.  If shifting the menu to fit moves
+// that item away from the pointer, no item starts selected until the pointer
+// moves.  done is called with the index of the chosen item, or -1, when the
+// button is released.
 func (t *Term) startmenu(but int, items []string, lasthit *int, done func(int)) {
 	m := &menuMode{but: but, items: items, lasthit: lasthit, done: done}
 	maxwid := 0
@@ -435,6 +439,11 @@ func (t *Term) startmenu(but int, items []string, lasthit *int, done func(int)) 
 		m.scrollr = m.rect.Inset(t.met.MenuBorder)
 		m.scrollr.Max.X = m.scrollr.Min.X + t.met.MenuScrollWidth
 	}
+	if m.sel(t, t.pt) != m.hi {
+		m.hi = -1
+		m.waitMove = true
+		m.origin = t.pt
+	}
 	t.mode = m
 	t.menu = m
 }
@@ -463,6 +472,12 @@ func (m *menuMode) mouse(t *Term) {
 		}
 		m.done(hit)
 		return
+	}
+	if m.waitMove {
+		if t.pt == m.origin {
+			return
+		}
+		m.waitMove = false
 	}
 	m.hi = m.sel(t, t.pt)
 	if m.hi < 0 && m.scrolling && t.pt.In(m.scrollr) {

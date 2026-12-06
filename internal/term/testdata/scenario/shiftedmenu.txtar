@@ -1,0 +1,264 @@
+When shifting a menu to fit on screen moves the last-used item away from the
+pointer, no item starts highlighted and releasing the button without moving
+cancels the menu without changing the last-used item.  A horizontal shift that
+leaves the last-used item under the pointer keeps it highlighted.
+
+-- script --
+size 40 15
+args f.txt
+# Open f.txt in the default window.
+menu 3 20 8 f.txt
+click 3 20 8
+# Choose "close", then cancel the pick cursor so lasthit3 is "close".
+menu 3 20 8 close
+click 1 20 8
+# Raise button 3 near the top edge: the menu shifts down, so "close" is no
+# longer under the pointer and nothing starts highlighted.
+mouse 20 1 3
+show
+# Another event at the same point leaves nothing highlighted.
+mouse 20 1 3
+show
+# Releasing without moving cancels the menu (no pick cursor) and preserves
+# lasthit3.
+mouse 20 1
+show
+# Raising button 3 in the middle still highlights "close".
+mouse 20 8 3
+show
+mouse 5 8 3
+mouse 5 8
+# Raising button 3 near the left edge (past the scroll bar) shifts horizontally
+# only, so "close" is still under the pointer and stays highlighted.
+mouse 2 8 3
+show
+mouse 30 8 3
+mouse 30 8
+# On a shifted menu, moving the pointer highlights the item under it (even
+# moving within the item that shifted under the pointer) and moving back to the
+# origin keeps tracking normally.
+mouse 20 1 3
+mouse 21 1 3
+show
+mouse 20 1 3
+mouse 20 1
+show
+# Cancel the sweep cursor from "new"; lasthit3 is now "new".
+click 1 20 8
+# Raise button 3 near the bottom: the menu shifts up, moving "new" above the
+# pointer, so nothing starts highlighted and releasing does nothing.
+mouse 20 13 3
+show
+mouse 20 13
+show
+# Select "hello" and raise button 2 near the bottom: "cut" shifts above the
+# pointer, so releasing without moving does not cut the selection.
+drag 1 2 4 7 4
+mouse 20 13 2
+show
+mouse 20 13
+-- f.txt --
+hello world
+-- want --
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────┌─────────┐─────────────┐
+ 1 │█ +. f.txt    │   new   │             │
+ 2 └──────────────│  zerox  │─────────────┘
+ 3 ╔══════════════│ resize  │═════════════╗
+ 4 ║█hello world  │  close  │             ║
+     ^
+ 5 ║█             │  write  │             ║
+ 6 ║█             │ ~~sam~~ │             ║
+ 7 ║█             │ +. f.txt│             ║
+ 8 ║█             └─────────┘             ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────┌─────────┐─────────────┐
+ 1 │█ +. f.txt    │   new   │             │
+ 2 └──────────────│  zerox  │─────────────┘
+ 3 ╔══════════════│ resize  │═════════════╗
+ 4 ║█hello world  │  close  │             ║
+     ^
+ 5 ║█             │  write  │             ║
+ 6 ║█             │ ~~sam~~ │             ║
+ 7 ║█             │ +. f.txt│             ║
+ 8 ║█             └─────────┘             ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello world                          ║
+     ^
+ 5 ║█                                     ║
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello world  ┌─────────┐             ║
+     ^
+ 5 ║█             │   new   │             ║
+ 6 ║█             │  zerox  │             ║
+ 7 ║█             │ resize  │             ║
+ 8 ║█             │  close  │             ║
+                   ~~~~~~~~~
+ 9 ║█             │  write  │             ║
+10 ║█             │ ~~sam~~ │             ║
+11 ║█             │ +. f.txt│             ║
+12 ║█             └─────────┘             ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ┌─────────┐ld                          ║
+     ^
+ 5 │   new   │                            ║
+ 6 │  zerox  │                            ║
+ 7 │ resize  │                            ║
+ 8 │  close  │                            ║
+    ~~~~~~~~~
+ 9 │  write  │                            ║
+10 │ ~~sam~~ │                            ║
+11 │ +. f.txt│                            ║
+12 └─────────┘                            ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────┌─────────┐─────────────┐
+ 1 │█ +. f.txt    │   new   │             │
+                   ~~~~~~~~~
+ 2 └──────────────│  zerox  │─────────────┘
+ 3 ╔══════════════│ resize  │═════════════╗
+ 4 ║█hello world  │  close  │             ║
+     ^
+ 5 ║█             │  write  │             ║
+ 6 ║█             │ ~~sam~~ │             ║
+ 7 ║█             │ +. f.txt│             ║
+ 8 ║█             └─────────┘             ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+cursor sweep
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello world                          ║
+     ^
+ 5 ║█                                     ║
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello world                          ║
+     ^
+ 5 ║█                                     ║
+ 6 ║█             ┌─────────┐             ║
+ 7 ║█             │   new   │             ║
+ 8 ║█             │  zerox  │             ║
+ 9 ║█             │ resize  │             ║
+10 ║█             │  close  │             ║
+11 ║█             │  write  │             ║
+12 ║█             │ ~~sam~~ │             ║
+13 ║█             │ +. f.txt│             ║
+14 ╚══════════════└─────────┘═════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello world                          ║
+     ^
+ 5 ║█                                     ║
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello world                          ║
+     ~~~~~
+ 5 ║█                                     ║
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█               ┌─────┐               ║
+ 9 ║█               │ cut │               ║
+10 ║█               │paste│               ║
+11 ║█               │snarf│               ║
+12 ║█               │look │               ║
+13 ║█               │open │               ║
+14 ╚════════════════└─────┘═══════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello world                          ║
+     ~~~~~
+ 5 ║█                                     ║
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝

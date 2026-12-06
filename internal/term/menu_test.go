@@ -1,0 +1,258 @@
+package term_test
+
+import (
+	"fmt"
+	"image"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/link"
+	"github.com/ixtenu/gamgee/internal/term"
+)
+
+type menuSession struct {
+	t    *testing.T
+	link *link.Link
+	term *term.Term
+	done chan string
+	msec uint32
+}
+
+func newMenuSession(t *testing.T, size image.Point, files []string) *menuSession {
+	t.Helper()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	for _, name := range files {
+		if err := os.WriteFile(name, []byte("hello world\n"), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &menuSession{
+		t:    t,
+		link: link.New(nil),
+		done: make(chan string, 1),
+		msec: 1000,
+	}
+	m := &tableMeasurer{def: 8, height: 16, scale: 1}
+	s.term = term.New(term.Config{
+		Measurer: m,
+		Metrics:  term.PixelMetrics(1),
+		Screen:   image.Rectangle{Max: size},
+		Send:     s.link.Send,
+	})
+	go func() {
+		status := core.Run(core.Config{Files: files}, s.link.Host(), s.link.Host(), os.Stderr)
+		s.link.Done()
+		s.done <- status
+	}()
+	t.Cleanup(func() {
+		s.link.Close()
+		select {
+		case <-s.done:
+		case <-time.After(10 * time.Second):
+			t.Error("host did not exit")
+		}
+	})
+	s.settle()
+	return s
+}
+
+func (s *menuSession) settle() {
+	s.t.Helper()
+	for {
+		s.link.WaitIdle()
+		data := s.link.Recv()
+		if len(data) == 0 {
+			break
+		}
+		s.term.HostData(data)
+	}
+	for _, e := range s.term.Errors() {
+		s.t.Errorf("terminal: %s", e)
+	}
+}
+
+func (s *menuSession) mouse(pt image.Point, buttons int) {
+	s.msec += 10
+	s.term.Mouse(pt, buttons, s.msec)
+	s.settle()
+}
+
+// selectedMenuItem returns the selected item's index and text, or (-1, "") if
+// no item is highlighted.
+func selectedMenuItem(t *testing.T, m *term.Menu) (int, string) {
+	t.Helper()
+	if m == nil {
+		t.Fatal("expected a menu on screen")
+	}
+	for i, it := range m.Items {
+		if it.Selected {
+			return i, it.Text
+		}
+	}
+	return -1, ""
+}
+
+func TestShiftedMenuPixels(t *testing.T) {
+	// With def=8, height=16, PixelMetrics(1) gives MenuMargin=4,
+	// MenuSpacing=2, ih=18, LineHeight/2=8.  Button 3 has 7 items: new,
+	// zerox, resize, close, write, ~~sam~~, and f.txt (total height
+	// 7*18 + 8 = 134).  Initially lasthit3 is 5 (~~sam~~).
+	s := newMenuSession(t, image.Pt(400, 300), []string{"f.txt"})
+
+	// 1. Small vertical shift (3px up) that leaves ~~sam~~ under the
+	// pointer: unshifted Max.Y at y=271 is 271 + (7*18+4) - (5*18+8) = 303
+	// (3px past 300), so d.Y = -3; ~~sam~~ spans [260, 278) and still
+	// contains y=271.
+	s.mouse(image.Pt(200, 271), keys.B3)
+	sc := s.term.Scene()
+	if sc.Menu.R.Max.Y != 300 {
+		t.Fatalf("small shift: menu Max.Y = %d, want 300", sc.Menu.R.Max.Y)
+	}
+	if i, text := selectedMenuItem(t, sc.Menu); i != 5 {
+		t.Errorf("small shift keeping lasthit under pointer: selected %d (%q), want 5 (~~sam~~)", i, text)
+	}
+	// Cancel by dragging off the menu.
+	s.mouse(image.Pt(10, 271), keys.B3)
+	s.mouse(image.Pt(10, 271), 0)
+
+	// 2. Larger vertical shift moving ~~sam~~ above the pointer: at y=280,
+	// ~~sam~~ still spans [260, 278) while f.txt spans [278, 296).  Nothing
+	// should start selected.
+	origin := image.Pt(200, 280)
+	s.mouse(origin, keys.B3)
+	if i, text := selectedMenuItem(t, s.term.Scene().Menu); i != -1 {
+		t.Errorf("shifted menu at %v: selected %d (%q), want -1", origin, i, text)
+	}
+	// Duplicate events at the exact same integer point (as from subpixel
+	// motion in Gio) and another button press at the same point must not
+	// select the item under origin.
+	s.mouse(origin, keys.B3)
+	if i, text := selectedMenuItem(t, s.term.Scene().Menu); i != -1 {
+		t.Errorf("duplicate event at origin: selected %d (%q), want -1", i, text)
+	}
+	s.mouse(origin, keys.B3|keys.B1)
+	if i, text := selectedMenuItem(t, s.term.Scene().Menu); i != -1 {
+		t.Errorf("extra button at origin: selected %d (%q), want -1", i, text)
+	}
+	// Releasing without moving cancels the menu and preserves lasthit3.
+	s.mouse(origin, 0)
+	if s.term.Scene().Cursor != term.CursorArrow {
+		t.Errorf("releasing shifted menu changed cursor to %v, want arrow", s.term.Scene().Cursor)
+	}
+
+	// Confirm lasthit3 is still ~~sam~~ by opening in the middle.
+	s.mouse(image.Pt(200, 150), keys.B3)
+	if i, text := selectedMenuItem(t, s.term.Scene().Menu); i != 5 {
+		t.Errorf("after canceled shifted menu: selected %d (%q), want 5 (~~sam~~)", i, text)
+	}
+	// Pick "new" (item 0) so lasthit3 becomes 0, then cancel the sweep.
+	newAt := s.term.Scene().Menu.Items[0].At
+	s.mouse(newAt, keys.B3)
+	s.mouse(newAt, 0)
+	if s.term.Scene().Cursor != term.CursorSweep {
+		t.Fatalf("choosing new: cursor = %v, want sweep", s.term.Scene().Cursor)
+	}
+	s.mouse(image.Pt(200, 150), keys.B1)
+	s.mouse(image.Pt(200, 150), 0)
+
+	// 3. Even when lasthit3 is 0 ("new"), clicking at y=0 places the
+	// pointer in the top margin ([0, 4)) above item 0 ([4, 22)), so nothing
+	// starts selected.
+	s.mouse(image.Pt(200, 0), keys.B3)
+	if i, text := selectedMenuItem(t, s.term.Scene().Menu); i != -1 {
+		t.Errorf("top-margin click (y=0, lasthit=0): selected %d (%q), want -1", i, text)
+	}
+	// Moving into item 0 selects it, and moving back to (200, 0) unselects
+	// it again.
+	s.mouse(image.Pt(200, 5), keys.B3)
+	if i, text := selectedMenuItem(t, s.term.Scene().Menu); i != 0 {
+		t.Errorf("after moving into item 0: selected %d (%q), want 0", i, text)
+	}
+	s.mouse(image.Pt(200, 0), keys.B3)
+	if i, text := selectedMenuItem(t, s.term.Scene().Menu); i != -1 {
+		t.Errorf("after moving back to top margin: selected %d (%q), want -1", i, text)
+	}
+	s.mouse(image.Pt(200, 0), 0)
+
+	// 4. Horizontal shift on a non-scrolling menu (near left edge, d.Y=0)
+	// leaves lasthit3 ("new") under the pointer, so it stays highlighted.
+	s.mouse(image.Pt(5, 100), keys.B3)
+	sc = s.term.Scene()
+	if sc.Menu.R.Min.X != 0 {
+		t.Fatalf("left-edge shift: menu Min.X = %d, want 0", sc.Menu.R.Min.X)
+	}
+	if i, text := selectedMenuItem(t, sc.Menu); i != 0 {
+		t.Errorf("horizontal shift keeping lasthit under pointer: selected %d (%q), want 0", i, text)
+	}
+	s.mouse(image.Pt(300, 100), keys.B3)
+	s.mouse(image.Pt(300, 100), 0)
+
+	// 5. Moving 1px on a shifted menu selects the item under the pointer,
+	// and moving back to origin continues selecting normally.
+	s.mouse(origin, keys.B3)
+	if i, text := selectedMenuItem(t, s.term.Scene().Menu); i != -1 {
+		t.Fatalf("shifted menu (lasthit=0) at %v: selected %d (%q), want -1", origin, i, text)
+	}
+	s.mouse(origin.Add(image.Pt(1, 0)), keys.B3)
+	wantIdx, _ := selectedMenuItem(t, s.term.Scene().Menu)
+	if wantIdx != 6 {
+		t.Errorf("after 1px move at %v: selected %d, want 6 (f.txt)", origin, wantIdx)
+	}
+	s.mouse(origin, keys.B3)
+	if i, text := selectedMenuItem(t, s.term.Scene().Menu); i != 6 {
+		t.Errorf("after moving back to origin: selected %d (%q), want 6", i, text)
+	}
+	s.mouse(image.Pt(10, 280), keys.B3)
+	s.mouse(image.Pt(10, 280), 0)
+}
+
+func TestShiftedScrollingMenuScrollbar(t *testing.T) {
+	// Enough files to trigger a scrolling button 3 menu (> 25 items total).
+	files := make([]string, 25)
+	for i := range files {
+		files[i] = fmt.Sprintf("f%02d.txt", i+1)
+	}
+	s := newMenuSession(t, image.Pt(400, 600), files)
+
+	// Clicking near the left edge (x=8) shifts the scrolling menu right so
+	// its scroll bar ([2, 16)) lands under the pointer rather than item
+	// text ([22, ...)).  No item should start selected, and a duplicate
+	// event at the same point must not scroll the menu.
+	origin := image.Pt(8, 300)
+	s.mouse(origin, keys.B3)
+	sc := s.term.Scene()
+	if sc.Menu == nil || sc.Menu.Scroll.Empty() {
+		t.Fatalf("expected scrolling menu, got %+v", sc.Menu)
+	}
+	if !origin.In(sc.Menu.Scroll) {
+		t.Fatalf("origin %v is not inside menu scrollbar %v", origin, sc.Menu.Scroll)
+	}
+	if i, text := selectedMenuItem(t, sc.Menu); i != -1 {
+		t.Errorf("scrolling menu with pointer in scrollbar: selected %d (%q), want -1", i, text)
+	}
+	firstBefore := sc.Menu.Items[0].Text
+
+	// Duplicate event at origin must not jump the scroll position.
+	s.mouse(origin, keys.B3)
+	sc = s.term.Scene()
+	if got := sc.Menu.Items[0].Text; got != firstBefore {
+		t.Errorf("duplicate event in scrollbar scrolled from %q to %q", firstBefore, got)
+	}
+	if i, text := selectedMenuItem(t, sc.Menu); i != -1 {
+		t.Errorf("duplicate event in scrollbar: selected %d (%q), want -1", i, text)
+	}
+
+	// Moving down inside the scroll bar scrolls the menu.
+	barBottom := image.Pt(origin.X, sc.Menu.Scroll.Max.Y-2)
+	s.mouse(barBottom, keys.B3)
+	sc = s.term.Scene()
+	if got := sc.Menu.Items[0].Text; got == firstBefore {
+		t.Errorf("moving to bottom of scrollbar did not scroll (still starts at %q)", got)
+	}
+	s.mouse(barBottom, 0)
+}

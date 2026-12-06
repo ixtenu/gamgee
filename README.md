@@ -112,7 +112,8 @@ describe it in detail.  In brief:
   window with button 3, or simply click button 3 to fill the space below the
   command window.
 - A menu opens with the last-chosen item under the pointer, so a quick click
-  repeats it.
+  repeats it.  If shifting the menu to fit on screen moves that item away from
+  the pointer, no item starts selected.
 - **In the scrollbar**, button 1 scrolls backward, button 3 scrolls forward, and
   button 2 jumps to a position in the file.
 - **The scroll wheel** scrolls three lines per notch, both up and down; the
