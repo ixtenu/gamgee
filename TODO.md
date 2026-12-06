@@ -175,8 +175,3 @@ a brief explanation of why they belong there.
 - **A text-mode front end.**  `internal/cells` already renders the display to a
   character grid for tests; a text-mode front end would also need input handling
   and wide-character support.  Large.
-
-## Before publishing
-
-- `LICENSE` has no copyright line for Gamgee's own author.  Small, but only the
-  author can write it.

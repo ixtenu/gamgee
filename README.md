@@ -408,10 +408,11 @@ Remote editing (`-r`) has been removed.
 
 Rob Pike is the original author of sam.  Gamgee's host and terminal are derived
 from the Go ports of `sam` and `samterm` on the `goport` branch of
-[plan9port](https://github.com/9fans/plan9port).  The key commands and chords
-follow [deadpixi's sam](https://github.com/deadpixi/sam).  Gamgee's GUI uses
-[Gio](https://gioui.org/).  None of the aforementioned have any association with
-this project and are not responsible for any failings it might have.
+[plan9port](https://github.com/9fans/plan9port) (commit `857ab70e87`).  The key
+commands and chords follow [deadpixi's sam](https://github.com/deadpixi/sam).
+Gamgee's GUI uses [Gio](https://gioui.org/).  None of the aforementioned have
+any association with this project and are not responsible for any failings it
+might have.
 
 ## Screenshots
 
