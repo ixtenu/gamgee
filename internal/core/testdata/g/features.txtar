@@ -1,0 +1,80 @@
+Hoptions is opt-in through Tfeatures bit 0 (FeatureOptions).  Before that bit is
+set—or when only unknown bits are set—no Hoptions is sent.  Setting it late
+announces the current options for every bound file (skipping unbound ones), a
+repeated Tfeatures does not resend them, clearing the bit suppresses further
+updates, and setting it again sends updates only for files whose options changed
+while it was clear.
+
+-- args --
+-R a.txt b.txt
+-- a.txt --
+alpha
+-- b.txt --
+beta
+-- proto --
+Hversion 2
+Hnewname tag=0
+Hmovname tag=0 "a.txt"
+Hnewname tag=1
+Hmovname tag=1 "b.txt"
+Tversion 2
+Tstartcmdfile
+Hnewname tag=2
+Hbindname tag=2
+Hcurrent tag=2
+Hmovname tag=2 "~~sam~~"
+Hcheck0 tag=2
+Hack
+Tack
+Hunlock
+Tstartfile 0
+Hbindname tag=0
+Hcurrent tag=0
+Hgrow tag=0 p=0 n=6
+Hcheck0 tag=0
+Hcheck0 tag=0
+Hack
+Trequest 0 0 6
+Hdata tag=0 p=0 "alpha\n"
+Tack
+Hgrow tag=2 p=0 n=10
+Hcheck0 tag=2
+Hack
+Trequest 2 0 10
+Hdata tag=2 p=0 " +. a.txt\n"
+Tack
+Hsetdot tag=2 p=10 n=10
+Hunlock
+cmd o tab=4 expand\n
+Hunlock
+Tfeatures 2
+cmd o indent\n
+Hunlock
+Tfeatures 1
+Hoptions tag=2 tab=8 flags=0
+Hoptions tag=0 tab=4 flags=3
+Tfeatures 1
+Tfeatures 3
+Tfeatures 0
+cmd o tab=2 noexpand noindent\n
+Hunlock
+Tfeatures 3
+Hoptions tag=0 tab=2 flags=0
+Tstartfile 1
+Hbindname tag=1
+Hoptions tag=1 tab=8 flags=0
+Hcurrent tag=1
+Hgrow tag=1 p=0 n=5
+Hcheck0 tag=1
+Hcheck0 tag=1
+Hack
+Trequest 1 0 5
+Hdata tag=1 p=0 "beta\n"
+Tack
+Hgrowdata tag=2 p=60 n=10 " +. b.txt\n"
+Hcheck0 tag=2
+Hack
+Tack
+Hsetdot tag=2 p=70 n=70
+Hunlock
+Texit

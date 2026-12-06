@@ -1,0 +1,132 @@
+package proto
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func buildFrame(typ Hmesg, data, extra []byte) []byte {
+	raw := make([]byte, 0, 3+len(data)+len(extra))
+	raw = append(raw, byte(typ))
+	raw = binary.LittleEndian.AppendUint16(raw, uint16(len(data)))
+	raw = append(raw, data...)
+	raw = append(raw, extra...)
+	return raw
+}
+
+// TestReadHframeExtra checks ReadHframe for messages followed by raw bytes
+// outside the frame (Hsnarf, Hsetsnarf, and Hplumb), especially around
+// ReadHframe's initial 128-byte buffer capacity and above 65535 bytes.
+func TestReadHframeExtra(t *testing.T) {
+	t.Run("Hsnarf", func(t *testing.T) {
+		for _, n := range []int{0, 1, 5, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 1000, 1001, 32000, 70000} {
+			var data [4]byte
+			binary.LittleEndian.PutUint32(data[:], uint32(n))
+			extra := bytes.Repeat([]byte("a"), n)
+			wire := buildFrame(Hsnarf, data[:], extra)
+
+			m, err := ReadHframe(bytes.NewReader(wire))
+			if err != nil {
+				t.Fatalf("n=%d: ReadHframe: %v", n, err)
+			}
+			if m.Typ != Hsnarf || !bytes.Equal(m.Data, data[:]) || !bytes.Equal(m.Extra, extra) || !bytes.Equal(m.Raw, wire) {
+				t.Fatalf("n=%d: frame mismatch (typ=%v, data=%x, len(extra)=%d, len(raw)=%d)", n, m.Typ, m.Data, len(m.Extra), len(m.Raw))
+			}
+			wantStr := fmt.Sprintf("Hsnarf %d %q", n, string(extra))
+			if n > 1000 {
+				wantStr = fmt.Sprintf("Hsnarf %d %q", n, strings.Repeat("a", 1000)+"...")
+			}
+			if got := m.String(); got != wantStr {
+				t.Errorf("n=%d: String() = %q, want %q", n, got, wantStr)
+			}
+		}
+	})
+
+	for _, typ := range []Hmesg{Hsetsnarf, Hplumb} {
+		t.Run(typ.String(), func(t *testing.T) {
+			for _, n := range []int{0, 1, 5, 122, 123, 124, 125, 126, 127, 128, 129, 32000} {
+				var data [2]byte
+				binary.LittleEndian.PutUint16(data[:], uint16(n))
+				extra := bytes.Repeat([]byte("b"), n)
+				wire := buildFrame(typ, data[:], extra)
+
+				m, err := ReadHframe(bytes.NewReader(wire))
+				if err != nil {
+					t.Fatalf("n=%d: ReadHframe: %v", n, err)
+				}
+				if m.Typ != typ || !bytes.Equal(m.Data, data[:]) || !bytes.Equal(m.Extra, extra) || !bytes.Equal(m.Raw, wire) {
+					t.Fatalf("n=%d: frame mismatch (typ=%v, data=%x, len(extra)=%d, len(raw)=%d)", n, m.Typ, m.Data, len(m.Extra), len(m.Raw))
+				}
+			}
+		})
+	}
+}
+
+func TestReadHframeAdditions(t *testing.T) {
+	t.Run("Hoptions", func(t *testing.T) {
+		var data [6]byte
+		binary.LittleEndian.PutUint16(data[0:], 3)
+		binary.LittleEndian.PutUint16(data[2:], 4)
+		binary.LittleEndian.PutUint16(data[4:], OptionExpand|OptionIndent)
+		wire := buildFrame(Hoptions, data[:], nil)
+
+		m, err := ReadHframe(bytes.NewReader(wire))
+		if err != nil {
+			t.Fatalf("ReadHframe: %v", err)
+		}
+		if !bytes.Equal(m.Raw, wire) {
+			t.Errorf("Raw = %x, want %x", m.Raw, wire)
+		}
+		if got, want := m.String(), "Hoptions tag=3 tab=4 flags=3"; got != want {
+			t.Errorf("String() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Hcomplete", func(t *testing.T) {
+		data := make([]byte, 6)
+		binary.LittleEndian.PutUint16(data[0:], 1)
+		binary.LittleEndian.PutUint32(data[2:], 18)
+		data = append(data, "b/"...)
+		wire := buildFrame(Hcomplete, data, nil)
+
+		m, err := ReadHframe(bytes.NewReader(wire))
+		if err != nil {
+			t.Fatalf("ReadHframe: %v", err)
+		}
+		if !bytes.Equal(m.Raw, wire) {
+			t.Errorf("Raw = %x, want %x", m.Raw, wire)
+		}
+		if got, want := m.String(), `Hcomplete tag=1 p=18 "b/"`; got != want {
+			t.Errorf("String() = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestReadHframeTruncated(t *testing.T) {
+	var snarfHdr [4]byte
+	binary.LittleEndian.PutUint32(snarfHdr[:], 10)
+	var setSnarfHdr [2]byte
+	binary.LittleEndian.PutUint16(setSnarfHdr[:], 10)
+
+	cases := []struct {
+		name string
+		wire []byte
+	}{
+		{"empty", nil},
+		{"header", []byte{byte(Hoptions), 6}},
+		{"data", []byte{byte(Hoptions), 6, 0, 1, 2}},
+		{"Hsnarf extra", buildFrame(Hsnarf, snarfHdr[:], []byte("short"))},
+		{"Hsetsnarf extra", buildFrame(Hsetsnarf, setSnarfHdr[:], []byte("short"))},
+		{"Hplumb extra", buildFrame(Hplumb, setSnarfHdr[:], []byte("short"))},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := ReadHframe(bytes.NewReader(tc.wire)); err == nil {
+				t.Errorf("ReadHframe(%x) succeeded, want error", tc.wire)
+			}
+		})
+	}
+}

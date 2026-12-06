@@ -200,8 +200,8 @@ func ReadHframe(r io.Reader) (*Hframe, error) {
 		return nil, err
 	}
 	n := int(binary.LittleEndian.Uint16(raw[1:]))
-	raw = slices.Grow(raw, n)
-	data := raw[3 : 3+n]
+	raw = slices.Grow(raw, n)[:3+n]
+	data := raw[3:]
 	if _, err := io.ReadFull(r, data); err != nil {
 		return nil, err
 	}
@@ -209,18 +209,18 @@ func ReadHframe(r io.Reader) (*Hframe, error) {
 	var extra []byte
 	if (typ == Hplumb || typ == Hsetsnarf) && len(data) >= 2 {
 		xn := int(binary.LittleEndian.Uint16(data[0:]))
-		raw = slices.Grow(raw, xn)
+		raw = slices.Grow(raw, xn)[:3+n+xn]
 		data = raw[3 : 3+n]
-		extra = raw[3+n : 3+n+xn]
+		extra = raw[3+n:]
 		if _, err := io.ReadFull(r, extra); err != nil {
 			return nil, err
 		}
 	}
 	if typ == Hsnarf && len(data) >= 4 {
 		xn := int(binary.LittleEndian.Uint32(data[0:]))
-		raw = slices.Grow(raw, xn)
+		raw = slices.Grow(raw, xn)[:3+n+xn]
 		data = raw[3 : 3+n]
-		extra = raw[3+n : 3+n+xn]
+		extra = raw[3+n:]
 		if _, err := io.ReadFull(r, extra); err != nil {
 			return nil, err
 		}

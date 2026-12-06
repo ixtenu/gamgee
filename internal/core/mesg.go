@@ -486,7 +486,11 @@ func (s *Sam) inmesg(typ Tmesg) int {
 	case Timportsnarf:
 		cb := make([]byte, s.inposn())
 		for i := range cb {
-			cb[i] = byte(s.rcvchar())
+			c := s.rcvchar()
+			if c == -1 {
+				return 0
+			}
+			cb[i] = byte(c)
 		}
 		bufreset(&s.snarfbuf)
 		s.bufinsert(&s.snarfbuf, 0, []rune(string(cb)))

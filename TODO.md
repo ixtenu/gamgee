@@ -50,9 +50,6 @@ a brief explanation of why they belong there.
   signals, and only its host uses a read deadline to wake up and save while
   idle.  Line-editor mode is mostly used in repeatable scripts, so this is lower
   priority.  Small for signal handling.
-- **Protocol additions lack dedicated tests in `internal/core`.**  `Hoptions`
-  and the snarf messages are currently exercised only through the terminal
-  scenario tests.  Small.
 - **A menu shifted to fit on screen still highlights the last-used item** even
   though it is no longer under the pointer, so releasing the button without
   moving selects it anyway.  sam warps the pointer onto that item, which Wayland

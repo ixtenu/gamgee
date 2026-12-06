@@ -1,0 +1,201 @@
+With Tfeatures bit 0 (FeatureOptions) set, the host sends Hoptions whenever a
+bound file's tab width, expand, or indent option is first learned or changes: on
+Tstartcmdfile, Tstartfile, Tstartnewfile, o, X o, renaming with f into another
+.editorconfig rule, and undoing the rename.  The command window ignores
+.editorconfig, unbound files receive no Hoptions until bound, and changes that
+leave the terminal's options the same (such as host-only options or errors) send
+nothing.
+
+-- args --
+-R -o tab=4 -a a.py b.go plain
+-- .editorconfig --
+root = true
+
+[*]
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 7
+
+[*.py]
+indent_style = space
+indent_size = 2
+
+[*.go]
+indent_style = tab
+tab_width = 8
+
+[*.md]
+trim_trailing_whitespace = false
+indent_style = tab
+tab_width = 4
+-- a.py --
+pass
+-- b.go --
+package b
+-- plain --
+hello
+-- proto --
+Hversion 2
+Hnewname tag=0
+Hmovname tag=0 "a.py"
+Hnewname tag=1
+Hmovname tag=1 "b.go"
+Hnewname tag=2
+Hmovname tag=2 "plain"
+Tversion 2
+Tfeatures 1
+Tstartcmdfile
+Hnewname tag=3
+Hbindname tag=3
+Hcurrent tag=3
+Hoptions tag=3 tab=4 flags=2
+Hmovname tag=3 "~~sam~~"
+Hcheck0 tag=3
+Hack
+Tack
+Hunlock
+Tstartfile 0
+Hbindname tag=0
+Hoptions tag=0 tab=2 flags=3
+Hcurrent tag=0
+Hgrow tag=0 p=0 n=5
+Hcheck0 tag=0
+Hcheck0 tag=0
+Hack
+Trequest 0 0 5
+Hdata tag=0 p=0 "pass\n"
+Tack
+Hgrow tag=3 p=0 n=9
+Hcheck0 tag=3
+Hack
+Trequest 3 0 9
+Hdata tag=3 p=0 " +. a.py\n"
+Tack
+Hsetdot tag=3 p=9 n=9
+Hunlock
+cmd o tab=6 noindent\n
+Hoptions tag=0 tab=6 flags=1
+Hunlock
+cmd o tab=6\n
+Hunlock
+cmd o notrim\n
+Hunlock
+cmd o noexpand\n
+Hoptions tag=0 tab=6 flags=0
+Hunlock
+cmd o bogus\n
+Hcurrent tag=0
+Hgrowdata tag=3 p=62 n=20 "?bad option \"bogus\"\n"
+Hcheck0 tag=3
+Hack
+Tack
+Hsetdot tag=3 p=82 n=82
+Hunlock
+cmd X/\.go$|\.py$/ o tab=3 indent\n
+Hoptions tag=0 tab=3 flags=2
+Hgrowdata tag=3 p=112 n=9 " -  b.go\n"
+Hcheck0 tag=3
+Hack
+Tack
+Hsetdot tag=3 p=121 n=121
+Hsetpat "\\.go$|\\.py$"
+Hunlock
+Tstartfile 1
+Hbindname tag=1
+Hoptions tag=1 tab=3 flags=2
+Hcurrent tag=1
+Hgrow tag=1 p=0 n=10
+Hcheck0 tag=1
+Hmoveto tag=1 p=0
+Hunlock
+Trequest 1 0 10
+Hdata tag=1 p=0 "package b\n"
+Tstartnewfile
+Hnewname tag=4
+Hbindname tag=4
+Hoptions tag=4 tab=4 flags=2
+Hmovname tag=4 ""
+Hcurrent tag=4
+Hcheck0 tag=4
+Hack
+Tack
+Hgrowdata tag=3 p=121 n=5 " +. \n"
+Hcheck0 tag=3
+Hack
+Tack
+Hsetdot tag=3 p=126 n=126
+cmd f notes.py\n
+Hdirty tag=4
+Hgrowdata tag=3 p=137 n=13 "'+. notes.py\n"
+Hcheck0 tag=3
+Hack
+Tack
+Hsetdot tag=3 p=150 n=150
+Hmovname tag=4 "notes.py"
+Hoptions tag=4 tab=2 flags=3
+Hcheck0 tag=4
+Hack
+Tack
+Hunlock
+cmd f notes.md\n
+Hgrowdata tag=3 p=161 n=13 "'+. notes.md\n"
+Hcheck0 tag=3
+Hack
+Tack
+Hsetdot tag=3 p=174 n=174
+Hmovname tag=4 "notes.md"
+Hoptions tag=4 tab=4 flags=2
+Hcheck0 tag=4
+Hack
+Tack
+Hunlock
+cmd f readme.md\n
+Hgrowdata tag=3 p=186 n=14 "'+. readme.md\n"
+Hcheck0 tag=3
+Hack
+Tack
+Hsetdot tag=3 p=200 n=200
+Hmovname tag=4 "readme.md"
+Hcheck0 tag=4
+Hack
+Tack
+Hunlock
+cmd u\n
+Hmovname tag=4 "notes.md"
+Hcheck0 tag=4
+Hack
+Tack
+Hunlock
+cmd u\n
+Hmovname tag=4 "notes.py"
+Hoptions tag=4 tab=2 flags=3
+Hcheck0 tag=4
+Hack
+Tack
+Hunlock
+cmd u\n
+Hmovname tag=4 ""
+Hoptions tag=4 tab=4 flags=2
+Hcheck0 tag=4
+Hack
+Tack
+Hclean tag=4
+Hunlock
+Tstartfile 2
+Hbindname tag=2
+Hoptions tag=2 tab=7 flags=3
+Hcurrent tag=2
+Hgrow tag=2 p=0 n=6
+Hcheck0 tag=2
+Hcheck0 tag=2
+Hack
+Trequest 2 0 6
+Hdata tag=2 p=0 "hello\n"
+Tack
+Hgrowdata tag=3 p=206 n=10 " +. plain\n"
+Hcheck0 tag=3
+Hack
+Tack
+Hsetdot tag=3 p=216 n=216
+Hunlock
+Texit

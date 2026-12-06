@@ -209,7 +209,7 @@ func (s *Sam) norescued(f *File, name []rune) bool {
 // editorconfig returns the options that .editorconfig files set for f if it has
 // the given name.  The lookup is repeated only when the absolute path changes.
 func (s *Sam) editorconfig(f *File, name []rune) OptionSet {
-	if len(name) == 0 {
+	if f == s.cmd || len(name) == 0 {
 		return OptionSet{}
 	}
 	path := string(name)
@@ -284,7 +284,7 @@ func (s *Sam) telloptions(f *File) {
 		return
 	}
 	o := s.options(f)
-	if f.toldopts != nil && *f.toldopts == o {
+	if f.toldopts != nil && f.toldopts.Tab == o.Tab && f.toldopts.Expand == o.Expand && f.toldopts.Indent == o.Indent {
 		return
 	}
 	f.toldopts = &o

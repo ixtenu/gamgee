@@ -473,6 +473,16 @@ func runProtoLine(t *testing.T, term *ScriptTerm, a string) {
 		term.Send(Tdclick, short(), long())
 	case "Texit":
 		term.Send(Texit)
+	case "Texportsnarf":
+		term.Send(Texportsnarf)
+	case "Tfeatures":
+		term.Send(Tfeatures, long())
+	case "Timportsnarf":
+		snarf := unescape(rest)
+		term.Send(Timportsnarf, uint32(len(snarf)))
+		if len(snarf) > 0 {
+			term.WriteRaw([]byte(snarf))
+		}
 	case "Tlook":
 		term.Send(Tlook, short(), long(), long())
 	case "Torigin":

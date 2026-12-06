@@ -1,0 +1,138 @@
+Texportsnarf sends the whole snarf buffer in Hsnarf without altering it, and
+Timportsnarf replaces the snarf buffer and answers with its rune length in
+Hsnarflen.  Byte counts in Timportsnarf and Hsnarf differ from rune counts in
+Hsnarflen for multi-byte UTF-8 text; an empty Timportsnarf clears the buffer.
+Raw non-UTF-8 bytes in the snarf buffer are exported as U+FFFD while remaining
+preserved when pasted back into a file and written.
+
+-- args --
+-R input raw
+-- input --
+alpha
+01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234
+-- raw --
+a^xE9^@b
+-- proto --
+Hversion 2
+Hnewname tag=0
+Hmovname tag=0 "input"
+Hnewname tag=1
+Hmovname tag=1 "raw"
+Tversion 2
+Tstartcmdfile
+Hnewname tag=2
+Hbindname tag=2
+Hcurrent tag=2
+Hmovname tag=2 "~~sam~~"
+Hcheck0 tag=2
+Hack
+Tack
+Hunlock
+Tstartfile 0
+Hbindname tag=0
+Hcurrent tag=0
+Hgrow tag=0 p=0 n=132
+Hcheck0 tag=0
+Hcheck0 tag=0
+Hack
+Trequest 0 0 132
+Hdata tag=0 p=0 "alpha\n01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234\n"
+Tack
+Hgrow tag=2 p=0 n=10
+Hcheck0 tag=2
+Hack
+Trequest 2 0 10
+Hdata tag=2 p=0 " +. input\n"
+Tack
+Hsetdot tag=2 p=10 n=10
+Hunlock
+Texportsnarf
+Hsnarf 0 ""
+Tsnarf 0 0 5
+Texportsnarf
+Hsnarf 5 "alpha"
+Texportsnarf
+Hsnarf 5 "alpha"
+Tpaste 0 0
+Hdirty tag=0
+Hgrowdata tag=0 p=0 n=5 "alpha"
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=0 n=5
+Hunlockfile tag=0
+Tsnarf 0 11 136
+Texportsnarf
+Hsnarf 125 "01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234"
+Timportsnarf hello\tworld\n
+Hsnarflen 12
+Texportsnarf
+Hsnarf 12 "hello\tworld\n"
+Tpaste 0 0
+Hgrowdata tag=0 p=0 n=12 "hello\tworld\n"
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=0 n=12
+Hunlockfile tag=0
+Timportsnarf café\n日本語
+Hsnarflen 8
+Texportsnarf
+Hsnarf 15 "café\n日本語"
+Tpaste 0 0
+Hgrowdata tag=0 p=0 n=8 "café\n日本語"
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=0 n=8
+Hunlockfile tag=0
+Timportsnarf
+Hsnarflen 0
+Texportsnarf
+Hsnarf 0 ""
+Tpaste 0 0
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=0 n=0
+Hunlockfile tag=0
+Tstartfile 1
+Hbindname tag=1
+Hcurrent tag=1
+Hgrow tag=1 p=0 n=5
+Hcheck0 tag=1
+Hcheck0 tag=1
+Hack
+Trequest 1 0 5
+Hdata tag=1 p=0 "a��b\n"
+Tack
+Hgrow tag=2 p=10 n=65
+Hcheck0 tag=2
+Hack
+Trequest 2 10 65
+Hdata tag=2 p=10 " +. raw\n?warning: 2 bytes that are not UTF-8 text are shown as �\n"
+Tack
+Hsetdot tag=2 p=75 n=75
+Hunlock
+Tsnarf 1 0 4
+Texportsnarf
+Hsnarf 8 "a��b"
+Tpaste 1 4
+Hdirty tag=1
+Hgrowdata tag=1 p=4 n=4 "a��b"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=4 n=8
+Hunlockfile tag=1
+cmd w\n
+Hclean tag=1
+Hgrowdata tag=2 p=77 n=8 "raw: #9\n"
+Hcheck0 tag=2
+Hack
+Tack
+Hsetdot tag=2 p=85 n=85
+Hunlock
+Texit
+-- raw.out --
+a^xE9^@ba^xE9^@b
