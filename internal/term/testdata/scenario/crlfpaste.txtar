@@ -1,0 +1,131 @@
+Text imported from the system clipboard converts each CR LF into LF, keeping any
+CR not followed by LF, as file reads do.  The raw clipboard contents are kept
+for change detection, so typing over a selection after a CR LF paste still
+pastes the replaced text until another program changes the clipboard.  Pasting
+CR LF text into a crlf file writes single CR LF line endings rather than
+doubling CRs.
+
+-- script --
+size 40 15
+args f.txt dos.txt
+# Open f.txt and paste CR LF text from another program.
+menu 3 20 8 f.txt
+click 3 20 8
+clipboard alpha\r\nbeta\r\n
+click 1 30 4
+key C-v
+show
+showclip
+# Typing over "hello" leaves the clipboard untouched; pasting brings "hello"
+# back rather than re-importing the unchanged CR LF clipboard.
+drag 1 2 4 7 4
+type X
+click 1 30 5
+key C-v
+show
+# Exchanging with CR LF text on the clipboard normalizes it too.
+clipboard p\r\nq\r\n
+drag 1 2 4 3 4
+key C-q
+showclip
+click 1 2 6
+key C-v
+show
+# Standalone CRs (not followed by LF) are preserved, matching file reads.
+clipboard a\rb\r\r\nc\r
+click 1 2 8
+key C-v
+key C-s
+showfile f.txt
+# Paste CR LF text into a crlf file and write it: no doubled CRs.
+command b dos.txt
+clipboard three\r\nfour\r\n
+click 1 2 6
+key C-v
+key C-s
+showfile dos.txt
+-- f.txt --
+hello
+-- dos.txt --
+one^M
+two^M
+-- want --
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█helloalpha                           ║
+          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 5 ║█beta                                 ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+clipboard "alpha\r\nbeta\r\n"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█Xalpha                               ║
+ 5 ║█betahello                            ║
+         ~~~~~
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+clipboard "X"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█Xalpha                               ║
+ 5 ║█betahello                            ║
+ 6 ║█p                                    ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 7 ║█q                                    ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+f.txt holds "Xalpha\nbetahello\np\nq\na\rb\r\nc\r\n"
+dos.txt holds "one\r\ntwo\r\nthree\r\nfour\r\n"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█dos.txt: #19                         │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█one                                  ║
+ 5 ║█two                                  ║
+ 6 ║█three                                ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 7 ║█four                                 ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝

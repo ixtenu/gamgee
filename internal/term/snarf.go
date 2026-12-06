@@ -48,13 +48,17 @@ func (t *Term) hsnarf(data []byte) {
 	t.clip.Write(data)
 }
 
-// importSnarf makes data the host's snarf buffer.
+// importSnarf makes data from the system clipboard the host's snarf buffer,
+// turning CR LF line endings into LF as file reads do.  The raw clipboard
+// contents are remembered in onclipboard so a later paste can still tell
+// whether another program has changed the clipboard.
 func (t *Term) importSnarf(data []byte) {
+	snarf := bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 	t.outstart(proto.Timportsnarf)
-	t.outlong(len(data))
+	t.outlong(len(snarf))
 	t.outsend()
-	t.send(slices.Clone(data))
-	t.snarflen = len(data)
+	t.send(snarf)
+	t.snarflen = len(snarf)
 	t.onclipboard = slices.Clone(data)
 }
 

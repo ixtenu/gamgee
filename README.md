@@ -320,8 +320,10 @@ both the file path and the pattern.
 
 **The clipboard.**  Cut and snarf copy text to the system clipboard, and paste
 reads from the system clipboard if another program has changed it since.  Text
-replaced by typing over a selection goes only to sam's snarf buffer, leaving the
-system clipboard intact.
+imported from the system clipboard converts each CR LF line ending into a plain
+newline, as file reads do, while preserving any CR not followed by a newline.
+Text replaced by typing over a selection goes only to sam's snarf buffer,
+leaving the system clipboard intact.
 
 **Opening things.**  Choosing `open` from the button 2 menu opens the selected
 text, or the file name around the cursor if nothing is selected.  Text files

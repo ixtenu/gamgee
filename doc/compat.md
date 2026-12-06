@@ -281,6 +281,8 @@ Intentional differences from samterm:
   Synchronization with the system clipboard—which `<rio>` performed
   manually—happens automatically (see "The clipboard" in `README.md`).  The
   `exchange` command remains available for key bindings.
+- Text imported from the system clipboard (on paste or `exchange`) converts each
+  CR LF into LF, preserving any CR not followed by LF, to match file reads.
 - Typing over a selection saves the replaced text in sam's snarf buffer, as in
   sam, without overwriting the system clipboard.
 - A scrollbar does not warp the pointer into itself.  Instead, the pointer may

@@ -60,10 +60,6 @@ a brief explanation of why they belong there.
   no item selected instead; it probably should, since a quick click can
   currently trigger `close` or `write` from the button 3 menu when neither item
   is under the pointer.  Small once decided.
-- **Text pasted from the system clipboard retains CR characters**, so text
-  copied from applications that place CR LF on the clipboard displays stray CRs.
-  Currently only file reads convert line endings; the terminal could normalize
-  them on paste as well.  Small.
 - **Non-UTF-8 raw bytes cannot be searched for.**  They are displayed as �, but
   searching for � matches only literal U+FFFD characters.  Making � in a pattern
   also match preserved raw bytes would solve this.  Small.
