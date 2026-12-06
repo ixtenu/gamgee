@@ -93,6 +93,10 @@ run `make install` outside it.
 On Wayland, the window's icon comes from the desktop entry, so an uninstalled
 `gamgee` has no icon.  On X11, the window sets its own icon.
 
+When starting Gamgee from the terminal, especially if this is done frequently,
+the executable name (`gamgee`) may be found to be inconveniently long; consider
+creating a shell alias with a shorter name (e.g., `gg`, `gam`, or `sam`).
+
 ## Using the graphical interface
 
 The interface works like sam; `sam(1)` and the paper "The Text Editor `sam`"
