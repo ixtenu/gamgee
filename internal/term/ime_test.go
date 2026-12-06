@@ -217,6 +217,51 @@ func TestIMEExternalCancel(t *testing.T) {
 	}
 }
 
+func TestIMEFocusFollowsMouse(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("hello\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	s := &session{t: t, size: image.Pt(40, 12), msec: 1000, future: time.Now(), focusFollowsMouse: true}
+	s.start([]string{"f.txt"})
+	t.Cleanup(s.stop)
+	s.term.Command("b f.txt")
+	s.settle()
+
+	var cmdWin, fileWin term.Window
+	for _, w := range s.term.Scene().Windows {
+		if w.Command {
+			cmdWin = w
+		} else {
+			fileWin = w
+		}
+	}
+
+	// Moving into f.txt activates it without clicking.
+	s.mouse(fileWin.Text.Min, 0)
+	if !currentWindow(t, s.term.Scene()).R.Eq(fileWin.R) {
+		t.Fatal("hovering over f.txt did not make it current")
+	}
+	s.term.SetPreedit("にほん", 3, 3)
+
+	// Moving within f.txt must not clear preedit.
+	s.mouse(fileWin.Text.Min.Add(image.Pt(2, 0)), 0)
+	if !s.term.IMEState().Composing {
+		t.Fatal("pointer motion within the current window cleared preedit")
+	}
+
+	// Moving into the command window switches focus and clears preedit.
+	s.mouse(cmdWin.Text.Min, 0)
+	if !currentWindow(t, s.term.Scene()).Command {
+		t.Fatal("hovering over the command window did not make it current")
+	}
+	if s.term.IMEState().Composing {
+		t.Fatal("hovering into another window did not clear preedit")
+	}
+}
+
 func TestIMELargeSelectionLocal(t *testing.T) {
 	s := newIMESession(t, strings.Repeat("a", 5000)+"\n")
 	// Select the whole file via the command window.

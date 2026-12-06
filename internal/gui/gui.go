@@ -55,7 +55,8 @@ type Options struct {
 	FontFamily string  // a typeface, or several separated by commas; "" means Go Mono
 	FontSize   float32 // in points; 0 means 12
 
-	WheelLines int // lines scrolled by one notch of the wheel; 0 means 3
+	WheelLines        int  // lines scrolled by one notch of the wheel; 0 means 3
+	FocusFollowsMouse bool // moving the pointer into a window makes it current
 
 	// Commands are sam commands to run once the host has started, as if
 	// another gamgee had sent them.
@@ -384,12 +385,13 @@ func (u *ui) signals() {
 // the window is.
 func (u *ui) start() {
 	u.term = term.New(term.Config{
-		Measurer:  u.font,
-		Metrics:   term.PixelMetrics(u.metric.PxPerDp),
-		Screen:    image.Rectangle{Max: u.size},
-		Send:      u.link.Send,
-		Clipboard: u,
-		Keys:      u.o.Keys,
+		Measurer:          u.font,
+		Metrics:           term.PixelMetrics(u.metric.PxPerDp),
+		Screen:            image.Rectangle{Max: u.size},
+		Send:              u.link.Send,
+		Clipboard:         u,
+		Keys:              u.o.Keys,
+		FocusFollowsMouse: u.o.FocusFollowsMouse,
 		Open: func(text, file string) {
 			u.opens = append(u.opens, openReq{text, file})
 		},

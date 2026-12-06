@@ -79,6 +79,9 @@ size = 14
 [colors]
 background = "seashell"
 
+[mouse]
+focus_follows_mouse = true
+
 [keys]
 "C-a" = "eol"
 `)
@@ -104,6 +107,9 @@ background = "seashell"
 	if len(got.file.Colors.Background) != 1 {
 		t.Errorf("background = %v", got.file.Colors.Background)
 	}
+	if !got.file.FocusFollowsMouse {
+		t.Errorf("FocusFollowsMouse = false, want true")
+	}
 	k, _ := keys.ParseKey("C-a")
 	if a, _ := got.file.Keys.Lookup(k); a.Command != keys.Eol {
 		t.Errorf("C-a is bound to %v, want eol", a.Command)
@@ -113,6 +119,9 @@ background = "seashell"
 	code, _, stderr = gamgee(t, t.TempDir(), "")
 	if code != 0 || stderr != "" || started != 2 {
 		t.Fatalf("gamgee = %d, %q, started %d times", code, stderr, started)
+	}
+	if got.file.FocusFollowsMouse {
+		t.Errorf("default FocusFollowsMouse = true, want false")
 	}
 	if a, _ := got.file.Keys.Lookup(k); a.Command != keys.Bol {
 		t.Errorf("default C-a is bound to %v, want bol", a.Command)

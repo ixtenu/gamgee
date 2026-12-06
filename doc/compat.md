@@ -249,6 +249,14 @@ Intentional differences from samterm:
   Lines are counted as displayed rows, so a wrapped line counts once per
   row—except when scrolling up into text the terminal has not yet received,
   where the host counts logical lines and a wrapped line counts as one.
+- An optional focus-follows-mouse mode (`focus_follows_mouse = true` under
+  `[mouse]` in the configuration file, off by default) activates any window
+  (including the command window) when the pointer moves into it, without
+  clicking or raising it.  Moving the pointer into blank space or outside the
+  editor leaves the current window unchanged, and pointer motion during a drag,
+  chord, menu, sweep, pick, scrollbar drag, or stationary wheel scroll does not
+  change focus.  Clicking button 1 in a partially covered window still raises
+  it.
 - Page Up and Page Down scroll by one window height minus one line, using the
   same line-counting rules.
 - Holding button 1 with the pointer above or below a window's text area scrolls

@@ -128,6 +128,11 @@ describe it in detail.  In brief:
   undoes the first action: 2 then 3 copies the selection, and 3 then 2 undoes a
   paste.  Either way, the file is left as it was and is not newly marked
   modified.
+- **Focus follows mouse**: off by default.  Setting `focus_follows_mouse = true`
+  under `[mouse]` in the configuration file activates any window (including the
+  command window) as the pointer moves into it, without clicking or raising it;
+  moving into blank space or outside the editor leaves the current window
+  unchanged.
 - Commands are typed in the command window at the top.  When a command (such as
   `B`) makes a file current and that file has no window, Gamgee automatically
   opens one below the command window so subsequent commands apply to it; in sam,
@@ -364,15 +369,15 @@ running, or if the target Gamgee is waiting on the shell command that invoked
 when that editor quits.
 
 **Configuration.**  Fonts, colors, key bindings, mouse chords, scroll-wheel
-speed, the shell, and default options can all be configured; see
-[doc/config.example.toml](doc/config.example.toml).  Configuration warnings and
-errors are reported in the command window at startup.  If the default
-configuration file contains an error, Gamgee falls back to the built-in defaults
-while preserving any valid rescue settings (`norescue`, and `rescue` in
-`[options]`).  If those settings cannot be read—for example, if the file fails
-to parse and contains the word `rescue`—Gamgee saves nothing for that session
-and leaves earlier saves unopened.  If a file specified via `-config` has an
-error, Gamgee refuses to start.
+speed, focus-follows-mouse, the shell, and default options can all be
+configured; see [doc/config.example.toml](doc/config.example.toml).
+Configuration warnings and errors are reported in the command window at startup.
+If the default configuration file contains an error, Gamgee falls back to the
+built-in defaults while preserving any valid rescue settings (`norescue`, and
+`rescue` in `[options]`).  If those settings cannot be read—for example, if the
+file fails to parse and contains the word `rescue`—Gamgee saves nothing for that
+session and leaves earlier saves unopened.  If a file specified via `-config`
+has an error, Gamgee refuses to start.
 
 **Flags.**
 

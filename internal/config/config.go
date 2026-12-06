@@ -49,6 +49,10 @@ type Config struct {
 	// WheelLines is how many lines one notch of the mouse wheel scrolls, or
 	// zero if the file does not say.
 	WheelLines int
+
+	// FocusFollowsMouse makes moving the pointer into a window make it
+	// current without clicking.
+	FocusFollowsMouse bool
 }
 
 // A Font names a font.
@@ -76,7 +80,8 @@ type file struct {
 		Border     string `toml:"border"`
 	} `toml:"colors"`
 	Mouse struct {
-		Wheel int `toml:"wheel"`
+		Wheel             int  `toml:"wheel"`
+		FocusFollowsMouse bool `toml:"focus_follows_mouse"`
 	} `toml:"mouse"`
 	Keys  map[string]any `toml:"keys"`
 	Chord []struct {
@@ -183,6 +188,7 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 		}
 		cfg.WheelLines = f.Mouse.Wheel
 	}
+	cfg.FocusFollowsMouse = f.Mouse.FocusFollowsMouse
 
 	if f.Colors.Foreground != "" {
 		c, err := parseColor(f.Colors.Foreground)

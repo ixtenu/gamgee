@@ -1377,3 +1377,116 @@ func TestWindowMissingFont(t *testing.T) {
 		})
 	}
 }
+
+// TestWindowFocusFollowsMouse checks [mouse] focus_follows_mouse = true on X11:
+// moving the pointer over a window (including the command window) makes it
+// current without clicking, while moving into blank space leaves the current
+// window unchanged.
+func TestWindowFocusFollowsMouse(t *testing.T) {
+	t.Parallel()
+	display := startXwayland(t, waylandSocket(t)).display
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "config", "gamgee", "config.toml"), "[mouse]\nfocus_follows_mouse = true\n")
+	a := filepath.Join(home, "a.txt")
+	b := filepath.Join(home, "b.txt")
+	z := filepath.Join(home, "0.txt")
+	writeFile(t, a, "alpha\n")
+	writeFile(t, b, "beta\n")
+	writeFile(t, z, "scratch\n")
+	// 0.txt sorts first so the initial sync opens it rather than opening
+	// a.txt in a full-width window; once a.txt and b.txt are swept side by
+	// side, we close 0.txt to leave blank space below both.
+	e := startEditor(t, home, onX11(display), "0.txt", "a.txt", "b.txt")
+	e.sync()
+
+	x, w := e.x11Window(display)
+	defer x.Close()
+	r, err := x.geometry(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := x.pointer()
+	if err != nil {
+		t.Skip(err)
+	}
+	do := func(steps ...func() error) {
+		t.Helper()
+		for _, step := range steps {
+			if err := step(); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	at := func(x, y int) func() error { return func() error { return p.move(r.Min.Add(image.Pt(x, y))) } }
+	press := func(b byte) func() error { return func() error { return p.press(b) } }
+	release := func(b byte) func() error { return func() error { return p.release(b) } }
+
+	// Keep all coordinates inside headless weston's 640x480 output so XTEST
+	// does not clamp them.  Sweep a.txt on the left and b.txt on the right,
+	// then close 0.txt so blank space remains below both.  The first button
+	// 3 menu opens with ~~sam~~ under the pointer, 0.txt one item below,
+	// and a.txt two items below; the second opens with a.txt under the
+	// pointer and b.txt one item below.
+	top := r.Dy() / 5
+	do(at(300, 260), press(3), at(300, 308), release(3))
+	do(at(10, top+10), press(3), at(290, 360), release(3))
+	do(at(300, 260), press(3), at(300, 284), release(3))
+	do(at(310, top+10), press(3), at(600, 360), release(3))
+	e.send("D 0.txt")
+	e.sync()
+
+	// Hover into a.txt without clicking: commands now apply to a.txt.
+	do(at(150, top+60))
+	e.send(",x/alpha/c/ALPHA/", "w")
+	e.sync()
+	if got := readFile(t, a); got != "ALPHA\n" {
+		t.Fatalf("after hovering a.txt: a.txt = %q, want %q", got, "ALPHA\n")
+	}
+	if got := readFile(t, b); got != "beta\n" {
+		t.Fatalf("after hovering a.txt: b.txt = %q, want untouched", got)
+	}
+
+	// Move into blank space below both windows: a.txt stays current.
+	do(at(300, 420))
+	e.send(`$a/BLANK\n/`, "w")
+	e.sync()
+	if got := readFile(t, a); got != "ALPHA\nBLANK\n" {
+		t.Fatalf("after hovering blank space: a.txt = %q, want %q", got, "ALPHA\nBLANK\n")
+	}
+
+	// Hover into b.txt and cut its first line on the first drag (no prior
+	// focus click), then hover into a.txt and paste on the first click.
+	// Each window's scrollbar ends 16 px inside its left edge (margin 4 +
+	// scroll 12), so start the drag in the gap just before column 0.
+	do(at(328, top+20), press(1), at(580, top+20), press(2), release(2), release(1))
+	do(at(28, top+20), press(1), press(3), release(3), release(1))
+	e.send("X w")
+	e.sync()
+	if got := readFile(t, b); got != "\n" {
+		t.Errorf("after hover-cut in b.txt: b.txt = %q, want %q", got, "\n")
+	}
+	if got := readFile(t, a); got != "betaALPHA\nBLANK\n" {
+		t.Errorf("after hover-paste in a.txt: a.txt = %q, want %q", got, "betaALPHA\nBLANK\n")
+	}
+
+	// Hover into the command window and cut its text on the first drag (no
+	// prior focus click), then hover into b.txt and paste to verify it came
+	// from the command window.
+	do(at(20, 10), press(1), at(600, top-10), press(2), release(2), release(1))
+	do(at(328, top+20), press(1), press(3), release(3), release(1))
+	e.send("w")
+	e.sync()
+	if got := readFile(t, b); !strings.Contains(got, "!touch") {
+		t.Errorf("hover-cut in command window did not capture command text; b.txt = %q", got)
+	}
+	if got := readFile(t, a); got != "betaALPHA\nBLANK\n" {
+		t.Errorf("a.txt unexpectedly changed to %q", got)
+	}
+
+	e.send("q")
+	if code := e.wait(); code != 0 {
+		t.Errorf("gamgee exited with status %d after q, want 0", code)
+	}
+	checkNoSave(t, e)
+}

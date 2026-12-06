@@ -1,0 +1,279 @@
+With focus-follows-mouse enabled, moving the pointer into a window (including
+the command window) makes it current without clicking or raising it.  Moving
+into blank space or outside the screen leaves the current window unchanged, and
+pointer motion during drags, chords, or stationary wheel scrolling does not
+steal focus.
+
+-- script --
+size 40 16
+args a.txt b.txt
+focusmouse
+# Open a.txt on the left and b.txt on the right, leaving blank space below.
+menu 3 10 8 a.txt
+mouse 0 3 3
+mouse 19 11 3
+mouse 19 11
+menu 3 30 8 b.txt
+mouse 20 3 3
+mouse 39 11 3
+mouse 39 11
+# Hover into a.txt (no click) and type into it.
+mouse 5 5
+type X
+show
+# Move into blank space and outside the screen: a.txt stays current.
+mouse 10 13
+type Y
+mouse -1 -1
+type Z
+show
+# Hover into the command window: typing in a.txt is flushed, a.txt stays the
+# work file, and commands apply to it.
+mouse 10 1
+type ,s/XYZ/OK/\n
+show
+# Hover into b.txt: a single click places the cursor, and dragging button 1
+# across into a.txt does not steal focus.
+mouse 25 5
+mouse 24 4
+mouse 24 4 1
+mouse 5 4 1
+mouse 5 4
+show
+# Hover over a.txt and use the button 2 menu without clicking button 1 first.
+mouse 5 5
+menu 2 5 5 snarf
+showclip
+# Chording 1-2-3 while moving across into a.txt keeps focus on b.txt and undoes
+# the cut.
+wait 1000
+mouse 22 4
+mouse 22 4 1
+mouse 26 4 1
+mouse 26 4 12
+mouse 26 4 1
+mouse 5 4 1
+mouse 5 4 13
+mouse 5 4 1
+mouse 5 4
+show
+# Jump to the command window with C-k while the pointer sits in a.txt, then
+# turn the wheel there: a.txt scrolls without stealing focus from the command
+# window.  Moving the pointer inside a.txt focuses it again.
+mouse 5 5
+key C-k
+wheel down 5 5 2
+show
+mouse 6 5
+show
+# Resize b.txt so it overlaps a.txt.  Hovering over the uncovered part of a.txt
+# makes it current without raising it; clicking button 1 raises it.
+menu 3 30 8 resize
+click 3 30 5
+mouse 12 5 3
+mouse 39 13 3
+mouse 39 13
+mouse 5 4
+show
+mouse 5 4 1
+mouse 5 4
+-- a.txt --
+alpha one
+alpha two
+alpha three
+alpha four
+alpha five
+-- b.txt --
+beta one
+beta two
+-- want --
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. b.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔═════════════════╗ ┌─────────────────┐
+ 4 ║█Xalpha one      ║ │█beta one        │
+      ^                  ^
+ 5 ║█alpha two       ║ │█beta two        │
+ 6 ║█alpha three     ║ │█                │
+ 7 ║█alpha four      ║ │█                │
+ 8 ║█alpha five      ║ │█                │
+ 9 ║█                ║ │█                │
+10 ╚═════════════════╝ └─────────────────┘
+11
+12
+13
+14
+15
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. b.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔═════════════════╗ ┌─────────────────┐
+ 4 ║█XYZalpha one    ║ │█beta one        │
+        ^                ^
+ 5 ║█alpha two       ║ │█beta two        │
+ 6 ║█alpha three     ║ │█                │
+ 7 ║█alpha four      ║ │█                │
+ 8 ║█alpha five      ║ │█                │
+ 9 ║█                ║ │█                │
+10 ╚═════════════════╝ └─────────────────┘
+11
+12
+13
+14
+15
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║█,s/XYZ/OK/                           ║
+ 2 ╚══════════════════════════════════════╝
+ 3 ┌─────────────────┐ ┌─────────────────┐
+ 4 │█OKalpha one     │ │█beta one        │
+     ~~~~~~~~~~~~~~~~    ^
+ 5 │█alpha two       │ │█beta two        │
+     ~~~~~~~~~~~~~~~~
+ 6 │█alpha three     │ │█                │
+     ~~~~~~~~~~~~~~~~
+ 7 │█alpha four      │ │█                │
+     ~~~~~~~~~~~~~~~~
+ 8 │█alpha five      │ │█                │
+     ~~~~~~~~~~~~~~~~
+ 9 │█                │ │█                │
+10 └─────────────────┘ └─────────────────┘
+11
+12
+13
+14
+15
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█,s/XYZ/OK/                           │
+ 2 └──────────────────────────────────────┘
+ 3 ┌─────────────────┐ ╔═════════════════╗
+ 4 │█OKalpha one     │ ║█beta one        ║
+     ~~~~~~~~~~~~~~~~    ~~
+ 5 │█alpha two       │ ║█beta two        ║
+     ~~~~~~~~~~~~~~~~
+ 6 │█alpha three     │ ║█                ║
+     ~~~~~~~~~~~~~~~~
+ 7 │█alpha four      │ ║█                ║
+     ~~~~~~~~~~~~~~~~
+ 8 │█alpha five      │ ║█                ║
+     ~~~~~~~~~~~~~~~~
+ 9 │█                │ ║█                ║
+10 └─────────────────┘ ╚═════════════════╝
+11
+12
+13
+14
+15
+clipboard "OKalpha one\nalpha two\nalpha three\nalpha four\nalpha five\n"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█,s/XYZ/OK/                           │
+ 2 └──────────────────────────────────────┘
+ 3 ┌─────────────────┐ ╔═════════════════╗
+ 4 │█OKalpha one     │ ║█beta one        ║
+     ~~~~~~~~~~~~~~~~    ~~~~
+ 5 │█alpha two       │ ║█beta two        ║
+     ~~~~~~~~~~~~~~~~
+ 6 │█alpha three     │ ║█                ║
+     ~~~~~~~~~~~~~~~~
+ 7 │█alpha four      │ ║█                ║
+     ~~~~~~~~~~~~~~~~
+ 8 │█alpha five      │ ║█                ║
+     ~~~~~~~~~~~~~~~~
+ 9 │█                │ ║█                ║
+10 └─────────────────┘ ╚═════════════════╝
+11
+12
+13
+14
+15
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║█,s/XYZ/OK/                           ║
+ 2 ╚══════════════════════════════════════╝
+ 3 ┌─────────────────┐ ┌─────────────────┐
+ 4 │░alpha three     │ │█beta one        │
+     ~~~~~~~~~~~~~~~~    ~~~~
+ 5 │░alpha four      │ │█beta two        │
+     ~~~~~~~~~~~~~~~~
+ 6 │█alpha five      │ │█                │
+     ~~~~~~~~~~~~~~~~
+ 7 │█                │ │█                │
+ 8 │█                │ │█                │
+ 9 │█                │ │█                │
+10 └─────────────────┘ └─────────────────┘
+11
+12
+13
+14
+15
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█,s/XYZ/OK/                           │
+ 2 └──────────────────────────────────────┘
+ 3 ╔═════════════════╗ ┌─────────────────┐
+ 4 ║░alpha three     ║ │█beta one        │
+     ~~~~~~~~~~~~~~~~    ~~~~
+ 5 ║░alpha four      ║ │█beta two        │
+     ~~~~~~~~~~~~~~~~
+ 6 ║█alpha five      ║ │█                │
+     ~~~~~~~~~~~~~~~~
+ 7 ║█                ║ │█                │
+ 8 ║█                ║ │█                │
+ 9 ║█                ║ │█                │
+10 ╚═════════════════╝ └─────────────────┘
+11
+12
+13
+14
+15
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█,s/XYZ/OK/                           │
+ 2 └──────────────────────────────────────┘
+ 3 ╔═════════════════╗
+ 4 ║░alpha three     ║
+     ~~~~~~~~~~~~~~~~
+ 5 ║░alpha four┌─────────────────────────┐
+     ~~~~~~~~~~
+ 6 ║█alpha five│█beta one                │
+     ~~~~~~~~~~  ~~~~
+ 7 ║█          │█beta two                │
+ 8 ║█          │█                        │
+ 9 ║█          │█                        │
+10 ╚═══════════│█                        │
+11             │█                        │
+12             └─────────────────────────┘
+13
+14
+15
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█,s/XYZ/OK/                           │
+ 2 └──────────────────────────────────────┘
+ 3 ╔═════════════════╗
+ 4 ║░alpha three     ║
+        ^
+ 5 ║░alpha four      ║───────────────────┐
+ 6 ║█alpha five      ║one                │
+ 7 ║█                ║two                │
+ 8 ║█                ║                   │
+ 9 ║█                ║                   │
+10 ╚═════════════════╝                   │
+11             │█                        │
+12             └─────────────────────────┘
+13
+14
+15

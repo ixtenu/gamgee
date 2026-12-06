@@ -33,9 +33,11 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //
 //	size W H		the screen, in cells; must come first (default 60 20)
 //	args ARG...		arguments for the editor, such as file names
+//	focusmouse		enable focus-follows-mouse; must come before any
+//				command that starts the editor
 //	warning TEXT		a warning for the host to give as it starts, as for a
 //				configuration file it could not use; must come before
-//				any command but size, args, and bind
+//				any command but size, args, focusmouse, and bind
 //	bind KEY ACTION		bind KEY before the editor starts: a command name, or
 //				"cmd TEXT" or "send TEXT" (with Go string escapes)
 //	type TEXT		type TEXT; Go string escapes such as \n and \t apply
@@ -143,8 +145,9 @@ type session struct {
 
 	future time.Time // modification time for the next file written
 
-	warnings []string    // for the host to say as it starts
-	keys     *keys.Table // key bindings; nil means keys.Default()
+	warnings          []string    // for the host to say as it starts
+	keys              *keys.Table // key bindings; nil means keys.Default()
+	focusFollowsMouse bool
 }
 
 func (s *session) Read()             { s.clipread = true }
@@ -166,11 +169,12 @@ func (s *session) start(args []string) {
 	}
 	cfg.Line = false
 	s.term = term.New(term.Config{
-		Measurer:  cells.Measurer{},
-		Metrics:   term.CellMetrics,
-		Screen:    image.Rectangle{Max: s.size},
-		Clipboard: s,
-		Keys:      s.keys,
+		Measurer:          cells.Measurer{},
+		Metrics:           term.CellMetrics,
+		Screen:            image.Rectangle{Max: s.size},
+		Clipboard:         s,
+		Keys:              s.keys,
+		FocusFollowsMouse: s.focusFollowsMouse,
 		Open: func(text, file string) {
 			fmt.Fprintf(&s.out, "open %q found in %q\n", text, file)
 		},
@@ -355,6 +359,9 @@ func runScenario(t *testing.T, script string) string {
 				continue
 			case "args":
 				args = f
+				continue
+			case "focusmouse":
+				s.focusFollowsMouse = true
 				continue
 			case "bind":
 				need(2)

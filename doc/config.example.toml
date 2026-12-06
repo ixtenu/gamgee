@@ -49,7 +49,8 @@ family = "Go Mono"
 size = 12        # in points
 
 [mouse]
-wheel = 3        # lines scrolled per scroll-wheel notch
+wheel = 3                    # lines scrolled per scroll-wheel notch
+focus_follows_mouse = false  # moving the pointer into a window makes it current
 
 # Colors use SVG names ("seashell") or "#rrggbb" hex values.  When none are set,
 # Gamgee uses sam's colors: pale yellow windows, a pale blue command window, and

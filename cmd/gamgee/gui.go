@@ -10,13 +10,14 @@ import (
 
 func rungui(c guiConfig, stderr io.Writer) int {
 	o := gui.Options{
-		Core:       c.core,
-		Keys:       c.file.Keys,
-		FontFamily: c.file.Font.Family,
-		FontSize:   float32(c.file.Font.Size),
-		WheelLines: c.file.WheelLines,
-		LogInput:   c.logInput,
-		Commands:   c.commands,
+		Core:              c.core,
+		Keys:              c.file.Keys,
+		FontFamily:        c.file.Font.Family,
+		FontSize:          float32(c.file.Font.Size),
+		WheelLines:        c.file.WheelLines,
+		FocusFollowsMouse: c.file.FocusFollowsMouse,
+		LogInput:          c.logInput,
+		Commands:          c.commands,
 	}
 	th := gui.ThemeFromColors(c.file.Colors.Foreground, c.file.Colors.Background, c.file.Colors.Border)
 	o.Theme = &th

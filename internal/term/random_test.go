@@ -66,7 +66,13 @@ func TestRandomInput(t *testing.T) {
 				}
 			}
 			rng := rand.New(rand.NewPCG(seed, 1))
-			s := &session{t: t, size: image.Pt(50, 24), msec: 1000, keys: tab}
+			s := &session{
+				t:                 t,
+				size:              image.Pt(50, 24),
+				msec:              1000,
+				keys:              tab,
+				focusFollowsMouse: seed%2 == 1,
+			}
 			var log []string
 			t.Cleanup(func() {
 				if t.Failed() {

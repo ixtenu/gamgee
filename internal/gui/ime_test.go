@@ -7,17 +7,22 @@ import (
 	"os"
 	"testing"
 
+	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/font/gofont"
 	"gioui.org/io/event"
 	"gioui.org/io/input"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"golang.org/x/image/math/fixed"
 
+	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/link"
+	"github.com/ixtenu/gamgee/internal/term"
 )
 
 func openTestFile(t *testing.T, s *session, name string) {
@@ -321,5 +326,91 @@ func TestIMEDeleteSurroundingAndSuppress(t *testing.T) {
 	}
 	if es := r.EditorState(); es.Snippet.Text != "help!\n" || es.Selection.Range != (key.Range{Start: 5, End: 5}) {
 		t.Fatalf("router not resynced after suppress: snippet=%+v sel=%+v", es.Snippet, es.Selection.Range)
+	}
+}
+
+func TestPointerMoveFocusFollowsMouse(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("hello\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	shaper := NewShaper(false, gofont.Collection())
+	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
+	size := image.Pt(640, 400)
+	s := &session{t: t, link: link.New(nil), done: make(chan string, 1), msec: 1000}
+	s.term = term.New(term.Config{
+		Measurer:          f,
+		Metrics:           term.PixelMetrics(1),
+		Screen:            image.Rectangle{Max: size},
+		Send:              s.link.Send,
+		FocusFollowsMouse: true,
+	})
+	go func() {
+		status := core.Run(core.Config{Files: []string{"f.txt"}}, s.link.Host(), s.link.Host(), os.Stderr)
+		s.link.Done()
+		s.done <- status
+	}()
+	t.Cleanup(func() {
+		s.link.Close()
+		<-s.done
+	})
+	s.settle()
+	s.term.Command("b f.txt")
+	s.settle()
+
+	u := &ui{term: s.term, font: f, size: size}
+	var r input.Router
+	for range 2 {
+		runIMETestFrame(u, &r)
+	}
+
+	var cmdWin, fileWin term.Window
+	for _, w := range s.term.Scene().Windows {
+		if w.Command {
+			cmdWin = w
+		} else {
+			fileWin = w
+		}
+	}
+
+	// Move pointer over f.txt via Gio's router: f.txt becomes current and
+	// IME snippet switches to it.
+	r.Queue(pointer.Event{
+		Kind:     pointer.Move,
+		Source:   pointer.Mouse,
+		Position: f32.Pt(float32(fileWin.Text.Min.X+5), float32(fileWin.Text.Min.Y+5)),
+	})
+	runIMETestFrame(u, &r)
+	if es := r.EditorState(); es.Snippet.Text != "hello\n" {
+		t.Fatalf("after hovering f.txt: snippet = %q, want %q", es.Snippet.Text, "hello\n")
+	}
+
+	// Start preedit in f.txt, then move pointer into the command window:
+	// composition must be canceled and focus must move to the command window.
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 0, End: 0}, Text: "にほん"},
+		key.SnippetEvent{Start: 0, End: 9},
+		key.CompositionEvent{Start: 0, End: 3},
+		key.SelectionEvent{Start: 3, End: 3},
+	)
+	runIMETestFrame(u, &r)
+	r.Queue(pointer.Event{
+		Kind:     pointer.Move,
+		Source:   pointer.Mouse,
+		Position: f32.Pt(float32(cmdWin.Text.Min.X+5), float32(cmdWin.Text.Min.Y+5)),
+	})
+	runIMETestFrame(u, &r)
+	if !u.ime.cancelPending {
+		t.Fatal("hovering into command window did not cancel Gio IME composition")
+	}
+	if st := u.term.IMEState(); st.Composing {
+		t.Fatalf("expected preedit cleared after hover switch, got %+v", st)
+	}
+	for _, w := range s.term.Scene().Windows {
+		if w.Current && !w.Command {
+			t.Fatal("command window did not become current after pointer.Move")
+		}
 	}
 }

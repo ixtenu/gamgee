@@ -117,6 +117,11 @@ type Config struct {
 	// window.  Open must not call back into the Term.  It may be nil.
 	Open func(text, file string)
 
+	// FocusFollowsMouse makes moving the pointer into a window make it
+	// current without clicking, leaving the current window unchanged when
+	// the pointer moves over blank space.
+	FocusFollowsMouse bool
+
 	// Defaults for files whose options the host has not announced.
 	Tab    int // columns between tab stops; 0 means 8
 	Expand bool
@@ -166,16 +171,17 @@ const (
 
 // Term holds all of a terminal's state.
 type Term struct {
-	m      frame.Measurer
-	met    Metrics
-	screen image.Rectangle
-	send   func([]byte)
-	clip   Clipboard
-	keys   *keys.Table
-	openfn func(text, file string)
-	deftab int
-	defexp bool
-	defind bool
+	m                 frame.Measurer
+	met               Metrics
+	screen            image.Rectangle
+	send              func([]byte)
+	clip              Clipboard
+	keys              *keys.Table
+	openfn            func(text, file string)
+	focusFollowsMouse bool
+	deftab            int
+	defexp            bool
+	defind            bool
 
 	// main.c
 	cmd         Text
@@ -230,6 +236,7 @@ type Term struct {
 	hostq      []byte      // bytes from the host not yet interpreted
 	kbdq       []keystroke // keys not yet handled
 	kbdblocked bool        // keys wait for the host
+	havept     bool        // pt has been set by Mouse
 	pt         image.Point // the pointer
 	buttons    int         // buttons held, after chords are taken out
 	rawbuttons int         // buttons held, as the front end reported them
@@ -266,23 +273,24 @@ type header struct {
 // ready.
 func New(cfg Config) *Term {
 	t := &Term{
-		m:         cfg.Measurer,
-		met:       cfg.Metrics,
-		screen:    cfg.Screen,
-		send:      cfg.Send,
-		clip:      cfg.Clipboard,
-		keys:      cfg.Keys,
-		openfn:    cfg.Open,
-		deftab:    cfg.Tab,
-		defexp:    cfg.Expand,
-		defind:    cfg.Indent,
-		hostlock:  1,
-		typestart: -1,
-		typeend:   -1,
-		typeesc:   -1,
-		indata:    make([]byte, 0, DATASIZE),
-		cursor:    CursorLock,
-		curnow:    CursorLock,
+		m:                 cfg.Measurer,
+		met:               cfg.Metrics,
+		screen:            cfg.Screen,
+		send:              cfg.Send,
+		clip:              cfg.Clipboard,
+		keys:              cfg.Keys,
+		openfn:            cfg.Open,
+		focusFollowsMouse: cfg.FocusFollowsMouse,
+		deftab:            cfg.Tab,
+		defexp:            cfg.Expand,
+		defind:            cfg.Indent,
+		hostlock:          1,
+		typestart:         -1,
+		typeend:           -1,
+		typeesc:           -1,
+		indata:            make([]byte, 0, DATASIZE),
+		cursor:            CursorLock,
+		curnow:            CursorLock,
 	}
 	if t.keys == nil {
 		t.keys = keys.Default()
@@ -449,18 +457,20 @@ func (t *Term) Mouse(pt image.Point, buttons int, msec uint32) {
 	if t.chording {
 		buttons = 0
 	}
+	moved := !t.havept || pt != t.pt
+	t.havept = true
 	t.pt = pt
 	t.buttons = buttons & (keys.B1 | keys.B2 | keys.B3)
 	t.msec = msec
 	if t.mode != nil {
 		t.mode.mouse(t)
 	} else {
-		t.handlemouse()
+		t.handlemouse(moved)
 	}
 	t.pump()
 }
 
-func (t *Term) handlemouse() {
+func (t *Term) handlemouse(moved bool) {
 	if t.untilUp {
 		if t.buttons == 0 {
 			t.untilUp = false
@@ -471,6 +481,10 @@ func (t *Term) handlemouse() {
 		return
 	}
 	nwhich := t.flwhich(t.pt)
+	if t.focusFollowsMouse && moved && t.rawbuttons == 0 && !t.chording &&
+		nwhich != nil && nwhich != t.which && t.bound(nwhich) {
+		t.focus(nwhich)
+	}
 	scr := t.which != nil && t.pt.In(t.which.scroll)
 	if t.buttons != 0 {
 		t.ClearPreedit()
@@ -530,6 +544,30 @@ func (t *Term) current(nw *Flayer) {
 		if tx != &t.cmd {
 			t.work = nw
 		}
+	}
+	t.which = nw
+}
+
+// bound reports whether l's file has been bound to a host tag.
+func (t *Term) bound(l *Flayer) bool {
+	return l.text.tag != Untagged && t.havetext(l.text.tag)
+}
+
+// focus makes nw the current window without raising it, as when focus follows
+// the mouse.
+func (t *Term) focus(nw *Flayer) {
+	if t.preedit.l != nil && nw != t.preedit.l {
+		t.ClearPreedit()
+	}
+	if t.which != nil {
+		t.flushtyping(true)
+	} else {
+		t.kbdblocked = false
+	}
+	tx := nw.text
+	tx.front = t.windex(tx, nw)
+	if tx != &t.cmd {
+		t.work = nw
 	}
 	t.which = nw
 }
