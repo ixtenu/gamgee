@@ -124,7 +124,8 @@ func (t *Term) typing(l *Flayer) {
 		return
 	}
 	if !k.iscmd || k.cmd != keys.LineUp && k.cmd != keys.LineDown {
-		// Typing, or any other key, sets a new column for Up and Down.
+		// Typing, or any other key, sets a new target offset for Up and
+		// Down.
 		l.goalat = -1
 	}
 	a := l.p0
@@ -205,7 +206,14 @@ func (t *Term) tabrunes(tx *Text, a int) []keystroke {
 	if !tx.expand {
 		return []keystroke{{r: '\t'}}
 	}
-	col := t.column(tx, t.linestart(&tx.rasp, a), a)
+	col := 0
+	for q := t.linestart(&tx.rasp, a); q < a; q++ {
+		if t.raspc(&tx.rasp, q) == '\t' {
+			col += tx.tab - col%tx.tab
+		} else {
+			col++
+		}
+	}
 	ks := make([]keystroke, tx.tab-col%tx.tab)
 	for i := range ks {
 		ks[i].r = ' '
@@ -213,12 +221,13 @@ func (t *Term) tabrunes(tx *Text, a int) []keystroke {
 	return ks
 }
 
-// updown moves the cursor in l to the line above or below, at the same column.
-// Columns are counted with the file's tab stops, so that the cursor goes
-// straight down from a line indented with spaces to one indented with tabs.  Up
-// and Down pressed one after another aim for the column the first started from,
-// so that a line too short to reach it, or one where a tab spans it, does not
-// move the cursor to the left for good.
+// updown moves the cursor in l to the line above or below, at the same
+// horizontal offset.  Offsets are measured with the terminal's Measurer and the
+// file's tab stops, matching how package frame lays out an unwrapped line, so
+// the cursor moves straight up and down across tabs, wide characters, and
+// proportional fonts.  Up and Down pressed one after another aim for the offset
+// the first started from, so that a line too short to reach it, or a character
+// or tab that spans it, does not shift the cursor sideways for good.
 func (t *Term) updown(l *Flayer, up bool) {
 	tx := l.text
 	r := &tx.rasp
@@ -229,7 +238,7 @@ func (t *Term) updown(l *Flayer, up bool) {
 	bol := t.linestart(r, a)
 	goal := l.goal
 	if l.goalat != a || l.p0 != l.p1 {
-		goal = t.column(tx, bol, a)
+		goal = t.xoffset(tx, bol, a)
 	}
 	if up {
 		if bol > 0 && !t.have(r, bol-1) {
@@ -239,7 +248,7 @@ func (t *Term) updown(l *Flayer, up bool) {
 			return
 		}
 		if bol > 0 {
-			a = t.tocolumn(tx, t.linestart(r, bol-1), goal)
+			a = t.tox(tx, t.linestart(r, bol-1), goal)
 		}
 	} else {
 		eol := a
@@ -247,7 +256,7 @@ func (t *Term) updown(l *Flayer, up bool) {
 			eol++
 		}
 		if eol < r.nrunes && t.have(r, eol) {
-			a = t.tocolumn(tx, eol+1, goal)
+			a = t.tox(tx, eol+1, goal)
 		}
 	}
 	t.moveto(l, a)
@@ -263,43 +272,60 @@ func (t *Term) linestart(r *Rasp, a int) int {
 	return a
 }
 
-// column returns the column at which position p of tx is shown, given bol, the
-// start of its line.
-func (t *Term) column(tx *Text, bol, p int) int {
-	col := 0
+// xoffset returns the horizontal offset at which position p of tx is shown,
+// given bol, the start of its line.
+func (t *Term) xoffset(tx *Text, bol, p int) int {
+	tab := max(tx.tab*t.m.Advance('0'), 1)
+	space := t.m.Advance(' ')
+	x := 0
 	for q := bol; q < p; q++ {
-		col = nextcolumn(col, t.raspc(&tx.rasp, q), tx.tab)
+		x = t.nextx(x, t.raspc(&tx.rasp, q), tab, space)
 	}
-	return col
+	return x
 }
 
-// tocolumn returns the position on the line of tx that starts at bol that is
-// shown at column col: before a tab that spans col, and at the end of a line
-// too short to reach it.
-func (t *Term) tocolumn(tx *Text, bol, col int) int {
+// tox returns the position on the line of tx that starts at bol that is closest
+// to horizontal offset goal: before a tab that spans goal, on the nearer side
+// of any other character that spans goal (stopping before it on a tie), and at
+// the end of a line too short to reach it.
+func (t *Term) tox(tx *Text, bol, goal int) int {
+	if goal <= 0 {
+		return bol
+	}
 	r := &tx.rasp
-	p, c := bol, 0
+	tab := max(tx.tab*t.m.Advance('0'), 1)
+	space := t.m.Advance(' ')
+	p, x := bol, 0
 	for p < r.nrunes && t.have(r, p) {
 		ch := t.raspc(r, p)
 		if ch == '\n' {
 			break
 		}
-		c = nextcolumn(c, ch, tx.tab)
-		if c > col {
+		nx := t.nextx(x, ch, tab, space)
+		if nx > goal {
+			if ch != '\t' && nx-goal < goal-x {
+				p++
+			}
 			break
 		}
+		x = nx
 		p++
 	}
 	return p
 }
 
-// nextcolumn returns the column after a character c that starts at col, with
-// tab stops every tab columns.
-func nextcolumn(col int, c rune, tab int) int {
+// nextx returns the horizontal offset after character c starting at x, with tab
+// stops every tab units and a tab at least space wide, as in package frame.
+func (t *Term) nextx(x int, c rune, tab, space int) int {
 	if c == '\t' {
-		return col + tab - col%tab
+		stop := x + tab
+		stop -= stop % tab
+		if stop-x < space {
+			stop = x + space
+		}
+		return stop
 	}
-	return col + 1
+	return x + t.m.Advance(c)
 }
 
 // autoindent, called after a newline has been typed at a-1, types the white

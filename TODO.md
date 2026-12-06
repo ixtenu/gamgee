@@ -125,12 +125,6 @@ a brief explanation of why they belong there.
 - **Standalone CR line endings** (from classic Mac OS) are not recognized: the
   entire file is read as a single line containing literal CR characters.  Such
   files are rare today.  Small.
-- **Up and Down count every non-tab character as one column**, so in
-  proportional fonts—or with double-width CJK characters in a monospaced
-  font—the cursor drifts horizontally instead of moving straight down.
-  Measuring column offsets using font metrics (as `internal/frame` does) would
-  fix both cases, though wrapped lines restart their tab stops on each visual
-  row.  Small to medium.
 - **Bindings that insert literal characters cannot be configured in
   `config.toml`.**  Return, Control-J, and Control-Tab insert characters via
   built-in bindings, and there is no configuration syntax to define additional

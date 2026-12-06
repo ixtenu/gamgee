@@ -25,7 +25,7 @@ type Flayer struct {
 	origin int // offset in the file of the first rune in the frame
 	p0, p1 int // selection, as offsets in the file
 	click  uint32
-	goal   int // the column Up and Down aim for while the cursor is at goalat
+	goal   int // horizontal offset Up and Down aim for while the cursor is at goalat
 	goalat int // where Up or Down last left the cursor, or -1
 	open   bool
 	text   *Text
@@ -221,6 +221,9 @@ func rscale(r image.Rectangle, old, new image.Point) image.Rectangle {
 func (t *Term) flresize(dr image.Rectangle) {
 	old := t.screen
 	t.screen = dr
+	for _, l := range t.llist {
+		l.goalat = -1
+	}
 	if old.Dx() <= 0 || old.Dy() <= 0 || dr.Dx() <= 0 || dr.Dy() <= 0 {
 		return
 	}

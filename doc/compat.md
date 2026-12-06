@@ -182,14 +182,16 @@ Intentional differences from samterm:
 - Typed text is flushed to the host before any other message is sent.  samterm
   can query the host about offsets that follow unreported typing, causing the
   host's response to refer to the wrong position.
-- Up and Down preserve the cursor's column, expanding each tab to the file's
-  next tab stop so the cursor moves straight down from a space-indented line to
-  a tab-indented line (deadpixi's sam counts raw characters instead).
-  Consecutive Up/Down presses remember the initial target column, so passing
-  through a shorter line or a tab that spans the target column (where the cursor
-  stops before the tab) does not permanently shift the cursor left.  Columns are
-  counted along the logical file line rather than the wrapped screen row, and
-  correspond to horizontal screen position only in a monospaced font.
+- Up and Down preserve the cursor's horizontal position, measuring each
+  character with the current font and expanding each tab to the file's next tab
+  stop so the cursor moves straight down across spaces, tabs, wide characters,
+  and proportional fonts (deadpixi's sam counts raw characters instead).  Where
+  a non-tab character spans the target position, the cursor lands on its nearer
+  side (before it on a tie); where a tab spans it, the cursor stops before the
+  tab.  Consecutive Up/Down presses remember the initial target position, so
+  passing through a shorter line or a spanning character or tab does not
+  permanently shift the cursor sideways.  Offsets are measured along the logical
+  file line rather than the wrapped screen row.
 - While holding button 1, pressing button 2 cuts and pressing button 3 pastes,
   as in deadpixi's sam.  As in acme, a paste chord immediately following a cut
   chord in the same window (before all buttons are released) undoes the cut

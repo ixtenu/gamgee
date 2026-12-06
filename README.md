@@ -132,7 +132,7 @@ Default key bindings:
 
 | Key | Action |
 |---|---|
-| Arrow keys | move the cursor; Up and Down preserve its column, counting tabs to the file's tab stops |
+| Arrow keys | move the cursor; Up and Down preserve its horizontal position across tabs, wide characters, and proportional fonts |
 | Home, End (Control-A, Control-E) | move to the start or end of the line |
 | Page Up, Page Down | scroll by a window |
 | Backspace (Control-H), Delete | delete a character |

@@ -641,6 +641,7 @@ func (t *Term) hgrow(m, a, new int, req bool) {
 		if !l.open {
 			continue
 		}
+		l.goalat = -1
 		o := l.origin
 		b := a - o - tx.rasp.missing(o, a)
 		if a < o {
@@ -722,6 +723,7 @@ func (t *Term) hcut(m, a, old int) {
 		if !l.open {
 			continue
 		}
+		l.goalat = -1
 		o := l.origin
 		b := a - o - tx.rasp.missing(o, a)
 		// must prevent b temporarily becoming unsigned
@@ -759,8 +761,11 @@ func (t *Term) hoptions(tx *Text, tab, flags int) {
 	tx.tab = tab
 	for i := range tx.l {
 		l := &tx.l[i]
-		if l.open && t.flprepare(l) {
-			l.f.SetTab(t.tabwidth(l))
+		if l.open {
+			l.goalat = -1
+			if t.flprepare(l) {
+				l.f.SetTab(t.tabwidth(l))
+			}
 		}
 	}
 	t.hcheck(tx.tag)
