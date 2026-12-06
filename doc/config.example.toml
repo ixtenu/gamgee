@@ -39,8 +39,11 @@ rescue = true    # save unwritten changes in the state directory while running
                  # set to false to keep sensitive text from being copied there
 
 # Font for all text.  family names an installed typeface, with comma-separated
-# fallbacks.  The Go fonts ("Go Mono" and "Go") are built in.  Emoji sequences
-# automatically use an installed emoji font without needing to list one here.
+# fallbacks (generic names such as "monospace" are also supported).  The Go
+# fonts ("Go Mono" and "Go") are built in.  If none of the listed families is
+# installed, Gamgee warns in the command window and falls back to "Go Mono".
+# Emoji sequences automatically use an installed emoji font without needing to
+# list one here.
 [font]
 family = "Go Mono"
 size = 12        # in points

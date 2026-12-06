@@ -7,16 +7,23 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"gioui.org/font"
 	"gioui.org/font/gofont"
 	"gioui.org/gpu/headless"
 	"gioui.org/op"
 	"gioui.org/text"
+	"gioui.org/unit"
+	"github.com/go-text/typesetting/fontscan"
 	"golang.org/x/image/math/fixed"
 
+	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/link"
 )
 
 func TestWantsEmoji(t *testing.T) {
@@ -312,4 +319,219 @@ func TestPaintEmoji(t *testing.T) {
 	if !drawn {
 		t.Errorf("no pixels drawn for 😀 in x=%d..%d y=%d..%d", l.X[8], l.X[8]+l.W[8], l.Y, l.Y+f.LineHeight())
 	}
+}
+
+func TestParseFontFamilies(t *testing.T) {
+	valid := []struct {
+		input string
+		want  []string
+	}{
+		{"Go Mono", []string{"Go Mono"}},
+		{"  Go Mono  ", []string{"Go Mono"}},
+		{"Cascadia Mono, monospace", []string{"Cascadia Mono", "monospace"}},
+		{`Times New Roman  ,"Georgia Common"  , 'Helvetica Neue' ,"serif"`, []string{"Times New Roman", "Georgia Common", "Helvetica Neue", "serif"}},
+		{`','`, []string{","}},
+		{`","`, []string{","}},
+		{`',,', ',,'`, []string{",,", ",,"}},
+		{`\font\\`, []string{`\font\\`}},
+		{`"\\font\\\\"`, []string{`\font\\`}},
+		{`'\\font\\\\'`, []string{`\font\\`}},
+		{`serif, serif's, serif"s`, []string{"serif", `serif's`, `serif"s`}},
+		{`'serif', 'serif\'s', 'serif"s'`, []string{"serif", `serif's`, `serif"s`}},
+		{`"serif", "serif's", "serif\"s"`, []string{"serif", `serif's`, `serif"s`}},
+		{`"  Go Mono  "`, []string{"Go Mono"}},
+		{`""`, []string{""}},
+	}
+	for _, tc := range valid {
+		got, err := parseFontFamilies(tc.input)
+		if err != nil {
+			t.Errorf("parseFontFamilies(%q) error = %v, want %q", tc.input, err, tc.want)
+		} else if !slices.Equal(got, tc.want) {
+			t.Errorf("parseFontFamilies(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+
+	invalid := []string{
+		"",
+		"   ",
+		",",
+		",, ,,",
+		"Go Mono,",
+		"Go Mono, ",
+		", Go Mono",
+		"Go, , Mono",
+		`"Go Mono`,
+		`'Go Mono`,
+		`"Go\nMono"`,
+		`"Go\`,
+		`"Foo" "Bar"`,
+		`"Foo" Bar`,
+		`"""`,
+		`'''`,
+		`"\\""`,
+		`'\\''`,
+	}
+	for _, input := range invalid {
+		if got, err := parseFontFamilies(input); err == nil {
+			t.Errorf("parseFontFamilies(%q) = %q, nil; want error", input, got)
+		}
+	}
+}
+
+func TestResolveFontFamily(t *testing.T) {
+	builtInOnly := collectionFontCatalog(gofont.Collection())
+	withGenerics := collectionFontCatalog(gofont.Collection())
+	withGenerics.families["cascadiamono"] = true
+	withGenerics.hasGeneric = func(generic string) bool {
+		return generic == fontscan.Monospace || generic == fontscan.SansSerif
+	}
+
+	tests := []struct {
+		name        string
+		spec        string
+		cat         *fontCatalog
+		wantFamily  string
+		wantWarning string
+	}{
+		{"empty uses default", "", builtInOnly, "Go Mono", ""},
+		{"built-in Go Mono", "Go Mono", builtInOnly, "Go Mono", ""},
+		{"built-in Go", "Go", builtInOnly, "Go", ""},
+		{"built-in Go Smallcaps", "Go Smallcaps", builtInOnly, "Go Smallcaps", ""},
+		{"case and space normalized", "go  mono", builtInOnly, "go  mono", ""},
+		{"no spaces normalized", "GoMono", builtInOnly, "GoMono", ""},
+		{"quoted built-in", `"Go Mono"`, builtInOnly, `"Go Mono"`, ""},
+		{"single missing", "NoSuchFont", builtInOnly, "Go Mono", `font "NoSuchFont" is not installed; using Go Mono`},
+		{"fontconfig alias not installed", "Consolas", builtInOnly, "Go Mono", `font "Consolas" is not installed; using Go Mono`},
+		{"multiple missing", "NoSuchA, NoSuchB", builtInOnly, "Go Mono", `none of the configured fonts ("NoSuchA", "NoSuchB") is installed; using Go Mono`},
+		{"missing primary with built-in fallback", "NoSuchFont, Go Mono", builtInOnly, "NoSuchFont, Go Mono", ""},
+		{"installed primary with missing fallback", "Go Mono, NoSuchFont", builtInOnly, "Go Mono, NoSuchFont", ""},
+		{"quoted empty string", `""`, builtInOnly, "Go Mono", `font "" is not installed; using Go Mono`},
+		{"generic without system fonts", "monospace", builtInOnly, "Go Mono", `font "monospace" is not installed; using Go Mono`},
+		{"fallback generic without system fonts", "NoSuch, monospace", builtInOnly, "Go Mono", `none of the configured fonts ("NoSuch", "monospace") is installed; using Go Mono`},
+		{"installed system font", "Cascadia Mono", withGenerics, "Cascadia Mono", ""},
+		{"generic monospace available", "monospace", withGenerics, "monospace", ""},
+		{"generic capitalized", "Monospace", withGenerics, "Monospace", ""},
+		{"missing primary with generic fallback", "NoSuchFont, monospace", withGenerics, "NoSuchFont, monospace", ""},
+		{"generic math unavailable", "math", withGenerics, "Go Mono", `font "math" is not installed; using Go Mono`},
+		{"missing with unavailable generic", "NoSuchFont, math", withGenerics, "Go Mono", `none of the configured fonts ("NoSuchFont", "math") is installed; using Go Mono`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fam, warn := resolveFontFamily(tc.spec, tc.cat)
+			if fam != tc.wantFamily || warn != tc.wantWarning {
+				t.Errorf("resolveFontFamily(%q) = (%q, %q); want (%q, %q)", tc.spec, fam, warn, tc.wantFamily, tc.wantWarning)
+			}
+		})
+	}
+
+	for _, bad := range []string{"   ", "Go Mono,", `"Go Mono`} {
+		fam, warn := resolveFontFamily(bad, builtInOnly)
+		if fam != defaultFontFamily || !strings.HasPrefix(warn, "invalid font family ") || !strings.HasSuffix(warn, "; using Go Mono") {
+			t.Errorf("resolveFontFamily(%q) = (%q, %q); want fallback and invalid font family warning", bad, fam, warn)
+		}
+	}
+}
+
+func TestResolveFontSystemFonts(t *testing.T) {
+	cat := systemFontCatalog(gofont.Collection())
+	if cat.hasGeneric == nil {
+		t.Skip("no system fonts indexed")
+	}
+
+	if fam, warn := resolveFontFamily("Go Mono", cat); fam != "Go Mono" || warn != "" {
+		t.Errorf("Go Mono: got (%q, %q), want no warning", fam, warn)
+	}
+	// An unknown family must not be satisfied by fontconfig's 49-sansserif
+	// fallback.
+	if fam, warn := resolveFontFamily("GamgeeNoSuchFontXYZ", cat); fam != defaultFontFamily || warn == "" {
+		t.Errorf("unknown font: got (%q, %q), want fallback and warning", fam, warn)
+	}
+	// If the system has a monospace font, a fallback list ending in
+	// monospace resolves quietly.
+	if cat.hasGeneric(fontscan.Monospace) {
+		spec := "GamgeeNoSuchFontXYZ, monospace"
+		if fam, warn := resolveFontFamily(spec, cat); fam != spec || warn != "" {
+			t.Errorf("%q: got (%q, %q), want (%q, \"\")", spec, fam, warn, spec)
+		}
+	}
+}
+
+func TestStartupFontWarning(t *testing.T) {
+	startUI := func(t *testing.T, o Options) (*ui, string) {
+		t.Helper()
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		u := &ui{
+			o:        o,
+			shaper:   text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection())),
+			link:     link.New(nil),
+			size:     image.Pt(900, 400),
+			stop:     make(chan struct{}),
+			hostDone: make(chan struct{}),
+		}
+		u.initFont(collectionFontCatalog(gofont.Collection()))
+		u.setMetric(unit.Metric{PxPerDp: 1, PxPerSp: 1})
+		u.start()
+		t.Cleanup(func() {
+			u.stopHost()
+			select {
+			case <-u.hostDone:
+			case <-time.After(10 * time.Second):
+				t.Error("host did not exit")
+			}
+		})
+		for {
+			u.link.WaitIdle()
+			data := u.link.Recv()
+			if len(data) == 0 {
+				break
+			}
+			u.term.HostData(data)
+		}
+		var cmd strings.Builder
+		for _, w := range u.term.Scene().Windows {
+			if w.Command {
+				for _, l := range w.Lines {
+					cmd.WriteString(string(l.Runes))
+				}
+			}
+		}
+		return u, cmd.String()
+	}
+
+	t.Run("missing font warns and falls back to Go Mono", func(t *testing.T) {
+		prior := []string{"prior warning"}
+		u, cmd := startUI(t, Options{
+			Core:       core.Config{Warnings: prior},
+			FontFamily: "NoSuchFontXYZ",
+		})
+		want := "?warning: prior warning\n?warning: font \"NoSuchFontXYZ\" is not installed; using Go Mono\n"
+		if cmd != want {
+			t.Errorf("command window = %q, want %q", cmd, want)
+		}
+		if len(u.o.Core.Warnings) != 1 {
+			t.Errorf("Options.Core.Warnings was mutated: %q", u.o.Core.Warnings)
+		}
+		// Must render in Go Mono (monospaced), not Gio's fallback to
+		// Go.
+		if advI, advW := u.font.Advance([]rune{'i'}), u.font.Advance([]rune{'W'}); advI != advW {
+			t.Errorf("fallback font is not monospaced: Advance('i')=%d Advance('W')=%d", advI, advW)
+		}
+		// A DPI change must keep the fallback font and not re-warn.
+		u.setMetric(unit.Metric{PxPerDp: 2, PxPerSp: 2})
+		if advI, advW := u.font.Advance([]rune{'i'}), u.font.Advance([]rune{'W'}); advI != advW {
+			t.Errorf("after DPI change, fallback font is not monospaced: Advance('i')=%d Advance('W')=%d", advI, advW)
+		}
+	})
+
+	t.Run("missing primary with installed fallback stays quiet", func(t *testing.T) {
+		u, cmd := startUI(t, Options{FontFamily: "NoSuchFontXYZ, Go"})
+		if cmd != "" {
+			t.Errorf("command window = %q, want empty", cmd)
+		}
+		if advI, advW := u.font.Advance([]rune{'i'}), u.font.Advance([]rune{'W'}); advI >= advW {
+			t.Errorf("expected proportional Go fallback: Advance('i')=%d Advance('W')=%d", advI, advW)
+		}
+	})
 }

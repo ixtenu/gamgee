@@ -3,15 +3,23 @@
 package gui
 
 import (
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
+	"os"
+	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"gioui.org/font"
+	"gioui.org/font/gofont"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/text"
+	gotextfont "github.com/go-text/typesetting/font"
+	"github.com/go-text/typesetting/fontscan"
 	"golang.org/x/image/math/fixed"
 
 	"github.com/ixtenu/gamgee/internal/frame"
@@ -243,4 +251,245 @@ func (f *Font) drawGlyphs(ops *op.Ops, col color.NRGBA, gs []text.Glyph, y int) 
 		call.Add(ops)
 	}
 	off.Pop()
+}
+
+type discardLogger struct{}
+
+func (discardLogger) Printf(string, ...any) {}
+
+// A fontCatalog knows which font families are available to the shaper: built-in
+// faces, installed system fonts, and CSS generic families backed by system
+// fonts.
+type fontCatalog struct {
+	families   map[string]bool
+	hasGeneric func(generic string) bool
+}
+
+// collectionFontCatalog builds a catalog containing only the faces in
+// collection, with no system fonts.
+func collectionFontCatalog(collection []font.FontFace) *fontCatalog {
+	cat := &fontCatalog{families: make(map[string]bool)}
+	for _, ff := range collection {
+		if norm := gotextfont.NormalizeFamily(string(ff.Font.Typeface)); norm != "" {
+			cat.families[norm] = true
+		}
+	}
+	return cat
+}
+
+// systemFontCatalog builds a catalog containing collection and the system fonts
+// indexed by fontscan (reusing the cache Gio's shaper populates).
+func systemFontCatalog(collection []font.FontFace) *fontCatalog {
+	cat := collectionFontCatalog(collection)
+	cacheDir, _ := os.UserCacheDir()
+	fps, err := fontscan.SystemFonts(discardLogger{}, cacheDir)
+	if err != nil || len(fps) == 0 {
+		return cat
+	}
+	for _, fp := range fps {
+		if fp.Family != "" {
+			cat.families[fp.Family] = true
+		}
+	}
+	var (
+		initOnce  bool
+		sysMap    *fontscan.FontMap
+		sansSerif string
+	)
+	cat.hasGeneric = func(generic string) bool {
+		if !initOnce {
+			initOnce = true
+			sysMap, sansSerif = newGenericFontMap(cacheDir)
+		}
+		if sysMap == nil {
+			return false
+		}
+		return matchGenericFamily(sysMap, sansSerif, generic)
+	}
+	return cat
+}
+
+const sentinelFamily = "\x00gamgee-sentinel"
+
+var sentinelLocation = fontscan.Location{File: sentinelFamily}
+
+// newGenericFontMap creates a FontMap populated with the system fonts and a
+// sentinel user face.  fontscan tries exact matches and substitutions before
+// user faces, so resolving the sentinel means no system font matched the query.
+// It also returns the normalized family chosen for "sans-serif", which fontscan
+// appends as a fallback for generic families other than serif, sans-serif, and
+// monospace.
+func newGenericFontMap(cacheDir string) (fm *fontscan.FontMap, sansSerif string) {
+	fm = fontscan.NewFontMap(discardLogger{})
+	if err := fm.UseSystemFonts(cacheDir); err != nil {
+		return nil, ""
+	}
+	sentinel := gofont.Regular()[0]
+	fm.AddFace(sentinel.Face.Face(), sentinelLocation, gotextfont.Description{
+		Family: sentinelFamily,
+		Aspect: gotextfont.Aspect{
+			Style:   gotextfont.StyleNormal,
+			Weight:  gotextfont.WeightNormal,
+			Stretch: gotextfont.StretchNormal,
+		},
+	})
+	fm.SetQuery(fontscan.Query{Families: []string{fontscan.SansSerif}})
+	if face := fm.ResolveFace('M'); face != nil && fm.FontLocation(face.Font) != sentinelLocation {
+		sansSerif, _ = fm.FontMetadata(face.Font)
+	}
+	return fm, sansSerif
+}
+
+func matchGenericFamily(fm *fontscan.FontMap, sansSerif, generic string) bool {
+	switch generic {
+	case fontscan.SansSerif:
+		return sansSerif != ""
+	case fontscan.Serif, fontscan.Monospace:
+		fm.SetQuery(fontscan.Query{Families: []string{generic}})
+		face := fm.ResolveFace('M')
+		return face != nil && fm.FontLocation(face.Font) != sentinelLocation
+	case fontscan.Cursive, fontscan.Fantasy, fontscan.Math:
+		fm.SetQuery(fontscan.Query{Families: []string{generic}})
+		face := fm.ResolveFace('M')
+		if face == nil || fm.FontLocation(face.Font) == sentinelLocation {
+			return false
+		}
+		fam, _ := fm.FontMetadata(face.Font)
+		return fam != sansSerif
+	case fontscan.Emoji:
+		fm.SetQuery(fontscan.Query{Families: []string{fontscan.Emoji}})
+		face := fm.ResolveFace('😀')
+		if face == nil || fm.FontLocation(face.Font) == sentinelLocation {
+			return false
+		}
+		if _, ok := face.Font.NominalGlyph('😀'); !ok {
+			return false
+		}
+		fam, _ := fm.FontMetadata(face.Font)
+		return fam != sansSerif
+	default:
+		return false
+	}
+}
+
+func isGenericFamily(family string) bool {
+	switch family {
+	case fontscan.Serif, fontscan.SansSerif, fontscan.Monospace,
+		fontscan.Cursive, fontscan.Fantasy, fontscan.Math, fontscan.Emoji:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *fontCatalog) has(family string) bool {
+	norm := gotextfont.NormalizeFamily(family)
+	if norm == "" {
+		return false
+	}
+	if c.families[norm] {
+		return true
+	}
+	if generic := strings.ToLower(family); isGenericFamily(generic) {
+		return c.hasGeneric != nil && c.hasGeneric(generic)
+	}
+	return false
+}
+
+// resolveFontFamily validates a configured comma-separated typeface list
+// against cat.  An empty spec selects defaultFontFamily without warning.  If
+// spec is malformed or none of its listed families is available, it falls back
+// to defaultFontFamily and returns a warning for the command window.
+func resolveFontFamily(spec string, cat *fontCatalog) (family, warning string) {
+	if spec == "" {
+		return defaultFontFamily, ""
+	}
+	families, err := parseFontFamilies(spec)
+	if err != nil {
+		return defaultFontFamily, fmt.Sprintf("invalid font family %q: %v; using %s", spec, err, defaultFontFamily)
+	}
+	for _, f := range families {
+		if cat.has(f) {
+			return spec, ""
+		}
+	}
+	if len(families) == 1 {
+		return defaultFontFamily, fmt.Sprintf("font %q is not installed; using %s", families[0], defaultFontFamily)
+	}
+	quoted := make([]string, len(families))
+	for i, f := range families {
+		quoted[i] = fmt.Sprintf("%q", f)
+	}
+	return defaultFontFamily, fmt.Sprintf("none of the configured fonts (%s) is installed; using %s", strings.Join(quoted, ", "), defaultFontFamily)
+}
+
+// parseFontFamilies splits a comma-separated typeface list using the same
+// grammar as Gio's text shaper: bare names (trimmed of surrounding whitespace)
+// or single- or double-quoted names supporting \\ and escaped quotes.
+func parseFontFamilies(spec string) ([]string, error) {
+	var families []string
+	i := 0
+	skipSpace := func() {
+		for i < len(spec) {
+			r, sz := utf8.DecodeRuneInString(spec[i:])
+			if !unicode.IsSpace(r) {
+				break
+			}
+			i += sz
+		}
+	}
+	for {
+		skipSpace()
+		if i >= len(spec) {
+			return nil, errors.New("expected family name")
+		}
+		switch spec[i] {
+		case ',':
+			return nil, errors.New("expected family name before ','")
+		case '"', '\'':
+			quote := rune(spec[i])
+			i++
+			var b strings.Builder
+			closed := false
+			for i < len(spec) {
+				r, sz := utf8.DecodeRuneInString(spec[i:])
+				i += sz
+				if r == quote {
+					closed = true
+					break
+				}
+				if r == '\\' {
+					if i >= len(spec) {
+						break
+					}
+					next, nsz := utf8.DecodeRuneInString(spec[i:])
+					i += nsz
+					if next != '\\' && next != quote {
+						return nil, fmt.Errorf("illegal escape sequence \\%c", next)
+					}
+					b.WriteRune(next)
+					continue
+				}
+				b.WriteRune(r)
+			}
+			if !closed {
+				return nil, fmt.Errorf("unterminated %c-quoted family", quote)
+			}
+			families = append(families, strings.TrimSpace(b.String()))
+		default:
+			start := i
+			for i < len(spec) && spec[i] != ',' {
+				i++
+			}
+			families = append(families, strings.TrimSpace(spec[start:i]))
+		}
+		skipSpace()
+		if i >= len(spec) {
+			return families, nil
+		}
+		if spec[i] != ',' {
+			return nil, fmt.Errorf("expected ',' before %q", spec[i:])
+		}
+		i++
+	}
 }

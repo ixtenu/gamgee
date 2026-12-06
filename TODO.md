@@ -71,10 +71,6 @@ a brief explanation of why they belong there.
 - **Rendering performance has not been measured.**  Every frame repaints the
   entire window.  Optimization is needed only if profiling shows it is slow.
   Small to measure.
-- **Configuring a font that is not installed produces no warning**; Gamgee
-  silently falls back to another font.  The exact fallback behavior has not been
-  investigated yet.  Once detected, the warning should be reported in the
-  command window.  Small.
 - **The terminal has not been cross-checked against another samterm.**  Its
   existing scenarios were written specifically for Gamgee.  plan9port's Go port
   includes roughly 180 scripted samterm test cases with image-based expected

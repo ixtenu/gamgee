@@ -1141,3 +1141,85 @@ func TestWindowSelectScroll(t *testing.T) {
 		t.Errorf("selected %d bytes, %.20q...%q; want the file from its start to the end of a line past the 100th", len(got), got, got[max(len(got)-20, 0):])
 	}
 }
+
+// TestWindowMissingFont checks that configuring a font that is not installed
+// warns in the command window and falls back to Go Mono, while a fallback list
+// containing an installed font starts without a warning.
+func TestWindowMissingFont(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	for _, tc := range []struct {
+		name    string
+		family  string
+		wantCmd string
+	}{
+		{"missing", "GamgeeNoSuchFontXYZ", `?warning: font "GamgeeNoSuchFontXYZ" is not installed; using Go Mono`},
+		{"fallback", "GamgeeNoSuchFontXYZ, Go Mono", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			display := startXwayland(t, wl).display
+			home := t.TempDir()
+			writeFile(t, filepath.Join(home, "config", "gamgee", "config.toml"), fmt.Sprintf("[font]\nfamily = %q\n", tc.family))
+			out := filepath.Join(home, "out.txt")
+			writeFile(t, out, "")
+			e := startEditor(t, home, onX11(display), "out.txt")
+			e.send("B out.txt")
+			e.sync()
+
+			x, w := e.x11Window(display)
+			defer x.Close()
+			r, err := x.geometry(w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := x.pointer()
+			if err != nil {
+				t.Skip(err)
+			}
+			do := func(steps ...func() error) {
+				t.Helper()
+				for _, step := range steps {
+					if err := step(); err != nil {
+						t.Fatal(err)
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+			}
+			at := func(x, y int) func() error { return func() error { return p.move(r.Min.Add(image.Pt(x, y))) } }
+			press := func(b byte) func() error { return func() error { return p.press(b) } }
+			release := func(b byte) func() error { return func() error { return p.release(b) } }
+
+			// Select the command window's text, cut it into the
+			// snarf buffer with chord 1-2, then focus out.txt below
+			// the command window and paste it with chord 1-3 so we
+			// can read it back.
+			top := r.Dy() / 5
+			do(at(20, 10), press(1), at(r.Dx()-20, top-10), press(2), release(2), release(1))
+			do(at(r.Dx()/2, top+30), press(1), release(1))
+			do(press(1), press(3), release(3), release(1))
+
+			e.send("w")
+			e.sync()
+			got := readFile(t, out)
+			if !strings.Contains(got, "B out.txt") {
+				t.Fatalf("did not capture command window text; out.txt held %q", got)
+			}
+			if tc.wantCmd != "" {
+				if !strings.Contains(got, tc.wantCmd) {
+					t.Errorf("command window held %q; want %q", got, tc.wantCmd)
+				}
+			} else if strings.Contains(got, "?warning:") {
+				t.Errorf("command window held unexpected warning: %q", got)
+			}
+			if errOut := e.output.String(); strings.Contains(errOut, "GamgeeNoSuchFontXYZ") || strings.Contains(errOut, "fontscan") {
+				t.Errorf("gamgee wrote font warning to stderr: %q", errOut)
+			}
+			e.send("q")
+			if code := e.wait(); code != 0 {
+				t.Errorf("gamgee exited with status %d after q, want 0", code)
+			}
+			checkNoSave(t, e)
+		})
+	}
+}

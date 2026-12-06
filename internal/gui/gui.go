@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -93,13 +94,15 @@ func Main(o Options) {
 
 // ui is the state of the window.
 type ui struct {
-	o      Options
-	w      *app.Window
-	link   *link.Link
-	term   *term.Term
-	shaper *text.Shaper
-	font   *Font
-	paint  Painter
+	o           Options
+	w           *app.Window
+	link        *link.Link
+	term        *term.Term
+	shaper      *text.Shaper
+	font        *Font
+	fontFamily  string // resolved typeface list; "" before initFont
+	fontWarning string // startup warning if o.FontFamily fell back
+	paint       Painter
 
 	size    image.Point
 	metric  unit.Metric
@@ -172,6 +175,7 @@ func run(o Options) int {
 	}
 	go u.signals()
 	u.shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
+	u.initFont(nil)
 	u.paint.Theme = DefaultTheme()
 	if o.Theme != nil {
 		u.paint.Theme = *o.Theme
@@ -392,6 +396,9 @@ func (u *ui) start() {
 		},
 	})
 	cfg := u.o.Core
+	if u.fontWarning != "" {
+		cfg.Warnings = append(slices.Clone(cfg.Warnings), u.fontWarning)
+	}
 	cfg.Line = false
 	cfg.Stop = u.stop
 	u.hostMu.Lock()
@@ -407,6 +414,19 @@ func (u *ui) start() {
 	}()
 }
 
+// initFont checks u.o.FontFamily against the fonts available to the shaper,
+// falling back to defaultFontFamily with a warning if none is installed.
+func (u *ui) initFont(cat *fontCatalog) {
+	if u.o.FontFamily == "" {
+		u.fontFamily = defaultFontFamily
+		return
+	}
+	if cat == nil {
+		cat = systemFontCatalog(gofont.Collection())
+	}
+	u.fontFamily, u.fontWarning = resolveFontFamily(u.o.FontFamily, cat)
+}
+
 // setMetric sizes the font and the fixed parts of the display for the screen's
 // density.
 func (u *ui) setMetric(m unit.Metric) {
@@ -414,7 +434,10 @@ func (u *ui) setMetric(m unit.Metric) {
 	// Lines a pixel wide at a scale of 1 stay a whole number of pixels
 	// wide; the other sizes follow the scale (PixelMetrics).
 	u.paint.Scale = max(int(math.Round(float64(m.PxPerDp))), 1)
-	family := u.o.FontFamily
+	family := u.fontFamily
+	if family == "" {
+		family = u.o.FontFamily
+	}
 	if family == "" {
 		family = defaultFontFamily
 	}
