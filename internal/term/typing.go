@@ -141,11 +141,16 @@ func (t *Term) typing(l *Flayer) {
 	if a != l.p1 && !(k.iscmd && k.target == keys.Mouse) {
 		switch {
 		case !k.iscmd || k.cmd == keys.Tab:
-			// Typing replaces the selection.  The key stays queued
-			// and is handled once the host has dealt with the cut.
+			// Typing replaces the selection.  Cut it first; if
+			// filling the window asks the host for text, the key
+			// stays queued until the file unlocks.
 			t.flushtyping(true)
 			t.cut(tx, tx.front, keep, true)
-			return
+			if t.hostlock != 0 || tx.lock != 0 {
+				t.kbdblock()
+				return
+			}
+			a = l.p0
 		case k.cmd == keys.DelBS || k.cmd == keys.Del:
 			// Unlike sam, which goes on to delete one more
 			// character.

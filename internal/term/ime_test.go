@@ -140,6 +140,18 @@ func TestIMEPreeditOverSelection(t *testing.T) {
 	if st.Composing || st.Sel0 != 8 || st.Sel1 != 8 || st.Text != "hello 世界\n" {
 		t.Fatalf("after commit over selection: got %+v", st)
 	}
+
+	// Replacing a selection again while the file is already dirty also
+	// inserts the committed text immediately.
+	s.term.Key(keys.Key{Mods: keys.Shift, Name: "Left"})
+	s.term.Key(keys.Key{Mods: keys.Shift, Name: "Left"})
+	s.settle()
+	s.term.IMECommit(0, 0, "地球")
+	s.settle()
+	st = s.term.IMEState()
+	if st.Composing || st.Sel0 != 8 || st.Sel1 != 8 || st.Text != "hello 地球\n" {
+		t.Fatalf("after dirty commit over selection: got %+v", st)
+	}
 }
 
 func TestIMEDeleteSurrounding(t *testing.T) {
