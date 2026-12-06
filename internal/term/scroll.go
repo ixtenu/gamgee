@@ -179,7 +179,7 @@ func (s *selectMode) mouse(t *Term) {
 	} else {
 		l.click = 0
 	}
-	l.goalat = -1
+	l.cleargoal()
 	tx := l.text
 	if dclick {
 		t.outTsl(proto.Tdclick, tx.tag, l.p0)

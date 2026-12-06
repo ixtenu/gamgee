@@ -126,7 +126,7 @@ func (t *Term) typing(l *Flayer) {
 	if !k.iscmd || k.cmd != keys.LineUp && k.cmd != keys.LineDown {
 		// Typing, or any other key, sets a new target offset for Up and
 		// Down.
-		l.goalat = -1
+		l.cleargoal()
 	}
 	a := l.p0
 	if a != l.p1 && !(k.iscmd && k.target == keys.Mouse) {
@@ -237,6 +237,7 @@ func (t *Term) updown(l *Flayer, up bool) {
 	}
 	bol := t.linestart(r, a)
 	goal := l.goal
+	pend := false
 	if l.goalat != a || l.p0 != l.p1 {
 		goal = t.xoffset(tx, bol, a)
 	}
@@ -248,7 +249,7 @@ func (t *Term) updown(l *Flayer, up bool) {
 			return
 		}
 		if bol > 0 {
-			a = t.tox(tx, t.linestart(r, bol-1), goal)
+			a, _ = t.tox(tx, t.linestart(r, bol-1), goal)
 		}
 	} else {
 		eol := a
@@ -256,11 +257,13 @@ func (t *Term) updown(l *Flayer, up bool) {
 			eol++
 		}
 		if eol < r.nrunes && t.have(r, eol) {
-			a = t.tox(tx, eol+1, goal)
+			a, pend = t.tox(tx, eol+1, goal)
+		} else if eol < r.nrunes {
+			pend = l.goalpend && l.goalat == a && l.p0 == l.p1
 		}
 	}
 	t.moveto(l, a)
-	l.goal, l.goalat = goal, a
+	l.goal, l.goalat, l.goalpend = goal, a, pend
 }
 
 // linestart returns the start of the line that holds position a, or of as much
@@ -287,16 +290,20 @@ func (t *Term) xoffset(tx *Text, bol, p int) int {
 // tox returns the position on the line of tx that starts at bol that is closest
 // to horizontal offset goal: before a tab that spans goal, on the nearer side
 // of any other character that spans goal (stopping before it on a tie), and at
-// the end of a line too short to reach it.
-func (t *Term) tox(tx *Text, bol, goal int) int {
+// the end of a line too short to reach it.  hole reports whether the search
+// stopped at unloaded text before reaching goal or the end of the line.
+func (t *Term) tox(tx *Text, bol, goal int) (int, bool) {
 	if goal <= 0 {
-		return bol
+		return bol, false
 	}
 	r := &tx.rasp
 	tab := max(tx.tab*t.m.Advance('0'), 1)
 	space := t.m.Advance(' ')
 	p, x := bol, 0
-	for p < r.nrunes && t.have(r, p) {
+	for p < r.nrunes {
+		if !t.have(r, p) {
+			return p, true
+		}
 		ch := t.raspc(r, p)
 		if ch == '\n' {
 			break
@@ -311,7 +318,7 @@ func (t *Term) tox(tx *Text, bol, goal int) int {
 		x = nx
 		p++
 	}
-	return p
+	return p, false
 }
 
 // nextx returns the horizontal offset after character c starting at x, with tab

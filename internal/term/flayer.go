@@ -21,16 +21,17 @@ const clicktime = 1000 // milliseconds between the clicks of a double click
 // A Flayer is one window on a Text: a frame of text with a scroll bar, stacked
 // among the other windows.
 type Flayer struct {
-	f      frame.Frame
-	origin int // offset in the file of the first rune in the frame
-	p0, p1 int // selection, as offsets in the file
-	click  uint32
-	goal   int // horizontal offset Up and Down aim for while the cursor is at goalat
-	goalat int // where Up or Down last left the cursor, or -1
-	open   bool
-	text   *Text
-	entire image.Rectangle
-	scroll image.Rectangle
+	f        frame.Frame
+	origin   int // offset in the file of the first rune in the frame
+	p0, p1   int // selection, as offsets in the file
+	click    uint32
+	goal     int  // horizontal offset Up and Down aim for while the cursor is at goalat
+	goalat   int  // where Up or Down last left the cursor, or -1
+	goalpend bool // Down stopped at unloaded text; finish moving to goal once loaded
+	open     bool
+	text     *Text
+	entire   image.Rectangle
+	scroll   image.Rectangle
 
 	color int // counts up as windows are made; see Window.Color
 
@@ -41,6 +42,11 @@ type Flayer struct {
 	ready   bool            // the frame holds the text it should
 	mark    image.Rectangle // where a scroll in progress would put the bar
 	marked  bool
+}
+
+func (l *Flayer) cleargoal() {
+	l.goalat = -1
+	l.goalpend = false
 }
 
 func (t *Term) flnew(l *Flayer, tx *Text) {
@@ -85,7 +91,7 @@ func (t *Term) flinit(l *Flayer, r image.Rectangle) {
 	l.p0 = 0
 	l.p1 = 0
 	l.click = 0
-	l.goalat = -1
+	l.cleargoal()
 	l.marked = false
 	l.scrolling = false
 	l.scrollpend = 0
@@ -176,7 +182,7 @@ func (t *Term) fldelete(l *Flayer, p0, p1 int) {
 // flsetselect sets the selection of l and shows it in the frame.
 func (t *Term) flsetselect(l *Flayer, p0, p1 int) {
 	l.click = 0
-	l.goalat = -1
+	l.cleargoal()
 	l.p0 = p0
 	l.p1 = p1
 	if l.visible == visNone || !t.flprepare(l) {
@@ -222,7 +228,7 @@ func (t *Term) flresize(dr image.Rectangle) {
 	old := t.screen
 	t.screen = dr
 	for _, l := range t.llist {
-		l.goalat = -1
+		l.cleargoal()
 	}
 	if old.Dx() <= 0 || old.Dy() <= 0 || dr.Dx() <= 0 || dr.Dy() <= 0 {
 		return

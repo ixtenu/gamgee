@@ -622,7 +622,24 @@ func (t *Term) hcheck(m int) {
 			reqd = true
 		}
 	Checksel:
-		t.flsetselect(l, l.p0, l.p1)
+		// Refresh the frame's selection without resetting the Up/Down
+		// target offset: scrolling and loading text do not move the
+		// cursor on their own.
+		l.click = 0
+		if l.goalpend && tx.lock == 0 && len(tx.origins) == 0 {
+			l.goalpend = false
+			if l.goalat == l.p0 && l.p0 == l.p1 {
+				if a, _ := t.tox(tx, t.linestart(&tx.rasp, l.p0), l.goal); a != l.p0 {
+					l.p0, l.p1 = a, a
+					l.goalat = a
+					t.show(l, a)
+					if l == t.work {
+						t.outcmd()
+					}
+				}
+			}
+		}
+		l.f.P0, l.f.P1, _ = flfp0p1(l)
 	}
 }
 
@@ -641,7 +658,7 @@ func (t *Term) hgrow(m, a, new int, req bool) {
 		if !l.open {
 			continue
 		}
-		l.goalat = -1
+		l.cleargoal()
 		o := l.origin
 		b := a - o - tx.rasp.missing(o, a)
 		if a < o {
@@ -723,7 +740,7 @@ func (t *Term) hcut(m, a, old int) {
 		if !l.open {
 			continue
 		}
-		l.goalat = -1
+		l.cleargoal()
 		o := l.origin
 		b := a - o - tx.rasp.missing(o, a)
 		// must prevent b temporarily becoming unsigned
@@ -762,7 +779,7 @@ func (t *Term) hoptions(tx *Text, tab, flags int) {
 	for i := range tx.l {
 		l := &tx.l[i]
 		if l.open {
-			l.goalat = -1
+			l.cleargoal()
 			if t.flprepare(l) {
 				l.f.SetTab(t.tabwidth(l))
 			}
