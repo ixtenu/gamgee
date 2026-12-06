@@ -1,44 +1,79 @@
 # Gamgee
 
+> [!NOTE]
+> This software is being developed with AI/LLM coding agents.  Code is committed
+> without line-by-line human review.  Disclosed upfront since software made this
+> way is not everyone's cup of tea.
+
+> [!WARNING]
+> This software is pre-alpha quality.  _Caveat emptor_.
+
 Gamgee is a variant of the
-[sam](https://en.wikipedia.org/wiki/Sam_(text_editor)) text editor, written in
-Go as a single executable with no dependency on Plan 9 from User Space.  See
-[Screenshots](#screenshots) below.
+[sam](https://en.wikipedia.org/wiki/sam_(text_editor)) text editor, written in
+Go, with modern conveniences and no dependency on Plan 9 from User Space.  Jump
+to the bottom to see the [Screenshots](#screenshots).
+
+## sam documentation
+
+Gamgee uses the same command language as sam and its GUI is nearly identical.
+Hence, most documentation written for sam is applicable to Gamgee also.  For
+those not already familiar with sam, the following is recommended reading:
+
+- [The Text Editor `sam`](https://research.swtch.com/sam.pdf) by Rob Pike: the
+  original white paper.
+- [A tutorial for the sam command
+  language](http://doc.cat-v.org/bell_labs/sam_lang_tutorial/sam_tut.pdf) by Rob
+  Pike.
+- [sam(1)][https://9fans.github.io/plan9port/man/man1/sam.html] man page
+  (plan9port version).
+- [sam reference card](https://9p.io/sources/contrib/steve/doc/sam-refcard.pdf)
+  by Steve Simon.
 
 ## Status
 
-Both halves of sam exist: the command language (`gamgee -d` is a line editor,
-like `sam -d`) and the graphical interface, with sam's windows, menus, and mouse
-controls.
+Gamgee implements both halves of sam: the command language (`gamgee -d` is a
+line editor, like `sam -d`) and the graphical interface, with sam-style windows,
+menus, and mouse controls.
 
-The graphical interface is new.  It has been briefly tried by hand under Wayland
-and X11, where typing, chords, and the scroll wheel worked, but it has not yet
-seen daily use.  Beyond that, it is tested by scripts that drive it on a
-character grid, by randomized input, by rendering it off-screen and checking
-pixels, and by running the real program under a headless Wayland compositor.
-Expect rough edges, and see
-[Trying the graphical interface](#trying-the-graphical-interface) and
-[TODO.md](TODO.md).
+The graphical interface is original.  It has been manually tested under Wayland
+and X11, but it has not yet seen daily use.  Beyond that, it is tested by
+scripts that drive it on a character grid, by randomized input, by rendering it
+off-screen and checking pixels, and by running the real program under a headless
+Wayland compositor.
 
-So far, Linux is the only platform that has been tried.
+Expect rough edges.  See [TODO.md](TODO.md).
+
+Linux is the only platform that has been tried so far; in theory, other Unix
+platforms might also work.
+
+## Dependencies
+
+Go 1.26 or later is required.  The graphical interface is drawn with
+[Gio](https://gioui.org), which needs a C compiler, `pkg-config`, and the
+development files for Wayland, X11, xkbcommon, EGL, and Vulkan.  If using the
+Nix package manager, running `nix-shell` will start an interactive shell from
+[shell.nix](shell.nix) that has Go and the libraries the interface needs.  For
+other package managers, install the equivalent packages.
+
+Installing plan9port's sam (also provided by shell.nix) allows comparing its
+behavior to Gamgee.
 
 ## Building and running
 
-    nix-shell                   # Go and the libraries the interface needs
+To build, run either `make` or:
+
     go build ./cmd/gamgee
+
+To build only the line editor, without any of the graphical dependencies:
+
+    go build -tags nogui ./cmd/gamgee
+
+To run:
+
     ./gamgee [file ...]         # the graphical interface
     ./gamgee -d [file ...]      # the line editor
     ./gamgee -B file[:line] ... # open files in a running Gamgee
     ./gamgee -E file[:line] ... # like -B, but wait until the files are closed
-
-Go 1.26 or later is required.  The graphical interface is drawn with
-[Gio](https://gioui.org), which needs a C compiler, `pkg-config`, and the
-development files for Wayland, X11, xkbcommon, EGL, and Vulkan; `shell.nix`
-provides them, along with plan9port's sam for cross-checking.
-
-To build only the line editor, without any of these graphical dependencies:
-
-    go build -tags nogui ./cmd/gamgee
 
 ### Installing
 
@@ -60,7 +95,7 @@ On Wayland, the window's icon comes from the desktop entry, so an uninstalled
 
 ## Using the graphical interface
 
-The interface works like sam; `sam(1)` and the paper *The Text Editor sam*
+The interface works like sam; `sam(1)` and the paper "The Text Editor `sam`"
 describe it in detail.  In brief:
 
 - **Button 1** (left) selects text and makes the clicked window current.  A
@@ -115,8 +150,6 @@ Default key bindings:
 Keys and chords can be rebound in the configuration file.
 
 ## What differs from sam
-
-The command language is plan9port sam's, with these additions.
 
 **Options.**  Each file has editing options:
 
@@ -244,14 +277,14 @@ Gamgee exits while it has unwritten changes, those changes are lost, and Gamgee
 reports only how many such files there were, without printing their names.  This
 is intended for sensitive text that must not be copied outside its original
 location, such as files on an encrypted mount (gocryptfs, EncFS, or VeraCrypt)
-or decrypted copies handed to an editor by tools like `gpgedit`.  Use
-`o norescue` for a single file, `gamgee -o norescue` for one session, or
-`rescue = false` in the configuration file for every session.  A session started
-with `norescue` as its default also leaves earlier sessions' saves untouched for
-the next Gamgee session to open.  Because Gamgee saves changes periodically
-while running, set `norescue` before editing a sensitive file: running
-`o norescue` afterward removes its saved copy, but the text will already have
-been written to disk.
+or decrypted copies handed to an editor by tools like
+[gpgedit](https://github.com/ixtenu/gpgedit).  Use `o norescue` for a single
+file, `gamgee -o norescue` for one session, or `rescue = false` in the
+configuration file for every session.  A session started with `norescue` as its
+default also leaves earlier sessions' saves untouched for the next Gamgee
+session to open.  Because Gamgee saves changes periodically while running, set
+`norescue` before editing a sensitive file: running `o norescue` afterward
+removes its saved copy, but the text will already have been written to disk.
 
 Instead of setting `norescue` manually, you can list sensitive locations once in
 the configuration file:
@@ -331,27 +364,6 @@ Remote editing (`-r`) has been removed.
 [doc/compat.md](doc/compat.md) lists every known difference in behavior, and
 [TODO.md](TODO.md) lists what is known to be wrong or missing.
 
-## Trying the graphical interface
-
-Aspects that require manual testing at a desktop, roughly in order of how likely
-they are to need attention:
-
-- Scroll-wheel speed on other compositors.  Running `gamgee -debug-input` prints
-  every pointer and key event delivered by the window system, showing what the
-  mouse actually sends.
-- Keys that are not delivered, or that insert a character in addition to running
-  a command.
-- Text rendering: custom fonts configured in `config.toml`, proportional
-  (non-monospaced) fonts, and non-Latin scripts.  Each character is drawn
-  individually, so there are no ligatures and combining marks are given their
-  own space rather than sitting on their base characters.
-- Fractional display scaling on X11 (via `Xft.dpi` or GNOME's text scaling).
-  Margins, borders, and the scrollbar should remain proportional to the text.
-  KDE Plasma's Wayland session has been tested at 135%, including moving the
-  window between 135% and 100% displays; KWin scales the window itself there.
-- `EDITOR='gamgee -E'` with git, `crontab -e`, and `sudoedit`.  Automated tests
-  verify the waiting mechanism, not integration with those programs.
-
 ## Testing
 
     go test ./...               # in nix-shell
@@ -392,12 +404,14 @@ they are to need attention:
     internal/remote   the socket behind -B and -E
     internal/opener   what "open" does with a piece of text
 
-## Origin
+## Credits
 
-The host and terminal are derived from the Go ports of sam and samterm on the
-`goport` branch of [plan9port](https://github.com/9fans/plan9port).  The key
-commands and chords follow [deadpixi's sam](https://github.com/deadpixi/sam).
-See [LICENSE](LICENSE).
+Rob Pike is the original author of sam.  Gamgee's host and terminal are derived
+from the Go ports of `sam` and `samterm` on the `goport` branch of
+[plan9port](https://github.com/9fans/plan9port).  The key commands and chords
+follow [deadpixi's sam](https://github.com/deadpixi/sam).  Gamgee's GUI uses
+[Gio](https://gioui.org/).  None of the aforementioned have any association with
+this project and are not responsible for any failings it might have.
 
 ## Screenshots
 
