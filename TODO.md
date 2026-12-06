@@ -159,9 +159,6 @@ a brief explanation of why they belong there.
   with the regular-expression engine), though so far only areas touched by new
   features have been restructured.  This is not a standalone task; continue
   refactoring incrementally as new features touch the code.
-- **deadpixi sam's command-language additions are not implemented**,
-  specifically `P` and fuzzy matching in `b`.  Reprioritize them if they are
-  missed in daily use.
 - **Windows and macOS are not supported.**  The host's file I/O targets Unix
   (`internal/core/io_unix.go`), and the GUI code has only been run on Linux
   under Wayland and X11.  Large.

@@ -198,6 +198,12 @@ func (s *Sam) p_cmd(f *File, cp *Cmd) bool {
 	return s.display(f)
 }
 
+func (s *Sam) P_cmd(f *File, cp *Cmd) bool {
+	s.genstr = slices.Clone(f.name)
+	s.filename(f)
+	return true
+}
+
 func (s *Sam) q_cmd(f *File, cp *Cmd) bool {
 	s.trytoquit()
 	if s.downloaded {

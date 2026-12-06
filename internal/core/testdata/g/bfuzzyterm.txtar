@@ -1,0 +1,111 @@
+In terminal mode, P prints the current file's menu line to the command window
+and fuzzy matching in b skips ~~sam~~, sends Hcurrent, and supports :line.
+
+-- args --
+-R main.go dir/sample.go
+-- main.go --
+m1
+m2
+-- dir/sample.go --
+s1
+s2
+s3
+-- proto --
+Hversion 2
+Hnewname tag=0
+Hmovname tag=0 "main.go"
+Hnewname tag=1
+Hmovname tag=1 "dir/sample.go"
+Tversion 2
+Tstartcmdfile
+Hnewname tag=2
+Hbindname tag=2
+Hcurrent tag=2
+Hmovname tag=2 "~~sam~~"
+Hcheck0 tag=2
+Hack
+Tack
+Hunlock
+Tstartfile 0
+Hbindname tag=0
+Hcurrent tag=0
+Hgrow tag=0 p=0 n=6
+Hcheck0 tag=0
+Hcheck0 tag=0
+Hack
+Trequest 0 0 6
+Hdata tag=0 p=0 "m1\nm2\n"
+Tack
+Hgrow tag=2 p=0 n=12
+Hcheck0 tag=2
+Hack
+Trequest 2 0 12
+Hdata tag=2 p=0 " +. main.go\n"
+Tack
+Hsetdot tag=2 p=12 n=12
+Hunlock
+cmd P\n
+Hgrowdata tag=2 p=14 n=12 " +. main.go\n"
+Hcheck0 tag=2
+Hack
+Tack
+Hsetdot tag=2 p=26 n=26
+Hunlock
+cmd b sam\n
+Hgrowdata tag=2 p=32 n=18 " -. dir/sample.go\n"
+Hcheck0 tag=2
+Hack
+Tack
+Hsetdot tag=2 p=50 n=50
+Hcurrent tag=1
+Hunlock
+cmd P\n
+Hgrowdata tag=2 p=52 n=18 " -. dir/sample.go\n"
+Hcheck0 tag=2
+Hack
+Tack
+Hsetdot tag=2 p=70 n=70
+Hunlock
+Tstartfile 1
+Hbindname tag=1
+Hcurrent tag=1
+Hgrow tag=1 p=0 n=9
+Hcheck0 tag=1
+Hmoveto tag=1 p=0
+Hunlock
+Trequest 1 0 9
+Hdata tag=1 p=0 "s1\ns2\ns3\n"
+cmd P\n
+Hgrowdata tag=2 p=72 n=18 " +. dir/sample.go\n"
+Hcheck0 tag=2
+Hack
+Tack
+Hsetdot tag=2 p=90 n=90
+Hunlock
+cmd b ~~\n
+Hcurrent tag=1
+Hgrowdata tag=2 p=95 n=19 "?not in menu: \"~~\"\n"
+Hcheck0 tag=2
+Hack
+Tack
+Hsetdot tag=2 p=114 n=114
+Hunlock
+cmd b main\n
+Hgrowdata tag=2 p=121 n=12 " +. main.go\n"
+Hcheck0 tag=2
+Hack
+Tack
+Hsetdot tag=2 p=133 n=133
+Hcurrent tag=0
+Hunlock
+cmd b sample.go:2\n
+Hsetdot tag=1 p=3 n=6
+Hmoveto tag=1 p=3
+Hgrowdata tag=2 p=147 n=18 " +. dir/sample.go\n"
+Hcheck0 tag=2
+Hack
+Tack
+Hsetdot tag=2 p=165 n=165
+Hcurrent tag=1
+Hunlock
+Texit

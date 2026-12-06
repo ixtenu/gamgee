@@ -890,6 +890,63 @@ func (s *Sam) readflist(readall, delete bool) (*File, []fileJump) {
 	return f, jumps
 }
 
+func isShellFlist(str []rune) bool {
+	i := 0
+	for i < len(str) && (str[i] == ' ' || str[i] == '\t') {
+		i++
+	}
+	return i < len(str) && str[i] == '<'
+}
+
+// splitflist splits a file list using the same whitespace and backslash-escape
+// rules as readflist.
+func splitflist(buf []rune) []string {
+	var words []string
+	i := 0
+	for {
+		for i < len(buf) && (buf[i] == ' ' || buf[i] == '\t' || buf[i] == '\n') {
+			i++
+		}
+		if i >= len(buf) {
+			break
+		}
+		raw, n := scanname(buf, i, func(c rune) bool { return c == ' ' || c == '\t' || c == '\n' })
+		words = append(words, string(raw))
+		i = n
+		if i < len(buf) {
+			i++ // skip the separating blank
+		}
+	}
+	return words
+}
+
+// fuzzyflist tries to match a word from buf against the menu when exact lookup
+// in b found nothing: first by basename, then by substring, checking a trailing
+// :line reference if the literal word does not match.
+func (s *Sam) fuzzyflist(buf []rune) (*File, []fileJump) {
+	words := splitflist(buf)
+	for _, baseOnly := range []bool{true, false} {
+		for _, w := range words {
+			if f := s.lookfileFuzzy(w, baseOnly); f != nil {
+				s.genstr = slices.Clone(f.name)
+				return f, nil
+			}
+			for _, ref := range SplitLine(w) {
+				if f := s.lookfileFuzzy(ref.Name, baseOnly); f != nil {
+					s.genstr = slices.Clone(f.name)
+					line := Posn(ref.Line)
+					if f.unread {
+						f.initline, f.hasinitline = line, true
+						return f, nil
+					}
+					return f, []fileJump{{f: f, line: line}}
+				}
+			}
+		}
+	}
+	return nil, nil
+}
+
 func (s *Sam) tofile(str []rune) (*File, []fileJump) {
 	if len(str) == 0 || str[0] != ' ' {
 		s.error(Eblank)
@@ -899,7 +956,14 @@ func (s *Sam) tofile(str []rune) (*File, []fileJump) {
 	if s.loadflist(str) == 0 {
 		f = s.lookfile(s.genstr) // empty string ==> nameless file
 	} else {
+		var raw []rune
+		if !isShellFlist(str) {
+			raw = slices.Clone(s.genstr)
+		}
 		f, jumps = s.readflist(false, false)
+		if f == nil && raw != nil {
+			f, jumps = s.fuzzyflist(raw)
+		}
 	}
 	if f == nil {
 		s.error_s(Emenu, s.genc)

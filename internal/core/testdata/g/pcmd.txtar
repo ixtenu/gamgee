@@ -1,0 +1,56 @@
+The P command prints the current file's menu line without modifying or renaming
+it.  It takes no address and no arguments, prints the displayed name (with ~),
+works inside loops and braces, and requires a current file.
+
+-- args --
+-d a b
+-- stdin --
+P
+P   ^J
+1P
+P renamed
+1s/one/ONE/
+P
+{
+P
+1p
+}
+1g/ONE/ P
+X/b/ P
+cd sub
+P
+cd ..
+B ^J
+P
+D
+D a
+D a
+D b
+P
+-- a --
+one
+two
+-- b --
+three
+-- sub/keep --
+x
+-- stdout --
+ONE
+-- stderr --
+ -. a
+ -. a
+ -. a
+?command takes no address
+?newline expected
+'-. a
+'-. a
+'-. a
+ -  b
+ -. b
+!
+'-. ~/a
+!
+ -. ^J
+ -. ^J
+?changes to "a"
+?no current file

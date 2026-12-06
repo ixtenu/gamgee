@@ -177,6 +177,32 @@ func (s *Sam) lookfile(str []rune) *File {
 	return nil
 }
 
+// lookfileFuzzy searches the file menu (skipping the command window and
+// nameless files) for the first file whose displayed name matches query.  When
+// baseOnly is true, query must match the displayed name's basename; otherwise,
+// query must appear in it as a substring.
+func (s *Sam) lookfileFuzzy(query string, baseOnly bool) *File {
+	if query == "" {
+		return nil
+	}
+	for _, f := range s.file {
+		if f == s.cmd || len(f.name) == 0 {
+			continue
+		}
+		disp := s.tilde(string(f.name))
+		if baseOnly {
+			if path.Base(disp) == query {
+				return f
+			}
+		} else {
+			if strings.Contains(disp, query) {
+				return f
+			}
+		}
+	}
+	return nil
+}
+
 // A LineRef is a file name and line number split from a reference such as
 // foo.go:12 or foo.go:12:3.
 type LineRef struct {

@@ -243,6 +243,14 @@ if the base file exists (in the menu or on disk).  If the line is past the end
 of the file, the file still opens and Gamgee reports `?address range`.  `D`,
 `r`, `w`, `f`, and `cd` always treat their arguments literally.
 
+**Fuzzy matching in `b`, and `P`.**  Following deadpixi's sam, when no menu
+entry matches the name given to `b` exactly, Gamgee compares it against the
+basename of each open file's displayed name and then looks for the first open
+file whose displayed name contains it as a substring (with `:line` suffixes
+supported here too).  `b <command` and an empty `b ` do not perform fuzzy
+matching.  The `P` command prints the current file's menu line without accepting
+arguments (unlike `f`, which renames the file if given one).
+
 **Reloading.**  A file that changes on disk while it has no unsaved edits is
 automatically reloaded, with a notice in the command window.  Gamgee checks for
 changes after every shell command (`!`, `<`, `>`, `|`) and whenever the editor
@@ -419,11 +427,11 @@ Remote editing (`-r`) has been removed.
 
 Rob Pike is the original author of sam.  Gamgee's host and terminal are derived
 from the Go ports of `sam` and `samterm` on the `goport` branch of
-[plan9port](https://github.com/9fans/plan9port) (commit `857ab70e87`).  The key
-commands and chords follow [deadpixi's sam](https://github.com/deadpixi/sam).
-Gamgee's GUI uses [Gio](https://gioui.org/).  None of the aforementioned have
-any association with this project and are not responsible for any failings it
-might have.
+[plan9port](https://github.com/9fans/plan9port) (commit `857ab70e87`).  The `P`
+command, fuzzy matching in `b`, and the key commands and chords follow
+[deadpixi's sam](https://github.com/deadpixi/sam).  Gamgee's GUI uses
+[Gio](https://gioui.org/).  None of the aforementioned have any association with
+this project and are not responsible for any failings it might have.
 
 ## Screenshots
 

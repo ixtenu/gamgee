@@ -1,0 +1,130 @@
+Fuzzy matching in b: when no menu entry matches a name exactly, b compares it
+against each menu file's displayed basename and then looks for the first menu
+file whose displayed name contains it as a substring.  Line references work on
+fuzzy matches, literal matches take precedence over line references, b <command
+and empty b do not fuzzy-match, nameless files are skipped by fuzzy matching,
+and B and D stay exact.
+
+-- args --
+-d same.txt a/same.txt a_target.txt_b dir/target.txt a/dup.txt b/dup.txt core.go core/main.go dir/odd:12 dir/unread.txt
+-- stdin --
+b same.txt
+b target.txt
+b same.txt
+b target.txt  ^J
+b dup.txt
+b /dup
+b b/dup
+b core/
+B dir/my\ notes.txt
+b same.txt
+b my\ notes.txt
+b same.txt
+b my\ note
+b target.txt:2
+p
+b unread:2:3:
+p
+b odd:12
+=
+b odd:12:2
+p
+b target.txt:999
+=
+b target core.go
+b nonexistent target.txt
+b <echo target.txt
+b <printf target
+b <echo dir/target.txt
+b ^J
+B ^J
+b .
+b ^J
+b zzzzz
+D target.txt
+B targ
+cd dir
+b ~/same
+b same.txt
+b dup.txt
+cd ..
+-- same.txt --
+s1
+s2
+-- a/same.txt --
+as1
+-- a_target.txt_b --
+at1
+-- dir/target.txt --
+t1
+t2
+t3
+-- a/dup.txt --
+ad1
+ad2
+-- b/dup.txt --
+bd1
+bd2
+bd3
+-- core.go --
+cg1
+-- core/main.go --
+cm1
+-- dir/my notes.txt --
+mn1
+-- dir/odd:12 --
+o1
+o2
+-- dir/unread.txt --
+u1
+u2
+u3
+-- stdout --
+t2
+u2
+o2
+-- stderr --
+ -. a/dup.txt
+ -. same.txt
+ -. dir/target.txt
+ -. same.txt
+ -. dir/target.txt
+ -. a/dup.txt
+ -. a/dup.txt
+ -. b/dup.txt
+ -. core/main.go
+ -. dir/my notes.txt
+ -. same.txt
+ -. dir/my notes.txt
+ -. same.txt
+ -. dir/my notes.txt
+ -. dir/target.txt
+ -. dir/unread.txt
+ -. dir/odd:12
+1; #0
+ -. dir/odd:12
+ -. dir/target.txt
+?address range
+2; #3,#6
+ -. core.go
+ -. dir/target.txt
+!
+?not in menu: "target.txt
+"
+!
+?not in menu: "target"
+!
+ -. dir/target.txt
+?not in menu: ""
+ -. ^J
+ -. a/dup.txt
+ -. ^J
+?not in menu: "zzzzz"
+?warning: no such file `target.txt'
+ -. targ
+?can't open "targ": No such file or directory
+!
+ -. ~/same.txt
+ -. ~/a/same.txt
+ -. ~/a/dup.txt
+!

@@ -54,6 +54,19 @@ uses a different protocol version, so the protocol cases do not apply.
 ## Deliberate differences from plan9port's C sam
 
 - The `o` command, which sam does not have, prints or sets a file's options.
+- The `P` command, taken from deadpixi's sam, prints the current file's menu
+  line (using its displayed name).  Unlike `f`, it takes no arguments; like `f`,
+  it takes no address and requires a current file.  No recorded case uses `P`.
+- When no menu file matches a name given to `b` exactly, Gamgee falls back to
+  fuzzy matching against each menu file's displayed name (skipping the command
+  window and nameless files): first matching the name against the basename of
+  each displayed name, and then selecting the first file whose displayed name
+  contains it as a substring, as documented in deadpixi sam's `sam(1)` (fixing
+  deadpixi's reversed `basename` check and empty-name match).  A trailing
+  `:line` reference is also recognized on fuzzy matches, with literal matches
+  taking precedence.  `b <command` and an empty `b ` (which selects a nameless
+  file) do not perform fuzzy matching, and `B` and `D` remain exact.  No
+  recorded case is affected.
 - With the `trim` option set, writing a whole file removes trailing spaces and
   tabs from every line.
 - With the `finalnl` option set, writing a whole file whose last line lacks a
@@ -102,13 +115,13 @@ uses a different protocol version, so the protocol cases do not apply.
   expanded them.  A file under the home directory is displayed with a leading
   `~` unless it lies inside the current directory (which sam already shows as a
   relative path).  This applies to the file menu (`Hmovname`), the output of
-  `b`, `B`, `e`, `f`, `n`, and `w`, and diagnostic messages.  `X` and `Y` match
-  displayed names, and files are sorted by their displayed names so `n` lists
-  them in menu order.  A relative path whose first directory is literally named
-  `~` is displayed with a leading `./` (as produced by `QuoteName`).  The file's
-  underlying path is unchanged, and `$samfile` still holds it.  Because the
-  recorded cases run with the current directory set as `$HOME`, none of their
-  displayed names change.
+  `b`, `B`, `e`, `f`, `n`, `P`, and `w`, and diagnostic messages.  `X`, `Y`, and
+  fuzzy `b` match displayed names, and files are sorted by their displayed names
+  so `n` lists them in menu order.  A relative path whose first directory is
+  literally named `~` is displayed with a leading `./` (as produced by
+  `QuoteName`).  The file's underlying path is unchanged, and `$samfile` still
+  holds it.  Because the recorded cases run with the current directory set as
+  `$HOME`, none of their displayed names change.
 - In `B`, `b`, `e`, and command-line file arguments, a trailing `:line`,
   `:line:`, `:line:col`, or `:line:col:` suffix selects that line (ignoring any
   column number) and, in terminal mode, scrolls the file's window to it.  For a
