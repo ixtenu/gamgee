@@ -34,7 +34,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
-	"gioui.org/text"
 	"gioui.org/unit"
 	"golang.org/x/image/math/fixed"
 
@@ -98,7 +97,7 @@ type ui struct {
 	w           *app.Window
 	link        *link.Link
 	term        *term.Term
-	shaper      *text.Shaper
+	shaper      *Shaper
 	font        *Font
 	fontFamily  string // resolved typeface list; "" before initFont
 	fontWarning string // startup warning if o.FontFamily fell back
@@ -174,7 +173,7 @@ func run(o Options) int {
 		os.Setenv(remote.EnvSocket, srv.Path)
 	}
 	go u.signals()
-	u.shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
+	u.shaper = NewShaper(true, gofont.Collection())
 	u.initFont(nil)
 	u.paint.Theme = DefaultTheme()
 	if o.Theme != nil {

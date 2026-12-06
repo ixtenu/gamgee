@@ -15,7 +15,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
-	"gioui.org/text"
 	"golang.org/x/image/math/fixed"
 
 	"github.com/ixtenu/gamgee/internal/keys"
@@ -43,7 +42,7 @@ func newIMETestUI(t *testing.T, content string) (*ui, *session, *input.Router) {
 	if err := os.WriteFile("f.txt", []byte(content), 0o666); err != nil {
 		t.Fatal(err)
 	}
-	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	shaper := NewShaper(false, gofont.Collection())
 	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
 	size := image.Pt(640, 400)
 	s := newSession(t, f, size, "f.txt")
@@ -91,7 +90,7 @@ func TestIMEFocusEnablesTextInput(t *testing.T) {
 	if err := os.WriteFile("f.txt", []byte("hello\n"), 0o666); err != nil {
 		t.Fatal(err)
 	}
-	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	shaper := NewShaper(false, gofont.Collection())
 	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
 	size := image.Pt(640, 400)
 	s := newSession(t, f, size, "f.txt")

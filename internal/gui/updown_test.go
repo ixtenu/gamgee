@@ -9,7 +9,6 @@ import (
 
 	"gioui.org/font"
 	"gioui.org/font/gofont"
-	"gioui.org/text"
 	"golang.org/x/image/math/fixed"
 
 	"github.com/ixtenu/gamgee/internal/keys"
@@ -19,7 +18,7 @@ import (
 // TestUpDownFont verifies that Up and Down keep the cursor aligned horizontally
 // when driven with real Gio fonts, both proportional and monospaced.
 func TestUpDownFont(t *testing.T) {
-	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	shaper := NewShaper(false, gofont.Collection())
 
 	t.Run("proportional", func(t *testing.T) {
 		dir := t.TempDir()

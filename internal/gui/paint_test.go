@@ -16,7 +16,6 @@ import (
 	"gioui.org/font/gofont"
 	"gioui.org/gpu/headless"
 	"gioui.org/op"
-	"gioui.org/text"
 	"golang.org/x/image/math/fixed"
 
 	"github.com/ixtenu/gamgee/internal/core"
@@ -108,7 +107,7 @@ func TestPaint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	shaper := NewShaper(false, gofont.Collection())
 	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
 	p := &Painter{Font: f, Theme: DefaultTheme(), Scale: 1}
 	th := p.Theme

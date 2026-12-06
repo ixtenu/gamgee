@@ -7,7 +7,6 @@ import (
 
 	"gioui.org/font"
 	"gioui.org/font/gofont"
-	"gioui.org/text"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -15,7 +14,7 @@ import (
 // lines on X11 and on Wayland compositors of either habit, the same up as down,
 // and that a touch pad scrolls by distance.
 func TestWheelLines(t *testing.T) {
-	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	shaper := NewShaper(false, gofont.Collection())
 	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
 	h := float32(f.LineHeight())
 

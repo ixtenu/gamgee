@@ -4,6 +4,7 @@ package gui
 
 import (
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -12,12 +13,15 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/font/gofont"
 	"gioui.org/gpu/headless"
 	"gioui.org/op"
-	"gioui.org/text"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
+	gotextfont "github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/fontscan"
 	"golang.org/x/image/math/fixed"
 
@@ -98,7 +102,7 @@ func TestWantsEmoji(t *testing.T) {
 }
 
 func TestFontClustersNoSystemFonts(t *testing.T) {
-	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	shaper := NewShaper(false, gofont.Collection())
 	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
 
 	// A base letter with combining marks must keep every shaped glyph
@@ -140,7 +144,7 @@ func TestFontClustersNoSystemFonts(t *testing.T) {
 }
 
 func TestFontEmojiSystemFonts(t *testing.T) {
-	shaper := text.NewShaper(text.WithCollection(gofont.Collection()))
+	shaper := NewShaper(true, gofont.Collection())
 	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
 
 	hasNotdef := func(g *glyph) bool {
@@ -148,7 +152,7 @@ func TestFontEmojiSystemFonts(t *testing.T) {
 			return true
 		}
 		for _, sg := range g.gs {
-			if uint32(sg.ID) == 0 {
+			if sg.gid == 0 {
 				return true
 			}
 		}
@@ -205,11 +209,11 @@ func TestFontEmojiSystemFonts(t *testing.T) {
 
 	// All four qualification variants of eye-in-speech-bubble should shape
 	// identically as a single glyph.
-	eyeBase := f.lookup([]rune("👁️‍🗨️")).gs[0].ID
+	eyeBase := f.lookup([]rune("👁️‍🗨️")).gs[0]
 	for _, variant := range []string{"👁\u200D🗨️", "👁️\u200D🗨", "👁\u200D🗨"} {
 		g := f.lookup([]rune(variant))
-		if len(g.gs) != 1 || g.gs[0].ID != eyeBase {
-			t.Errorf("variant %q shaped to %+v, want single glyph ID %v", variant, g.gs, eyeBase)
+		if len(g.gs) != 1 || g.gs[0].face.Font != eyeBase.face.Font || g.gs[0].gid != eyeBase.gid {
+			t.Errorf("variant %q shaped to %+v, want face=%p gid=%v", variant, g.gs, eyeBase.face.Font, eyeBase.gid)
 		}
 	}
 
@@ -217,8 +221,8 @@ func TestFontEmojiSystemFonts(t *testing.T) {
 	// heart routes to the emoji font.
 	plainHeart := f.lookup([]rune("❤"))
 	emojiHeart := f.lookup([]rune("❤️"))
-	if plainHeart.gs[0].ID == emojiHeart.gs[0].ID {
-		t.Errorf("plain ❤ and emoji ❤️ chose the same glyph ID %v", plainHeart.gs[0].ID)
+	if plainHeart.gs[0].face.Font == emojiHeart.gs[0].face.Font && plainHeart.gs[0].gid == emojiHeart.gs[0].gid {
+		t.Errorf("plain ❤ and emoji ❤️ chose the same face and glyph %v", plainHeart.gs[0].gid)
 	}
 }
 
@@ -230,9 +234,9 @@ func TestPaintEmoji(t *testing.T) {
 	}
 	defer win.Release()
 
-	shaper := text.NewShaper(text.WithCollection(gofont.Collection()))
+	shaper := NewShaper(true, gofont.Collection())
 	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
-	if g := f.lookup([]rune("😀")); len(g.gs) == 0 || uint32(g.gs[0].ID) == 0 {
+	if g := f.lookup([]rune("😀")); len(g.gs) == 0 || g.gs[0].gid == 0 {
 		t.Skip("no system emoji font installed")
 	}
 
@@ -464,7 +468,7 @@ func TestStartupFontWarning(t *testing.T) {
 		t.Setenv("HOME", dir)
 		u := &ui{
 			o:        o,
-			shaper:   text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection())),
+			shaper:   NewShaper(false, gofont.Collection()),
 			link:     link.New(nil),
 			size:     image.Pt(900, 400),
 			stop:     make(chan struct{}),
@@ -533,5 +537,162 @@ func TestStartupFontWarning(t *testing.T) {
 		if advI, advW := u.font.Advance([]rune{'i'}), u.font.Advance([]rune{'W'}); advI >= advW {
 			t.Errorf("expected proportional Go fallback: Advance('i')=%d Advance('W')=%d", advI, advW)
 		}
+	})
+}
+
+func TestPaintMonoBitmap(t *testing.T) {
+	win, err := headless.NewWindow(20, 20)
+	if err != nil {
+		t.Skipf("no way to draw off screen here: %v", err)
+	}
+	defer win.Release()
+
+	// 3x3 diagonal pattern:
+	//   1 0 1
+	//   0 1 0
+	//   1 0 1
+	want := [3][3]bool{
+		{true, false, true},
+		{false, true, false},
+		{true, false, true},
+	}
+	cases := []struct {
+		name string
+		bm   gotextfont.GlyphBitmap
+	}{
+		{
+			name: "byte aligned",
+			bm: gotextfont.GlyphBitmap{
+				Format: gotextfont.BlackAndWhiteByteAligned,
+				Width:  3,
+				Height: 3,
+				Data:   []byte{0b10100000, 0b01000000, 0b10100000},
+			},
+		},
+		{
+			name: "bit aligned",
+			bm: gotextfont.GlyphBitmap{
+				Format: gotextfont.BlackAndWhite,
+				Width:  3,
+				Height: 3,
+				// Bits: 101 010 10 1 -> 0b10101010, 0b10000000
+				Data: []byte{0b10101010, 0b10000000},
+			},
+		},
+	}
+	fg := color.NRGBA{R: 0xEE, G: 0x22, B: 0x11, A: 0xFF}
+	bg := color.NRGBA{R: 0x10, G: 0x20, B: 0x30, A: 0xFF}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var ops op.Ops
+			paint.Fill(&ops, bg)
+			var builder clip.Path
+			builder.Begin(&ops)
+			addMonoBitmap(&builder, f32.Pt(2, 2), 6, 6, tc.bm)
+			outline := clip.Outline{Path: builder.End()}.Op().Push(&ops)
+			paint.ColorOp{Color: fg}.Add(&ops)
+			paint.PaintOp{}.Add(&ops)
+			outline.Pop()
+			if err := win.Frame(&ops); err != nil {
+				t.Fatal(err)
+			}
+			img := image.NewRGBA(image.Rect(0, 0, 20, 20))
+			if err := win.Screenshot(img); err != nil {
+				t.Fatal(err)
+			}
+			for row := range 3 {
+				for col := range 3 {
+					// Each bitmap pixel is 2x2 starting at
+					// (2, 2); sample the interior.
+					got := img.RGBAAt(2+col*2, 2+row*2)
+					expect := bg
+					if want[row][col] {
+						expect = fg
+					}
+					if got.R != expect.R || got.G != expect.G || got.B != expect.B {
+						t.Errorf("cell (%d,%d) = %v, want %v", col, row, got, expect)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestPaintEmbeddedBitmapFonts(t *testing.T) {
+	cat := systemFontCatalog(gofont.Collection())
+	if cat.hasGeneric == nil {
+		t.Skip("no system fonts indexed")
+	}
+	win, err := headless.NewWindow(240, 64)
+	if err != nil {
+		t.Skipf("no way to draw off screen here: %v", err)
+	}
+	defer win.Release()
+
+	shaper := NewShaper(true, gofont.Collection())
+	fg := color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0xFF}
+	bg := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+
+	checkFont := func(t *testing.T, family, pngName, sample string) {
+		t.Helper()
+		if !cat.has(family) {
+			t.Skipf("%s is not installed", family)
+		}
+		f := NewFont(shaper, font.Font{Typeface: font.Typeface(family)}, fixed.I(16))
+		var ops op.Ops
+		paint.Fill(&ops, bg)
+		f.DrawString(&ops, fg, sample, 8, 8)
+		if err := win.Frame(&ops); err != nil {
+			t.Fatal(err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 240, 64))
+		if err := win.Screenshot(img); err != nil {
+			t.Fatal(err)
+		}
+		if *pngDir != "" {
+			out, err := os.Create(filepath.Join(*pngDir, pngName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer out.Close()
+			if err := png.Encode(out, img); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Every non-space character in sample must paint ink pixels in
+		// its cell.
+		x := 8
+		for _, r := range sample {
+			adv := f.Advance([]rune{r})
+			if r != ' ' {
+				ink := 0
+				for y := 8; y < 8+f.LineHeight(); y++ {
+					for cx := x; cx < x+adv; cx++ {
+						c := img.RGBAAt(cx, y)
+						if c.R < 250 || c.G < 250 || c.B < 250 {
+							ink++
+						}
+					}
+				}
+				if ink == 0 {
+					t.Errorf("%s: no pixels drawn for %q in x=%d..%d y=8..%d", family, r, x, x+adv, 8+f.LineHeight())
+				}
+			}
+			x += adv
+		}
+	}
+
+	// Fixedsys Excelsior 3.01 carries an EBDT monochrome bitmap alongside a
+	// glyf outline for 'A' (and eight non-ASCII glyphs); all must render.
+	t.Run("Fixedsys Excelsior 3.01", func(t *testing.T) {
+		checkFont(t, "Fixedsys Excelsior 3.01", "fixedsys.png", "ABC abc 012 ₴")
+	})
+
+	// Pure 1-bit .otb bitmap fonts carry no vector outlines at all.
+	t.Run("Tamsyn", func(t *testing.T) {
+		checkFont(t, "Tamsyn", "tamsyn.png", "ABC abc 012")
+	})
+	t.Run("Tamzen", func(t *testing.T) {
+		checkFont(t, "Tamzen", "tamzen.png", "ABC abc 012")
 	})
 }
