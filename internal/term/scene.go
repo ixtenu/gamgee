@@ -31,6 +31,7 @@ type Window struct {
 	Text      image.Rectangle
 	Lines     []frame.Line
 	Selection []image.Rectangle // highlighted text
+	Preedit   []image.Rectangle // uncommitted input-method text, underlined
 	Tick      bool              // the selection is empty and shows as a tick
 	TickAt    image.Point       // the top of the tick
 }
@@ -77,14 +78,18 @@ func (t *Term) Scene() *Scene {
 		if l.marked {
 			w.Mark = l.mark
 		}
-		for j := range l.f.Lines() {
-			w.Lines = append(w.Lines, l.f.Line(j))
-		}
-		p0, p1, ticked := flfp0p1(l)
-		w.Selection = l.f.SelectionRects(p0, p1)
-		if ticked {
-			w.TickAt = l.f.PointOf(p0)
-			w.Tick = w.TickAt.Y+t.m.LineHeight() <= l.f.R.Max.Y
+		if l == t.which && t.preedit.l == l && len(t.preedit.runes) > 0 {
+			t.preeditWindow(&w, l)
+		} else {
+			for j := range l.f.Lines() {
+				w.Lines = append(w.Lines, l.f.Line(j))
+			}
+			p0, p1, ticked := flfp0p1(l)
+			w.Selection = l.f.SelectionRects(p0, p1)
+			if ticked {
+				w.TickAt = l.f.PointOf(p0)
+				w.Tick = w.TickAt.Y+t.m.LineHeight() <= l.f.R.Max.Y
+			}
 		}
 		s.Windows = append(s.Windows, w)
 	}
@@ -96,6 +101,44 @@ func (t *Term) Scene() *Scene {
 		s.Sweep = &r
 	}
 	return s
+}
+
+// preeditWindow fills w's lines, selection, preedit underlines, and tick with
+// the active preedit text spliced into a temporary copy of l's frame.
+func (t *Term) preeditWindow(w *Window, l *Flayer) {
+	p0 := t.preedit.p0 - l.origin
+	p1 := t.preedit.p1 - l.origin
+	if p0 < 0 || p0 > l.f.NumChars {
+		for j := range l.f.Lines() {
+			w.Lines = append(w.Lines, l.f.Line(j))
+		}
+		return
+	}
+	p1 = min(max(p1, p0), l.f.NumChars)
+	orig := make([]rune, 0, l.f.NumChars)
+	for j := range l.f.Lines() {
+		orig = append(orig, l.f.Line(j).Runes...)
+	}
+	runes := make([]rune, 0, len(orig)-(p1-p0)+len(t.preedit.runes))
+	runes = append(runes, orig[:p0]...)
+	runes = append(runes, t.preedit.runes...)
+	runes = append(runes, orig[p1:]...)
+	var tf frame.Frame
+	tf.Init(l.f.R, t.m, t.tabwidth(l))
+	tf.Insert(runes, 0)
+	for j := range tf.Lines() {
+		w.Lines = append(w.Lines, tf.Line(j))
+	}
+	preEnd := p0 + len(t.preedit.runes)
+	w.Preedit = tf.SelectionRects(p0, preEnd)
+	s0 := p0 + t.preedit.sel0
+	s1 := p0 + t.preedit.sel1
+	if s0 < s1 {
+		w.Selection = tf.SelectionRects(s0, s1)
+	} else if s0 <= tf.NumChars {
+		w.TickAt = tf.PointOf(s0)
+		w.Tick = w.TickAt.Y+t.m.LineHeight() <= l.f.R.Max.Y
+	}
 }
 
 func (t *Term) menuscene(m *menuMode) *Menu {

@@ -1,0 +1,326 @@
+//go:build !nogui
+
+package gui
+
+import (
+	"image"
+	"os"
+	"testing"
+
+	"gioui.org/font"
+	"gioui.org/font/gofont"
+	"gioui.org/io/event"
+	"gioui.org/io/input"
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/text"
+	"golang.org/x/image/math/fixed"
+
+	"github.com/ixtenu/gamgee/internal/keys"
+)
+
+func openTestFile(t *testing.T, s *session, name string) {
+	t.Helper()
+	s.term.Command("b " + name)
+	s.settle()
+	for _, w := range s.term.Scene().Windows {
+		if !w.Command {
+			s.mouse(w.Text.Min.X, w.Text.Min.Y, keys.B1)
+			s.mouse(w.Text.Min.X, w.Text.Min.Y, 0)
+			return
+		}
+	}
+	t.Fatalf("no window opened for %s", name)
+}
+
+func newIMETestUI(t *testing.T, content string) (*ui, *session, *input.Router) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte(content), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
+	size := image.Pt(640, 400)
+	s := newSession(t, f, size, "f.txt")
+	openTestFile(t, s, "f.txt")
+	u := &ui{
+		term: s.term,
+		font: f,
+		size: size,
+	}
+	var r input.Router
+	// Run two frames so the router gives focus to u and enables text input.
+	for range 2 {
+		runIMETestFrame(u, &r)
+	}
+	return u, s, &r
+}
+
+func runIMETestFrame(u *ui, r *input.Router) {
+	var ops op.Ops
+	gtx := layout.Context{
+		Ops:    &ops,
+		Source: r.Source(),
+	}
+	u.input(gtx)
+	if !gtx.Focused(u) {
+		gtx.Execute(key.FocusCmd{Tag: u})
+		gtx.Execute(key.SoftKeyboardCmd{Show: true})
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	scene := u.term.Scene()
+	if gtx.Focused(u) {
+		caret, comp := u.imeGeometry(scene)
+		u.ime.sync(gtx, u, u.term, caret, comp)
+	}
+	area := clip.Rect(image.Rectangle{Max: u.size}).Push(gtx.Ops)
+	event.Op(gtx.Ops, u)
+	area.Pop()
+	r.Frame(gtx.Ops)
+}
+
+func TestIMEFocusEnablesTextInput(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("hello\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
+	size := image.Pt(640, 400)
+	s := newSession(t, f, size, "f.txt")
+	openTestFile(t, s, "f.txt")
+	u := &ui{term: s.term, font: f, size: size}
+	var r input.Router
+
+	runIMETestFrame(u, &r)
+	if got := r.TextInputState(); got != input.TextInputOpen {
+		t.Fatalf("after first frame: TextInputState = %v, want TextInputOpen", got)
+	}
+	runIMETestFrame(u, &r)
+	if got := r.TextInputState(); got != input.TextInputOpen {
+		t.Fatalf("after FocusEvent: TextInputState = %v, want TextInputOpen", got)
+	}
+	es := r.EditorState()
+	if es.Snippet.Text != "hello\n" || es.Selection.Range != (key.Range{Start: 0, End: 0}) {
+		t.Fatalf("initial EditorState: snippet=%+v sel=%+v", es.Snippet, es.Selection.Range)
+	}
+	if es.Selection.Caret.Pos.Y <= 0 || es.Selection.Caret.Ascent <= 0 {
+		t.Errorf("caret geometry not populated: %+v", es.Selection.Caret)
+	}
+}
+
+func TestIMEWaylandSequence(t *testing.T) {
+	u, s, r := newIMETestUI(t, "abc\n")
+
+	// Move cursor to offset 3 ("abc|").
+	for range 3 {
+		u.term.Key(keys.Key{Name: "Right"})
+	}
+	s.settle()
+	runIMETestFrame(u, r)
+
+	// Step 1: preedit "ｎ".
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 3, End: 3}, Text: "ｎ"},
+		key.SnippetEvent{Start: 0, End: 5},
+		key.CompositionEvent{Start: 3, End: 4},
+		key.SelectionEvent{Start: 4, End: 4},
+	)
+	runIMETestFrame(u, r)
+	if es := r.EditorState(); es.Snippet.Text != "abcｎ\n" || es.Selection.Range != (key.Range{Start: 4, End: 4}) {
+		t.Fatalf("after preedit 1: snippet=%+v sel=%+v", es.Snippet, es.Selection.Range)
+	}
+
+	// Step 2: Wayland clears old preedit and sets "日本語" with clause "日本" (0..2).
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 3, End: 4}, Text: ""},
+		key.SnippetEvent{Start: 0, End: 4},
+		key.CompositionEvent{Start: -1, End: -1},
+		key.SelectionEvent{Start: 3, End: 3},
+		key.EditEvent{Range: key.Range{Start: 3, End: 3}, Text: "日本語"},
+		key.SnippetEvent{Start: 0, End: 7},
+		key.CompositionEvent{Start: 3, End: 6},
+		key.SelectionEvent{Start: 3, End: 5},
+	)
+	runIMETestFrame(u, r)
+	st := u.term.IMEState()
+	if !st.Composing || st.Comp0 != 3 || st.Comp1 != 6 || st.Sel0 != 3 || st.Sel1 != 5 || st.Text != "abc日本語\n" {
+		t.Fatalf("after clause convert: got %+v", st)
+	}
+
+	// Step 3: partial commit "日本" with continuing preedit "ご" in one batch.
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 3, End: 6}, Text: ""},
+		key.SnippetEvent{Start: 0, End: 4},
+		key.CompositionEvent{Start: -1, End: -1},
+		key.SelectionEvent{Start: 3, End: 3},
+		key.EditEvent{Range: key.Range{Start: 3, End: 3}, Text: "日本"},
+		key.SnippetEvent{Start: 0, End: 6},
+		key.SelectionEvent{Start: 5, End: 5},
+		key.EditEvent{Range: key.Range{Start: 5, End: 5}, Text: "ご"},
+		key.SnippetEvent{Start: 0, End: 7},
+		key.CompositionEvent{Start: 5, End: 6},
+		key.SelectionEvent{Start: 6, End: 6},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	st = u.term.IMEState()
+	if !st.Composing || st.Comp0 != 5 || st.Comp1 != 6 || st.Sel0 != 6 || st.Sel1 != 6 || st.Text != "abc日本ご\n" {
+		t.Fatalf("after partial commit: got %+v", st)
+	}
+
+	// Step 4: final commit "語".
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 5, End: 6}, Text: ""},
+		key.SnippetEvent{Start: 0, End: 6},
+		key.CompositionEvent{Start: -1, End: -1},
+		key.SelectionEvent{Start: 5, End: 5},
+		key.EditEvent{Range: key.Range{Start: 5, End: 5}, Text: "語"},
+		key.SnippetEvent{Start: 0, End: 7},
+		key.SelectionEvent{Start: 6, End: 6},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	st = u.term.IMEState()
+	if st.Composing || st.Sel0 != 6 || st.Sel1 != 6 || st.Text != "abc日本語\n" {
+		t.Fatalf("after final commit: got %+v", st)
+	}
+}
+
+func TestIMEExternalCancelEcho(t *testing.T) {
+	u, s, r := newIMETestUI(t, "hello world\n")
+	for range 5 {
+		u.term.Key(keys.Key{Name: "Right"})
+	}
+	s.settle()
+	runIMETestFrame(u, r)
+
+	// Start preedit "にほん" at offset 5.
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 5, End: 5}, Text: "にほん"},
+		key.SnippetEvent{Start: 0, End: 15},
+		key.CompositionEvent{Start: 5, End: 8},
+		key.SelectionEvent{Start: 8, End: 8},
+	)
+	runIMETestFrame(u, r)
+
+	// User moves cursor to start of line via a bound key, clearing preedit externally.
+	r.Queue(key.Event{Name: key.NameHome, State: key.Press})
+	runIMETestFrame(u, r)
+	s.settle()
+	if !u.ime.cancelPending || u.ime.cancelling != (key.Range{Start: 5, End: 8}) {
+		t.Fatalf("expected cancelPending={5,8}, got pending=%v range=%+v", u.ime.cancelPending, u.ime.cancelling)
+	}
+
+	// Gio echoes clearPreedit for [5, 8), followed by an XKB key 'X' at Gio's bounced offset 5.
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 5, End: 8}, Text: ""},
+		key.SnippetEvent{Start: 0, End: 12},
+		key.CompositionEvent{Start: -1, End: -1},
+		key.SelectionEvent{Start: 5, End: 5},
+		key.Event{Name: "X", State: key.Press},
+		key.EditEvent{Range: key.Range{Start: 5, End: 5}, Text: "x"},
+		key.SnippetEvent{Start: 0, End: 13},
+		key.SelectionEvent{Start: 6, End: 6},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+
+	// Real file text at [5, 8) (" wo") must be untouched, and 'x' must land at cursor 0.
+	st := u.term.IMEState()
+	if st.Composing || st.Sel0 != 1 || st.Sel1 != 1 || st.Text != "xhello world\n" {
+		t.Fatalf("after cancel echo + key: got %+v", st)
+	}
+}
+
+func TestIMEIBusSequence(t *testing.T) {
+	u, s, r := newIMETestUI(t, "hi\n")
+	for range 2 {
+		u.term.Key(keys.Key{Name: "Right"})
+	}
+	s.settle()
+	runIMETestFrame(u, r)
+
+	// IBus preedit "ｎ".
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 2, End: 2}, Text: "ｎ"},
+		key.SnippetEvent{Start: 0, End: 4},
+		key.CompositionEvent{Start: 2, End: 3},
+		key.SelectionEvent{Start: 3, End: 3},
+	)
+	runIMETestFrame(u, r)
+
+	// IBus replaces preedit directly without an intermediate clear EditEvent.
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 2, End: 3}, Text: "に"},
+		key.SnippetEvent{Start: 0, End: 4},
+		key.CompositionEvent{Start: 2, End: 3},
+		key.SelectionEvent{Start: 3, End: 3},
+	)
+	runIMETestFrame(u, r)
+	st := u.term.IMEState()
+	if !st.Composing || st.Text != "hiに\n" {
+		t.Fatalf("after IBus preedit update: got %+v", st)
+	}
+
+	// IBus commits directly by replacing preedit and clearing composition.
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 2, End: 3}, Text: "二"},
+		key.SnippetEvent{Start: 0, End: 4},
+		key.CompositionEvent{Start: -1, End: -1},
+		key.SelectionEvent{Start: 3, End: 3},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	st = u.term.IMEState()
+	if st.Composing || st.Sel0 != 3 || st.Sel1 != 3 || st.Text != "hi二\n" {
+		t.Fatalf("after IBus commit: got %+v", st)
+	}
+}
+
+func TestIMEDeleteSurroundingAndSuppress(t *testing.T) {
+	u, s, r := newIMETestUI(t, "hello\n")
+	for range 5 {
+		u.term.Key(keys.Key{Name: "Right"})
+	}
+	s.settle()
+	runIMETestFrame(u, r)
+
+	// Wayland delete_surrounding_text(before=2, after=0) + commit_string("p!").
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 3, End: 5}, Text: ""},
+		key.SnippetEvent{Start: 0, End: 4},
+		key.SelectionEvent{Start: 3, End: 3},
+		key.EditEvent{Range: key.Range{Start: 3, End: 3}, Text: "p!"},
+		key.SnippetEvent{Start: 0, End: 6},
+		key.SelectionEvent{Start: 5, End: 5},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	if st := u.term.IMEState(); st.Text != "help!\n" || st.Sel0 != 5 || st.Sel1 != 5 {
+		t.Fatalf("after surrounding delete+commit: got %+v", st)
+	}
+
+	// Suppressed EditEvent (from a bound key) must not insert text.
+	u.suppressText = true
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 5, End: 5}, Text: " "},
+		key.SnippetEvent{Start: 0, End: 7},
+		key.SelectionEvent{Start: 6, End: 6},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	if st := u.term.IMEState(); st.Text != "help!\n" || st.Sel0 != 5 || st.Sel1 != 5 {
+		t.Fatalf("after suppressed edit: got %+v", st)
+	}
+	if es := r.EditorState(); es.Snippet.Text != "help!\n" || es.Selection.Range != (key.Range{Start: 5, End: 5}) {
+		t.Fatalf("router not resynced after suppress: snippet=%+v sel=%+v", es.Snippet, es.Selection.Range)
+	}
+}

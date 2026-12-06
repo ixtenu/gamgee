@@ -1,0 +1,227 @@
+package term_test
+
+import (
+	"image"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ixtenu/gamgee/internal/cells"
+	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/term"
+)
+
+func newIMESession(t *testing.T, content string) *session {
+	t.Helper()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte(content), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	s := &session{t: t, size: image.Pt(40, 12), msec: 1000, future: time.Now()}
+	s.start([]string{"f.txt"})
+	t.Cleanup(s.stop)
+	s.term.Command("b f.txt")
+	s.settle()
+	for _, w := range s.term.Scene().Windows {
+		if !w.Command {
+			s.mouse(w.Text.Min, keys.B1)
+			s.mouse(w.Text.Min, 0)
+			return s
+		}
+	}
+	t.Fatal("no window opened for f.txt")
+	return s
+}
+
+func currentWindow(t *testing.T, sc *term.Scene) term.Window {
+	t.Helper()
+	for _, w := range sc.Windows {
+		if w.Current {
+			return w
+		}
+	}
+	t.Fatal("no current window in scene")
+	return term.Window{}
+}
+
+func TestIMEPreeditAndCommit(t *testing.T) {
+	s := newIMESession(t, "hello world\n")
+	// Move cursor after "hello ".
+	for range 6 {
+		s.term.Key(keys.Key{Name: "Right"})
+	}
+	s.settle()
+
+	// Unconverted preedit with caret at the end.
+	s.term.SetPreedit("にほん", 3, 3)
+	st := s.term.IMEState()
+	if !st.Composing || st.Comp0 != 6 || st.Comp1 != 9 || st.Sel0 != 9 || st.Sel1 != 9 || st.Text != "hello にほんworld\n" {
+		t.Fatalf("after SetPreedit: got %+v", st)
+	}
+	sc := s.term.Scene()
+	w := currentWindow(t, sc)
+	if len(w.Lines) == 0 || string(w.Lines[0].Runes) != "hello にほんworld\n" {
+		t.Fatalf("scene line = %q, want %q", string(w.Lines[0].Runes), "hello にほんworld\n")
+	}
+	if len(w.Preedit) != 1 || len(w.Selection) != 0 || !w.Tick {
+		t.Fatalf("scene preedit=%v selection=%v tick=%v", w.Preedit, w.Selection, w.Tick)
+	}
+	_, marks := cells.Render(sc).Rows()
+	if !strings.Contains(strings.Join(marks, "\n"), "___^") {
+		t.Errorf("expected preedit underline and tick in cell marks:\n%s", cells.Render(sc).String())
+	}
+
+	// Conversion with active clause [0, 2) ("日本").
+	s.term.SetPreedit("日本語", 0, 2)
+	st = s.term.IMEState()
+	if !st.Composing || st.Comp0 != 6 || st.Comp1 != 9 || st.Sel0 != 6 || st.Sel1 != 8 || st.Text != "hello 日本語world\n" {
+		t.Fatalf("after clause SetPreedit: got %+v", st)
+	}
+	sc = s.term.Scene()
+	w = currentWindow(t, sc)
+	if len(w.Preedit) != 1 || len(w.Selection) != 1 || w.Tick {
+		t.Fatalf("clause scene preedit=%v selection=%v tick=%v", w.Preedit, w.Selection, w.Tick)
+	}
+	_, marks = cells.Render(sc).Rows()
+	if !strings.Contains(strings.Join(marks, "\n"), "~~_") {
+		t.Errorf("expected selected clause + preedit marks:\n%s", cells.Render(sc).String())
+	}
+
+	// Commit text and write file to verify the host received it.
+	s.term.IMECommit(0, 0, "日本語")
+	s.settle()
+	st = s.term.IMEState()
+	if st.Composing || st.Sel0 != 9 || st.Sel1 != 9 || st.Text != "hello 日本語world\n" {
+		t.Fatalf("after IMECommit: got %+v", st)
+	}
+	s.term.Key(keys.Key{Mods: keys.Ctrl, Name: "S"})
+	s.settle()
+	got, err := os.ReadFile("f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "hello 日本語world\n" {
+		t.Errorf("file holds %q, want %q", got, "hello 日本語world\n")
+	}
+}
+
+func TestIMEPreeditOverSelection(t *testing.T) {
+	s := newIMESession(t, "hello world\n")
+	// Select "world" ([6, 11)).
+	for range 6 {
+		s.term.Key(keys.Key{Name: "Right"})
+	}
+	for range 5 {
+		s.term.Key(keys.Key{Mods: keys.Shift, Name: "Right"})
+	}
+	s.settle()
+
+	// Preedit visually replaces the selection without modifying the file.
+	s.term.SetPreedit("世界", 2, 2)
+	st := s.term.IMEState()
+	if !st.Composing || st.Comp0 != 6 || st.Comp1 != 8 || st.Sel0 != 8 || st.Sel1 != 8 || st.Text != "hello 世界\n" {
+		t.Fatalf("preedit over selection: got %+v", st)
+	}
+	// Canceling preedit restores the original selection untouched.
+	s.term.ClearPreedit()
+	st = s.term.IMEState()
+	if st.Composing || st.Sel0 != 6 || st.Sel1 != 11 || st.Text != "hello world\n" {
+		t.Fatalf("after ClearPreedit: got %+v", st)
+	}
+
+	// Committing replaces the selection.
+	s.term.SetPreedit("世界", 2, 2)
+	s.term.IMECommit(0, 0, "世界")
+	s.settle()
+	st = s.term.IMEState()
+	if st.Composing || st.Sel0 != 8 || st.Sel1 != 8 || st.Text != "hello 世界\n" {
+		t.Fatalf("after commit over selection: got %+v", st)
+	}
+}
+
+func TestIMEDeleteSurrounding(t *testing.T) {
+	s := newIMESession(t, "abcdef\n")
+	for range 4 {
+		s.term.Key(keys.Key{Name: "Right"})
+	}
+	s.settle()
+
+	// Delete "cd" before and "e" after, then insert "XY".
+	s.term.IMECommit(2, 1, "XY")
+	s.settle()
+	st := s.term.IMEState()
+	if st.Sel0 != 4 || st.Sel1 != 4 || st.Text != "abXYf\n" {
+		t.Fatalf("after surrounding replace: got %+v", st)
+	}
+
+	// Buffered typing followed by surrounding deletion inside the typing run.
+	s.term.Type("123")
+	s.term.IMECommit(2, 0, "Z")
+	s.settle()
+	st = s.term.IMEState()
+	if st.Sel0 != 6 || st.Sel1 != 6 || st.Text != "abXY1Zf\n" {
+		t.Fatalf("after local surrounding replace: got %+v", st)
+	}
+	s.term.Key(keys.Key{Mods: keys.Ctrl, Name: "S"})
+	s.settle()
+	got, err := os.ReadFile("f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "abXY1Zf\n" {
+		t.Errorf("file holds %q, want %q", got, "abXY1Zf\n")
+	}
+}
+
+func TestIMEExternalCancel(t *testing.T) {
+	s := newIMESession(t, "hello\n")
+	s.term.SetPreedit("にほん", 3, 3)
+
+	// Plain pointer motion must not clear preedit.
+	s.mouse(image.Pt(10, 6), 0)
+	if !s.term.IMEState().Composing {
+		t.Fatal("pointer motion cleared preedit")
+	}
+
+	// Clicking clears preedit without modifying the file.
+	w := currentWindow(t, s.term.Scene())
+	s.mouse(w.Text.Min, keys.B1)
+	s.mouse(w.Text.Min, 0)
+	st := s.term.IMEState()
+	if st.Composing || st.Text != "hello\n" {
+		t.Fatalf("after click: got %+v", st)
+	}
+
+	// Bound key also clears preedit.
+	s.term.SetPreedit("にほん", 3, 3)
+	s.term.Key(keys.Key{Name: "Right"})
+	s.settle()
+	st = s.term.IMEState()
+	if st.Composing || st.Text != "hello\n" {
+		t.Fatalf("after bound key: got %+v", st)
+	}
+}
+
+func TestIMELargeSelectionLocal(t *testing.T) {
+	s := newIMESession(t, strings.Repeat("a", 5000)+"\n")
+	// Select the whole file via the command window.
+	s.term.Command(",")
+	s.settle()
+	if w := currentWindow(t, s.term.Scene()); len(w.Selection) == 0 {
+		t.Fatal("expected non-empty selection after , command")
+	}
+	st := s.term.IMEState()
+	if st.Start != 0 || st.End != 0 || st.Sel0 != 0 || st.Sel1 != 0 || st.Text != "" {
+		t.Fatalf("large selection should fall back to empty local snippet, got %+v", st)
+	}
+
+	// Preedit over a large selection stays in 0-based local coordinates.
+	s.term.SetPreedit("日本", 2, 2)
+	st = s.term.IMEState()
+	if !st.Composing || st.Start != 0 || st.End != 2 || st.Comp0 != 0 || st.Comp1 != 2 || st.Sel0 != 2 || st.Sel1 != 2 || st.Text != "日本" {
+		t.Fatalf("preedit over large selection: got %+v", st)
+	}
+}

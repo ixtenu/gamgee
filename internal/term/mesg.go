@@ -527,6 +527,9 @@ func (t *Term) outsend() {
 }
 
 func (t *Term) hsetdot(m, p0, p1 int) {
+	if t.preedit.l != nil && t.preedit.l.text.tag == m {
+		t.ClearPreedit()
+	}
 	tx := t.whichtext(m)
 	l := &tx.l[tx.front]
 	t.flushtyping(true)
@@ -659,6 +662,9 @@ func (t *Term) hgrow(m, a, new int, req bool) {
 	if new <= 0 {
 		panic("hgrow")
 	}
+	if t.preedit.l != nil && t.preedit.l.text.tag == m {
+		t.ClearPreedit()
+	}
 	tx := t.whichtext(m)
 	tx.rasp.resize(a, 0, new)
 	for i := range tx.l {
@@ -739,6 +745,9 @@ func (t *Term) hdatarune(m, a int, r []rune) int {
 }
 
 func (t *Term) hcut(m, a, old int) {
+	if t.preedit.l != nil && t.preedit.l.text.tag == m {
+		t.ClearPreedit()
+	}
 	tx := t.whichtext(m)
 	if tx.lock != 0 {
 		tx.lock--

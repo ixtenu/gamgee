@@ -101,10 +101,10 @@ type ui struct {
 	font   *Font
 	paint  Painter
 
-	size     image.Point
-	metric   unit.Metric
-	focused  bool // the window has the keyboard
-	keyFocus bool // and Gio is sending the keys to us
+	size    image.Point
+	metric  unit.Metric
+	focused bool // the window has the keyboard
+	ime     imeState
 
 	checkDisk bool // the window has just gained the focus
 	closing   bool // the window has been told to close
@@ -467,15 +467,20 @@ func (u *ui) frame(gtx layout.Context) {
 		}
 	}
 	u.commands(gtx)
-	if !u.keyFocus {
+	if !gtx.Focused(u) {
 		// Gio gives the keyboard only to something that was in the last
 		// frame, so on the first frame this has no effect; ask again.
 		gtx.Execute(key.FocusCmd{Tag: u})
+		gtx.Execute(key.SoftKeyboardCmd{Show: true})
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	u.serve() // what the input led to, if the host has already answered
 
 	scene := u.term.Scene()
+	if gtx.Focused(u) {
+		caret, comp := u.imeGeometry(scene)
+		u.ime.sync(gtx, u, u.term, caret, comp)
+	}
 	u.paint.Paint(gtx.Ops, scene)
 
 	// The whole window takes the pointer and the keyboard.
@@ -593,20 +598,27 @@ func (u *ui) input(gtx layout.Context) {
 		}
 		switch e := ev.(type) {
 		case pointer.Event:
+			u.ime.flush(u.term)
 			u.pointer(e)
 		case key.Event:
+			u.ime.flush(u.term)
 			if e.State == key.Press {
 				u.key(e)
 			}
 		case key.EditEvent:
-			if u.suppressText {
-				u.suppressText = false
-				break
-			}
-			u.term.Type(e.Text)
+			u.ime.edit(e, u.suppressText)
+			u.suppressText = false
+		case key.CompositionEvent:
+			u.ime.composition(e)
+		case key.SelectionEvent:
+			u.ime.selection(e)
+		case key.SnippetEvent:
+			u.ime.snippet(e)
 		case key.FocusEvent:
-			u.keyFocus = e.Focus
+			u.ime.flush(u.term)
+			u.ime.focus(gtx, e)
 		case transfer.DataEvent:
+			u.ime.flush(u.term)
 			u.clipAsked = time.Time{}
 			var data []byte
 			if r := e.Open(); r != nil {
@@ -616,6 +628,8 @@ func (u *ui) input(gtx layout.Context) {
 			u.term.Clipboard(data)
 		}
 	}
+	u.ime.flush(u.term)
+	u.suppressText = false
 }
 
 func (u *ui) pointer(e pointer.Event) {

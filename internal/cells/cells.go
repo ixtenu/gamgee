@@ -26,6 +26,7 @@ const (
 	Plain     Style = iota
 	Text            // text of a file
 	Selected        // selected text
+	Preedit         // uncommitted input-method text
 	Border          // a window's border
 	Bar             // a scroll bar
 	Thumb           // the part of a scroll bar that stands for the text in view
@@ -126,6 +127,14 @@ func Render(s *term.Scene) *Grid {
 				g.set(l.X[i]+off.X, l.Y+off.Y, c, Text)
 			}
 		}
+		for _, pre := range w.Preedit {
+			pre = pre.Add(off)
+			for y := pre.Min.Y; y < pre.Max.Y; y++ {
+				for x := pre.Min.X; x < pre.Max.X; x++ {
+					g.at(x, y).Style = Preedit
+				}
+			}
+		}
 		for _, sel := range w.Selection {
 			sel = sel.Add(off)
 			for y := sel.Min.Y; y < sel.Max.Y; y++ {
@@ -168,7 +177,8 @@ func Render(s *term.Scene) *Grid {
 // Rows returns the grid as text: one string per row with trailing blanks
 // removed, and for each a line of marks, empty if the row needs none.  The
 // marks are '~' under each cell of selected text or of the chosen menu item,
-// and '^' under the cell a tick stands before.
+// '_' under uncommitted preedit text, and '^' under the cell a tick stands
+// before.
 func (g *Grid) Rows() (rows, marks []string) {
 	for y := range g.Size.Y {
 		row := g.Cells[y*g.Size.X : (y+1)*g.Size.X]
@@ -179,8 +189,11 @@ func (g *Grid) Rows() (rows, marks []string) {
 		}
 		for x, c := range row {
 			line[x] = c.R
-			if c.Style == Selected || c.Style == MenuSel {
+			switch c.Style {
+			case Selected, MenuSel:
 				mark[x] = '~'
+			case Preedit:
+				mark[x] = '_'
 			}
 		}
 		for _, p := range g.Ticks {

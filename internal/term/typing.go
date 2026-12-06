@@ -12,16 +12,19 @@ import (
 // command to run.  Chords put commands on the queue too, so that they wait
 // their turn behind what was typed before them.
 type keystroke struct {
-	r      rune
-	iscmd  bool
-	cmd    keys.Command
-	arg    string
-	target keys.Target
-	pt     image.Point  // where the pointer was, for target Mouse
-	chord  int          // the gesture of the chord that queued cmd; 0 if no chord did
-	quit   bool         // in place of cmd: ask the host to end; see Quit
-	say    bool         // in place of cmd: show arg in the command window; see Message
-	then   func([]File) // in place of cmd: call back; see Then
+	r         rune
+	iscmd     bool
+	cmd       keys.Command
+	arg       string
+	target    keys.Target
+	pt        image.Point  // where the pointer was, for target Mouse
+	chord     int          // the gesture of the chord that queued cmd; 0 if no chord did
+	quit      bool         // in place of cmd: ask the host to end; see Quit
+	say       bool         // in place of cmd: show arg in the command window; see Message
+	then      func([]File) // in place of cmd: call back; see Then
+	delBefore int          // in place of cmd: delete runes before p0 (and selection)
+	delAfter  int          // and runes after p1
+	delSel    bool         // delete the current selection (for empty IME commit)
 }
 
 // Key reports a key press.  It returns false if the key has no binding, in
@@ -31,6 +34,7 @@ func (t *Term) Key(k keys.Key) bool {
 	if !ok {
 		return false
 	}
+	t.ClearPreedit()
 	if a.Raw != 0 {
 		t.kbdq = append(t.kbdq, keystroke{r: a.Raw})
 	} else {
@@ -42,6 +46,7 @@ func (t *Term) Key(k keys.Key) bool {
 
 // Type reports text typed at the keyboard.
 func (t *Term) Type(s string) {
+	t.ClearPreedit()
 	for _, r := range s {
 		if r == '\r' {
 			r = '\n'
@@ -54,6 +59,7 @@ func (t *Term) Type(s string) {
 // Command runs text as a sam command, as if it had been typed on a line of its
 // own in the command window.
 func (t *Term) Command(text string) {
+	t.ClearPreedit()
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, cmd: keys.Send, arg: text})
 	t.pump()
 }
@@ -66,6 +72,7 @@ func (t *Term) Command(text string) {
 // was typed before it, so that the host knows of all of it, and is sent once
 // the host is free.
 func (t *Term) Quit() {
+	t.ClearPreedit()
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, quit: true})
 	t.pump()
 }
@@ -403,6 +410,35 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		t.setlock()
 		return
 	}
+	if k.delBefore > 0 || k.delAfter > 0 || k.delSel {
+		p0 := max(l.p0-k.delBefore, 0)
+		p1 := min(l.p1+k.delAfter, r.nrunes)
+		if p0 < p1 {
+			if t.typestart >= 0 && t.typestart <= p0 && p1 == t.typeend {
+				l.p0, l.p1 = p0, p1
+				tx.lock++ // to call hcut
+				t.hcut(tx.tag, p0, p1-p0)
+				t.hcheck(tx.tag)
+				if t.typeesc >= l.p0 {
+					t.typeesc = l.p0
+				}
+				if t.typestart >= l.p0 {
+					t.typestart = l.p0
+				}
+				t.typeend = l.p0
+				if t.typestart == t.typeend {
+					t.typestart = -1
+					t.typeend = -1
+					t.modified = false
+				}
+			} else {
+				t.flushtyping(true)
+				l.p0, l.p1 = p0, p1
+				t.cut(tx, w, discard, true)
+			}
+		}
+		return
+	}
 	switch k.cmd {
 	case keys.None:
 
@@ -626,6 +662,7 @@ func (t *Term) hcomplete(m, p int, text []byte) {
 	if l == nil || l.text.tag != m || l.p0 != p || l.p1 != p {
 		return
 	}
+	t.ClearPreedit()
 	var ks []keystroke
 	for _, r := range string(text) {
 		ks = append(ks, keystroke{r: r})

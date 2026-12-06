@@ -249,8 +249,9 @@ type Term struct {
 	cliphave    bool
 	nextcolor   int // Color of the next window made
 
-	menu  *menuMode // the menu on screen, if any
-	sweep *sweepMode
+	menu    *menuMode // the menu on screen, if any
+	sweep   *sweepMode
+	preedit preedit // uncommitted input-method text, if any
 
 	errs []string // complaints about the protocol, for tests
 }
@@ -429,6 +430,9 @@ func (t *Term) Mouse(pt image.Point, buttons int, msec uint32) {
 		t.chording = false
 	}
 	if c, ok := t.keys.Chord(ob, buttons); ok && c.Action.Command != keys.None {
+		if c.Action.Command != keys.ScrollUpLine && c.Action.Command != keys.ScrollDownLine {
+			t.ClearPreedit()
+		}
 		if !t.chording {
 			t.gesture++
 		}
@@ -469,6 +473,7 @@ func (t *Term) handlemouse() {
 	nwhich := t.flwhich(t.pt)
 	scr := t.which != nil && t.pt.In(t.which.scroll)
 	if t.buttons != 0 {
+		t.ClearPreedit()
 		t.flushtyping(true)
 	}
 	switch {
@@ -513,6 +518,9 @@ func (t *Term) resize(r image.Rectangle) {
 }
 
 func (t *Term) current(nw *Flayer) {
+	if t.preedit.l != nil && nw != t.preedit.l {
+		t.ClearPreedit()
+	}
 	if nw != nil {
 		t.flushtyping(true)
 		t.flupfront(nw)
@@ -527,6 +535,9 @@ func (t *Term) current(nw *Flayer) {
 }
 
 func (t *Term) close(l *Flayer) {
+	if l == t.preedit.l {
+		t.ClearPreedit()
+	}
 	tx := l.text
 	m := t.whichmenu(tx.tag)
 	if m < 0 {
@@ -575,6 +586,9 @@ func (t *Term) findl(tx *Text) *Flayer {
 }
 
 func (t *Term) duplicate(l *Flayer, r image.Rectangle, closeit bool) {
+	if l == t.preedit.l {
+		t.ClearPreedit()
+	}
 	tx := l.text
 	nl := t.findl(tx)
 	if nl != nil {

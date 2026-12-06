@@ -79,9 +79,6 @@ a brief explanation of why they belong there.
   silently falls back to another font.  The exact fallback behavior has not been
   investigated yet.  Once detected, the warning should be reported in the
   command window.  Small.
-- **Input methods (IMEs) and dead keys have not been tested.**  These are
-  essential for users who type characters not directly on their keyboard layout.
-  Small to test.
 - **`{ cmd = "..." }` key bindings echo their command in the command window**
   because they currently behave like `send`.  Executing a command without
   inserting it into the command window requires a new protocol message to the
@@ -138,6 +135,14 @@ a brief explanation of why they belong there.
 - **Insert, F13 and above, the Super key, and non-ASCII keys cannot be bound**
   because Gio does not report them usefully.  Fixing this would require changes
   to Gio.
+- **Direct dead keys and the Compose key (without a Wayland IME) do not work,
+  and X11 IMEs work only with IBus (`XMODIFIERS=@im=ibus`).**  Gio's
+  `xkb_unix.go` feeds `xkb_compose_state_feed` on key release as well as key
+  press—canceling or discarding compose sequences—and drops `Multi_key` and
+  `dead_*` keysyms; on X11, Gio speaks only IBus over D-Bus, not XIM or fcitx5.
+  On Wayland with an IME such as fcitx5 active, the IME handles Compose and dead
+  keys over `text-input-v3` instead.  Fixing the remaining paths would require
+  changes to Gio.
 - **The X11/Wayland primary selection** (select to copy, middle-click to paste
   between applications) is not supported because Gio exposes only the clipboard.
   Supporting it would require modifying Gio or shelling out to `wl-paste` and

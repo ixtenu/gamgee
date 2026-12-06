@@ -186,6 +186,9 @@ func (p *Painter) window(ops *op.Ops, w *term.Window) {
 	for _, l := range w.Lines {
 		p.Font.Draw(ops, th.Text, l.Runes, l.X, l.Y)
 	}
+	for _, r := range w.Preedit {
+		fill(ops, image.Rect(r.Min.X, r.Max.Y-p.Scale, r.Max.X, r.Max.Y), th.Text)
+	}
 	text.Pop()
 	if w.Tick {
 		p.tick(ops, w.TickAt, th.Text)
