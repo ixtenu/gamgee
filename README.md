@@ -24,7 +24,7 @@ those not already familiar with sam, the following is recommended reading:
 - [A tutorial for the sam command
   language](http://doc.cat-v.org/bell_labs/sam_lang_tutorial/sam_tut.pdf) by Rob
   Pike.
-- [sam(1)][https://9fans.github.io/plan9port/man/man1/sam.html] man page
+- [sam(1)](https://9fans.github.io/plan9port/man/man1/sam.html) man page
   (plan9port version).
 - [sam reference card](https://9p.io/sources/contrib/steve/doc/sam-refcard.pdf)
   by Steve Simon.
