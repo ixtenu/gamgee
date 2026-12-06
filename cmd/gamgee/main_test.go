@@ -131,6 +131,7 @@ func TestRemoteOpen(t *testing.T) {
 	defer os.RemoveAll(run)
 	t.Setenv("XDG_RUNTIME_DIR", run)
 	t.Setenv(remote.EnvSocket, "")
+	t.Setenv(remote.EnvShellToken, "")
 	writeFile(t, filepath.Join(dir, "a.go"), "package a\n")
 	writeFile(t, filepath.Join(dir, "odd:7"), "named like a line reference\n")
 
@@ -197,6 +198,7 @@ func TestWaitOpen(t *testing.T) {
 	defer os.RemoveAll(runtime)
 	t.Setenv("XDG_RUNTIME_DIR", runtime)
 	t.Setenv(remote.EnvSocket, "")
+	t.Setenv(remote.EnvShellToken, "")
 	B := func(name string) string { return "B " + core.QuoteName(filepath.Join(dir, name)) }
 
 	// No editor: start one.
@@ -282,6 +284,33 @@ func TestWaitOpen(t *testing.T) {
 	if r := wait(done); r.code != 1 || !strings.Contains(r.stderr, "did not open") {
 		t.Errorf("gamgee -E = %d, %q for a file not opened; want 1 and the reason", r.code, r.stderr)
 	}
+
+	// From a shell command that the running editor is waiting on, -E starts
+	// a new editor window instead of deadlocking, while -B still sends to
+	// the running editor.
+	shellEnv, shellDone := srv.ShellWait()
+	tok := strings.TrimPrefix(shellEnv[0], remote.EnvShellToken+"=")
+	t.Setenv(remote.EnvShellToken, tok)
+	got = guiConfig{}
+	code, _, stderr = gamgee(t, dir, "", "-E", "msg.txt:3")
+	if code != 0 || stderr != "" {
+		t.Fatalf("gamgee -E from shell = %d, %q; want a new editor started", code, stderr)
+	}
+	if want := []string{B("msg.txt"), "3"}; len(got.core.Files) != 0 || !slices.Equal(got.commands, want) {
+		t.Errorf("gamgee -E from shell started with files %q and commands %q, want none and %q", got.core.Files, got.commands, want)
+	}
+	if req, ok := srv.Next(); ok {
+		t.Errorf("gamgee -E from shell queued %+v on the waiting editor", req)
+	}
+	code, _, stderr = gamgee(t, dir, "", "-B", "msg.txt")
+	if code != 0 || stderr != "" {
+		t.Fatalf("gamgee -B from shell = %d, %q; want 0 and no complaint", code, stderr)
+	}
+	if req := next(); !slices.Equal(req.Commands, []string{B("msg.txt")}) {
+		t.Errorf("gamgee -B from shell sent %q, want %q", req.Commands, []string{B("msg.txt")})
+	}
+	shellDone()
+	t.Setenv(remote.EnvShellToken, "")
 
 	done = start("-E", "msg.txt")
 	next()

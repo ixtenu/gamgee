@@ -58,6 +58,11 @@ type Config struct {
 	// end of its input and saves the files.
 	Stop <-chan struct{}
 
+	// ShellWait, if not nil, is called just before the host starts a shell
+	// command.  It returns extra environment variables (as "KEY=VALUE") for
+	// the command and a function to call once the command has finished.
+	ShellWait func() (env []string, done func())
+
 	// Warnings are said at the start of the session, each as a ?warning
 	// line in the command window, or on standard error in line-editor mode:
 	// problems with the configuration file, say.
@@ -157,6 +162,7 @@ func (s *Sam) run(cfg Config) (status string) {
 	s.savedir = cfg.SaveDir
 	s.norescue = cfg.NoRescue
 	s.stop = cfg.Stop
+	s.shellwait = cfg.ShellWait
 	if d, ok := s.in.(deadliner); ok && cfg.SaveIdle > 0 && s.savedir != "" && !cfg.Line {
 		s.keeper = rescue.NewKeeper(s.savedir, rescuePid())
 		s.keepin = d

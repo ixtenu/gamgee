@@ -73,6 +73,13 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 	cmdline := string(s.shellcmd)
 	c := &exec.Cmd{Path: s.shellprog, Args: []string{filepath.Base(s.shellprog), "-c", cmdline}}
 	s.setname(c, f)
+	if s.shellwait != nil {
+		extra, done := s.shellwait()
+		if done != nil {
+			defer done()
+		}
+		c.Env = append(c.Env, extra...)
+	}
 
 	// Whatever the command does to files on disk, notice it once the whole
 	// editor command is finished.

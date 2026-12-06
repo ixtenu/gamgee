@@ -221,7 +221,7 @@ func startXwayland(t *testing.T, wayland string) *xserver {
 // own are left out.
 var testVars = []string{
 	"HOME", "PWD", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
-	"WAYLAND_DISPLAY", "DISPLAY", remote.EnvSocket, runMain,
+	"WAYLAND_DISPLAY", "DISPLAY", remote.EnvSocket, remote.EnvShellToken, runMain,
 }
 
 // environ returns the test's environment without testVars, with vars added.
@@ -389,9 +389,15 @@ func (e *editor) socket() string {
 // send has the editor run sam commands, as if typed in its command window.
 func (e *editor) send(cmds ...string) {
 	e.t.Helper()
-	conn, err := net.Dial("unix", e.socket())
+	sendSock(e.t, e.socket(), cmds...)
+}
+
+// sendSock sends sam commands to the editor listening on sock.
+func sendSock(t *testing.T, sock string, cmds ...string) {
+	t.Helper()
+	conn, err := net.Dial("unix", sock)
 	if err != nil {
-		e.t.Fatal(err)
+		t.Fatal(err)
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(waitShort))
@@ -401,7 +407,7 @@ func (e *editor) send(cmds ...string) {
 	conn.(*net.UnixConn).CloseWrite()
 	reply, err := io.ReadAll(conn)
 	if want := fmt.Sprintf("ok %d\n", len(cmds)); err != nil || string(reply) != want {
-		e.t.Fatalf("sending %q: %q, %v; want %q", cmds, reply, err, want)
+		t.Fatalf("sending %q: %q, %v; want %q", cmds, reply, err, want)
 	}
 }
 
@@ -705,6 +711,154 @@ func TestWindowEditAlone(t *testing.T) {
 	e.send("q")
 	if code := e.wait(); code != 0 {
 		t.Errorf("gamgee -E exited with status %d after q, want 0", code)
+	}
+	checkNoSave(t, e)
+}
+
+// TestWindowEditFromShell checks that gamgee -E invoked from one of the
+// editor's own shell commands (as !git commit runs $EDITOR) starts a new
+// editor window instead of deadlocking, including across nested shells and <
+// commands, while -B still targets the running editor and a background process
+// that outlives its shell command still opens in it.
+func TestWindowEditFromShell(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	home := t.TempDir()
+	a := filepath.Join(home, "a.txt")
+	msg := filepath.Join(home, "msg.txt")
+	b := filepath.Join(home, "b.txt")
+	c := filepath.Join(home, "c.txt")
+	d := filepath.Join(home, "d.txt")
+	ins := filepath.Join(home, "ins.txt")
+	bg := filepath.Join(home, "bg.txt")
+	writeFile(t, a, "one\n")
+	writeFile(t, msg, "x\ny\nz\n")
+	writeFile(t, b, "b\n")
+	writeFile(t, c, "c\n")
+	writeFile(t, d, "d\n")
+	writeFile(t, ins, "old\n")
+	writeFile(t, bg, "bg\n")
+
+	// A wrapper that runs this test binary as gamgee.
+	gg := filepath.Join(home, "gg")
+	exe := strings.ReplaceAll(os.Args[0], "'", `'\''`)
+	writeFile(t, gg, "#!/bin/sh\nexec env "+runMain+"=1 '"+exe+"' \"$@\"\n")
+	if err := os.Chmod(gg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	e := startEditor(t, home, onWayland(wl), "a.txt")
+	e.sync()
+	sock1 := e.socket()
+
+	waitNewSock := func(known ...string) string {
+		t.Helper()
+		var found string
+		e.waitFor("a new editor socket", func() bool {
+			paths, _ := filepath.Glob(filepath.Join(e.run, "gamgee", "*.sock"))
+			for _, p := range paths {
+				if !slices.Contains(known, p) {
+					found = p
+					return true
+				}
+			}
+			return false
+		})
+		return found
+	}
+	waitGone := func(sock string) {
+		t.Helper()
+		e.waitFor("the child editor to exit", func() bool {
+			_, err := os.Stat(sock)
+			return os.IsNotExist(err)
+		})
+	}
+	waitFile := func(path string) {
+		t.Helper()
+		e.waitFor(filepath.Base(path), func() bool {
+			_, err := os.Stat(path)
+			return err == nil
+		})
+	}
+
+	// 1. ! running gamgee -E opens a second window and unblocks once that
+	// window quits.
+	done1 := filepath.Join(home, "done1")
+	sendSock(t, sock1, "!./gg -E msg.txt:2 && touch "+done1)
+	sock2 := waitNewSock(sock1)
+	sendSock(t, sock2, `c/TWO\n/`, "w", "q")
+	waitGone(sock2)
+	waitFile(done1)
+	if got := readFile(t, msg); got != "x\nTWO\nz\n" {
+		t.Errorf("msg.txt holds %q, want %q", got, "x\nTWO\nz\n")
+	}
+	// The parent editor is free again and did not open msg.txt itself.
+	bad := filepath.Join(home, "bad")
+	sendSock(t, sock1, `X/msg\.txt/ !touch `+bad)
+	e.sync()
+	if _, err := os.Stat(bad); !os.IsNotExist(err) {
+		t.Errorf("the parent editor opened msg.txt")
+	}
+
+	// 2. Nested shells preserve ancestor tokens: a child editor's shell
+	// command targeting the grandparent editor still detects the cycle.
+	done2 := filepath.Join(home, "done2")
+	done3 := filepath.Join(home, "done3")
+	sendSock(t, sock1, "!./gg -E b.txt && touch "+done2)
+	sock2 = waitNewSock(sock1)
+	sendSock(t, sock2, fmt.Sprintf("!%s=%s ./gg -E c.txt && touch %s", remote.EnvSocket, sock1, done3))
+	sock3 := waitNewSock(sock1, sock2)
+	sendSock(t, sock3, `,c/C\n/`, "w", "q")
+	waitGone(sock3)
+	waitFile(done3)
+	if got := readFile(t, c); got != "C\n" {
+		t.Errorf("c.txt holds %q, want %q", got, "C\n")
+	}
+	sendSock(t, sock2, `,c/B\n/`, "w", "q")
+	waitGone(sock2)
+	waitFile(done2)
+	if got := readFile(t, b); got != "B\n" {
+		t.Errorf("b.txt holds %q, want %q", got, "B\n")
+	}
+	e.sync()
+
+	// 3. < invoking gamgee -E feeds the edited text back to the parent
+	// editor.
+	sendSock(t, sock1, "B a.txt", "$<./gg -E ins.txt && cat ins.txt")
+	sock2 = waitNewSock(sock1)
+	sendSock(t, sock2, `,c/from-editor\n/`, "w", "q")
+	waitGone(sock2)
+	sendSock(t, sock1, "w")
+	e.waitFor("a.txt to be written", func() bool { return readFile(t, a) == "one\nfrom-editor\n" })
+
+	// 4. -B from a shell command still opens in the parent editor.
+	doneB := filepath.Join(home, "doneB")
+	sendSock(t, sock1, "!./gg -B d.txt && touch "+doneB)
+	waitFile(doneB)
+	e.waitOpen("d.txt")
+	sendSock(t, sock1, "D d.txt")
+	e.sync()
+
+	// 5. A background process that outlives its shell command still holds
+	// the old token, which no longer blocks opening in the parent editor.
+	goFile := filepath.Join(home, "go")
+	doneBG := filepath.Join(home, "doneBG")
+	sendSock(t, sock1, fmt.Sprintf(`!sh -c '(while [ ! -f %s ] && [ -d %s ]; do sleep 0.05; done; ./gg -E bg.txt && touch %s) </dev/null >/dev/null 2>&1 &'`, goFile, home, doneBG))
+	e.sync()
+	writeFile(t, goFile, "")
+	e.waitOpen("bg.txt")
+	if paths, _ := filepath.Glob(filepath.Join(e.run, "gamgee", "*.sock")); !slices.Equal(paths, []string{sock1}) {
+		t.Errorf("background -E sockets = %q, want only %q", paths, sock1)
+	}
+	if _, err := os.Stat(doneBG); !os.IsNotExist(err) {
+		t.Errorf("background -E exited before bg.txt was closed")
+	}
+	sendSock(t, sock1, "D bg.txt")
+	waitFile(doneBG)
+
+	sendSock(t, sock1, "q")
+	if code := e.wait(); code != 0 {
+		t.Errorf("gamgee exited with status %d after q, want 0", code)
 	}
 	checkNoSave(t, e)
 }

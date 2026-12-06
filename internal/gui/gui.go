@@ -400,6 +400,9 @@ func (u *ui) start() {
 	}
 	cfg.Line = false
 	cfg.Stop = u.stop
+	if u.remote != nil {
+		cfg.ShellWait = u.remote.ShellWait
+	}
 	u.hostMu.Lock()
 	defer u.hostMu.Unlock()
 	if u.hostStopped {

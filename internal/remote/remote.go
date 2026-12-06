@@ -11,13 +11,17 @@
 // "@wait NAME", where NAME is an absolute file name that the commands open,
 // asks the editor to answer only once that file has been closed: it answers
 // "waiting" at once, then "done" when the file is closed or the editor ends
-// with q, or "error: REASON" if it will not be.  No sam command starts with @,
-// so an editor that does not know of requests rejects the line as an unknown
+// with q, or "error: REASON" if it will not be.  "@shell TOKEN" says that the
+// client was started by the shell command with that token; if the editor is
+// waiting on that command and the request asks to wait, it answers "deadlock"
+// at once instead of queuing the commands.  No sam command starts with @, so
+// an editor that does not know of requests rejects the line as an unknown
 // command, and answers "ok N" as before.
 package remote
 
 import (
 	"bufio"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +38,12 @@ import (
 // a process was started from.  An editor sets it for the commands it runs, so
 // that they reach that editor rather than another.
 const EnvSocket = "GAMGEE_SOCKET"
+
+// EnvShellToken names the environment variable that holds the tokens of the
+// shell commands currently waiting on this process, separated by commas.  An
+// editor adds a token to it for each shell command it runs, so that a waiting
+// request from that command can tell the editor is waiting on it.
+const EnvShellToken = "GAMGEE_SHELL_TOKEN"
 
 // maxLine is the longest command accepted.
 const maxLine = 64 << 10
@@ -56,6 +66,7 @@ type Server struct {
 
 	mu      sync.Mutex
 	waiting map[*Request]bool // requests whose clients wait for an answer
+	shells  map[string]bool   // tokens of shell commands this editor is waiting on
 	closed  bool
 }
 
@@ -67,8 +78,9 @@ type Request struct {
 	// all been closed.
 	Wait []string
 
-	s    *Server
-	conn net.Conn // the waiting client, until it is answered
+	shells []string // shell command tokens the client came from
+	s      *Server
+	conn   net.Conn // the waiting client, until it is answered
 }
 
 // Listen starts a server for this process.  notify, if not nil, is called from
@@ -93,9 +105,45 @@ func Listen(notify func()) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{Path: path, ln: ln, notify: notify, c: make(chan *Request, 64), waiting: make(map[*Request]bool)}
+	s := &Server{
+		Path:    path,
+		ln:      ln,
+		notify:  notify,
+		c:       make(chan *Request, 64),
+		waiting: make(map[*Request]bool),
+		shells:  make(map[string]bool),
+	}
 	go s.accept()
 	return s, nil
+}
+
+// ShellWait records that the editor is waiting for a shell command to finish.
+// It returns the environment variable to pass to the command and a function to
+// call once the command has finished.  While the editor waits, a SendWait
+// request from that command fails with ErrDeadlock instead of waiting on it.
+func (s *Server) ShellWait() (env []string, done func()) {
+	tok := rand.Text()
+	s.mu.Lock()
+	s.shells[tok] = true
+	s.mu.Unlock()
+	tokens := append(shellTokens(os.Getenv(EnvShellToken)), tok)
+	var once sync.Once
+	return []string{EnvShellToken + "=" + strings.Join(tokens, ",")}, func() {
+		once.Do(func() {
+			s.mu.Lock()
+			delete(s.shells, tok)
+			s.mu.Unlock()
+		})
+	}
+}
+
+func (s *Server) waitingOn(tokens []string) bool {
+	for _, tok := range tokens {
+		if s.shells[tok] {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) accept() {
@@ -129,6 +177,12 @@ func (s *Server) serve(conn net.Conn) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
+		conn.Close()
+		return
+	}
+	if s.waitingOn(req.shells) {
+		s.mu.Unlock()
+		fmt.Fprintf(conn, "deadlock\n")
 		conn.Close()
 		return
 	}
@@ -168,6 +222,11 @@ func readRequest(r io.Reader) (*Request, error) {
 				return nil, fmt.Errorf("@wait %q: not an absolute file name", arg)
 			}
 			req.Wait = append(req.Wait, filepath.Clean(arg))
+		case "shell":
+			if !validToken(arg) {
+				return nil, fmt.Errorf("@shell %q: bad token", arg)
+			}
+			req.shells = append(req.shells, arg)
 		default:
 			return nil, fmt.Errorf("unknown request %q", line)
 		}
@@ -237,6 +296,10 @@ var ErrNoEditor = errors.New("no running gamgee to send to")
 // ErrEnded is returned by SendWait when the editor goes before it has closed
 // the files, other than by q: it was killed, or it failed.
 var ErrEnded = errors.New("the editor ended before the files were closed")
+
+// ErrDeadlock is returned by SendWait when the editor is waiting for a shell
+// command that started this process, so waiting for the editor would deadlock.
+var ErrDeadlock = errors.New("the editor is waiting for this command to finish")
 
 // Send has a running editor run the given commands: the one named by
 // $GAMGEE_SOCKET if that is set, otherwise the one started most recently.
@@ -317,6 +380,11 @@ func sendTo(path string, cmds, wait []string) error {
 	for _, name := range wait {
 		fmt.Fprintf(w, "@wait %s\n", name)
 	}
+	if len(wait) > 0 {
+		for _, tok := range shellTokens(os.Getenv(EnvShellToken)) {
+			fmt.Fprintf(w, "@shell %s\n", tok)
+		}
+	}
 	if err := w.Flush(); err != nil {
 		return err
 	}
@@ -338,6 +406,8 @@ func sendTo(path string, cmds, wait []string) error {
 	reply, err := r.ReadString('\n')
 	switch {
 	case reply == "waiting\n":
+	case reply == "deadlock\n":
+		return ErrDeadlock
 	case strings.HasPrefix(reply, "ok"):
 		return fmt.Errorf("the editor at %s is too old to wait for files; it has opened them", path)
 	case err != nil && reply == "":
@@ -355,4 +425,31 @@ func sendTo(path string, cmds, wait []string) error {
 	default:
 		return ErrEnded
 	}
+}
+
+// shellTokens splits a comma-separated list of shell tokens from the
+// environment, dropping empty, invalid, and duplicate entries.
+func shellTokens(v string) []string {
+	if v == "" {
+		return nil
+	}
+	var tokens []string
+	for tok := range strings.SplitSeq(v, ",") {
+		if validToken(tok) && !slices.Contains(tokens, tok) {
+			tokens = append(tokens, tok)
+		}
+	}
+	return tokens
+}
+
+func validToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] <= ' ' || s[i] >= 0x7f || s[i] == ',' {
+			return false
+		}
+	}
+	return true
 }

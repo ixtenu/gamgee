@@ -23,6 +23,7 @@ func runtimeDir(t *testing.T) string {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	t.Setenv("XDG_RUNTIME_DIR", dir)
 	t.Setenv(EnvSocket, "")
+	t.Setenv(EnvShellToken, "")
 	return dir
 }
 
@@ -152,11 +153,16 @@ func TestRequests(t *testing.T) {
 	for _, c := range []struct {
 		in, wantErr string
 		wait        []string
+		shells      []string
 	}{
 		{in: "B /a\n@wait /a\n", wait: []string{"/a"}},
 		{in: "@wait /a/./b/\n@wait /c\n", wait: []string{"/a/b", "/c"}},
+		{in: "@wait /a\n@shell tok1\n@shell tok2\n", wait: []string{"/a"}, shells: []string{"tok1", "tok2"}},
 		{in: "@wait a\n", wantErr: `@wait "a": not an absolute file name`},
 		{in: "@wait\n", wantErr: `@wait "": not an absolute file name`},
+		{in: "@shell\n", wantErr: `@shell "": bad token`},
+		{in: "@shell a b\n", wantErr: `@shell "a b": bad token`},
+		{in: "@shell a,b\n", wantErr: `@shell "a,b": bad token`},
 		{in: "@frob /a\n", wantErr: `unknown request "@frob /a"`},
 	} {
 		req, err := readRequest(strings.NewReader(c.in))
@@ -166,9 +172,93 @@ func TestRequests(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || !slices.Equal(req.Wait, c.wait) {
-			t.Errorf("%q: waits for %q (%v), want %q", c.in, req.Wait, err, c.wait)
+		if err != nil || !slices.Equal(req.Wait, c.wait) || !slices.Equal(req.shells, c.shells) {
+			t.Errorf("%q: waits=%q shells=%q (%v), want %q %q", c.in, req.Wait, req.shells, err, c.wait, c.shells)
 		}
+	}
+}
+
+// TestShellWait checks that SendWait from a shell command the editor is
+// waiting on fails with ErrDeadlock without queuing commands, while Send still
+// works, unrelated clients still wait, and finished tokens no longer match.
+func TestShellWait(t *testing.T) {
+	runtimeDir(t)
+	woken := make(chan struct{}, 16)
+	srv, err := Listen(func() { woken <- struct{}{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	env, done := srv.ShellWait()
+	if len(env) != 1 || !strings.HasPrefix(env[0], EnvShellToken+"=") {
+		t.Fatalf("ShellWait env = %q, want %s=<token>", env, EnvShellToken)
+	}
+	tok := strings.TrimPrefix(env[0], EnvShellToken+"=")
+	if !validToken(tok) {
+		t.Fatalf("ShellWait token %q is invalid", tok)
+	}
+
+	// SendWait from that shell command returns ErrDeadlock and queues
+	// nothing, both when finding the socket automatically and via
+	// GAMGEE_SOCKET.
+	t.Setenv(EnvShellToken, tok)
+	if err := SendWait([]string{"B /a"}, []string{"/a"}); !errors.Is(err, ErrDeadlock) {
+		t.Fatalf("SendWait during ShellWait = %v, want ErrDeadlock", err)
+	}
+	t.Setenv(EnvSocket, srv.Path)
+	if err := SendWait([]string{"B /a"}, []string{"/a"}); !errors.Is(err, ErrDeadlock) {
+		t.Fatalf("SendWait via %s during ShellWait = %v, want ErrDeadlock", EnvSocket, err)
+	}
+	t.Setenv(EnvSocket, "")
+	if req, ok := srv.Next(); ok {
+		t.Fatalf("deadlocking SendWait queued %+v", req)
+	}
+	select {
+	case <-woken:
+		t.Fatal("deadlocking SendWait woke the server")
+	default:
+	}
+
+	// A nested shell inherits the outer token and appends its own.
+	env2, done2 := srv.ShellWait()
+	toks := strings.TrimPrefix(env2[0], EnvShellToken+"=")
+	parts := strings.Split(toks, ",")
+	if len(parts) != 2 || parts[0] != tok || !validToken(parts[1]) || parts[1] == tok {
+		t.Fatalf("nested ShellWait env = %q, want %s,<new>", env2, tok)
+	}
+	t.Setenv(EnvShellToken, "outer,"+tok+",bad token,"+tok)
+	if err := SendWait([]string{"B /a"}, []string{"/a"}); !errors.Is(err, ErrDeadlock) {
+		t.Fatalf("SendWait with token list = %v, want ErrDeadlock", err)
+	}
+	done2()
+
+	// Send (-B) does not wait and still succeeds while the shell runs.
+	if err := Send([]string{"B /b"}); err != nil {
+		t.Fatalf("Send during ShellWait = %v", err)
+	}
+	req := next(t, srv, woken)
+	if want := []string{"B /b"}; !slices.Equal(req.Commands, want) {
+		t.Fatalf("Send during ShellWait queued %q, want %q", req.Commands, want)
+	}
+
+	// An unrelated client (no matching token) still waits normally.
+	t.Setenv(EnvShellToken, "unrelated")
+	waitDone := sendWait([]string{"B /c"}, []string{"/c"})
+	next(t, srv, woken).Done(nil)
+	if err := result(t, waitDone); err != nil {
+		t.Fatalf("unrelated SendWait during ShellWait = %v", err)
+	}
+
+	// Once the shell finishes, a leftover process with its token no longer
+	// deadlocks.
+	done()
+	done() // idempotent
+	t.Setenv(EnvShellToken, tok)
+	waitDone = sendWait([]string{"B /d"}, []string{"/d"})
+	next(t, srv, woken).Done(nil)
+	if err := result(t, waitDone); err != nil {
+		t.Fatalf("SendWait after ShellWait done = %v", err)
 	}
 }
 

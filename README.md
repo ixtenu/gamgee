@@ -355,10 +355,9 @@ until the file is closed in the editor (with `D`, by closing its last window, or
 by quitting Gamgee), making `EDITOR='gamgee -E'` suitable for programs like git,
 `crontab -e`, and `sudoedit` that wait for the editor to finish.  It exits with
 status 1 if the editor is killed before the file closes.  If no Gamgee is
-running, `-E` runs a new editor window itself and exits when that editor quits.
-Do not invoke `gamgee -E` from one of Gamgee's own shell commands (such as
-`!git commit`): the editor will wait for the command while the command waits for
-the editor, deadlocking until you close the window twice.
+running, or if the target Gamgee is waiting on the shell command that invoked
+`-E` (such as `!git commit`), `-E` runs a new editor window itself and exits
+when that editor quits.
 
 **Configuration.**  Fonts, colors, key bindings, mouse chords, scroll-wheel
 speed, the shell, and default options can all be configured; see

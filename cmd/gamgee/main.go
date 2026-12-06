@@ -95,16 +95,16 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				err = remote.Send(cmds)
 			}
 		}
-		if !*waitOpen || !errors.Is(err, remote.ErrNoEditor) {
+		if !*waitOpen || (!errors.Is(err, remote.ErrNoEditor) && !errors.Is(err, remote.ErrDeadlock)) {
 			if err != nil {
 				fmt.Fprintf(stderr, "gamgee: %v\n", err)
 				return 1
 			}
 			return 0
 		}
-		// With no editor to wait for, be one: it opens the files as one
-		// already running would, and ends when the user is done with
-		// it.
+		// With no editor to wait for (or only one waiting on us), be
+		// one: it opens the files as one already running would, and
+		// ends when the user is done with it.
 		cfg.Files, startCommands = nil, cmds
 	}
 	if cfg.Line && *proto {

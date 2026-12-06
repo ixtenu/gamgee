@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -340,4 +341,50 @@ func TestCd(t *testing.T) {
 	}
 	var out, errb bytes.Buffer
 	Run(Config{Line: true, Files: []string{"input"}}, strings.NewReader("cd\n,p\n"), &out, &errb)
+}
+
+// TestShellWait checks that Config.ShellWait wraps every shell command (!, <,
+// >, |, and B <), passes its environment variables to the child, and calls done
+// even when starting the shell fails.
+func TestShellWait(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("a.txt", []byte("hi\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var calls, active int
+	hook := func() ([]string, func()) {
+		calls++
+		active++
+		tok := "tok" + strconv.Itoa(calls)
+		return []string{"GAMGEE_TEST_TOKEN=" + tok}, func() { active-- }
+	}
+	in := strings.Join([]string{
+		`!printf 'bang=%s\n' "$GAMGEE_TEST_TOKEN"`,
+		`<printf 'lt=%s\n' "$GAMGEE_TEST_TOKEN"`,
+		`,|printf 'pipe=%s:%s\n' "$GAMGEE_TEST_TOKEN" "$(cat)"`,
+		`,p`,
+		`,>printf 'gt=%s:%s\n' "$GAMGEE_TEST_TOKEN" "$(cat)"`,
+		`B <printf '%s\n' a.txt`,
+		`q`,
+		``,
+	}, "\n")
+	var out, errb bytes.Buffer
+	Run(Config{Line: true, ShellWait: hook}, strings.NewReader(in), &out, &errb)
+	if calls != 5 || active != 0 {
+		t.Fatalf("ShellWait calls=%d active=%d, want 5 and 0", calls, active)
+	}
+	want := "bang=tok1\npipe=tok3:lt=tok2\ngt=tok4:pipe=tok3:lt=tok2\n"
+	if out.String() != want {
+		t.Errorf("stdout = %q, want %q (stderr=%q)", out.String(), want, errb.String())
+	}
+
+	// Failing to start the shell still calls done when error(Efork) unwinds.
+	out.Reset()
+	errb.Reset()
+	Run(Config{Line: true, Shell: filepath.Join(dir, "no-such-shell"), ShellWait: hook},
+		strings.NewReader(">true\n<true\n!true\n"), &out, &errb)
+	if calls != 8 || active != 0 {
+		t.Errorf("after failed shells: calls=%d active=%d, want 8 and 0", calls, active)
+	}
 }

@@ -15,16 +15,6 @@ a brief explanation of why they belong there.
 
 ## When convenient
 
-- **Running `gamgee -E` from one of the editor's own shell commands deadlocks**,
-  such as when `!git commit` invokes `$EDITOR`: the host waits for the shell
-  command to finish before running the `B` command sent by `-E`, while the shell
-  command waits for `-E` to exit.  Closing the window twice terminates the
-  session and saves unwritten changes for the next session.  Instead, `-E` could
-  launch its own editor window (just as it does when no Gamgee is running) if it
-  could detect that the target editor is waiting on it: for example, the host
-  could pass a unique token in each shell command's environment and tell the
-  window which token it is waiting on, and `-E` could send that token with its
-  request.  Small to medium.
 - **On X11, losing the display skips the shutdown save.**  Xlib's default I/O
   error handler terminates the process immediately when the X server connection
   breaks, and Gio does not override it: killing Xwayland under an editor in the
