@@ -49,6 +49,7 @@ const (
 	Tmessage     // text[]: a line for the command window, such as a complaint
 	Tcomplete    // tag[2] p[4]: complete the file name that ends at p (answered by Hcomplete)
 	Tundo        // tag[2] bits[2]: undo the last paste, then the last cut, if nothing has changed the file since
+	Tcmd         // n[4], then n bytes: run sam commands without inserting them into the command window
 )
 
 // Bits of Tfeatures.
@@ -94,6 +95,7 @@ var tname = [...]string{
 	Tmessage:      "Tmessage",
 	Tcomplete:     "Tcomplete",
 	Tundo:         "Tundo",
+	Tcmd:          "Tcmd",
 }
 
 func (t Tmesg) String() string {

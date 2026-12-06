@@ -99,12 +99,40 @@ func (s *Sam) resetcmd() {
 	s.line[0] = 0
 	s.terminp = 0
 	s.termoutp = 0
+	if s.cmdin != nil {
+		s.cmdin = nil
+		s.cmdinp = 0
+		s.eof = false
+	}
+	s.cmdq = nil
 }
 
 func (s *Sam) inputc() rune {
 Again:
+	if s.cmdin != nil {
+		if s.cmdinp >= len(s.cmdin) {
+			return -1
+		}
+		r := s.cmdin[s.cmdinp]
+		s.cmdinp++
+		if r == 0 {
+			s.warn(Wnulls)
+			goto Again
+		}
+		return r
+	}
 	if s.downloaded {
 		for s.termoutp == s.terminp {
+			if len(s.cmdq) > 0 {
+				cmd := s.cmdq[0]
+				s.cmdq[0] = nil
+				s.cmdq = s.cmdq[1:]
+				if len(s.cmdq) == 0 {
+					s.cmdq = nil
+				}
+				s.runcmd(cmd)
+				continue
+			}
 			s.cmdupdate()
 			if s.patset {
 				s.tellpat()
@@ -251,6 +279,38 @@ func (s *Sam) termcommand() {
 	s.cmdpt = s.cmd.b.nc()
 }
 
+// runcmd runs text as commands read from its own bounded input rather than the
+// command window.  The parser's line buffer is saved and restored around it so
+// a Tcmd arriving in the middle of a multi-line command in the command window
+// (such as { or a) runs independently instead of being consumed by it.  If a
+// command fails, hiccough calls resetcmd and unwinds to the top-level command
+// loop.
+func (s *Sam) runcmd(text []rune) {
+	oldline, oldlinep, oldeof := s.line, s.linep, s.eof
+	s.line = make([]rune, BLOCKSIZE)
+	s.linep = 0
+	s.eof = false
+	s.cmdin = text
+	s.cmdinp = 0
+	n := Posn(0)
+	if s.cmd != nil {
+		n = s.cmd.b.nc()
+	}
+	s.cmdloop()
+	s.cmdin = nil
+	s.cmdinp = 0
+	s.line, s.linep, s.eof = oldline, oldlinep, oldeof
+	s.cmdupdate()
+	if s.cmd != nil && s.cmd.rasp.init {
+		if end := s.cmd.b.nc(); end-n > GROWDATASIZE {
+			// Output larger than GROWDATASIZE goes out as Hgrow,
+			// which does not scroll a command window scrolled away
+			// from the end; bring it into view.
+			s.moveto(s.cmd, Range{end, end})
+		}
+	}
+}
+
 func (s *Sam) cmdloop() {
 	for {
 		if !s.downloaded && s.curfile != nil && s.curfile.unread {
@@ -258,7 +318,7 @@ func (s *Sam) cmdloop() {
 		}
 		cmdp := s.parsecmd(0)
 		if cmdp == nil {
-			if s.downloaded {
+			if s.downloaded && s.cmdin == nil {
 				s.rescue()
 				s.exits("eof")
 			}
@@ -282,7 +342,11 @@ func (s *Sam) cmdloop() {
 		}
 		// don't allow type ahead on files that aren't bound
 		if s.downloaded && s.curfile != nil && !s.curfile.rasp.init {
-			s.terminp = s.termoutp
+			if s.cmdin != nil {
+				s.cmdinp = len(s.cmdin)
+			} else {
+				s.terminp = s.termoutp
+			}
 		}
 	}
 }

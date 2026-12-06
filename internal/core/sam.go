@@ -77,6 +77,9 @@ type Sam struct {
 	termline []rune
 	terminp  int
 	termoutp int
+	cmdin    []rune   // current Tcmd command being parsed, if any
+	cmdinp   int      // index into cmdin
+	cmdq     [][]rune // Tcmd commands waiting to run when control returns to inputc
 
 	// addressing (address.c)
 	addr    Address

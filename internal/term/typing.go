@@ -738,9 +738,13 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		t.flushtyping(false)
 		t.startexchange(tx, w)
 
-	case keys.Send, keys.Cmd:
+	case keys.Send:
 		t.flushtyping(false)
 		t.sendcmd(k.arg)
+
+	case keys.Cmd:
+		t.flushtyping(false)
+		t.runcmd(k.arg)
 
 	case keys.Look:
 		t.flushtyping(false)
@@ -850,4 +854,21 @@ func (t *Term) sendcmd(text string) {
 	t.outcmd()
 	t.outTslS(proto.Ttype, t.cmd.tag, a, r)
 	t.center(cl, a+len(r))
+}
+
+// runcmd asks the host to run text as sam commands without inserting it into
+// the command window.
+func (t *Term) runcmd(text string) {
+	if t.cmd.tag == Untagged {
+		return
+	}
+	data := []byte(text)
+	t.setlock()
+	t.outcmd()
+	t.outstart(proto.Tcmd)
+	t.outlong(len(data))
+	t.outsend()
+	if len(data) > 0 {
+		t.send(data)
+	}
 }

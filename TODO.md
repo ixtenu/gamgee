@@ -79,10 +79,6 @@ a brief explanation of why they belong there.
   silently falls back to another font.  The exact fallback behavior has not been
   investigated yet.  Once detected, the warning should be reported in the
   command window.  Small.
-- **`{ cmd = "..." }` key bindings echo their command in the command window**
-  because they currently behave like `send`.  Executing a command without
-  inserting it into the command window requires a new protocol message to the
-  host.  The issue is purely visual.  Medium.
 - **The terminal has not been cross-checked against another samterm.**  Its
   existing scenarios were written specifically for Gamgee.  plan9port's Go port
   includes roughly 180 scripted samterm test cases with image-based expected

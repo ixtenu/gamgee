@@ -35,7 +35,9 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //	args ARG...		arguments for the editor, such as file names
 //	warning TEXT		a warning for the host to give as it starts, as for a
 //				configuration file it could not use; must come before
-//				any command but size and args
+//				any command but size, args, and bind
+//	bind KEY ACTION		bind KEY before the editor starts: a command name, or
+//				"cmd TEXT" or "send TEXT" (with Go string escapes)
 //	type TEXT		type TEXT; Go string escapes such as \n and \t apply
 //	key KEY [TEXT]		press a bound key, such as C-a or Escape, and type
 //				TEXT before the host can answer, as in the same frame
@@ -141,7 +143,8 @@ type session struct {
 
 	future time.Time // modification time for the next file written
 
-	warnings []string // for the host to say as it starts
+	warnings []string    // for the host to say as it starts
+	keys     *keys.Table // key bindings; nil means keys.Default()
 }
 
 func (s *session) Read()             { s.clipread = true }
@@ -167,6 +170,7 @@ func (s *session) start(args []string) {
 		Metrics:   term.CellMetrics,
 		Screen:    image.Rectangle{Max: s.size},
 		Clipboard: s,
+		Keys:      s.keys,
 		Open: func(text, file string) {
 			fmt.Fprintf(&s.out, "open %q found in %q\n", text, file)
 		},
@@ -351,6 +355,40 @@ func runScenario(t *testing.T, script string) string {
 				continue
 			case "args":
 				args = f
+				continue
+			case "bind":
+				need(2)
+				k, err := keys.ParseKey(f[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if s.keys == nil {
+					s.keys = keys.Default()
+				}
+				_, afterKey, _ := strings.Cut(rest, " ")
+				afterKey = strings.TrimLeft(afterKey, " ")
+				kind, arg, hasArg := strings.Cut(afterKey, " ")
+				switch kind {
+				case "cmd", "send":
+					text := ""
+					if hasArg {
+						text, err = strconv.Unquote(`"` + strings.ReplaceAll(arg, `"`, `\"`) + `"`)
+						if err != nil {
+							t.Fatalf("%q: %v", line, err)
+						}
+					}
+					c := keys.Cmd
+					if kind == "send" {
+						c = keys.Send
+					}
+					s.keys.Bind(k, keys.Action{Command: c, Arg: text})
+				default:
+					c, ok := keys.ParseCommand(kind)
+					if !ok {
+						t.Fatalf("%q: unknown command %q", line, kind)
+					}
+					s.keys.Bind(k, keys.Action{Command: c})
+				}
 				continue
 			}
 			started = true
@@ -611,6 +649,63 @@ func TestMessageLong(t *testing.T) {
 	}
 	if s.term.Busy() {
 		t.Error("still busy after the host answered")
+	}
+}
+
+// TestCmdLong checks that a { cmd = "..." } binding longer than one protocol
+// frame runs without panicking or echoing in the command window.
+func TestCmdLong(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("start\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	// A multi-line command well past DATASIZE (2078 bytes), with short
+	// lines.
+	var cmd strings.Builder
+	cmd.WriteString("a\n")
+	for i := range 60 {
+		fmt.Fprintf(&cmd, "line %02d: %s\n", i, strings.Repeat("x", 40))
+	}
+	cmd.WriteString(".\n")
+	tab := keys.Default()
+	k, _ := keys.ParseKey("F5")
+	tab.Bind(k, keys.Action{Command: keys.Cmd, Arg: cmd.String()})
+	s := &session{t: t, size: image.Pt(40, 20), msec: 1000, future: time.Now(), keys: tab}
+	s.start([]string{"f.txt"})
+	defer s.stop()
+	s.term.Command("w")
+	s.settle()
+	cmdRows := func() string {
+		sc := s.term.Scene()
+		rows, _ := cells.Render(sc).Rows()
+		for _, w := range sc.Windows {
+			if w.Command {
+				return strings.Join(rows[w.R.Min.Y:w.R.Max.Y], "\n")
+			}
+		}
+		t.Fatal("no command window")
+		return ""
+	}
+	before := cmdRows()
+	// Run the long silent command and check it was not echoed in ~~sam~~.
+	s.term.Key(k)
+	s.settle()
+	if s.term.Busy() {
+		t.Error("still busy after the long command finished")
+	}
+	if after := cmdRows(); after != before {
+		t.Errorf("command window changed:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+	s.term.Command("w")
+	s.settle()
+	data, err := os.ReadFile("f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "line 59: ") {
+		t.Errorf("long cmd did not append all lines; got %d bytes", len(data))
 	}
 }
 

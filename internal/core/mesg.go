@@ -60,6 +60,7 @@ const (
 	Tmessage
 	Tcomplete
 	Tundo
+	Tcmd
 	TMAX
 )
 
@@ -545,6 +546,27 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.outlong(int(p))
 		s.outcopy([]byte(s.completion(f, p)))
 		s.outsend()
+
+	case Tcmd:
+		// Commands to run without inserting them into the command
+		// window.  They are queued rather than run here so they never
+		// nest inside outflush, and wait until inputc regains control.
+		cb := make([]byte, s.inposn())
+		for i := range cb {
+			c := s.rcvchar()
+			if c == -1 {
+				return 0
+			}
+			cb[i] = byte(c)
+		}
+		s.termlocked++
+		r := []rune(string(cb))
+		if len(r) > 0 && r[len(r)-1] != '\n' {
+			r = append(r, '\n')
+		}
+		if len(r) > 0 {
+			s.cmdq = append(s.cmdq, r)
+		}
 
 	case Tack:
 		s.waitack = false

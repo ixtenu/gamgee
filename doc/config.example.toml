@@ -87,7 +87,7 @@ wheel = 3        # lines scrolled per scroll-wheel notch
 # or to one of these forms:
 #
 #   { send = "text" }   type text in the command window and run it
-#   { cmd = "text" }    currently identical to send; intended to run commands without printing them
+#   { cmd = "text" }    run text as a sam command without echoing it
 #   "none"              do nothing and suppress the key's character
 #   "unbound"           remove a default binding so the key inserts its character
 #
@@ -125,7 +125,7 @@ wheel = 3        # lines scrolled per scroll-wheel notch
 # Return and Control-J insert a newline, and Control-Tab inserts a tab; those
 # built-in bindings cannot be expressed in this file yet.  Examples of
 # non-default bindings:
-# "C-z" = { send = "u" }
+# "C-z" = { cmd = "u" }
 # "C-S-s" = { send = "X w" }
 # "C-n" = "search"
 # "A-n" = "scrolldownline"

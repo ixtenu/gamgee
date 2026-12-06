@@ -1,0 +1,173 @@
+Tcmd runs sam commands without inserting them into the command window.  Silent
+edits produce no output in ~~sam~~, commands that print or fail still write
+their output or errors there, pattern changes send Hsetpat, half-typed and
+multi-line commands in ~~sam~~ are preserved, trailing newlines do not trigger
+an extra newline command, errors reset eof so the host stays alive, and type
+ahead after opening an unbound file is discarded.
+
+-- args --
+-R f.txt
+-- f.txt --
+hello world
+second line
+-- other.txt --
+other line
+-- proto --
+Hversion 2
+Hnewname tag=0
+Hmovname tag=0 "f.txt"
+Tversion 2
+Tstartcmdfile
+Hnewname tag=1
+Hbindname tag=1
+Hcurrent tag=1
+Hmovname tag=1 "~~sam~~"
+Hcheck0 tag=1
+Hack
+Tack
+Hunlock
+Tstartfile 0
+Hbindname tag=0
+Hcurrent tag=0
+Hgrow tag=0 p=0 n=24
+Hcheck0 tag=0
+Hcheck0 tag=0
+Hack
+Trequest 0 0 24
+Hdata tag=0 p=0 "hello world\nsecond line\n"
+Tack
+Hgrow tag=1 p=0 n=10
+Hcheck0 tag=1
+Hack
+Trequest 1 0 10
+Hdata tag=1 p=0 " +. f.txt\n"
+Tack
+Hsetdot tag=1 p=10 n=10
+Hunlock
+Tcmd 1d
+Hdirty tag=0
+Hcut tag=0 p=0 n=12
+Hcheck0 tag=0
+Hack
+Tack
+Hunlock
+Tcmd u
+Hgrowdata tag=0 p=0 n=12 "hello world\n"
+Hcheck0 tag=0
+Hack
+Tack
+Hclean tag=0
+Hunlock
+Tcmd =
+Hgrowdata tag=1 p=10 n=6 "1; #0\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=16 n=16
+Hunlock
+Tcmd /world/
+Hsetdot tag=0 p=6 n=11
+Hmoveto tag=0 p=6
+Hsetpat "world"
+Hunlock
+Ttype 1 16 ,x/wo
+Tcmd =
+Hgrowdata tag=1 p=16 n=10 "1; #6,#11\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=31 n=31
+Hunlock
+Ttype 1 31 rld/c/earth/\n
+Hdirty tag=0
+Hgrowdata tag=0 p=11 n=5 "earth"
+Hcut tag=0 p=6 n=5
+Hcheck0 tag=0
+Hack
+Tack
+Hsetpat "world"
+Hunlock
+cmd {\n
+Hunlock
+Tcmd 1s/earth/mars/
+Hgrowdata tag=0 p=11 n=4 "mars"
+Hcut tag=0 p=6 n=5
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=0 n=11
+Hsetpat "earth"
+Hunlock
+cmd 2s/second/SECOND/\n}\n
+Hgrowdata tag=0 p=17 n=6 "SECOND"
+Hcut tag=0 p=11 n=6
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=11 n=23
+Hsetpat "second"
+Hunlock
+Tcmd {\n1s/mars/venus/\n}\n
+Hgrowdata tag=0 p=10 n=5 "venus"
+Hcut tag=0 p=6 n=4
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=0 n=12
+Hsetpat "mars"
+Hunlock
+Tcmd 1a\nadded\n.
+Hgrowdata tag=0 p=12 n=6 "added\n"
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=12 n=18
+Hunlock
+Tcmd
+Hunlock
+Tcmd 99d
+Hcurrent tag=0
+Hgrowdata tag=1 p=66 n=15 "?address range\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=81 n=81
+Hunlock
+Tcmd }
+Hcurrent tag=0
+Hgrowdata tag=1 p=81 n=15 "?unmatched `}'\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=96 n=96
+Hunlock
+Tcmd 99a\nhello
+Hcurrent tag=0
+Hgrowdata tag=1 p=96 n=15 "?address range\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=111 n=111
+Hunlock
+Tcmd B other.txt\n1d
+Hnewname tag=2
+Hmovname tag=2 "other.txt"
+Hgrowdata tag=1 p=111 n=14 " -. other.txt\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=125 n=125
+Hcurrent tag=2
+Hunlock
+Tcmd q
+Hcurrent tag=2
+Hgrowdata tag=1 p=125 n=15 "?changed files\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=140 n=140
+Hunlock
+Tcmd q
+Hexit
+Hunlock
+Texit

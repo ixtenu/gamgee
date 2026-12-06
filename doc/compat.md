@@ -300,8 +300,6 @@ Intentional differences from samterm:
 
 Not yet implemented:
 
-- The `cmd` binding (which in deadpixi's sam runs a command without echoing it
-  in the command window) currently behaves like `send`.
 - External file changes are checked when the window regains focus and after
   shell commands, rather than immediately when a file changes on disk.
 
@@ -324,6 +322,7 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Tcomplete` tag[2] p[4] | Complete the file name ending at `p`.  Answered by `Hcomplete`, after which the host unlocks the terminal. |
 | `Hcomplete` tag[2] p[4] text[] | Text to insert at `p` to complete the file name there; empty if nothing can be added. |
 | `Tundo` tag[2] bits[2] | Undo the file's last `Tpaste` (bit 0) and then its last `Tcut` (bit 1), each only if nothing else has modified the file since: restore the previous text, select it, and mark the file modified only if it was before.  The host then sends the updated selection and unlocks the file with `Hunlockfile`.  Because pasting over a selection performs a `Tcut` followed by a `Tpaste`, undoing it requires both bits. |
+| `Tcmd` n[4], then n bytes | Run the bytes as sam commands without inserting them into the command window.  Any output or errors still appear in the command window, and the host unlocks the terminal once the commands finish. |
 
 `Tstartsnarf` and `Tsetsnarf`, which transfer at most 32000 bytes, still work,
 but Gamgee's terminal does not use them.

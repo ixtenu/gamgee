@@ -35,6 +35,21 @@ func TestRandomInput(t *testing.T) {
 		"Home", "End", "PageUp", "PageDown",
 		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-h",
 		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab", "C-f",
+		"F1", "F2", "F3", "F4", "F5",
+	}
+	tab := keys.Default()
+	for name, cmd := range map[string]string{
+		"F1": "u",
+		"F2": "=",
+		"F3": "a\nx\n.",
+		"F4": "999d",
+		"F5": "{",
+	} {
+		k, err := keys.ParseKey(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tab.Bind(k, keys.Action{Command: keys.Cmd, Arg: cmd})
 	}
 	var text strings.Builder
 	for i := range 80 {
@@ -51,7 +66,7 @@ func TestRandomInput(t *testing.T) {
 				}
 			}
 			rng := rand.New(rand.NewPCG(seed, 1))
-			s := &session{t: t, size: image.Pt(50, 24), msec: 1000}
+			s := &session{t: t, size: image.Pt(50, 24), msec: 1000, keys: tab}
 			var log []string
 			t.Cleanup(func() {
 				if t.Failed() {

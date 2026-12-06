@@ -485,6 +485,12 @@ func runProtoLine(t *testing.T, term *ScriptTerm, a string) {
 		term.Send(Tmessage, unescape(rest))
 	case "Tcomplete":
 		term.Send(Tcomplete, short(), long())
+	case "Tcmd":
+		cmd := unescape(rest)
+		term.Send(Tcmd, uint32(len(cmd)))
+		if len(cmd) > 0 {
+			term.WriteRaw([]byte(cmd))
+		}
 	case "Tquit":
 		term.Send(Tquit)
 	case "Tundo":
