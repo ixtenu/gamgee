@@ -39,7 +39,8 @@ rescue = true    # save unwritten changes in the state directory while running
                  # set to false to keep sensitive text from being copied there
 
 # Font for all text.  family names an installed typeface, with comma-separated
-# fallbacks.  The Go fonts ("Go Mono" and "Go") are built in.
+# fallbacks.  The Go fonts ("Go Mono" and "Go") are built in.  Emoji sequences
+# automatically use an installed emoji font without needing to list one here.
 [font]
 family = "Go Mono"
 size = 12        # in points

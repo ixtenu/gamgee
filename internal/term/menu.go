@@ -5,6 +5,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/ixtenu/gamgee/internal/frame"
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/proto"
 )
@@ -375,10 +376,12 @@ const (
 )
 
 func (t *Term) stringwidth(s string) int {
+	runes := []rune(s)
 	w := 0
-	for _, r := range s {
-		w += t.m.Advance(r)
-	}
+	frame.EachCluster(runes, func(start, end int) bool {
+		w += t.m.Advance(runes[start:end])
+		return true
+	})
 	return w
 }
 

@@ -173,9 +173,9 @@ Key consequences:
   workarounds.  `Window.Invalidate` does nothing unless the loop is waiting for
   an event, so `wake` and `kicker` repeat it until `serve` has run.  A hidden
   window receives no frame events, so `serve` runs on every event rather than
-  only on frame events (`TestWindowHidden`).  Text is shaped one character at a
-  time.  The scroll wheel reports different units on X11 and Wayland
-  (`wheelLines`).
+  only on frame events (`TestWindowHidden`).  Text is shaped one grapheme
+  cluster at a time.  The scroll wheel reports different units on X11 and
+  Wayland (`wheelLines`).
 
 ### Adding an option
 

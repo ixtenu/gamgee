@@ -30,8 +30,9 @@ func TestUpDownFont(t *testing.T) {
 			t.Fatal(err)
 		}
 		f := NewFont(shaper, font.Font{Typeface: "Go"}, fixed.I(16))
-		if f.Advance('i') >= f.Advance('W') {
-			t.Fatalf("expected proportional font, got Advance('i')=%d Advance('W')=%d", f.Advance('i'), f.Advance('W'))
+		advI, advW := f.Advance([]rune{'i'}), f.Advance([]rune{'W'})
+		if advI >= advW {
+			t.Fatalf("expected proportional font, got Advance('i')=%d Advance('W')=%d", advI, advW)
 		}
 		s := newSession(t, f, image.Pt(640, 400), "f.txt")
 		s.term.Command("b f.txt")
@@ -73,7 +74,7 @@ func TestUpDownFont(t *testing.T) {
 		if diff < 0 {
 			diff = -diff
 		}
-		if maxDiff := f.Advance('W') / 2; diff > maxDiff {
+		if maxDiff := advW / 2; diff > maxDiff {
 			t.Errorf("Down drifted horizontally from x=%d to x=%d (diff=%d, want <= %d)", x0, x1, diff, maxDiff)
 		}
 

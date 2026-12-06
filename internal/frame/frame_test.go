@@ -2,16 +2,19 @@ package frame
 
 import (
 	"image"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/go-text/typesetting/segmenter"
 )
 
-// cell measures text on a character grid: every rune is one column wide and
-// every line one row high.
+// cell measures text on a character grid: every grapheme cluster is one column
+// wide and every line one row high.
 type cell struct{}
 
-func (cell) Advance(rune) int { return 1 }
-func (cell) LineHeight() int  { return 1 }
+func (cell) Advance([]rune) int { return 1 }
+func (cell) LineHeight() int    { return 1 }
 
 // newFrame returns a frame of the given size on a character grid, at an offset
 // so that mistakes in the origin show up.
@@ -28,20 +31,24 @@ func dump(f *Frame) string {
 	for i := range f.Lines() {
 		l := f.Line(i)
 		col := f.R.Min.X
-		for j, r := range l.Runes {
+		for j := 0; j < len(l.Runes); {
+			n := max(l.Len[j], 1)
 			for ; col < l.X[j]; col++ {
 				b.WriteByte('?') // a gap the layout should not leave
 			}
-			switch r {
-			case '\n':
+			switch {
+			case n == 1 && l.Runes[j] == '\n':
 				b.WriteByte('$')
-			case '\t':
+			case n == 1 && l.Runes[j] == '\t':
 				b.WriteByte('>')
 				b.WriteString(strings.Repeat(".", l.W[j]-1))
 			default:
-				b.WriteRune(r)
+				for _, r := range l.Runes[j : j+n] {
+					b.WriteRune(r)
+				}
 			}
 			col += l.W[j]
+			j += n
 		}
 		b.WriteByte('\n')
 	}
@@ -214,18 +221,180 @@ func TestSetTab(t *testing.T) {
 	}
 }
 
-// wide measures runes two columns wide, to exercise a rune that cannot fit.
+// wide measures clusters two columns wide, to exercise a cluster that cannot
+// fit.
 type wide struct{}
 
-func (wide) Advance(rune) int { return 2 }
-func (wide) LineHeight() int  { return 1 }
+func (wide) Advance([]rune) int { return 2 }
+func (wide) LineHeight() int    { return 1 }
 
 func TestRuneWiderThanFrame(t *testing.T) {
 	f := new(Frame)
 	f.Init(image.Rect(0, 0, 1, 3), wide{}, 8)
 	f.Insert([]rune("abcd"), 0)
-	// Each rune takes a line of its own rather than looping forever.
+	// Each cluster takes a line of its own rather than looping forever.
 	if f.NumChars != 3 || !f.LastLineFull {
 		t.Errorf("NumChars, LastLineFull = %d, %v; want 3, true", f.NumChars, f.LastLineFull)
+	}
+}
+
+func TestClusters(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"empty", "", nil},
+		{"ascii", "abc", []string{"a", "b", "c"}},
+		{"crlf split", "a\r\nb\tc", []string{"a", "\r", "\n", "b", "\t", "c"}},
+		{"combining", "e\u0301a\u0308\u0323x", []string{"e\u0301", "a\u0308\u0323", "x"}},
+		{"zwj family", "x👨‍👩‍👧‍👦y", []string{"x", "👨‍👩‍👧‍👦", "y"}},
+		{"unqualified zwj", "👁‍🗨!", []string{"👁‍🗨", "!"}},
+		{"adjacent zwj", "😀👨‍👩‍👧‍👦👁\u200D🗨👁\u200D🗨", []string{"😀", "👨‍👩‍👧‍👦", "👁\u200D🗨", "👁\u200D🗨"}},
+		{"vs16 then zwj", "😀\uFE0F👁\u200D🗨", []string{"😀\uFE0F", "👁\u200D🗨"}},
+		{"non-emoji zwj after emoji", "😀a\u200Db", []string{"😀", "a\u200D", "b"}},
+		{"keycaps", "1️⃣1⃣#", []string{"1️⃣", "1⃣", "#"}},
+		{"skin tone", "👋🏽a", []string{"👋🏽", "a"}},
+		{"flags", "🇺🇸🇯🇵🇺", []string{"🇺🇸", "🇯🇵", "🇺"}},
+		{"tag flag", "🏴󠁧󠁢󠁥󠁮󠁧󠁿z", []string{"🏴󠁧󠁢󠁥󠁮󠁧󠁿", "z"}},
+		{"hangul jamo", "\u1100\u1161\u11A8!", []string{"\u1100\u1161\u11A8", "!"}},
+		{"prepend", "\u0600ab\u0600c\u0301d", []string{"\u0600a", "b", "\u0600c\u0301", "d"}},
+		{"prepend before tab", "\u0600\ta", []string{"\u0600", "\t", "a"}},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			runes := []rune(tt.text)
+			var got []string
+			var spans [][2]int
+			EachCluster(runes, func(start, end int) bool {
+				got = append(got, string(runes[start:end]))
+				spans = append(spans, [2]int{start, end})
+				return true
+			})
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("EachCluster(%q) = %q, want %q", tt.text, got, tt.want)
+			}
+
+			// Verify agreement with segmenter.Segmenter directly on inputs
+			// without CR+LF or adjacent-emoji GB11 sequences (where
+			// segmenter v0.3.5 has an upstream state-reset bug).
+			if !strings.Contains(tt.text, "\r\n") && tt.name != "adjacent zwj" && tt.name != "vs16 then zwj" && len(runes) > 0 {
+				var seg segmenter.Segmenter
+				seg.Init(runes)
+				it := seg.GraphemeIterator()
+				var ref []string
+				for it.Next() {
+					ref = append(ref, string(it.Grapheme().Text))
+				}
+				if !slices.Equal(got, ref) {
+					t.Fatalf("EachCluster(%q) = %q, segmenter = %q", tt.text, got, ref)
+				}
+			}
+
+			// Verify NextCluster and PrevCluster at every rune offset,
+			// including mid-cluster positions.
+			for _, sp := range spans {
+				for p := sp[0]; p < sp[1]; p++ {
+					if next := NextCluster(runes, p); next != sp[1] {
+						t.Errorf("NextCluster(%q, %d) = %d, want %d", tt.text, p, next, sp[1])
+					}
+				}
+				for p := sp[0] + 1; p <= sp[1]; p++ {
+					if prev := PrevCluster(runes, p); prev != sp[0] {
+						t.Errorf("PrevCluster(%q, %d) = %d, want %d", tt.text, p, prev, sp[0])
+					}
+				}
+			}
+			if got := NextCluster(runes, len(runes)); got != len(runes) {
+				t.Errorf("NextCluster at end = %d, want %d", got, len(runes))
+			}
+			if got := PrevCluster(runes, 0); got != 0 {
+				t.Errorf("PrevCluster at 0 = %d, want 0", got)
+			}
+		})
+	}
+}
+
+// clusterMeasurer gives multi-rune non-ASCII clusters width 2 (except ASCII
+// base with combining marks, width 1) and single ASCII runes width 1.
+type clusterMeasurer struct{}
+
+func (clusterMeasurer) Advance(c []rune) int {
+	if len(c) > 0 && c[0] >= 0x80 {
+		return 2
+	}
+	if len(c) > 1 && c[len(c)-1] == '\u20E3' {
+		return 2
+	}
+	return 1
+}
+
+func (clusterMeasurer) LineHeight() int { return 1 }
+
+func TestClusterLayout(t *testing.T) {
+	f := new(Frame)
+	f.Init(image.Rect(3, 2, 3+4, 2+2), clusterMeasurer{}, 4)
+
+	// "ab" (2 cols) + "e\u0301" (1 col, 2 runes) + "👨‍👩‍👧‍👦" (2 cols, 7 runes) + "z" (1 col).
+	// Line 0 holds "abe\u0301" (3 cols, 4 runes); the family emoji wraps
+	// whole onto line 1 followed by "z" (3 cols, 8 runes).
+	text := "abe\u0301👨‍👩‍👧‍👦z"
+	f.Insert([]rune(text), 0)
+	if f.NumLines != 2 || f.LastLineFull {
+		t.Fatalf("NumLines, LastLineFull = %d, %v; want 2, false", f.NumLines, f.LastLineFull)
+	}
+	l0, l1 := f.Line(0), f.Line(1)
+	if got := string(l0.Runes); got != "abe\u0301" {
+		t.Fatalf("line 0 = %q, want %q", got, "abe\u0301")
+	}
+	if got := string(l1.Runes); got != "👨‍👩‍👧‍👦z" {
+		t.Fatalf("line 1 = %q, want %q", got, "👨‍👩‍👧‍👦z")
+	}
+	wantLen0 := []int{1, 1, 2, 0}
+	if !slices.Equal(l0.Len, wantLen0) {
+		t.Errorf("line 0 Len = %v, want %v", l0.Len, wantLen0)
+	}
+	wantLen1 := []int{7, 0, 0, 0, 0, 0, 0, 1}
+	if !slices.Equal(l1.Len, wantLen1) {
+		t.Errorf("line 1 Len = %v, want %v", l1.Len, wantLen1)
+	}
+
+	at := func(col, row int) image.Point { return f.R.Min.Add(image.Pt(col, row)) }
+	// Every continuation rune inside the family emoji maps to its left
+	// edge, and CharOf over either column returns the cluster start (4).
+	for p := 4; p < 11; p++ {
+		if got := f.PointOf(p); got != at(0, 1) {
+			t.Errorf("PointOf(%d) = %v, want %v", p, got, at(0, 1))
+		}
+	}
+	if got := f.PointOf(11); got != at(2, 1) {
+		t.Errorf("PointOf(11) = %v, want %v", got, at(2, 1))
+	}
+	for col := range 2 {
+		if got := f.CharOf(at(col, 1)); got != 4 {
+			t.Errorf("CharOf(col=%d, row=1) = %d, want 4", col, got)
+		}
+	}
+	if got := f.CharOf(at(2, 1)); got != 11 {
+		t.Errorf("CharOf(col=2, row=1) = %d, want 11", got)
+	}
+
+	// SelectionRects expands mid-cluster boundaries to cover the whole
+	// cluster, so selecting a single ZWJ inside the family emoji highlights
+	// both columns of the cluster.
+	rs := f.SelectionRects(5, 6)
+	wantRect := []image.Rectangle{image.Rect(3, 3, 5, 4)}
+	if !slices.Equal(rs, wantRect) {
+		t.Errorf("SelectionRects(5, 6) = %v, want %v", rs, wantRect)
+	}
+
+	// Overflow at the end of the last line drops the entire cluster rather
+	// than splitting it.
+	f.Insert([]rune("👨‍👩‍👧‍👦"), f.NumChars)
+	if !f.LastLineFull {
+		t.Fatal("expected LastLineFull after overflow")
+	}
+	if f.NumChars != len([]rune(text)) {
+		t.Errorf("NumChars after overflow = %d, want %d", f.NumChars, len([]rune(text)))
 	}
 }

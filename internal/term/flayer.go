@@ -96,9 +96,14 @@ func (t *Term) flrect(l *Flayer, r image.Rectangle) image.Rectangle {
 	return r
 }
 
+var (
+	zeroCluster  = []rune{'0'}
+	spaceCluster = []rune{' '}
+)
+
 // tabwidth returns the distance between tab stops in l.
 func (t *Term) tabwidth(l *Flayer) int {
-	return l.text.tab * t.m.Advance('0')
+	return l.text.tab * t.m.Advance(zeroCluster)
 }
 
 func (t *Term) flinit(l *Flayer, r image.Rectangle) {

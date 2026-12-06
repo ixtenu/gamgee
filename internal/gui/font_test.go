@@ -1,0 +1,315 @@
+//go:build !nogui
+
+package gui
+
+import (
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"gioui.org/font"
+	"gioui.org/font/gofont"
+	"gioui.org/gpu/headless"
+	"gioui.org/op"
+	"gioui.org/text"
+	"golang.org/x/image/math/fixed"
+
+	"github.com/ixtenu/gamgee/internal/keys"
+)
+
+func TestWantsEmoji(t *testing.T) {
+	tests := []struct {
+		name    string
+		cluster string
+		want    bool
+	}{
+		{"ascii", "a", false},
+		{"digit", "1", false},
+		{"hash", "#", false},
+		{"asterisk", "*", false},
+		{"combining acute", "e\u0301", false},
+		{"multi combining", "a\u0308\u0323", false},
+		{"bare zwj", "\u200D", false},
+		{"bare vs16", "\uFE0F", false},
+		{"bare keycap", "\u20E3", false},
+		{"plain copyright", "©", false},
+		{"plain arrow", "↔", false},
+		{"plain heart", "❤", false},
+		{"plain smiley", "☺", false},
+		{"unqualified eye", "👁", false},
+		{"unqualified hole", "🕳", false},
+		{"latin zwj", "a\u200Db", false},
+		{"devanagari zwj", "क\u094D\u200Dष", false},
+		{"arabic zwj", "ب\u200D", false},
+		{"non-emoji keycap", "a\u20E3", false},
+		{"non-emoji tag", "a\U000E0067\U000E007F", false},
+
+		{"default emoji", "😀", true},
+		{"default watch", "⌚", true},
+		{"default sparkles", "✨", true},
+		{"unicode 17 emoji", "\U0001FAEA", true},
+		{"vs16 copyright", "©\uFE0F", true},
+		{"vs16 arrow", "↔\uFE0F", true},
+		{"vs16 heart", "❤️", true},
+		{"vs16 smiley", "☺️", true},
+		{"vs16 eye", "👁️", true},
+
+		{"vs15 default emoji", "😀\uFE0E", false},
+		{"vs15 heart", "❤\uFE0E", false},
+		{"vs15 flag", "🇺🇸\uFE0E", false},
+		{"vs15 keycap", "1\uFE0E\u20E3", false},
+
+		{"regional indicator pair", "🇺🇸", true},
+		{"single regional indicator", "🇺", true},
+		{"skin tone on default", "👋🏽", true},
+		{"skin tone on text-default", "☝🏽", true},
+		{"standalone skin tone", "🏽", true},
+		{"keycap fully qualified", "1️⃣", true},
+		{"keycap unqualified", "1\u20E3", true},
+		{"keycap hash", "#️⃣", true},
+		{"keycap star unqualified", "*\u20E3", true},
+		{"tag flag england", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", true},
+
+		{"zwj family", "👨‍👩‍👧‍👦", true},
+		{"zwj heart on fire fq", "❤️‍🔥", true},
+		{"zwj heart on fire uq", "❤\u200D🔥", true},
+		{"zwj eye bubble fq", "👁️‍🗨️", true},
+		{"zwj eye bubble minqual 1", "👁\u200D🗨️", true},
+		{"zwj eye bubble minqual 2", "👁️\u200D🗨", true},
+		{"zwj eye bubble uq", "👁\u200D🗨", true},
+		{"dual skin tone handshake", "🫱🏻‍🫲🏿", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := wantsEmoji([]rune(tt.cluster)); got != tt.want {
+				t.Errorf("wantsEmoji(%q) = %v, want %v", tt.cluster, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFontClustersNoSystemFonts(t *testing.T) {
+	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
+
+	// A base letter with combining marks must keep every shaped glyph
+	// (including marks with sg.Runes == 0) and take the base letter's
+	// advance rather than adding width for each mark.
+	advE := f.Advance([]rune("e"))
+	gAcute := f.lookup([]rune("e\u0301"))
+	if len(gAcute.gs) == 0 {
+		t.Fatal("e+acute produced no glyphs")
+	}
+	if gAcute.advance != advE {
+		t.Errorf("Advance(e+acute) = %d, want %d", gAcute.advance, advE)
+	}
+	gTwo := f.lookup([]rune("a\u0308\u0323"))
+	if len(gTwo.gs) < 2 {
+		t.Errorf("a+diaeresis+dotbelow produced %d glyphs, want >= 2 (marks were dropped)", len(gTwo.gs))
+	}
+	if gTwo.advance != f.Advance([]rune("a")) {
+		t.Errorf("Advance(a+diaeresis+dotbelow) = %d, want %d", gTwo.advance, f.Advance([]rune("a")))
+	}
+
+	// Bare zero-width marks still get a positive advance so they can be
+	// seen and selected.
+	if adv := f.Advance([]rune("\u0301")); adv <= 0 {
+		t.Errorf("Advance(bare acute) = %d, want > 0", adv)
+	}
+
+	// Control characters get a replacement glyph; tabs and newlines carry
+	// no glyphs of their own.
+	if g := f.lookup([]rune{'\x01'}); len(g.gs) == 0 || g.advance <= 0 {
+		t.Errorf("control rune glyph = %+v, want visible replacement", g)
+	}
+	if g := f.lookup([]rune{'\t'}); len(g.gs) != 0 || g.advance <= 0 {
+		t.Errorf("tab glyph = %+v, want empty gs and positive advance", g)
+	}
+	if g := f.lookup([]rune{'\n'}); len(g.gs) != 0 {
+		t.Errorf("newline glyph = %+v, want empty gs", g)
+	}
+}
+
+func TestFontEmojiSystemFonts(t *testing.T) {
+	shaper := text.NewShaper(text.WithCollection(gofont.Collection()))
+	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
+
+	hasNotdef := func(g *glyph) bool {
+		if len(g.gs) == 0 {
+			return true
+		}
+		for _, sg := range g.gs {
+			if uint32(sg.ID) == 0 {
+				return true
+			}
+		}
+		return false
+	}
+	if hasNotdef(f.lookup([]rune("😀"))) {
+		t.Skip("no system emoji font installed")
+	}
+
+	sequences := []struct {
+		name      string
+		cluster   string
+		singleGID bool
+	}{
+		{"grinning", "😀", true},
+		{"fire", "🔥", true},
+		{"heart emoji", "❤️", true},
+		{"eye emoji", "👁️", true},
+		{"smiley emoji", "☺️", true},
+		{"unqualified hole fallback", "🕳", true},
+		{"unqualified eye fallback", "👁", true},
+		{"plain text heart", "❤", true},
+		{"plain copyright", "©", true},
+		{"plain arrow", "↔", true},
+		{"flag us", "🇺🇸", true},
+		{"flag england", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", true},
+		{"keycap 1 fq", "1️⃣", true},
+		{"keycap 1 uq", "1\u20E3", true},
+		{"keycap hash", "#️⃣", true},
+		{"skin tone wave", "👋🏽", true},
+		{"zwj family", "👨‍👩‍👧‍👦", true},
+		{"zwj heart on fire fq", "❤️‍🔥", true},
+		{"zwj heart on fire uq", "❤\u200D🔥", true},
+		{"zwj eye bubble fq", "👁️‍🗨️", true},
+		{"zwj eye bubble minqual 1", "👁\u200D🗨️", true},
+		{"zwj eye bubble minqual 2", "👁️\u200D🗨", true},
+		{"zwj eye bubble uq", "👁\u200D🗨", true},
+		{"dual skin tone handshake", "🫱🏻‍🫲🏿", true},
+	}
+	for _, tt := range sequences {
+		t.Run(tt.name, func(t *testing.T) {
+			g := f.lookup([]rune(tt.cluster))
+			if hasNotdef(g) {
+				t.Errorf("%q shaped with .notdef or no glyphs: %+v", tt.cluster, g.gs)
+			}
+			if g.advance <= 0 {
+				t.Errorf("%q advance = %d, want > 0", tt.cluster, g.advance)
+			}
+			if tt.singleGID && len(g.gs) != 1 {
+				t.Errorf("%q shaped to %d glyphs, want 1", tt.cluster, len(g.gs))
+			}
+		})
+	}
+
+	// All four qualification variants of eye-in-speech-bubble should shape
+	// identically as a single glyph.
+	eyeBase := f.lookup([]rune("👁️‍🗨️")).gs[0].ID
+	for _, variant := range []string{"👁\u200D🗨️", "👁️\u200D🗨", "👁\u200D🗨"} {
+		g := f.lookup([]rune(variant))
+		if len(g.gs) != 1 || g.gs[0].ID != eyeBase {
+			t.Errorf("variant %q shaped to %+v, want single glyph ID %v", variant, g.gs, eyeBase)
+		}
+	}
+
+	// Plain text-presentation heart stays in the text font, while VS16
+	// heart routes to the emoji font.
+	plainHeart := f.lookup([]rune("❤"))
+	emojiHeart := f.lookup([]rune("❤️"))
+	if plainHeart.gs[0].ID == emojiHeart.gs[0].ID {
+		t.Errorf("plain ❤ and emoji ❤️ chose the same glyph ID %v", plainHeart.gs[0].ID)
+	}
+}
+
+func TestPaintEmoji(t *testing.T) {
+	size := image.Pt(640, 320)
+	win, err := headless.NewWindow(size.X, size.Y)
+	if err != nil {
+		t.Skipf("no way to draw off screen here: %v", err)
+	}
+	defer win.Release()
+
+	shaper := text.NewShaper(text.WithCollection(gofont.Collection()))
+	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
+	if g := f.lookup([]rune("😀")); len(g.gs) == 0 || uint32(g.gs[0].ID) == 0 {
+		t.Skip("no system emoji font installed")
+	}
+
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	content := "plain:  hello e\u0301 a\u0308\u0323\n" +
+		"single: 😀 🔥 🕳 👁\n" +
+		"vs16:   ❤ vs ❤️   ☺ vs ☺️   © vs ©️\n" +
+		"zwj:    👨‍👩‍👧‍👦  ❤️‍🔥  ❤\u200D🔥\n" +
+		"eye:    👁️‍🗨️ 👁\u200D🗨️ 👁️\u200D🗨 👁\u200D🗨\n" +
+		"more:   🇺🇸 🏴󠁧󠁢󠁥󠁮󠁧󠁿 1️⃣ 1\u20E3 #️⃣ 👋🏽 🫱🏻‍🫲🏿\n"
+	if err := os.WriteFile("emoji.txt", []byte(content), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &Painter{Font: f, Theme: DefaultTheme(), Scale: 1}
+	s := newSession(t, f, size, "emoji.txt")
+	s.term.Command("b emoji.txt")
+	s.settle()
+
+	// Focus the file window, then select the family emoji on the zwj line
+	// to verify highlight alignment.
+	sc := s.term.Scene()
+	var fw *struct{ x0, x1, y int }
+	for _, w := range sc.Windows {
+		if !w.Command && len(w.Lines) >= 4 {
+			l := w.Lines[3]
+			// "zwj:    " is 8 runes, followed by 👨‍👩‍👧‍👦 (7 runes).
+			fw = &struct{ x0, x1, y int }{l.X[8], l.X[8] + l.W[8], l.Y + f.LineHeight()/2}
+			s.mouse(fw.x0, fw.y, keys.B1)
+			s.mouse(fw.x0, fw.y, 0)
+			s.mouse(fw.x0, fw.y, keys.B1)
+			s.mouse(fw.x1, fw.y, keys.B1)
+			s.mouse(fw.x1, fw.y, 0)
+			break
+		}
+	}
+	if fw == nil {
+		t.Fatal("file window did not show emoji lines")
+	}
+	if sel := s.term.Scene().Windows[1].Selection; len(sel) != 1 || sel[0].Min.X != fw.x0 || sel[0].Max.X != fw.x1 {
+		t.Errorf("family emoji selection = %v, want X=%d..%d", sel, fw.x0, fw.x1)
+	}
+
+	var ops op.Ops
+	p.Paint(&ops, s.term.Scene())
+	if err := win.Frame(&ops); err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rectangle{Max: size})
+	if err := win.Screenshot(img); err != nil {
+		t.Fatal(err)
+	}
+	if *pngDir != "" {
+		out, err := os.Create(filepath.Join(*pngDir, "emoji.png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer out.Close()
+		if err := png.Encode(out, img); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Verify pixels were actually drawn inside the emoji cell on line 1
+	// ("single: 😀 ..."): some pixel differs from the window background.
+	w := s.term.Scene().Windows[1]
+	l := w.Lines[1]
+	bg := p.Theme.Back[0]
+	drawn := false
+	for y := l.Y; y < l.Y+f.LineHeight(); y++ {
+		for x := l.X[8]; x < l.X[8]+l.W[8]; x++ {
+			c := img.RGBAAt(x, y)
+			if c.R != bg.R || c.G != bg.G || c.B != bg.B {
+				drawn = true
+				break
+			}
+		}
+		if drawn {
+			break
+		}
+	}
+	if !drawn {
+		t.Errorf("no pixels drawn for 😀 in x=%d..%d y=%d..%d", l.X[8], l.X[8]+l.W[8], l.Y, l.Y+f.LineHeight())
+	}
+}

@@ -14,22 +14,32 @@ import (
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
-// tableMeasurer reports per-rune advances from a map, falling back to def,
-// multiplied by scale.  It lets tests exercise wide characters, proportional
-// fonts, and scale changes without a graphics stack.
+// tableMeasurer reports per-cluster or per-rune advances from maps, falling
+// back to def, multiplied by scale.  It lets tests exercise wide characters,
+// multi-rune grapheme clusters, proportional fonts, and scale changes without a
+// graphics stack.
 type tableMeasurer struct {
-	widths map[rune]int
-	def    int
-	height int
-	scale  int
+	widths  map[rune]int
+	cwidths map[string]int
+	def     int
+	height  int
+	scale   int
 }
 
-func (m *tableMeasurer) Advance(r rune) int {
+func (m *tableMeasurer) Advance(cluster []rune) int {
 	s := max(m.scale, 1)
-	if w, ok := m.widths[r]; ok {
+	if w, ok := m.cwidths[string(cluster)]; ok {
 		return w * s
 	}
-	return m.def * s
+	w := 0
+	for _, r := range cluster {
+		if rw, ok := m.widths[r]; ok {
+			w += rw
+		} else {
+			w += m.def
+		}
+	}
+	return w * s
 }
 
 func (m *tableMeasurer) LineHeight() int {
@@ -150,12 +160,16 @@ func (s *updownSession) cursor() (line, runeIdx, x int) {
 		if l.Y != w.TickAt.Y {
 			continue
 		}
-		for j := range l.Runes {
+		endX := w.Text.Min.X
+		for j := 0; j < len(l.Runes); {
+			n := max(l.Len[j], 1)
 			if l.X[j] == w.TickAt.X {
 				return i, j, w.TickAt.X - w.Text.Min.X
 			}
+			endX = l.X[j] + l.W[j]
+			j += n
 		}
-		if len(l.Runes) > 0 && l.X[len(l.Runes)-1]+l.W[len(l.Runes)-1] == w.TickAt.X {
+		if len(l.Runes) > 0 && endX == w.TickAt.X {
 			return i, len(l.Runes), w.TickAt.X - w.Text.Min.X
 		}
 		s.t.Fatalf("tick at x=%d not on any rune boundary on line %d (X=%v, W=%v)", w.TickAt.X, i, l.X, l.W)
@@ -669,4 +683,53 @@ func TestUpDownScrollUnloaded(t *testing.T) {
 			t.Errorf("on newly loaded line 28: rune %d x=%d, want 35 x=350", r, x)
 		}
 	})
+}
+
+func TestUpDownClusters(t *testing.T) {
+	m := &tableMeasurer{
+		cwidths: map[string]int{
+			"👨‍👩‍👧‍👦":  20,
+			"e\u0301":  10,
+			"👁\u200D🗨": 18,
+		},
+		def:    10,
+		height: 16,
+	}
+	content := strings.Join([]string{
+		"01234567",
+		"👨‍👩‍👧‍👦e\u0301👁\u200D🗨z",
+		"01234567",
+		"",
+	}, "\n")
+	s := newUpdownSession(t, m, content)
+
+	// From col 2 (x=20) on line 0, Down lands after "👨‍👩‍👧‍👦" (rune 7, x=20),
+	// and Down again lands at col 2 (x=20) on line 2.
+	s.press("Right")
+	s.press("Right")
+	s.check(0, 2, 20)
+	s.press("Down")
+	s.check(1, 7, 20)
+	s.press("Down")
+	s.check(2, 2, 20)
+
+	// From col 1 (x=10, midpoint tie of "👨‍👩‍👧‍👦" 0..20), Up stops before the
+	// cluster (rune 0, x=0) and preserves goal=10 for line 0.
+	s.press("Left")
+	s.check(2, 1, 10)
+	s.press("Up")
+	s.check(1, 0, 0)
+	s.press("Up")
+	s.check(0, 1, 10)
+
+	// From col 5 (x=50), Down lands after "👁\u200D🗨" (rune 12, x=48, 2 px
+	// away) rather than mid-cluster or after 'z' (x=58, 8 px away).
+	for range 4 {
+		s.press("Right")
+	}
+	s.check(0, 5, 50)
+	s.press("Down")
+	s.check(1, 12, 48)
+	s.press("Up")
+	s.check(0, 5, 50)
 }

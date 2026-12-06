@@ -196,7 +196,8 @@ func TestPaint(t *testing.T) {
 	img = shot("3-file")
 	is(img, w.R.Max.X-20, w.R.Max.Y-20, th.Back[0], "file window")
 	is(img, w.R.Min.X+1, w.R.Min.Y+1, th.Border, "file window's border")
-	if first := image.Rect(w.Text.Min.X, w.Text.Min.Y, w.Text.Min.X+11*f.Advance('x'), w.Text.Min.Y+f.LineHeight()); !ink(img, first) {
+	advX := f.Advance([]rune{'x'})
+	if first := image.Rect(w.Text.Min.X, w.Text.Min.Y, w.Text.Min.X+11*advX, w.Text.Min.Y+f.LineHeight()); !ink(img, first) {
 		t.Errorf("no text drawn in %v", first)
 	}
 	// The second line begins with a tab: nothing is drawn in its width.
@@ -204,15 +205,15 @@ func TestPaint(t *testing.T) {
 	if tab := image.Rect(l.X[0], l.Y, l.X[0]+l.W[0], l.Y+f.LineHeight()); ink(img, tab) {
 		t.Errorf("something drawn inside the tab at %v", tab)
 	}
-	if l.W[0] != 8*f.Advance('0') {
-		t.Errorf("tab is %d wide, want %d", l.W[0], 8*f.Advance('0'))
+	if want := 8 * f.Advance([]rune{'0'}); l.W[0] != want {
+		t.Errorf("tab is %d wide, want %d", l.W[0], want)
 	}
 
-	x0 := w.Text.Min.X + 6*f.Advance('x')
+	x0 := w.Text.Min.X + 6*advX
 	y0 := w.Text.Min.Y + f.LineHeight()/2
 	s.mouse(x0, y0, keys.B1)
-	s.mouse(x0+5*f.Advance('x'), y0, keys.B1)
-	s.mouse(x0+5*f.Advance('x'), y0, 0)
+	s.mouse(x0+5*advX, y0, keys.B1)
+	s.mouse(x0+5*advX, y0, 0)
 	img = shot("4-selection")
 	is(img, x0+1, w.Text.Min.Y+1, th.High, "selected text")
 	is(img, x0-3, w.Text.Min.Y+1, th.Back[0], "left of the selection")

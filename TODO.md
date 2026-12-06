@@ -147,12 +147,10 @@ a brief explanation of why they belong there.
   between applications) is not supported because Gio exposes only the clipboard.
   Supporting it would require modifying Gio or shelling out to `wl-paste` and
   `xclip`.
-- **Text is shaped and drawn one character at a time.**  While disabling
-  ligatures is intentional, this also places combining marks beside rather than
-  over their base letters, prevents cursive joining in Arabic and Indic scripts,
-  and omits right-to-left layout.  Because `internal/frame` also measures one
-  character at a time, fixing this is a major change; supporting combining marks
-  would be the easiest part.  Large.
+- **Text is shaped and drawn one grapheme cluster at a time.**  While disabling
+  cross-cluster ligatures is intentional and combining marks and multi-codepoint
+  emoji now compose within each cluster, this still prevents cursive joining in
+  Arabic and Indic scripts and omits right-to-left layout.  Large.
 - **Each file's buffer is stored as a single slice of runes**, so editing a very
   large file copies much of the slice on every edit.  Benchmark this alongside
   rendering speed before replacing it (e.g., open a 100 MB file and type in it).

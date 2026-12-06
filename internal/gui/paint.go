@@ -184,7 +184,7 @@ func (p *Painter) window(ops *op.Ops, w *term.Window) {
 		fill(ops, r, high)
 	}
 	for _, l := range w.Lines {
-		p.Font.Draw(ops, th.Text, l.Runes, l.X, l.Y)
+		p.Font.Draw(ops, th.Text, l)
 	}
 	for _, r := range w.Preedit {
 		fill(ops, image.Rect(r.Min.X, r.Max.Y-p.Scale, r.Max.X, r.Max.Y), th.Text)
@@ -216,21 +216,13 @@ func (p *Painter) menu(ops *op.Ops, m *term.Menu) {
 		border(ops, m.Thumb, p.Scale, th.MenuBorder)
 		fill(ops, m.Thumb.Inset(p.Scale), th.MenuHigh)
 	}
-	var xs []int
 	for _, it := range m.Items {
 		col := th.MenuText
 		if it.Selected {
 			fill(ops, it.R, th.MenuHigh)
 			col = th.MenuHText
 		}
-		runes := []rune(it.Text)
-		xs = xs[:0]
-		x := it.At.X
-		for _, r := range runes {
-			xs = append(xs, x)
-			x += p.Font.Advance(r)
-		}
-		p.Font.Draw(ops, col, runes, xs, it.At.Y)
+		p.Font.DrawString(ops, col, it.Text, it.At.X, it.At.Y)
 	}
 	area.Pop()
 }

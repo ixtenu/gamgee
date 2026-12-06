@@ -401,3 +401,127 @@ func TestShiftSelectCommandWindow(t *testing.T) {
 		t.Errorf("file line = %q, want %q", got, "hello earth\n")
 	}
 }
+
+func TestClusterMovementSelectionAndDelete(t *testing.T) {
+	m := &tableMeasurer{
+		cwidths: map[string]int{
+			"e\u0301":  10,
+			"👨‍👩‍👧‍👦":  20,
+			"👁\u200D🗨": 18,
+			"🇺🇸":       20,
+			"🇯🇵":       20,
+			"1️⃣":      20,
+		},
+		def:    10,
+		height: 16,
+	}
+	clusters := []string{"a", "e\u0301", "👨‍👩‍👧‍👦", "👁\u200D🗨", "🇺🇸", "🇯🇵", "1️⃣", "z"}
+	line := strings.Join(clusters, "") + "\n"
+
+	t.Run("Left and Right step whole clusters", func(t *testing.T) {
+		s := newSelectSession(t, m, image.Pt(500, 200), line)
+		for i, want := range clusters {
+			s.press("S-Right")
+			if got := s.selected(); got != want {
+				t.Errorf("cluster %d: S-Right selected %q, want %q", i, got, want)
+			}
+			// Collapse right to advance past the cluster.
+			s.press("Right")
+		}
+		// Walk backward one cluster at a time.
+		for i := len(clusters) - 1; i >= 0; i-- {
+			s.press("S-Left")
+			if got := s.selected(); got != clusters[i] {
+				t.Errorf("reverse cluster %d: S-Left selected %q, want %q", i, got, clusters[i])
+			}
+			s.press("Left")
+		}
+	})
+
+	t.Run("S-Right and S-Left extend across clusters", func(t *testing.T) {
+		s := newSelectSession(t, m, image.Pt(500, 200), line)
+		var want string
+		for _, c := range clusters {
+			want += c
+			s.press("S-Right")
+			s.checkSelected(want)
+		}
+		for i := len(clusters) - 1; i >= 0; i-- {
+			want = strings.TrimSuffix(want, clusters[i])
+			s.press("S-Left")
+			s.checkSelected(want)
+		}
+	})
+
+	t.Run("Backspace and Delete remove whole clusters", func(t *testing.T) {
+		s := newSelectSession(t, m, image.Pt(500, 200), line)
+		// Step past "a", "e\u0301", and "👨‍👩‍👧‍👦".
+		s.press("Right")
+		s.press("Right")
+		s.press("Right")
+		// Backspace removes the entire family emoji.
+		s.press("BackSpace")
+		if got, want := string(s.fileWindow().Lines[0].Runes), "ae\u0301👁\u200D🗨🇺🇸🇯🇵1️⃣z\n"; got != want {
+			t.Fatalf("after BackSpace: %q, want %q", got, want)
+		}
+		// Delete removes the entire unqualified eye-in-speech-bubble.
+		s.press("Delete")
+		if got, want := string(s.fileWindow().Lines[0].Runes), "ae\u0301🇺🇸🇯🇵1️⃣z\n"; got != want {
+			t.Fatalf("after Delete: %q, want %q", got, want)
+		}
+		// Typing a multi-rune cluster locally and immediately hitting
+		// BackSpace removes the whole cluster without flushing first.
+		s.term.Type("👨‍👩‍👧‍👦")
+		s.press("BackSpace")
+		if got, want := string(s.fileWindow().Lines[0].Runes), "ae\u0301🇺🇸🇯🇵1️⃣z\n"; got != want {
+			t.Fatalf("after local Type+BackSpace: %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Backspace after typing combining mark on existing base", func(t *testing.T) {
+		s := newSelectSession(t, m, image.Pt(500, 200), "ex\n")
+		s.press("Right")
+		// Type a combining mark onto the already-flushed 'e', then
+		// BackSpace before flushing: both 'e' and the mark are removed.
+		s.term.Type("\u0301")
+		s.press("BackSpace")
+		if got := string(s.fileWindow().Lines[0].Runes); got != "x\n" {
+			t.Errorf("after base + combining + BackSpace: %q, want %q", got, "x\n")
+		}
+	})
+
+	t.Run("mouse click and drag snap to cluster boundaries", func(t *testing.T) {
+		s := newSelectSession(t, m, image.Pt(500, 200), line)
+		w := s.fileWindow()
+		l := w.Lines[0]
+		y := l.Y + m.LineHeight()/2
+		// "a" is at rune 0 (x=0..10), "e\u0301" at 1..3 (x=10..20),
+		// "👨‍👩‍👧‍👦" at 3..10 (x=20..40), "👁\u200D🗨" at 10..13 (x=40..58),
+		// "🇺🇸" at 13..15 (x=58..78).
+		midFamily := l.X[3] + 10
+		s.term.Mouse(image.Pt(midFamily, y), keys.B1, 2000)
+		s.term.Mouse(image.Pt(midFamily, y), 0, 2010)
+		s.settle()
+		s.press("S-Right")
+		s.checkSelected("👨‍👩‍👧‍👦")
+
+		// Drag from the middle of "👨‍👩‍👧‍👦" to the middle of "🇺🇸" selects
+		// the two whole clusters in between.
+		s.term.Mouse(image.Pt(midFamily, y), keys.B1, 3000)
+		s.term.Mouse(image.Pt(l.X[13]+5, y), keys.B1, 3010)
+		s.term.Mouse(image.Pt(l.X[13]+5, y), 0, 3020)
+		s.settle()
+		s.checkSelected("👨‍👩‍👧‍👦👁\u200D🗨")
+	})
+
+	t.Run("expand tab counts clusters", func(t *testing.T) {
+		s := newSelectSession(t, m, image.Pt(500, 200), "e\u0301", "o tab=4 expand")
+		s.press("End")
+		s.press("Tab")
+		s.term.Type("x")
+		s.settle()
+		if got, want := string(s.fileWindow().Lines[0].Runes), "e\u0301   x"; got != want {
+			t.Errorf("expanded tab line = %q, want %q", got, want)
+		}
+	})
+}

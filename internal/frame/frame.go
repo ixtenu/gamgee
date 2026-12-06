@@ -15,12 +15,14 @@ import (
 	"image"
 	"slices"
 	"sort"
+
+	"github.com/go-text/typesetting/segmenter"
 )
 
 // A Measurer reports the size of text.
 type Measurer interface {
-	// Advance returns the horizontal space taken by r.
-	Advance(r rune) int
+	// Advance returns the horizontal space taken by one grapheme cluster.
+	Advance(cluster []rune) int
 	// LineHeight returns the distance from one line of text to the next.
 	LineHeight() int
 }
@@ -37,10 +39,12 @@ type Frame struct {
 	m     Measurer
 	tab   int         // distance between tab stops
 	text  []rune      // the runes in the frame
-	x     []int       // x[i] is the left edge of text[i]
-	w     []int       // w[i] is the space text[i] takes; 0 for a newline
+	x     []int       // x[i] is the left edge of text[i]'s cluster
+	w     []int       // w[i] is the space text[i]'s cluster takes; 0 for newlines and continuation runes
+	clen  []int       // clen[i] is the rune length of the cluster starting at i; 0 for continuation runes
 	start []int       // start[i] is the offset of the first rune on line i
-	end   image.Point // where the next rune would go
+	end   image.Point // where the next cluster would go
+	seg   segmenter.Segmenter
 }
 
 // Init empties the frame and sets its rectangle, measurer, and the distance
@@ -114,11 +118,14 @@ func (f *Frame) Delete(p0, p1 int) {
 	f.layout()
 }
 
-// layout places every rune, drops those that do not fit, and updates the
-// exported counts.
+var spaceCluster = []rune{' '}
+
+// layout places every grapheme cluster, drops those that do not fit, and
+// updates the exported counts.
 func (f *Frame) layout() {
 	f.x = f.x[:0]
 	f.w = f.w[:0]
+	f.clen = f.clen[:0]
 	f.start = f.start[:0]
 	left, right := f.R.Min.X, f.R.Max.X
 	x, line := left, 0
@@ -126,19 +133,20 @@ func (f *Frame) layout() {
 	full := false
 	space := 0
 	if f.m != nil {
-		space = f.m.Advance(' ')
+		space = f.m.Advance(spaceCluster)
 	}
 	wrap := func() {
 		x = left
 		line++
 	}
-	for ; n < len(f.text); n++ {
+	eachCluster(&f.seg, f.text, func(c0, c1 int) bool {
 		var w int
 		newline := false
-		switch r := f.text[n]; r {
-		case '\n':
+		cluster := f.text[c0:c1]
+		switch {
+		case len(cluster) == 1 && cluster[0] == '\n':
 			newline = true
-		case '\t':
+		case len(cluster) == 1 && cluster[0] == '\t':
 			if x+space > right && x > left {
 				wrap()
 			}
@@ -149,25 +157,33 @@ func (f *Frame) layout() {
 			}
 			w = stop - x
 		default:
-			w = f.m.Advance(r)
+			w = f.m.Advance(cluster)
 			if w > right-x && x > left {
 				wrap()
 			}
 		}
 		if line >= f.MaxLines {
 			full = true
-			break
+			return false
 		}
 		if len(f.start) <= line {
-			f.start = append(f.start, n)
+			f.start = append(f.start, c0)
 		}
 		f.x = append(f.x, x)
 		f.w = append(f.w, w)
+		f.clen = append(f.clen, c1-c0)
+		for range c1 - c0 - 1 {
+			f.x = append(f.x, x)
+			f.w = append(f.w, 0)
+			f.clen = append(f.clen, 0)
+		}
+		n = c1
 		x += w
 		if newline {
 			wrap()
 		}
-	}
+		return true
+	})
 	f.text = f.text[:n]
 	f.NumChars = n
 	f.end = image.Pt(x, line)
@@ -197,9 +213,9 @@ func (f *Frame) PointOf(p int) image.Point {
 	return image.Pt(f.x[p], f.R.Min.Y+f.lineOf(p)*h)
 }
 
-// CharOf returns the offset of the rune that covers pt.  A point to the right
-// of a line gives the offset of the newline that ends it; a point below the
-// text gives NumChars.
+// CharOf returns the offset of the grapheme cluster that covers pt.  A point
+// to the right of a line gives the offset of the newline that ends it; a point
+// below the text gives NumChars.
 func (f *Frame) CharOf(pt image.Point) int {
 	if pt.Y < f.R.Min.Y {
 		return 0
@@ -209,7 +225,7 @@ func (f *Frame) CharOf(pt image.Point) int {
 		return f.NumChars
 	}
 	p0, p1 := f.lineRange(line)
-	for p := p0; p < p1; p++ {
+	for p := p0; p < p1; p += max(f.clen[p], 1) {
 		if f.text[p] == '\n' || f.x[p]+f.w[p] > pt.X {
 			return p
 		}
@@ -227,15 +243,18 @@ func (f *Frame) lineRange(line int) (p0, p1 int) {
 	return p0, p1
 }
 
-// A Line is one line of laid-out text.  Runes[i] is at offset P0+i in the frame
-// and occupies the columns from X[i] to X[i]+W[i].  A newline is included, with
-// no width.  The slices belong to the frame and are valid until its next
+// A Line is one line of laid-out text.  Runes[i] is at offset P0+i in the
+// frame.  A grapheme cluster starting at i spans Len[i] runes and occupies the
+// columns from X[i] to X[i]+W[i]; continuation runes within the cluster have
+// Len[j] == 0, W[j] == 0, and X[j] == X[i].  A newline is a one-rune cluster
+// with no width.  The slices belong to the frame and are valid until its next
 // change.
 type Line struct {
 	P0    int // offset in the frame of the first rune
 	Y     int // top of the line
 	Runes []rune
 	X, W  []int
+	Len   []int
 }
 
 // Lines returns the number of lines that Line can return.
@@ -250,6 +269,7 @@ func (f *Frame) Line(i int) Line {
 		Runes: f.text[p0:p1],
 		X:     f.x[p0:p1],
 		W:     f.w[p0:p1],
+		Len:   f.clen[p0:p1],
 	}
 }
 
@@ -267,12 +287,19 @@ func (f *Frame) LineStart(n int) int {
 
 // SelectionRects returns the rectangles that the text in [p0, p1) covers, for
 // highlighting.  A selection that runs past the end of a line covers the rest
-// of that line's width.
+// of that line's width.  A boundary inside a multi-rune grapheme cluster is
+// expanded to cover the whole cluster so the highlight is never invisible.
 func (f *Frame) SelectionRects(p0, p1 int) []image.Rectangle {
 	p0 = max(p0, 0)
 	p1 = min(p1, f.NumChars)
 	if p0 >= p1 {
 		return nil
+	}
+	for p0 > 0 && f.clen[p0] == 0 {
+		p0--
+	}
+	for p1 < f.NumChars && f.clen[p1] == 0 {
+		p1++
 	}
 	h := f.m.LineHeight()
 	pt0, pt1 := f.PointOf(p0), f.PointOf(p1)

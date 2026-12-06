@@ -9,15 +9,16 @@ import (
 	"image"
 	"strings"
 
+	"github.com/ixtenu/gamgee/internal/frame"
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
-// Measurer measures text for a grid: every rune is one cell wide and every line
-// one cell high.
+// Measurer measures text for a grid: every grapheme cluster is one cell wide
+// and every line one cell high.
 type Measurer struct{}
 
-func (Measurer) Advance(rune) int { return 1 }
-func (Measurer) LineHeight() int  { return 1 }
+func (Measurer) Advance([]rune) int { return 1 }
+func (Measurer) LineHeight() int    { return 1 }
 
 // A Style says what a cell is part of.
 type Style uint8
@@ -117,14 +118,16 @@ func Render(s *term.Scene) *Grid {
 			g.fill(w.Mark.Add(off), '▒', Mark)
 		}
 		for _, l := range w.Lines {
-			for i, c := range l.Runes {
-				if c == '\n' {
-					continue
+			for i := 0; i < len(l.Runes); {
+				n := max(l.Len[i], 1)
+				c := l.Runes[i]
+				if c != '\n' {
+					if c == '\t' {
+						c = ' '
+					}
+					g.set(l.X[i]+off.X, l.Y+off.Y, c, Text)
 				}
-				if c == '\t' {
-					c = ' '
-				}
-				g.set(l.X[i]+off.X, l.Y+off.Y, c, Text)
+				i += n
 			}
 		}
 		for _, pre := range w.Preedit {
@@ -162,10 +165,12 @@ func Render(s *term.Scene) *Grid {
 				g.fill(it.R.Add(off), ' ', style)
 			}
 			x := it.At.X + off.X
-			for _, c := range it.Text {
-				g.set(x, it.At.Y+off.Y, c, style)
+			runes := []rune(it.Text)
+			frame.EachCluster(runes, func(start, _ int) bool {
+				g.set(x, it.At.Y+off.Y, runes[start], style)
 				x++
-			}
+				return true
+			})
 		}
 	}
 	if s.Sweep != nil {

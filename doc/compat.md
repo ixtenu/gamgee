@@ -264,9 +264,17 @@ Intentional differences from samterm:
 - Opening a menu does not warp the pointer onto the last-chosen item.  If the
   menu had to be shifted to fit within the screen, that item remains highlighted
   and releasing the button without moving still selects it.
-- Each character is shaped and drawn individually.  There are no ligatures, and
-  combining marks occupy their own horizontal space rather than combining with
-  the preceding letter.
+- Text is segmented into Unicode extended grapheme clusters (UAX #29), and each
+  cluster is laid out, shaped, and drawn as one unit.  There are no
+  cross-cluster ligatures or kerning, while combining marks and multi-codepoint
+  emoji sequences (including flags, keycaps, skin-tone modifiers, tag sequences,
+  and ZWJ sequences) compose properly.  Emoji-presentation clusters
+  automatically prefer the system's emoji font before falling back to the
+  configured text font, and text-presentation clusters fall back to the emoji
+  font if the text font lacks a glyph.  Left, Right, Shift-Left, Shift-Right,
+  Backspace, Delete, Up/Down horizontal alignment, and pointer selection operate
+  on whole clusters, while sam's command language and protocol continue to count
+  individual runes.
 - Clicking the window's close button asks the host to exit like `q` and warns
   about unwritten changes in the same way.  Whereas a second `q` discards
   unwritten changes, a second close saves them in Gamgee's state directory (just

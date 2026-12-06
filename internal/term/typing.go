@@ -4,6 +4,7 @@ import (
 	"image"
 	"unicode/utf8"
 
+	"github.com/ixtenu/gamgee/internal/frame"
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/proto"
 )
@@ -215,14 +216,17 @@ func (t *Term) tabrunes(tx *Text, a int) []keystroke {
 	if !tx.expand {
 		return []keystroke{{r: '\t'}}
 	}
+	bol := t.linestart(&tx.rasp, a)
+	line := t.load(&tx.rasp, bol, a)
 	col := 0
-	for q := t.linestart(&tx.rasp, a); q < a; q++ {
-		if t.raspc(&tx.rasp, q) == '\t' {
+	frame.EachCluster(line, func(start, end int) bool {
+		if end-start == 1 && line[start] == '\t' {
 			col += tx.tab - col%tx.tab
 		} else {
 			col++
 		}
-	}
+		return true
+	})
 	ks := make([]keystroke, tx.tab-col%tx.tab)
 	for i := range ks {
 		ks[i].r = ' '
@@ -299,53 +303,95 @@ func (t *Term) linestart(r *Rasp, a int) int {
 // xoffset returns the horizontal offset at which position p of tx is shown,
 // given bol, the start of its line.
 func (t *Term) xoffset(tx *Text, bol, p int) int {
-	tab := max(tx.tab*t.m.Advance('0'), 1)
-	space := t.m.Advance(' ')
-	x := 0
-	for q := bol; q < p; q++ {
-		x = t.nextx(x, t.raspc(&tx.rasp, q), tab, space)
+	if p <= bol {
+		return 0
 	}
+	r := &tx.rasp
+	tab := max(tx.tab*t.m.Advance(zeroCluster), 1)
+	space := t.m.Advance(spaceCluster)
+	// Include the rest of any cluster containing p so a mid-cluster
+	// position measures to its cluster's left edge, matching Frame.PointOf.
+	end := p
+	if p < r.nrunes && t.have(r, p) {
+		_, hi := t.clusterSpan(r, p)
+		end = max(end, hi)
+	}
+	line := t.load(r, bol, end)
+	target := p - bol
+	x := 0
+	frame.EachCluster(line, func(c0, c1 int) bool {
+		if c1 > target {
+			return false
+		}
+		x = t.nextx(x, line[c0:c1], tab, space)
+		return true
+	})
 	return x
+}
+
+// loadedLine returns the end of the contiguous loaded text starting at bol up
+// to the first '\n', a hole, or the end of r, along with whether it stopped at
+// a hole.
+func loadedLine(r *Rasp, bol int) (end int, hole bool) {
+	p := 0
+	s := r.sect
+	for ; s != nil && p+s.nrunes <= bol; s = s.next {
+		p += s.nrunes
+	}
+	cur := bol
+	for s != nil {
+		if s.text == nil {
+			return cur, true
+		}
+		for i := cur - p; i < s.nrunes; i++ {
+			if s.text[i] == '\n' {
+				return p + i, false
+			}
+		}
+		p += s.nrunes
+		cur = p
+		s = s.next
+	}
+	return cur, false
 }
 
 // tox returns the position on the line of tx that starts at bol that is closest
 // to horizontal offset goal: before a tab that spans goal, on the nearer side
-// of any other character that spans goal (stopping before it on a tie), and at
-// the end of a line too short to reach it.  hole reports whether the search
-// stopped at unloaded text before reaching goal or the end of the line.
+// of any other grapheme cluster that spans goal (stopping before it on a tie),
+// and at the end of a line too short to reach it.  hole reports whether the
+// search stopped at unloaded text before reaching goal or the end of the line.
 func (t *Term) tox(tx *Text, bol, goal int) (int, bool) {
 	if goal <= 0 {
 		return bol, false
 	}
 	r := &tx.rasp
-	tab := max(tx.tab*t.m.Advance('0'), 1)
-	space := t.m.Advance(' ')
+	end, hitHole := loadedLine(r, bol)
+	line := t.load(r, bol, end)
+	tab := max(tx.tab*t.m.Advance(zeroCluster), 1)
+	space := t.m.Advance(spaceCluster)
 	p, x := bol, 0
-	for p < r.nrunes {
-		if !t.have(r, p) {
-			return p, true
-		}
-		ch := t.raspc(r, p)
-		if ch == '\n' {
-			break
-		}
-		nx := t.nextx(x, ch, tab, space)
+	stopped := false
+	frame.EachCluster(line, func(c0, c1 int) bool {
+		cluster := line[c0:c1]
+		nx := t.nextx(x, cluster, tab, space)
 		if nx > goal {
-			if ch != '\t' && nx-goal < goal-x {
-				p++
+			if !(len(cluster) == 1 && cluster[0] == '\t') && nx-goal < goal-x {
+				p = bol + c1
 			}
-			break
+			stopped = true
+			return false
 		}
 		x = nx
-		p++
-	}
-	return p, false
+		p = bol + c1
+		return true
+	})
+	return p, !stopped && hitHole
 }
 
-// nextx returns the horizontal offset after character c starting at x, with tab
+// nextx returns the horizontal offset after cluster starting at x, with tab
 // stops every tab units and a tab at least space wide, as in package frame.
-func (t *Term) nextx(x int, c rune, tab, space int) int {
-	if c == '\t' {
+func (t *Term) nextx(x int, cluster []rune, tab, space int) int {
+	if len(cluster) == 1 && cluster[0] == '\t' {
 		stop := x + tab
 		stop -= stop % tab
 		if stop-x < space {
@@ -353,7 +399,85 @@ func (t *Term) nextx(x int, c rune, tab, space int) int {
 		}
 		return stop
 	}
-	return x + t.m.Advance(c)
+	return x + t.m.Advance(cluster)
+}
+
+// prevcluster returns the start of the grapheme cluster containing a-1, or a-1
+// if the surrounding text is not loaded.
+func (t *Term) prevcluster(r *Rasp, a int) int {
+	if a <= 0 {
+		return 0
+	}
+	if !t.have(r, a-1) {
+		return a - 1
+	}
+	c := t.raspc(r, a-1)
+	if c == '\n' || c == '\r' || c == '\t' {
+		return a - 1
+	}
+	if c < 0x80 && (a == 1 || (t.have(r, a-2) && t.raspc(r, a-2) < 0x80)) {
+		return a - 1
+	}
+	lo, hi := t.clusterSpan(r, a-1)
+	span := t.load(r, lo, hi)
+	return lo + frame.PrevCluster(span, a-lo)
+}
+
+// nextcluster returns the end of the grapheme cluster containing a, or a+1 if
+// the surrounding text is not loaded.
+func (t *Term) nextcluster(r *Rasp, a int) int {
+	if a >= r.nrunes {
+		return r.nrunes
+	}
+	if !t.have(r, a) {
+		return a + 1
+	}
+	c := t.raspc(r, a)
+	if c == '\n' || c == '\r' || c == '\t' {
+		return a + 1
+	}
+	if c < 0x80 &&
+		(a+1 == r.nrunes || (t.have(r, a+1) && t.raspc(r, a+1) < 0x80)) &&
+		(a == 0 || (t.have(r, a-1) && t.raspc(r, a-1) < 0x80)) {
+		return a + 1
+	}
+	lo, hi := t.clusterSpan(r, a)
+	span := t.load(r, lo, hi)
+	return lo + frame.NextCluster(span, a-lo)
+}
+
+// clusterSpan returns a contiguous loaded range [lo, hi) containing idx whose
+// endpoints are grapheme cluster boundaries (or a rasp hole, or the scan
+// limit).
+func (t *Term) clusterSpan(r *Rasp, idx int) (lo, hi int) {
+	const limit = 256
+	lo = idx
+	cur := t.raspc(r, idx)
+	for lo > 0 && idx-lo < limit && t.have(r, lo-1) {
+		prev := t.raspc(r, lo-1)
+		if prev == '\n' || prev == '\r' || prev == '\t' {
+			break
+		}
+		if prev < 0x80 && cur < 0x80 {
+			break
+		}
+		lo--
+		cur = prev
+	}
+	hi = idx + 1
+	cur = t.raspc(r, idx)
+	for hi < r.nrunes && hi-idx < limit && t.have(r, hi) {
+		next := t.raspc(r, hi)
+		if next == '\n' || next == '\r' || next == '\t' {
+			break
+		}
+		if cur < 0x80 && next < 0x80 {
+			break
+		}
+		hi++
+		cur = next
+	}
+	return lo, hi
 }
 
 // autoindent, called after a newline has been typed at a-1, types the white
@@ -460,7 +584,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 	case keys.CharLeft:
 		t.flushtyping(true)
 		if a == l.p1 && a > 0 {
-			a--
+			a = t.prevcluster(r, a)
 		}
 		t.moveto(l, a)
 
@@ -469,7 +593,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		if a != l.p1 {
 			a = l.p1
 		} else if a < r.nrunes {
-			a++
+			a = t.nextcluster(r, a)
 		}
 		t.moveto(l, a)
 
@@ -477,7 +601,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		t.flushtyping(true)
 		anchor, active := l.selanchor(), l.selactive()
 		if active > 0 {
-			active--
+			active = t.prevcluster(r, active)
 		}
 		t.selectto(l, anchor, active)
 
@@ -485,7 +609,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		t.flushtyping(true)
 		anchor, active := l.selanchor(), l.selactive()
 		if active < r.nrunes {
-			active++
+			active = t.nextcluster(r, active)
 		}
 		t.selectto(l, anchor, active)
 
@@ -547,9 +671,9 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		p0, p1 := a, a
 		switch k.cmd {
 		case keys.DelBS:
-			p0 = max(a-1, 0)
+			p0 = t.prevcluster(r, a)
 		case keys.Del:
-			p1 = min(a+1, r.nrunes)
+			p1 = t.nextcluster(r, a)
 		case keys.DelWord:
 			if a > l.origin {
 				p0 = t.ctlw(r, l.origin, a)
