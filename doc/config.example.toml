@@ -127,8 +127,8 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 "C-q" = "exchange"
 "C-s" = "write"
 # Return and Control-J insert a newline, and Control-Tab inserts a tab; those
-# built-in bindings cannot be expressed in this file yet.  Examples of
-# non-default bindings:
+# built-in bindings cannot be expressed in this file.  Examples of non-default
+# bindings:
 # "C-z" = { cmd = "u" }
 # "C-S-s" = { send = "X w" }
 # "C-n" = "search"

@@ -1,0 +1,70 @@
+# Known limitations
+
+Limitations and deliberate scope boundaries in Gamgee that are not planned to be
+changed—for example, limits imposed by Gio or trade-offs made to keep the editor
+simple.  [doc/compat.md](compat.md) lists intentional differences from sam, and
+[TODO.md](../TODO.md) lists planned work.
+
+- **Direct dead keys and the Compose key (without a Wayland IME) do not work,
+  and X11 IMEs work only with IBus (`XMODIFIERS=@im=ibus`).**  Gio's
+  `xkb_unix.go` feeds `xkb_compose_state_feed` on key release as well as key
+  press—canceling or discarding compose sequences—and drops `Multi_key` and
+  `dead_*` keysyms; on X11, Gio speaks only IBus over D-Bus, not XIM or fcitx5.
+  On Wayland with an IME such as fcitx5 active, the IME handles Compose and dead
+  keys over `text-input-v3` instead.  Fixing the remaining paths would require
+  forking or patching Gio, which is out of scope.
+- **Insert, F13 and above, the Super key, and non-ASCII keys cannot be bound**
+  in `config.toml` because Gio does not report them usefully, and patching Gio
+  is out of scope.  Bindings that insert literal characters cannot be configured
+  in `config.toml` either; `Return`, `Control-J`, and `Control-Tab` are built
+  in, and adding syntax for arbitrary literal characters is not worth the extra
+  configuration complexity.
+- **The X11/Wayland primary selection** (select to copy, middle-click to paste
+  between applications) is not supported; only the system clipboard is
+  synchronized.  Gio exposes only the clipboard, middle-click (button 2) already
+  opens sam's editing menu, and shelling out to external tools such as
+  `wl-paste` or `xclip` for partial support is not worth the fragility.
+- **Text is shaped and drawn one grapheme cluster at a time**, and lines are
+  laid out left to right.  Combining marks and multi-codepoint emoji compose
+  within each cluster, and disabling cross-cluster ligatures is intentional, but
+  cursive joining in Arabic and Indic scripts and right-to-left (bidirectional)
+  layout are not supported.  Adding them would require replacing the editor's
+  per-cluster, left-to-right frame layout, hit-testing, and selection model with
+  whole-line shaping and bidirectional layout—a large redesign that is out of
+  scope.
+- **Each open file is held in memory as a single slice of runes** (4 bytes per
+  character), so Gamgee is not suited to multi-gigabyte files, and editing near
+  the start of a very large file copies much of the slice on every edit.  A flat
+  slice keeps the host simple and is fast enough for typical files on modern
+  hardware, so a more complex buffer representation is not planned unless real
+  use proves it necessary.
+- **Standalone CR line endings** (from classic Mac OS) are not recognized: the
+  entire file is read as a single line containing literal CR characters.  CR LF
+  and LF endings are handled normally.  Supporting bare CR endings would require
+  replacing the boolean `crlf`/`nocrlf` option with a three-way setting, which
+  is not worth exposing to users for an obsolete format that external tools (or
+  `,| tr '\r' '\n'`) can easily convert.
+- **Buffered typing not yet sent to the host is excluded from periodic and
+  abrupt rescue saves.**  The terminal flushes typed text at every newline,
+  after 100 characters, and before any other protocol message (including
+  clicking the window's close button), so at most part of a single line can be
+  omitted when a periodic `running` save runs or when a signal or lost display
+  triggers a shutdown save.  Flushing on every keystroke or on an idle timer
+  would split sam's typing undo steps and break local backspace editing, and
+  coordinating a flush from the signal handler would complicate shutdown for too
+  little gain.
+- **On Wayland, the window has an icon only when the desktop entry is
+  installed.**  The compositor looks up the icon via the desktop entry matching
+  the window's `app_id` (on X11, Gamgee sets `_NET_WM_ICON` directly).  Because
+  Gamgee is normally installed, implementing the staging `xdg-toplevel-icon-v1`
+  protocol directly—which would need generated Wayland bindings, a separate
+  event queue, and shared-memory buffers, and is not supported by all
+  compositors—is not worth the complexity just for uninstalled runs.
+- **Scrolling up through unloaded text counts logical file lines rather than
+  wrapped display rows**, so wrapped lines scroll farther there than in
+  already-loaded text.  (Scrollbar button 1 always counts logical lines too.)
+  Because only the terminal knows line wrapping, fixing this would require an
+  asynchronous backward-fetching loop in the terminal to load text above the
+  window before choosing its new origin—too much state-machine complexity for a
+  minor scroll-distance difference that occurs only on the first upward scroll
+  through unloaded wrapped text.

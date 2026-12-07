@@ -41,7 +41,8 @@ scripts that drive it on a character grid, by randomized input, by rendering it
 off-screen and checking pixels, and by running the real program under a headless
 Wayland compositor.
 
-Expect rough edges.  See [TODO.md](TODO.md).
+Expect rough edges.  See [TODO.md](TODO.md) and
+[doc/limitations.md](doc/limitations.md).
 
 Linux is the only platform that has been tried so far; in theory, other Unix
 platforms might also work.
@@ -398,8 +399,9 @@ has an error, Gamgee refuses to start.
 
 Remote editing (`-r`) has been removed.
 
-[doc/compat.md](doc/compat.md) lists every known difference in behavior, and
-[TODO.md](TODO.md) lists what is known to be wrong or missing.
+[doc/compat.md](doc/compat.md) lists every known difference in behavior,
+[doc/limitations.md](doc/limitations.md) lists known limitations, and
+[TODO.md](TODO.md) lists planned work.
 
 ## Testing
 

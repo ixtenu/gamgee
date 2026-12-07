@@ -5,8 +5,8 @@ this repository.
 
 Gamgee is a variant of the sam text editor, written in Go as a single
 executable.  `README.md` describes it for users, `doc/compat.md` records every
-known difference from plan9port's sam, and `TODO.md` lists what is known to be
-wrong or missing.
+known difference from plan9port's sam, `doc/limitations.md` lists known
+limitations, and `TODO.md` lists planned work.
 
 ## Commands
 
@@ -197,16 +197,18 @@ Key consequences:
 Add a constant and name in `internal/keys/keys.go` (and bind it in `Default()`
 if it should be bound by default), implement its behavior in `command` in
 `internal/term/typing.go`, and document it in `doc/config.example.toml` and the
-key table in `README.md`.  Gio cannot deliver some keys; `TODO.md` lists them.
+key table in `README.md`.  Gio cannot deliver some keys; `doc/limitations.md`
+lists them.
 
 ## Documents to keep in step
 
 - `README.md`: anything a user can see.
 - `doc/compat.md`: every difference in behavior from plan9port's sam, and the
   protocol additions.
+- `doc/limitations.md`: known limitations not planned to be changed.
 - `doc/config.example.toml`: every setting, with its default.
-- `TODO.md`: known problems.  Add what you find and do not fix; delete what you
-  fix.
+- `TODO.md`: planned work, bugs, and missing features.  Add actionable items
+  that we want to do; delete what you fix.
 
 ## Prose and comments
 
