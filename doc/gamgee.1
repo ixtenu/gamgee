@@ -12,6 +12,23 @@
 .Op Fl o Ar options
 .Op Ar file ...
 .Nm
+.Fl S
+.Op Fl a
+.Op Fl n
+.Op Fl config Ar file
+.Op Fl o Ar options
+.Ar script
+.Op Ar file ...
+.Nm
+.Op Fl S
+.Op Fl a
+.Op Fl n
+.Op Fl config Ar file
+.Op Fl o Ar options
+.Op Fl e Ar script
+.Op Fl f Ar sfile
+.Op Ar file ...
+.Nm
 .Fl B
 .Ar file ...
 .Nm
@@ -54,7 +71,9 @@ If
 is set, commands are sent to that instance; otherwise they are sent to the most
 recently started instance.
 Cannot be combined with
-.Fl d .
+.Fl d
+or stream-editor flags
+.Pq Fl S , Fl e , Fl f , Fl n .
 .It Fl config Ar file
 Read configuration from
 .Ar file
@@ -70,6 +89,10 @@ Line-editor mode.
 Run without a graphical interface, reading commands from standard input and
 writing output to standard output, as in
 .Xr ed 1 .
+Cannot be combined with
+.Fl B ,
+.Fl E ,
+or stream-editor flags.
 .It Fl E
 Open the named files in an already-running graphical
 .Nm
@@ -90,13 +113,68 @@ a new
 .Nm
 window is started for the files and exits when that window closes.
 Cannot be combined with
-.Fl d .
+.Fl d
+or stream-editor flags.
+.It Fl e Ar script
+Add
+.Ar script
+to the commands executed in stream-editor mode.
+May be repeated;
+.Fl e
+and
+.Fl f
+scripts run in the order given.
+Implies
+.Fl S .
+.It Fl f Ar sfile
+Read stream-editor commands from
+.Ar sfile
+.Po
+or standard input if
+.Ar sfile
+is
+.Li \- ,
+provided input does not also come from standard input
+.Pc .
+May be repeated;
+.Fl e
+and
+.Fl f
+scripts run in the order given.
+Implies
+.Fl S .
+.It Fl n
+Suppress the default output in stream-editor mode, so only text printed
+explicitly
+.Pq for example, by Ic p
+is written to standard output.
+Implies
+.Fl S .
 .It Fl o Ar options
 Set default editing options for the session, using the syntax of the
 .Ic o
 command
 .Pq see Sx "File options" .
 May be repeated; later flags override earlier ones.
+.It Fl S
+Stream-editor mode
+.Pq see Sx "Stream-editor mode" .
+Read the named files
+.Pq or standard input if none are given
+into a single buffer with the entire input selected, run the command script on
+it, and write the resulting buffer to standard output unless
+.Fl n
+is given.
+When neither
+.Fl e
+nor
+.Fl f
+is specified, the first non-flag argument is taken as the script.
+Cannot be combined with
+.Fl B ,
+.Fl d ,
+or
+.Fl E .
 .It Fl version
 Print the version to standard output and exit.
 .El
@@ -111,10 +189,9 @@ replacement character
 and preserved internally, and a warning reports how many non-text bytes were
 found.
 Writing the file, saving unwritten changes, sending text to shell commands, or
-printing with
-.Ic p
-in line-editor mode restores the original bytes verbatim, so files in other
-encodings can be converted in place with a filter such as
+printing in line-editor or stream-editor mode restores the original bytes
+verbatim, so files in other encodings can be converted in place with a filter
+such as
 .Xr iconv 1 .
 A file containing NUL bytes is not marked modified when read.
 In regular expressions, a literal U+FFFD matches preserved raw bytes as well as
@@ -981,9 +1058,91 @@ The
 property and
 .Cm end_of_line = cr
 are ignored.
+.Ss Stream-editor mode
+Stream-editor mode
+.Pq enabled by Fl S , Fl e , Fl f , No or Fl n
+edits text in a pipeline, similarly to
+.Xr sed 1 ,
+but with
+.Nm Ns 's
+full command language and structural regular expressions.
+All input is loaded into a single nameless in-memory buffer before the script
+runs, without creating temporary files.
+.Pp
+If no input files are given, input is read from standard input.
+Otherwise, the named files are read and concatenated in order; an argument of
+.Li \-
+reads from standard input.
+File names are treated literally without stripping
+.Li : Ns Ar line
+suffixes.
+.Pp
+Commands are collected from all
+.Fl e
+and
+.Fl f
+flags in command-line order; if neither flag is given, the first non-flag
+argument is the script.
+A newline is appended to each non-empty script piece that does not already end
+in one, so adjacent pieces do not run together and the final command terminates
+cleanly.
+When the script begins, dot covers the entire input
+.Pq Li 0,$
+and the mark is at
+.Li 0 .
+After the script finishes, the entire current buffer is written to standard
+output unless
+.Fl n
+was specified.
+.Pp
+Stream input undergoes the same text decoding as file reads: non-UTF-8 bytes and
+NUL bytes are preserved verbatim and emit a warning on standard error, and CR LF
+line endings are converted to LF so that
+.Li $
+in regular expressions matches before CR LF.
+If most input lines ended in CR LF, the buffer's
+.Cm crlf
+option is enabled automatically; if the input mixes LF and CR LF, a warning is
+printed on standard error.
+In stream-editor mode, both explicit
+.Ic p
+output and the default output convert LF back to CR LF whenever the buffer's
+.Cm crlf
+option is enabled
+.Po
+which may be changed during the script with
+.Ic o Cm crlf
+or
+.Ic o Cm nocrlf
+.Pc .
+The
+.Cm trim
+and
+.Cm finalnl
+options apply only to
+.Ic w ,
+not to stream output.
+.Pp
+A top-level
+.Ic s
+command that finds no match is a no-op rather than an error, leaving the buffer
+and dot unchanged so scripts such as
+.Ql "s/foo/bar/g"
+pass non-matching input through cleanly.
+Any other command error stops execution immediately, suppresses the default
+output, prints the error to standard error, and exits with status 1.
+Interactive prompts
+.Pq file-load lines, Li ?changed files , No and Li \&!
+and rescue saving are disabled;
+.Ic q
+stops executing further commands without warning about unwritten changes and
+still writes the default output unless
+.Fl n
+is set.
 .Ss The graphical interface
 Without
-.Fl d ,
+.Fl d
+or stream-editor flags,
 .Nm
 opens a graphical window containing one or more text sub-windows.
 Each file may have up to five open windows; all windows on the same file update
@@ -1339,7 +1498,7 @@ or from the path given to
 .Fl config .
 Every setting is optional.
 Unknown keys emit warnings in the command window
-.Pq or standard error in Fl d No mode .
+.Pq or standard error in Fl d No or Fl S No mode .
 If the default configuration file has an error,
 .Nm
 reports it and falls back to built-in defaults while preserving any valid
@@ -1656,14 +1815,16 @@ and successful
 or
 .Fl E .
 .It 1
-Runtime error, abnormal termination,
+Runtime error, abnormal termination, a command or I/O error in stream-editor
+mode,
 .Fl B
 with no running instance, or
 .Fl E
 when the editor ends before the files are closed.
 .It 2
-Invalid flags, incompatible flag combinations, or an error in a file specified
-with
+Invalid flags, incompatible flag combinations, missing stream-editor script,
+reading both script and input from standard input, or an error in a file
+specified with
 .Fl config .
 .El
 .Sh EXAMPLES
@@ -1688,6 +1849,18 @@ git commit
 Run a scripted edit in line-editor mode:
 .Bd -literal -offset indent
 printf ',s/foo/bar/g\enw\enq\en' | gamgee \-d file.txt
+.Ed
+.Pp
+Collapse repeated blank lines from standard input in stream-editor mode:
+.Bd -literal -offset indent
+gamgee \-S 's/\en\en+/\en/g' < input.txt
+.Ed
+.Pp
+Print the first 10 lines of a file, or convert CR LF line endings to LF while
+editing:
+.Bd -literal -offset indent
+gamgee \-n ',10p' file.txt
+gamgee \-e 's/foo$/bar/' \-e 'o nocrlf' dos.txt
 .Ed
 .Pp
 Set 4-column soft tabs for the current file, or hard tabs for every open Go

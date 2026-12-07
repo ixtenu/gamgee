@@ -168,6 +168,20 @@ uses a different protocol version, so the protocol cases do not apply.
   command, this difference is visible only with a terminal; the `unreaderror`
   scenario tests it.
 - Remote mode (`-r`, `-s`, and `-t`) has been removed.
+- Stream-editor mode (`-S`, `-e`, `-f`, and `-n`) is built into `gamgee` instead
+  of shipping a separate `ssam` shell script.  Input files (or standard input)
+  are concatenated directly into a single nameless in-memory buffer with no
+  temporary file; `-` names standard input, and `-f -` reads the script from
+  standard input when input comes from files.  `-e` and `-f` may be repeated and
+  run in the order given, with newlines inserted between pieces that lack them.
+  Interactive chatter (`-. ...`, `?changed files`, and `!`) and rescue saving
+  are disabled.  Unlike `ssam`, which discards all standard error output, Gamgee
+  treats a top-level `s` with no match as a no-op while reporting other errors
+  to standard error, suppressing the default output, and exiting with status 1.
+  CR LF line endings are converted to LF on input and converted back on output
+  (for both `p` and the default output) when the buffer's `crlf` option is
+  enabled, and non-UTF-8 and NUL bytes are preserved with a warning on standard
+  error.
 - When a session exits with unwritten changes, Gamgee saves the modified files
   in full under `$XDG_STATE_HOME/gamgee` (`~/.local/state/gamgee`), using one
   directory per save instead of writing `~/sam.save`.  The next session reopens

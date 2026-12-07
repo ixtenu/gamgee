@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -192,6 +193,8 @@ func (s *Sam) o_cmd(f *File, cp *Cmd) bool {
 	f.opts.Merge(set)
 	if set.Rescue != nil && *set.Rescue {
 		switch {
+		case s.stream:
+			s.dprint("?warning: rescue is disabled in stream mode\n")
 		case s.norescued(f, f.name):
 			s.dprint("?warning: norescue in the configuration file covers this file\n")
 		case s.unrescuable(f.name):
@@ -287,7 +290,7 @@ func (s *Sam) s_cmd(f *File, cp *Cmd) bool {
 			break
 		}
 	}
-	if !didsub && s.nest == 0 {
+	if !didsub && s.nest == 0 && !s.stream {
 		s.error(Enosub)
 	}
 	f.ndot.r.p1 = s.addr.r.p1
@@ -402,6 +405,7 @@ func (s *Sam) display(f *File) bool {
 		fmt.Fprintf(s.err, "bad display addr p1=%d p2=%d f->b.nc=%d\n", p1, p2, f.b.nc())
 		p2 = f.b.nc()
 	}
+	crlf := s.stream && s.options(f).CRLF
 	for p1 < p2 {
 		np := min(p2-p1, BLOCKSIZE-1)
 		s.bufread(&f.b, p1, s.genbuf[:np])
@@ -409,7 +413,11 @@ func (s *Sam) display(f *File) bool {
 			s.termwrite(string(s.genbuf[:np]))
 		} else {
 			// Raw runes are printed as the bytes they stand for.
-			s.Write(s.out, encode(nil, s.genbuf[:np]))
+			c := encode(nil, s.genbuf[:np])
+			if crlf {
+				c = bytes.ReplaceAll(c, []byte("\n"), []byte("\r\n"))
+			}
+			s.Write(s.out, c)
 		}
 		p1 += np
 	}

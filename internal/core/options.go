@@ -183,7 +183,7 @@ func (s *Sam) optionsnamed(f *File, name []rune, found OptionSet) Options {
 	found.apply(&o)
 	s.editorconfig(f, name).apply(&o)
 	f.opts.apply(&o)
-	if s.norescued(f, name) || s.unrescuable(name) {
+	if s.stream || s.norescued(f, name) || s.unrescuable(name) {
 		o.Rescue = false // whatever o says
 	}
 	return o

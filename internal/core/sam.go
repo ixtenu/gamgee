@@ -26,6 +26,7 @@ type Sam struct {
 	// flags / mode (sam.c)
 	downloaded bool
 	quitok     bool
+	stream     bool
 
 	// session settings (Config)
 	defaults     Options                   // options for a file that sets none of its own
@@ -173,7 +174,7 @@ func (s *Sam) exits(status string) {
 // pipes each file's contents back through $PLAN9/bin/samsave.  Either way a
 // file whose rescue option is off is left out.
 func (s *Sam) rescue() {
-	if s.rescuing != 0 {
+	if s.stream || s.rescuing != 0 {
 		// untested
 		return
 	}
@@ -376,6 +377,9 @@ func (s *Sam) trytoclose(f *File) {
 }
 
 func (s *Sam) trytoquit() {
+	if s.stream {
+		return
+	}
 	if !s.quitok {
 		for _, f := range s.file {
 			if f != s.cmd && fileisdirty(f) {
@@ -732,7 +736,7 @@ func (s *Sam) errorBadName(name string) {
 func (s *Sam) getcurwd() {
 	buf, _ := os.Getwd()
 	if !utf8.ValidString(buf) {
-		if !s.badwd {
+		if !s.badwd && !s.stream {
 			s.dprint("?warning: working directory %q is not valid UTF-8; unwritten changes to relative files will not be saved\n", buf)
 		}
 		s.badwd = true
@@ -770,7 +774,9 @@ func (s *Sam) cd(str []rune) {
 	if err := os.Chdir(dir); err != nil {
 		s.syserror("chdir", err)
 	}
-	s.dprint("!\n")
+	if !s.stream {
+		s.dprint("!\n")
+	}
 	var owd []rune
 	owd = nil
 	owd = slices.Clone(s.curwd)

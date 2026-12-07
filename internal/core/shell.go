@@ -190,7 +190,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 	if s.downloaded {
 		s.checkerrs(errfile)
 	}
-	if nest == 0 {
+	if nest == 0 && !s.stream {
 		s.dprint("!\n")
 	}
 	return retcode

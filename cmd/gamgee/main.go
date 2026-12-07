@@ -82,10 +82,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "gamgee %s\n", buildVersion())
 		return 0
 	}
+	if cfg.NoPrint || len(cfg.Scripts) > 0 {
+		cfg.Stream = true
+	}
 	var startCommands []string
 	if *remoteOpen || *waitOpen {
-		if cfg.Line || *proto {
-			fmt.Fprintf(stderr, "gamgee: -B and -E cannot be used with -d or -R\n")
+		if cfg.Line || *proto || cfg.Stream {
+			fmt.Fprintf(stderr, "gamgee: -B and -E cannot be used with -d, -R, or stream mode (-S, -e, -f, -n)\n")
 			return 2
 		}
 		cmds, names, err := fileCommands(cfg.Files)
@@ -108,22 +111,38 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		// ends when the user is done with it.
 		cfg.Files, startCommands = nil, cmds
 	}
-	if cfg.Line && *proto {
-		fmt.Fprintf(stderr, "gamgee: -d and -R are mutually exclusive\n")
+	modes := 0
+	if cfg.Line {
+		modes++
+	}
+	if *proto {
+		modes++
+	}
+	if cfg.Stream {
+		modes++
+	}
+	if modes > 1 {
+		fmt.Fprintf(stderr, "gamgee: -d, -R, and stream mode (-S, -e, -f, -n) are mutually exclusive\n")
 		return 2
+	}
+	if cfg.Stream {
+		if err := cfg.SetStreamArgs(flags.Args()); err != nil {
+			fmt.Fprintf(stderr, "gamgee: %v\n", err)
+			return 2
+		}
 	}
 	file, err := loadConfig(*configPath, &cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "gamgee: %v\n", err)
 		return 2
 	}
-	if !*proto {
+	if !*proto && !cfg.Stream {
 		// Unwritten changes are saved in gamgee's state directory, and
 		// the window opens them again.  -R is sam's host for a sam
 		// terminal, so it saves them in sam.save, as sam does.
 		cfg.SaveDir, _ = rescue.Dir()
 	}
-	if !cfg.Line && !*proto {
+	if !cfg.Line && !*proto && !cfg.Stream {
 		cfg.Restore = true
 		cfg.SaveIdle = saveIdle
 		return startGUI(guiConfig{core: cfg, file: file, logInput: *logInput, commands: startCommands}, stderr)

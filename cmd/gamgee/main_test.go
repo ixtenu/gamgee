@@ -353,11 +353,109 @@ func TestBadFlags(t *testing.T) {
 		{"-d", "-o", "bogus"},
 		{"-d", "-o", "tab=0"},
 		{"-d", "-R"},
+		{"-S"},
+		{"-n"},
+		{"-S", "-d", "s/a/b/"},
+		{"-S", "-R", "s/a/b/"},
+		{"-S", "-B", "s/a/b/"},
+		{"-S", "-E", "s/a/b/"},
+		{"-e", "s/a/b/", "-d"},
+		{"-e", "s/a/b/", "-B"},
+		{"-f", "s.sam", "-E"},
+		{"-n", "-d", "1p"},
+		{"-f", "-"},
+		{"-f", "-", "-"},
 	} {
 		code, _, stderr := gamgee(t, t.TempDir(), "", args...)
 		if code != 2 || stderr == "" {
 			t.Errorf("gamgee %q = %d, %q; want 2 and a message", args, code, stderr)
 		}
+	}
+}
+
+func TestStreamMode(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.txt"), "one\ntwo\n")
+	writeFile(t, filepath.Join(dir, "b.txt"), "three\n")
+	writeFile(t, filepath.Join(dir, "dos.txt"), "alpha\r\nbeta\r\n")
+	writeFile(t, filepath.Join(dir, "fix.sam"), "s/one/ONE/\n")
+
+	// -S with positional script on stdin and on files.
+	code, stdout, stderr := gamgee(t, dir, "hello world\n", "-S", "s/world/gamgee/")
+	if code != 0 || stdout != "hello gamgee\n" || stderr != "" {
+		t.Errorf("-S stdin = %d, %q, %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = gamgee(t, dir, "", "-S", "s/e/E/g", "a.txt", "b.txt")
+	if code != 0 || stdout != "onE\ntwo\nthrEE\n" || stderr != "" {
+		t.Errorf("-S files = %d, %q, %q", code, stdout, stderr)
+	}
+
+	// -e, -f, and -n imply stream mode without -S, and repeatable -e/-f run
+	// in command-line order.
+	code, stdout, stderr = gamgee(t, dir, "", "-f", "fix.sam", "-e", "s/ONE/1/", "a.txt")
+	if code != 0 || stdout != "1\ntwo\n" || stderr != "" {
+		t.Errorf("-f -e = %d, %q, %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = gamgee(t, dir, "", "-S", "-e", "s/two/2/", "a.txt")
+	if code != 0 || stdout != "one\n2\n" || stderr != "" {
+		t.Errorf("-S -e file = %d, %q, %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = gamgee(t, dir, "", "-n", "1p", "a.txt")
+	if code != 0 || stdout != "one\n" || stderr != "" {
+		t.Errorf("-n positional = %d, %q, %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = gamgee(t, dir, "s/three/THREE/\n", "-f", "-", "b.txt")
+	if code != 0 || stdout != "THREE\n" || stderr != "" {
+		t.Errorf("-f - = %d, %q, %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = gamgee(t, dir, "mid\n", "-e", "s/e/E/g", "a.txt", "-", "b.txt")
+	if code != 0 || stdout != "onE\ntwo\nmid\nthrEE\n" || stderr != "" {
+		t.Errorf("files with - = %d, %q, %q", code, stdout, stderr)
+	}
+
+	// CR LF conversion and no-match substitution.
+	code, stdout, stderr = gamgee(t, dir, "", "-S", "s/alpha$/ALPHA/", "dos.txt")
+	if code != 0 || stdout != "ALPHA\r\nbeta\r\n" || stderr != "" {
+		t.Errorf("CRLF = %d, %q, %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = gamgee(t, dir, "unchanged\n", "-S", "s/nope/yes/g")
+	if code != 0 || stdout != "unchanged\n" || stderr != "" {
+		t.Errorf("no-match s = %d, %q, %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = gamgee(t, dir, "pass through\n", "-e", "")
+	if code != 0 || stdout != "pass through\n" || stderr != "" {
+		t.Errorf("empty -e = %d, %q, %q", code, stdout, stderr)
+	}
+
+	// Runtime errors return exit status 1 and emit no stdout.
+	for _, args := range [][]string{
+		{"-S", "z", "a.txt"},
+		{"-S", "s/a/b/", "missing.txt"},
+		{"-f", "missing.sam", "a.txt"},
+	} {
+		code, stdout, stderr = gamgee(t, dir, "", args...)
+		if code != 1 || stdout != "" || stderr == "" {
+			t.Errorf("gamgee %q = %d, %q, %q; want 1, empty stdout, and stderr", args, code, stdout, stderr)
+		}
+	}
+
+	// Config file shell setting applies in stream mode, and rescue state is
+	// never created.
+	shell := filepath.Join(dir, "myshell")
+	writeFile(t, shell, "#!/bin/sh\necho from-myshell\n")
+	if err := os.Chmod(shell, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "c.toml"), "shell = \""+shell+"\"\n")
+	code, stdout, stderr = gamgee(t, dir, "in\n", "-config", "c.toml", "-S", ",| ignored")
+	if code != 0 || stdout != "from-myshell\n" || stderr != "" {
+		t.Errorf("-config shell in stream = %d, %q, %q", code, stdout, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".local", "state", "gamgee")); !os.IsNotExist(err) {
+		t.Errorf("stream mode created rescue state directory")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sam.save")); !os.IsNotExist(err) {
+		t.Errorf("stream mode created sam.save")
 	}
 }
 

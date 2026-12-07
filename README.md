@@ -73,12 +73,14 @@ To run:
 
     ./gamgee [file[:line] ...]     # the graphical interface
     ./gamgee -d [file[:line] ...]  # the line editor
+    ./gamgee -S script [file ...]  # the stream editor (like ssam)
     ./gamgee -B file[:line] ...    # open files in a running Gamgee
     ./gamgee -E file[:line] ...    # like -B, but wait until the files are closed
 
 When starting Gamgee from the terminal, especially if this is done frequently,
 the executable name (`gamgee`) may be found to be inconveniently long; consider
-creating a shell alias with a shorter name (e.g., `gg`, `gam`, or `sam`).
+creating a shell alias with a shorter name (e.g., `gg`, `gam`, or `sam`, and
+`alias ssam='gamgee -S'` for stream editing).
 
 ### Installing
 
@@ -377,6 +379,19 @@ running, or if the target Gamgee is waiting on the shell command that invoked
 `-E` (such as `!git commit`), `-E` runs a new editor window itself and exits
 when that editor quits.
 
+**Stream-editor mode.**  `gamgee -S script [file ...]` edits the named files (or
+standard input, if none are given; `-` reads standard input) in memory and writes
+the result to standard output, replacing plan9port's `ssam` shell script without
+using temporary files.  `-e script` and `-f file` may be repeated and run in the
+order given (`-f -` reads commands from standard input when input comes from
+files), `-n` suppresses the default output, and any of `-e`, `-f`, or `-n`
+implies `-S`.  The entire input starts selected.  A top-level `s` command with
+no match is a no-op, while other errors stop execution, print to standard error,
+and exit with status 1.  Input CR LF line endings are converted to LF for
+editing and restored on output (including for `p`, unless overridden with
+`o nocrlf` or `o crlf`); non-UTF-8 and NUL bytes are preserved with a warning on
+standard error; and rescue saving is disabled.
+
 **Configuration.**  Fonts, colors, key bindings, mouse chords, scroll-wheel
 speed, focus-follows-mouse, the shell, and default options can all be
 configured; see [doc/config.example.toml](doc/config.example.toml).
@@ -391,6 +406,10 @@ has an error, Gamgee refuses to start.
 **Flags.**
 
     -d            line-editor mode
+    -S            stream-editor mode; edit input and print the result
+    -e script     add script to stream-editing commands (implies -S; repeatable)
+    -f file       read stream-editing commands from file (implies -S; repeatable)
+    -n            suppress default output in stream-editor mode (implies -S)
     -B            open the files in a running Gamgee
     -E            like -B, but wait until the files are closed; for $EDITOR
     -o options    default options, in the o command's syntax; may be repeated

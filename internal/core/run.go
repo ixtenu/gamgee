@@ -15,9 +15,24 @@ import (
 type Config struct {
 	// Line selects line-editor mode (sam -d): commands are read from the
 	// input and results are printed, with no terminal attached.  When
-	// false, the session speaks the terminal protocol on its input and
-	// output.
+	// false (and Stream is false), the session speaks the terminal
+	// protocol on its input and output.
 	Line bool
+
+	// Stream selects stream-editor mode (-S): input files (or standard
+	// input) are read into a single nameless buffer with the entire input
+	// selected, Scripts are run on it, and unless NoPrint is set the buffer
+	// is written to standard output.  Setting NoPrint or Scripts implies
+	// Stream.
+	Stream bool
+
+	// NoPrint suppresses the default output at the end of stream-editor
+	// mode (-n).
+	NoPrint bool
+
+	// Scripts are the script pieces to run in stream-editor mode, in order
+	// (-e, -f, or the first positional argument).
+	Scripts []ScriptSource
 
 	// Files are the files to open, in order.
 	Files []string
@@ -76,6 +91,16 @@ type Config struct {
 // harness accept the same spelling.
 func (c *Config) RegisterFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&c.Line, "d", false, "line-editor mode: edit with the command language only")
+	fs.BoolVar(&c.Stream, "S", false, "stream-editor mode: edit input with a script and print the result")
+	fs.BoolVar(&c.NoPrint, "n", false, "suppress the default output in stream-editor mode; implies -S")
+	fs.Func("e", "add `script` to the stream-editing commands; implies -S; may be repeated", func(text string) error {
+		c.Scripts = append(c.Scripts, ScriptSource{Value: text})
+		return nil
+	})
+	fs.Func("f", "read stream-editing commands from `file`; implies -S; may be repeated", func(path string) error {
+		c.Scripts = append(c.Scripts, ScriptSource{Value: path, IsFile: true})
+		return nil
+	})
 	fs.Func("o", "set default `options`, as the o command does: tab=N [no]expand [no]indent [no]trim [no]finalnl [no]reload [no]crlf [no]rescue", func(text string) error {
 		set, err := ParseOptions(text)
 		if err != nil {
@@ -156,26 +181,35 @@ func (s *Sam) run(cfg Config) (status string) {
 		s.keepend(status)
 	}()
 
+	if cfg.NoPrint || len(cfg.Scripts) > 0 {
+		cfg.Stream = true
+	}
+	s.stream = cfg.Stream
 	s.defaults = cfg.defaults()
 	if cfg.Shell != "" {
 		s.shellprog = cfg.Shell
 	}
-	s.savedir = cfg.SaveDir
-	s.norescue = cfg.NoRescue
-	s.stop = cfg.Stop
-	s.shellwait = cfg.ShellWait
-	if d, ok := s.in.(deadliner); ok && cfg.SaveIdle > 0 && s.savedir != "" && !cfg.Line {
-		s.keeper = rescue.NewKeeper(s.savedir, rescuePid())
-		s.keepin = d
-		s.keepidle = cfg.SaveIdle
+	if !cfg.Stream {
+		s.savedir = cfg.SaveDir
+		s.norescue = cfg.NoRescue
+		s.stop = cfg.Stop
+		s.shellwait = cfg.ShellWait
+		if d, ok := s.in.(deadliner); ok && cfg.SaveIdle > 0 && s.savedir != "" && !cfg.Line {
+			s.keeper = rescue.NewKeeper(s.savedir, rescuePid())
+			s.keepin = d
+			s.keepidle = cfg.SaveIdle
+		}
 	}
 	files := cfg.Files
-	if !cfg.Line {
+	if !cfg.Line && !cfg.Stream {
 		s.startup()
 	}
 	s.getcurwd()
 	for _, w := range cfg.Warnings {
 		s.dprint("?warning: %s\n", w)
+	}
+	if cfg.Stream {
+		return s.runStream(cfg)
 	}
 
 	for _, arg := range files {
