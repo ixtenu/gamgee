@@ -87,13 +87,13 @@ creating a shell alias with a shorter name (e.g., `gg`, `gam`, or `sam`).
     sudo make install                   # or for everyone, under /usr/local
     make uninstall PREFIX=...           # use the same PREFIX used for install
 
-This installs the program, its icon, and a desktop entry that adds Gamgee to the
-desktop's application menu and registers it for text files.  The desktop entry
-invokes the program by its full path, so `PREFIX/bin` need not be in the
-desktop's `PATH`.  Setting `DESTDIR` installs the files into a staging
-directory, as when building a package.  `make install` builds nothing if
-`./gamgee` is up to date, so you can run `make` inside the nix shell and then
-run `make install` outside it.
+This installs the program, its man page ([doc/gamgee.1](doc/gamgee.1)), its
+icon, and a desktop entry that adds Gamgee to the desktop's application menu and
+registers it for text files.  The desktop entry invokes the program by its full
+path, so `PREFIX/bin` need not be in the desktop's `PATH`.  Setting `DESTDIR`
+installs the files into a staging directory, as when building a package.
+`make install` builds nothing if `./gamgee` is up to date, so you can run `make`
+inside the nix shell and then run `make install` outside it.
 
 On Wayland, the window's icon comes from the desktop entry, so an uninstalled
 `gamgee` has no icon.  On X11, the window sets its own icon.

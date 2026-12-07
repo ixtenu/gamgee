@@ -4,9 +4,9 @@ This file provides guidance to AI/LLM coding agents when working with code in
 this repository.
 
 Gamgee is a variant of the sam text editor, written in Go as a single
-executable.  `README.md` describes it for users, `doc/compat.md` records every
-known difference from plan9port's sam, `doc/limitations.md` lists known
-limitations, and `TODO.md` lists planned work.
+executable.  `README.md` describes it for users, `doc/gamgee.1` is its man page,
+`doc/compat.md` records every known difference from plan9port's sam,
+`doc/limitations.md` lists known limitations, and `TODO.md` lists planned work.
 
 ## Commands
 
@@ -21,7 +21,7 @@ requires only Go).
     go build -tags nogui ./cmd/gamgee                  # line editor only
     go vet -tags nogui ./... && go test -tags nogui ./...
     gofmt -l .                                         # should print nothing
-    make install PREFIX=DIR                            # with the desktop entry and icon
+    make install PREFIX=DIR                            # with the man page, desktop entry, and icon
 
 Run the tests both ways before calling a change done: each build compiles files
 that the other excludes.
@@ -185,7 +185,7 @@ Key consequences:
   corresponding property.
 - Update the `-o` help text in `internal/core/run.go`.
 - Update `doc/config.example.toml` (which `TestExampleFile` checks against the
-  built-in defaults) and the options table in `README.md`.
+  built-in defaults), `doc/gamgee.1`, and the options table in `README.md`.
 - Update every golden test that prints `o`'s output: cases in `testdata/g` and
   expected strings in `cmd/gamgee/main_test.go`.
 - If the terminal needs the option: add a flag to `Hoptions` (`internal/proto`),
@@ -196,13 +196,16 @@ Key consequences:
 
 Add a constant and name in `internal/keys/keys.go` (and bind it in `Default()`
 if it should be bound by default), implement its behavior in `command` in
-`internal/term/typing.go`, and document it in `doc/config.example.toml` and the
-key table in `README.md`.  Gio cannot deliver some keys; `doc/limitations.md`
-lists them.
+`internal/term/typing.go`, and document it in `doc/config.example.toml`,
+`doc/gamgee.1`, and the key table in `README.md`.  Gio cannot deliver some keys;
+`doc/limitations.md` lists them.
 
 ## Documents to keep in step
 
 - `README.md`: anything a user can see.
+- `doc/gamgee.1`: the `gamgee(1)` man page (in `mdoc(7)`).  Describe Gamgee in
+  its own terms rather than as differences from sam, and verify edits with
+  `man --warnings=all -l doc/gamgee.1 >/dev/null`.
 - `doc/compat.md`: every difference in behavior from plan9port's sam, and the
   protocol additions.
 - `doc/limitations.md`: known limitations not planned to be changed.

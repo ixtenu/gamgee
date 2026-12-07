@@ -1,0 +1,1747 @@
+.Dd December 6, 2026
+.Dt GAMGEE 1
+.Os
+.Sh NAME
+.Nm gamgee
+.Nd multi-file text editor with structural regular expressions
+.Sh SYNOPSIS
+.Nm
+.Op Fl a
+.Op Fl d
+.Op Fl config Ar file
+.Op Fl o Ar options
+.Op Ar file ...
+.Nm
+.Fl B
+.Ar file ...
+.Nm
+.Fl E
+.Op Fl a
+.Op Fl config Ar file
+.Op Fl o Ar options
+.Ar file ...
+.Nm
+.Fl version
+.Sh DESCRIPTION
+.Nm
+is a multi-file text editor with a graphical interface and a command language
+built around structural regular expressions.
+It edits in-memory copies of external files.
+Each copy is called a
+.Em file
+below.
+The open files are listed in a menu available through mouse button 3 or the
+.Ic n
+command.
+Each file has an associated name, usually the name of the external file from
+which it was read, and a modified state that indicates whether the editor's
+copy differs from the external file.
+An external file is not read until it first becomes the current file\(emthe
+file to which editing commands apply\(emwhereupon its menu entry is printed.
+.Pp
+The command-line options are as follows:
+.Bl -tag -width Ds
+.It Fl a
+Enable automatic indentation for new lines.
+Equivalent to
+.Fl o Cm indent .
+.It Fl B
+Open the named files in an already-running graphical
+.Nm
+instance and exit immediately.
+If
+.Ev GAMGEE_SOCKET
+is set, commands are sent to that instance; otherwise they are sent to the most
+recently started instance.
+Cannot be combined with
+.Fl d .
+.It Fl config Ar file
+Read configuration from
+.Ar file
+instead of the default location
+.Pq Pa ~/.config/gamgee/config.toml .
+If
+.Ar file
+cannot be read or contains an error,
+.Nm
+exits without starting.
+.It Fl d
+Line-editor mode.
+Run without a graphical interface, reading commands from standard input and
+writing output to standard output, as in
+.Xr ed 1 .
+.It Fl E
+Open the named files in an already-running graphical
+.Nm
+instance, as with
+.Fl B ,
+and wait until all of them have been closed
+.Pq with Ic D , by closing their last window, or by quitting .
+This makes
+.Li EDITOR='gamgee \-E'
+suitable for programs that wait for an editor to finish.
+If the editor terminates abnormally before the files are closed,
+.Nm
+exits with status 1.
+If no instance is running, or if the target instance is waiting on the shell
+command that invoked
+.Fl E ,
+a new
+.Nm
+window is started for the files and exits when that window closes.
+Cannot be combined with
+.Fl d .
+.It Fl o Ar options
+Set default editing options for the session, using the syntax of the
+.Ic o
+command
+.Pq see Sx "File options" .
+May be repeated; later flags override earlier ones.
+.It Fl version
+Print the version to standard output and exit.
+.El
+.Ss Text encoding and line endings
+.Nm
+edits UTF-8 text files, and preserves non-UTF-8 bytes and NUL bytes without
+data loss.
+When a file or shell command output contains bytes that are not part of a valid
+UTF-8 character, or NUL bytes, each such byte is displayed as the Unicode
+replacement character
+.Pq U+FFFD
+and preserved internally, and a warning reports how many non-text bytes were
+found.
+Writing the file, saving unwritten changes, sending text to shell commands, or
+printing with
+.Ic p
+in line-editor mode restores the original bytes verbatim, so files in other
+encodings can be converted in place with a filter such as
+.Xr iconv 1 .
+A file containing NUL bytes is not marked modified when read.
+In regular expressions, a literal U+FFFD matches preserved raw bytes as well as
+literal U+FFFD characters, while
+.Ic look
+on a selection containing a raw byte matches only that byte.
+Copying preserved raw bytes to the system clipboard replaces them with U+FFFD.
+NUL bytes in command input are discarded with a warning.
+.Pp
+Reading a file converts each CR LF pair into a plain newline
+.Pq LF ,
+so CR characters are not displayed and
+.Li $
+matches the end of a line without a preceding CR.
+If most of a file's lines ended in CR LF, its
+.Cm crlf
+option is enabled automatically and writing the file converts every newline
+back to CR LF.
+Any CR not followed by a newline is preserved literally.
+If writing a file will change some of its line endings
+.Po
+either because the file mixes LF and CR LF or because an option specifies the
+other style
+.Pc ,
+.Nm
+prints a warning when reading the file.
+Text read from or sent to shell commands
+.Pq Ic < , Ic > , Ic |
+is not converted.
+.Pp
+In graphical mode, text is segmented into Unicode extended grapheme clusters
+.Pq UAX #29 .
+Combining marks and multi-codepoint emoji sequences compose within each
+cluster, and cursor movement, selection, and character deletion operate on
+whole clusters.
+Command addresses and regular expressions count individual Unicode code points.
+.Ss File names
+File names must be valid UTF-8 and may not contain newlines.
+Non-UTF-8 names are skipped with a warning on the command line and in
+.Ic B ,
+.Ic b ,
+and
+.Ic D ,
+and rejected with an error in
+.Ic e ,
+.Ic r ,
+.Ic w ,
+.Ic f ,
+.Ic cd ,
+.Fl B ,
+.Fl E ,
+and
+.Ic open .
+.Pp
+In commands that take file names
+.Pq Ic B , b , D , e , r , w , f , cd ,
+a backslash escapes a following space, tab, or backslash so that it is treated
+as part of the name
+.Pq for example, Li "B my\e notes.txt" .
+A backslash before any other character is kept literally.
+Displayed file names omit escape backslashes.
+.Pp
+In file-name commands, a leading
+.Li ~
+.Pq alone or followed by Li /
+expands to the user's home directory
+.Pq Ev HOME .
+The form
+.Li ~user
+is not expanded.
+Files under the home directory are displayed with a leading
+.Li ~
+in the file menu, command output, and diagnostics, except for files inside the
+current working directory, which are displayed relative to it.
+A relative path whose first component is literally named
+.Li ~
+is displayed and specified as
+.Pa ./~/name .
+Files are sorted in menu order by their displayed names, and
+.Ic X ,
+.Ic Y ,
+and fuzzy
+.Ic b
+match against displayed names.
+.Pp
+In command-line arguments
+.Pq including Fl B No and Fl E
+and in
+.Ic B ,
+.Ic b ,
+and
+.Ic e ,
+a file name may end in
+.Li : Ns Ar line ,
+.Li : Ns Ar line Ns Li : ,
+.Li : Ns Ar line Ns Li : Ns Ar col ,
+or
+.Li : Ns Ar line Ns Li : Ns Ar col Ns Li : ,
+as compilers and
+.Xr grep 1
+format locations.
+Any column number is ignored, and
+.Nm
+selects that line and scrolls it into view in graphical mode.
+An existing external file or open buffer with the literal name always takes
+precedence; otherwise, in startup arguments,
+.Ic B ,
+.Ic b ,
+and
+.Ic e ,
+the suffix is stripped only if the base file exists in the menu or on disk.
+For a two-number suffix such as
+.Pa name:12:3 ,
+if
+.Pa name
+does not exist,
+.Pa name:12
+at line 3 is also checked.
+If the line number is past the end of the file, the file still opens and
+.Nm
+reports
+.Li ?address range .
+The
+.Ic D ,
+.Ic r ,
+.Ic w ,
+.Ic f ,
+and
+.Ic cd
+commands always treat their arguments literally.
+.Ss Regular expressions
+Regular expressions match substrings of Unicode code points across lines, using
+.Li \en
+to represent newlines.
+A regular expression may never contain a literal newline character.
+The elements of regular expressions are:
+.Bl -tag -width Ds
+.It Li \&.
+Match any character except newline.
+.It Li \en
+Match newline.
+.It Li \e Ns Ar x
+For any character except
+.Li n ,
+match the literal character
+.Ar x .
+.It Li [abc]
+Match any character in the brackets.
+.Li \en
+may be included, and a dash indicates a character range, as in
+.Li a\-z .
+.It Li [^abc]
+Match any character not in the brackets, never matching a newline.
+Accepts character ranges as above.
+.It Li ^
+Match the empty string at the beginning of the file or immediately after a
+newline.
+.It Li $
+Match the empty string immediately before a newline.
+.El
+.Pp
+Any other character except newline matches itself.
+.Pp
+If
+.Ar r1
+and
+.Ar r2
+are regular expressions:
+.Bl -tag -width Ds
+.It Li ( Ns Ar r1 Ns Li )
+Match what
+.Ar r1
+matches.
+.It Ar r1 Ns Li | Ns Ar r2
+Match what
+.Ar r1
+or
+.Ar r2
+matches.
+.It Ar r1 Ns Li *
+Match zero or more adjacent matches of
+.Ar r1 .
+.It Ar r1 Ns Li +
+Match one or more adjacent matches of
+.Ar r1 .
+.It Ar r1 Ns Li \&?
+Match zero or one match of
+.Ar r1 .
+.El
+.Pp
+The operators
+.Li * ,
+.Li + ,
+and
+.Li \&?
+have highest precedence, then concatenation, and
+.Li |
+has lowest precedence.
+An empty regular expression stands for the last complete regular expression
+encountered.
+A regular expression matches the longest leftmost substring formally matched by
+the expression.
+Searching in the reverse direction is equivalent to searching backward with
+concatenation operations reversed.
+.Ss Addresses
+An address identifies a substring in a file.
+In the following,
+.Dq character Ar n
+means the empty string after the
+.Ar n Ns th
+character in the file, with 1 being the first character.
+.Dq Line Ar n
+means the
+.Ar n Ns th
+match, starting at the beginning of the file, of
+.Li .*\en? .
+Every file has a current substring, called
+.Em dot ,
+which is the default address.
+.Ss Simple addresses
+.Bl -tag -width Ds
+.It Li # Ns Ar n
+The empty string after character
+.Ar n ;
+.Li #0
+is the beginning of the file.
+.It Ar n
+Line
+.Ar n .
+.It Li / Ns Ar regexp Ns Li /
+.It Li \&? Ns Ar regexp Ns Li \&?
+The substring that matches
+.Ar regexp ,
+searching toward the end
+.Pq Li /
+or beginning
+.Pq Li \&?
+of the file, wrapping around to the other end up to the starting point if
+necessary.
+The matched substring may straddle the starting point.
+To include a literal question mark in a backward search, place it in a
+character class
+.Pq Li [?] .
+.It Li 0
+The empty string before the first line.
+.It Li $
+The empty string at the end of the file.
+.It Li \&.
+Dot.
+.It Li \&'
+The mark in the file
+.Pq see Ic k .
+.It Qq Ar regexp
+Preceding a simple address
+.Pq default Li \&. ,
+evaluates the address in the unique file whose menu line matches
+.Ar regexp .
+.El
+.Ss Compound addresses
+If
+.Ar a1
+and
+.Ar a2
+are addresses:
+.Bl -tag -width Ds
+.It Ar a1 Ns Li + Ns Ar a2
+The address
+.Ar a2
+evaluated starting at the end of
+.Ar a1 .
+.It Ar a1 Ns Li \- Ns Ar a2
+The address
+.Ar a2
+evaluated in the reverse direction starting at the beginning of
+.Ar a1 .
+.It Ar a1 Ns Li , Ns Ar a2
+The substring from the beginning of
+.Ar a1
+to the end of
+.Ar a2 .
+If
+.Ar a1
+is omitted,
+.Li 0
+is assumed.
+If
+.Ar a2
+is omitted,
+.Li $
+is assumed.
+.It Ar a1 Ns Li ; Ns Ar a2
+Like
+.Ar a1 Ns Li , Ns Ar a2 ,
+except that
+.Ar a2
+is evaluated at the end of, and dot is set to,
+.Ar a1 .
+.El
+.Pp
+The operators
+.Li +
+and
+.Li \-
+have higher precedence than
+.Li ,
+and
+.Li ; .
+In both
+.Li +
+and
+.Li \-
+forms, if
+.Ar a2
+is a line or character address with a missing number, 1 is assumed; if
+.Ar a1
+is omitted,
+.Li \&.
+is assumed.
+If both
+.Ar a1
+and
+.Ar a2
+are present and distinguishable,
+.Li +
+may be elided.
+If
+.Ar a2
+is a regular expression delimited by
+.Li \&? ,
+the direction of
+.Li +
+or
+.Li \-
+is reversed.
+It is an error for a compound address to represent a malformed substring
+.Pq with its end before its start .
+.Pp
+Useful address idioms:
+.Bl -tag -width Ds
+.It Ar a1 Ns Li +\- Pq Ar a1 Ns Li \-+
+Selects the line containing the end
+.Pq or beginning
+of
+.Ar a1 .
+.It Li 0/ Ns Ar regexp Ns Li /
+Locates the first match of
+.Ar regexp
+in the file
+.Pq unlike Li 0;// , No this does not set dot first .
+.It Li \&./ Ns Ar regexp Ns Li ///
+Finds the second following occurrence of
+.Ar regexp .
+.It Li \&.,/ Ns Ar regexp Ns Li /
+Extends dot through the next match of
+.Ar regexp .
+.El
+.Ss Commands
+In the descriptions below, text delimited by slashes may use any printable
+character except ASCII alphanumerics and backslash as the delimiter.
+Any number of trailing delimiters may be elided, with multiple elisions
+representing empty strings, but the first delimiter must always be present.
+In delimited text, a literal newline may not appear;
+.Li \en
+represents a newline, and a backslash before the delimiter quotes it.
+In
+.Ic a ,
+.Ic c ,
+and
+.Ic i ,
+.Li \e\e
+produces a single backslash, and a backslash before any other character is kept
+literally.
+.Pp
+Most commands may be prefixed with an address to specify their range of
+operation.
+Commands that do not accept an address are marked with
+.Sy *
+below.
+If an address is omitted, dot is used, except for
+.Ic w ,
+which defaults to
+.Li 0,$ .
+In the descriptions below,
+.Dq range
+refers to the effective address.
+Many commands set dot as a side effect, generally to the result of the change:
+the empty string after a deletion, the newly inserted text after an insertion,
+and so on
+.Pq see Ic s No and Ic e No for exceptions .
+.Ss Text commands
+.Bl -tag -width Ds
+.It Ic a/ Ns Ar text Ns Ic /
+Insert
+.Ar text
+after the range and set dot to the inserted text.
+May also be written across multiple lines, terminated by a line containing a
+single period:
+.Bd -literal -offset indent
+a
+lines
+of
+text
+\&.
+.Ed
+.It Ic c No or Ic i
+Like
+.Ic a ,
+except that
+.Ic c
+replaces the range and
+.Ic i
+inserts before the range.
+.It Ic d
+Delete the text in the range and set dot to the resulting empty string.
+.It Ic s/ Ns Ar regexp Ns Ic / Ns Ar text Ns Ic /
+Substitute
+.Ar text
+for the first match of
+.Ar regexp
+in the range and set dot to the modified range.
+In
+.Ar text ,
+.Li &
+expands to the matched substring, and
+.Li \e Ns Ar d
+.Pq for a digit Ar d No from 1 to 9
+expands to the substring matched by the
+.Ar d Ns th
+parenthesized subexpression.
+A backslash quotes
+.Li & ,
+the delimiter, or another backslash.
+If
+.Ic s
+is followed immediately by a number
+.Ar n ,
+as in
+.Li s2/x/y/ ,
+the
+.Ar n Ns th
+match in the range is substituted.
+If followed by
+.Ic g ,
+as in
+.Li s/x/y/g ,
+all matches in the range
+.Pq starting from the Ar n Ns th, if Ar n No is given
+are substituted.
+.It Ic m Ar a1
+.It Ic t Ar a1
+Move
+.Pq Ic m
+or copy
+.Pq Ic t
+the range to after
+.Ar a1
+and set dot to the moved or copied text.
+.El
+.Ss Display commands
+.Bl -tag -width Ds
+.It Sy * Ic P
+Print the current file's menu line.
+Takes no arguments.
+.It Ic p
+Print the text in the range and set dot to the range.
+.It Ic =
+Print the line address and character address of the range.
+.It Ic =#
+Print only the character address of the range.
+.El
+.Ss File commands
+.Bl -tag -width Ds
+.It Sy * Ic b Ar file-list
+Set the current file to the first file in
+.Ar file-list
+that is already in the menu.
+If no file matches exactly,
+.Nm
+compares each name against the basename of each open file's displayed name, and
+then selects the first open file whose displayed name contains the name as a
+substring
+.Pq skipping the command window and nameless files .
+Trailing
+.Li : Ns Ar line
+references are supported on both exact and fuzzy matches.
+An empty argument
+.Pq Ic b No followed by a space
+selects a nameless file without fuzzy matching.
+The list may instead be written
+.Ic < Ns Ar shell-command ,
+in which case file names are taken as whitespace-separated words from the
+command's standard output and no fuzzy matching is performed.
+.It Sy * Ic B Op Ar file-list
+Like
+.Ic b ,
+except that file names not already in the menu are added, all names in the list
+are examined, and the last named file becomes current.
+No fuzzy matching is performed.
+With no arguments, creates a new empty nameless file.
+Supports
+.Ic < Ns Ar shell-command
+and
+.Li : Ns Ar line .
+.It Sy * Ic n
+Print the menu of files.
+Each line has three status columns, a space, and the displayed file name:
+.Bl -tag -width Ds -compact
+.It Li \&' No or space
+Modified or clean.
+.It Li \- , Li + , No or Li *
+Unread, read
+.Pq or one window open in graphical mode ,
+or more than one window open.
+.It Li \&. No or space
+Current file or not.
+.El
+.It Sy * Ic D Op Ar file-list
+Delete the named files
+.Pq or those output by Ic < Ns Ar shell-command
+from the menu.
+If no files are named, the current file is deleted.
+It is an error to delete a modified file, but a subsequent
+.Ic D
+deletes it anyway.
+.El
+.Ss I/O commands
+.Bl -tag -width Ds
+.It Sy * Ic e Op Ar filename
+Replace the file with the contents of the external file and set dot to the
+beginning of the file.
+Always sets the file's name.
+Supports
+.Li : Ns Ar line .
+.It Ic r Op Ar filename
+Replace the range with the contents of the external file and set dot to the
+inserted text.
+Sets the file's name if it has none.
+.It Ic w Op Ar filename
+Write the range
+.Pq default Li 0,$
+to the external file.
+Sets the file's name if it has none.
+When writing the whole file, applies
+.Cm trim
+and
+.Cm finalnl
+if enabled
+.Pq updating the buffer as a single undoable change ,
+and writes CR LF line endings if
+.Cm crlf
+is enabled.
+If writing to the file's own name and the external file has changed on disk
+since it was last read or written,
+.Nm
+warns without writing; a second
+.Ic w
+overwrites it.
+.It Sy * Ic f Op Ar filename
+Set the file's name
+.Pq if given
+and print its menu line.
+.El
+.Pp
+If
+.Ar filename
+is omitted from
+.Ic e ,
+.Ic r ,
+or
+.Ic w ,
+the current file name is used.
+.Bl -tag -width Ds
+.It Ic < Ar shell-command
+Replace the range with the standard output of
+.Ar shell-command .
+.It Ic > Ar shell-command
+Send the range to the standard input of
+.Ar shell-command .
+.It Ic | Ar shell-command
+Send the range to the standard input of
+.Ar shell-command
+and replace the range with its standard output.
+.It Sy * Ic \&! Ar shell-command
+Run
+.Ar shell-command .
+.It Sy * Ic cd Op Ar directory
+Change the working directory to
+.Ar directory
+.Pq default Ev HOME
+and update the displayed paths of open files accordingly.
+.El
+.Pp
+In
+.Ic < ,
+.Ic > ,
+.Ic | ,
+and
+.Ic \&! ,
+if
+.Ar shell-command
+is omitted, the last shell command of any type is repeated.
+Shell commands are run via the configured shell
+.Pq default Pa /bin/sh
+as
+.Ql "shell \-c command" ,
+with
+.Ev samfile
+and
+.Ev %
+set to the current file's path
+.Pq and Ev GAMGEE_SOCKET No and Ev GAMGEE_SHELL_TOKEN No set in graphical mode .
+Standard input for
+.Ic \&!
+and
+.Ic <
+is
+.Pa /dev/null .
+In graphical mode, unassigned output
+.Pq stdout for Ic \&! No and Ic > , No stderr for all four
+is written to
+.Pa /tmp/sam. Ns Ar user Ns Pa .err
+and the first 25 lines
+.Pq up to about 2 KiB
+are displayed in the command window, with a notice if more output remains in
+that file.
+In line-editor mode, unassigned output goes directly to standard output and
+standard error.
+After any shell command finishes,
+.Nm
+checks loaded files for changes on disk
+.Pq see Sx "File options" .
+.Ss Loops and conditionals
+.Bl -tag -width Ds
+.It Ic x/ Ns Ar regexp Ns Ic / Op Ar command
+For each match of
+.Ar regexp
+in the range, set dot to the match and run
+.Ar command ,
+leaving dot at the last match.
+If
+.Ar regexp
+and its delimiters are omitted,
+.Li /.*\en/
+is assumed.
+Empty matches may occur before every character and at the end of the range.
+.It Ic y/ Ns Ar regexp Ns Ic / Op Ar command
+Like
+.Ic x ,
+but run
+.Ar command
+for each substring that lies before, between, or after the matches of
+.Ar regexp .
+A regular expression is required.
+.It Sy * Ic X/ Ns Ar regexp Ns Ic / Op Ar command
+For each file whose menu entry matches
+.Ar regexp ,
+make it current and run
+.Ar command .
+If
+.Ar regexp
+and its delimiters are omitted,
+.Ar command
+runs in every file.
+.It Sy * Ic Y/ Ns Ar regexp Ns Ic / Op Ar command
+Like
+.Ic X ,
+but for files whose menu entry does not match
+.Ar regexp .
+A regular expression is required.
+.It Ic g/ Ns Ar regexp Ns Ic / Op Ar command
+.It Ic v/ Ns Ar regexp Ns Ic / Op Ar command
+If the range contains
+.Pq Ic g
+or does not contain
+.Pq Ic v
+a match for
+.Ar regexp ,
+set dot to the range and run
+.Ar command .
+.El
+.Pp
+Loops and conditionals may be nested arbitrarily, except that at most one
+.Ic X
+or
+.Ic Y
+may appear in a single command.
+An omitted command in
+.Ic x ,
+.Ic y ,
+.Ic g ,
+or
+.Ic v
+defaults to
+.Ic p ;
+an omitted command in
+.Ic X
+or
+.Ic Y
+defaults to
+.Ic f .
+.Ss Miscellany
+.Bl -tag -width Ds
+.It Ic k
+Set the current file's mark to the range without changing dot.
+.It Sy * Ic o Op Ar option ...
+Print the current file's editing options when given no arguments, or set the
+named options for the current file immediately.
+Not recorded for undo.
+.It Sy * Ic q
+Quit.
+It is an error to quit while any file is modified, but a second
+.Ic q
+succeeds and discards unwritten changes.
+.It Sy * Ic u Op Ar n
+Undo the last
+.Ar n
+.Pq default 1
+top-level commands that changed the contents or name of the current file, along
+with any simultaneous changes to other files.
+Successive
+.Ic u
+commands step further back in time.
+If
+.Ar n
+is negative,
+.Ic u
+redoes changes, moving forward in time.
+Commands that do not edit files
+.Pq Ic cd , o , q , u , D
+are not undone;
+.Ic w
+itself is not undone, though changes applied while writing by
+.Cm trim
+or
+.Cm finalnl
+can be undone.
+.It Pq empty
+If an address is given, set dot to the range; in graphical mode, the resulting
+dot is selected and scrolled into view, while in line-editor mode it is
+printed.
+If neither address nor command is given
+.Pq a bare newline ,
+dot is extended to line boundaries and printed; if dot is unchanged, it is set
+to
+.Li .+1
+and printed.
+.El
+.Ss Grouping and multiple changes
+Commands may be grouped inside braces
+.Pq Li "{ ... }" ,
+with each command on its own line.
+An opening brace accepts an optional address and sets dot for each sub-command.
+Sub-commands execute sequentially, but all addresses are computed against the
+original file before changes are applied.
+Braces may be nested arbitrarily.
+.Pp
+When a command makes multiple changes to a file
+.Pq for example, Li x/re/c/text/ ,
+every change is computed against the original file.
+If the changes are in non-overlapping order, they are applied together;
+successive insertions at the same address are concatenated in order.
+If an error occurs during a command, all changes made by that command are
+reverted.
+.Ss File options
+Each file has a set of editing options:
+.Bl -tag -width "finalnl / nofinalnl"
+.It Cm tab= Ns Ar N
+Width of a tab stop in columns, from 1 to 32
+.Pq default 8 .
+.It Cm expand No / Cm noexpand
+Typing Tab inserts spaces up to the next tab stop
+.Pq default Cm noexpand .
+.It Cm indent No / Cm noindent
+New lines copy the leading spaces and tabs of the preceding line
+.Pq default Cm noindent .
+.It Cm trim No / Cm notrim
+Writing the whole file removes trailing spaces and tabs from every line,
+updating both the external file and the buffer as a single undoable change
+.Pq default Cm notrim .
+Writing a partial address leaves the text untouched.
+.It Cm finalnl No / Cm nofinalnl
+Writing the whole file appends a newline if the last line lacks one, updating
+both the external file and the buffer as a single undoable change
+.Pq combined with Cm trim No if both are enabled; default Cm nofinalnl .
+An empty file stays empty.
+.It Cm reload No / Cm noreload
+Automatically reload clean files that change on disk
+.Pq default Cm reload .
+.Nm
+checks for on-disk changes after every shell command and whenever the graphical
+window regains focus.
+Each reload is a single undo step and prints a notice in the command window.
+A file with unsaved edits is never reloaded; instead, the on-disk change is
+reported once and
+.Ic w
+still warns before overwriting it.
+.It Cm crlf No / Cm nocrlf
+Write lines ending in CR LF
+.Pq default detected from the file when read, or Cm nocrlf .
+.It Cm rescue No / Cm norescue
+Save the file's unwritten changes in the state directory for automatic
+restoration by the next
+.Nm
+session
+.Pq default Cm rescue ; see Sx "Unwritten changes" .
+.El
+.Pp
+A file's options are resolved from lowest to highest precedence:
+built-in defaults, the
+.Cm [options]
+table in
+.Pa config.toml ,
+the
+.Fl o
+and
+.Fl a
+flags, line endings detected when reading the file, applicable
+.Pa .editorconfig
+files, and settings made with
+.Ic o .
+Above all of these, a matching
+.Cm norescue
+pattern in
+.Pa config.toml
+.Pq or an invalid-UTF-8 working directory for relative files
+always forces
+.Cm norescue .
+Option changes take effect in open windows immediately.
+.Pp
+From
+.Pa .editorconfig
+files,
+.Nm
+honors
+.Cm indent_style ,
+.Cm indent_size ,
+.Cm tab_width ,
+.Cm trim_trailing_whitespace ,
+.Cm insert_final_newline ,
+and
+.Cm end_of_line .
+When both
+.Cm indent_size
+and
+.Cm tab_width
+are specified,
+.Cm indent_size
+sets
+.Cm tab
+if
+.Cm indent_style = space ,
+and
+.Cm tab_width
+sets
+.Cm tab
+otherwise.
+Setting
+.Cm insert_final_newline = false
+sets
+.Cm nofinalnl
+and leaves an existing trailing newline intact.
+The
+.Cm charset
+property and
+.Cm end_of_line = cr
+are ignored.
+.Ss The graphical interface
+Without
+.Fl d ,
+.Nm
+opens a graphical window containing one or more text sub-windows.
+Each file may have up to five open windows; all windows on the same file update
+simultaneously and maintain independent values of dot, shown as highlighted
+text
+.Pq or an I-beam caret when empty .
+The current window has a thicker border and receives typed input and editing
+commands.
+.Pp
+The command window
+.Pq listed as Li ~~sam~~ No in the file menu
+opens automatically across the top of the display.
+Text typed at the end of the command window is executed as commands when a
+newline is entered, and command output and diagnostics appear there.
+Commands apply to the current file\(emthe file in the most recently active
+non-command window.
+When a command such as
+.Ic B
+or
+.Ic b
+makes current a file that has no window,
+.Nm
+automatically opens a window for it below the command window
+.Pq or across the whole display if little room remains ,
+leaving keyboard focus in the command window.
+.Pp
+By default, clicking button 1 in a non-current window makes it current and
+raises it.
+Setting
+.Cm focus_follows_mouse = true
+under
+.Cm [mouse]
+in
+.Pa config.toml
+activates any window
+.Pq including the command window
+when the pointer moves into it, without clicking or raising it; moving into
+blank space or outside the editor leaves the current window unchanged, and
+clicking button 1 in a partially covered window still raises it.
+.Pp
+Menus open with the last-chosen item under the pointer so a quick click repeats
+it.
+If shifting a menu to fit within the display moves that item away from the
+pointer, no item starts selected until the pointer moves.
+Long menus display a scrollbar along their left edge.
+While the editor is busy, unavailable menu items appear in parentheses.
+.Ss Mouse controls
+.Bl -tag -width Ds
+.It Sy "Button 1"
+In a non-current window, makes it current and raises it.
+In the current window, clicks and drags set dot.
+Dragging above or below the window's text area scrolls the window in that
+direction\(emfaster the farther the pointer is from the text\(emso a selection
+can extend beyond the visible text.
+Double-clicking selects a word, an entire line
+.Pq when clicked at the start or end of a line ,
+or the text inside matching brackets
+.Pq Li () , [] , {} , <> , No or guillemets
+or matching quotes
+.Pq Li ' , \(dq , No or Li ` .
+.It Sy "Button 2" Pq or Shift + Button 3
+Opens the editing menu:
+.Bl -tag -width "/regexp"
+.It Ic cut
+Delete dot and copy it to the snarf buffer and the system clipboard.
+.It Ic paste
+Replace dot with the snarf buffer, importing the system clipboard first if
+another program has changed it.
+.It Ic snarf
+Copy dot to the snarf buffer and the system clipboard.
+.It Ic look
+Search forward
+.Pq wrapping around if necessary
+for the next literal occurrence of dot, or of the snarf buffer if dot is empty.
+The snarf buffer is unaffected.
+.It Ic open
+Open the selected text, or the file name or URL around the cursor if dot is
+empty.
+Relative paths are resolved against the current file's directory
+.Pq or the working directory in the command window or a nameless file ,
+and a leading
+.Li ~
+expands to
+.Ev HOME .
+Trailing punctuation from prose is trimmed, and line references such as
+.Pa file:12 ,
+.Pa file:12:5 ,
+or
+.Pa file:12:text
+.Pq as in Li "grep \-n" No output
+are recognized.
+UTF-8 text files open in
+.Nm
+and jump to any specified line; directories, binary files, and URLs open in the
+desktop's default application via
+.Xr xdg-open 1 .
+Errors are reported in the command window.
+.It Ic / Ns Ar regexp
+.Pq File windows only, once a search pattern exists .
+Search forward for the next match of the last regular expression.
+.It Ic send
+.Pq Command window only .
+Execute dot
+.Pq or the snarf buffer if dot is empty
+as if typed at the end of the command window, and save it in the snarf buffer.
+.El
+.It Sy "Button 3"
+Opens the window and file menu:
+.Bl -tag -width "resize"
+.It Ic new
+Create a new empty file.
+The cursor changes to a crosshair: sweep out a rectangle with button 3, or
+click button 3 to fill the space below
+.Pq or above
+the command window.
+Pressing button 1 or 2 cancels the sweep.
+.It Ic zerox
+Pick an existing window with button 3, then sweep out a second window on the
+same file.
+.It Ic resize
+Pick an existing window with button 3, then sweep out its new size and
+position.
+.It Ic close
+Pick a window with button 3 to close it.
+On a file's last window, equivalent to
+.Ic D .
+The command window cannot be closed.
+.It Ic write
+Pick a window with button 3 to write its file
+.Pq equivalent to Ic w .
+.El
+.Pp
+Below these items are
+.Li ~~sam~~
+and the list of open files with their status marks.
+Choosing a file with open windows focuses its most recently active window, or
+cycles through its windows if it is already current.
+Choosing a file with no window prompts you to sweep a window for it.
+.It Sy Scrollbar
+Each window has a scrollbar along its left edge showing the visible portion of
+the file.
+Button 1 scrolls backward proportionally to the click position, button 3
+scrolls forward, and button 2 jumps to the corresponding position in the file.
+Moving the pointer more than three scrollbar widths sideways before releasing
+cancels the scroll.
+.It Sy "Scroll wheel and touchpad"
+The scroll wheel scrolls 3 lines per notch up or down
+.Pq configurable via Cm wheel No under Cm [mouse] .
+A touchpad scrolls proportionally to finger movement.
+.It Sy Chords
+While holding button 1, pressing button 2 cuts and pressing button 3 pastes.
+If you keep holding button 1 in a file window, pressing the other button undoes
+the first action: 1\-2\-3 copies the selection without leaving the file newly
+marked modified, and 1\-3\-2 undoes a paste.
+Repeating the same cut or paste chord in a row before releasing all buttons
+does nothing.
+Chords can be customized in
+.Pa config.toml .
+.El
+.Ss Clipboard and snarf buffer
+Explicit
+.Ic cut
+and
+.Ic snarf
+operations copy text to both the internal snarf buffer and the system
+clipboard.
+.Ic paste
+reads from the system clipboard if another program has changed it since the
+last synchronization, converting CR LF line endings to LF while preserving
+standalone CR characters.
+Text replaced by typing over a selection is saved only in the internal snarf
+buffer, leaving the system clipboard unchanged.
+.Ss Keyboard editing and completion
+Typing inserts text at the cursor, replacing any selection.
+Pressing Backspace or Delete with a selection deletes only the selection.
+Pressing Left or Right with a selection collapses the cursor to the start or
+end of the selection.
+Up and Down
+.Pq and Shift\-Up and Shift\-Down
+preserve the cursor's horizontal display position across tabs, wide characters,
+and proportional fonts.
+.Pp
+Default key bindings
+.Pq Li C\- No is Control and Li S\- No is Shift :
+.Bl -tag -width "C-Backspace, C-w" -compact
+.It Li Up , Down , Left , Right
+Move the cursor by a line or grapheme cluster.
+.It Li S\-Up , S\-Down , S\-Left , S\-Right
+Start, extend, or shrink the selection by a line or grapheme cluster.
+.It Li Home , C\-a
+Move to the start of the line.
+.It Li End , C\-e
+Move to the end of the line.
+.It Li PageUp , PageDown
+Scroll up or down by one window minus one line.
+.It Li Backspace , C\-h
+Delete the grapheme cluster before the cursor, or the selection.
+.It Li Delete
+Delete the grapheme cluster after the cursor, or the selection.
+.It Li C\-w , C\-Backspace
+Delete the word before the cursor.
+.It Li C\-u
+Delete back to the start of the line.
+.It Li Tab
+Insert a tab, or spaces if the file's
+.Cm expand
+option is set.
+.It Li C\-Tab
+Always insert a literal tab.
+.It Li Return , C\-j
+Insert a newline
+.Pq and run the command at the end of the command window .
+.It Li C\-f
+Complete the file name before the cursor.
+.It Li Escape
+Select the text typed since the last mouse action or cursor move.
+.It Li C\-k
+Jump between the command window and the active file window.
+.It Li C\-x , C\-c , C\-v
+Cut, snarf, and paste.
+.It Li C\-q
+Exchange the snarf buffer with the system clipboard.
+.It Li C\-s
+Write the current file.
+.El
+.Pp
+Pressing
+.Li C\-f
+.Pq Cm complete
+completes the file name immediately before the cursor to the longest prefix
+shared by matching entries in its directory.
+When a unique match is a directory,
+.Nm
+appends
+.Li /
+so pressing
+.Li C\-f
+again continues inside it.
+Dotfiles are matched only when the typed prefix starts with a period
+.Pq Li \&. .
+Nothing is inserted if no entry matches, if matches share no further
+characters, or if the cursor is not at the end of a name, and candidates are
+not listed.
+In the command window, names follow command-line escaping rules and spaces in
+completed text are escaped with backslashes.
+In a file window, relative names resolve against that file's directory and may
+immediately follow
+.Li =
+or
+.Li : .
+A leading
+.Li ~
+expands to
+.Ev HOME .
+.Ss Closing the window
+Clicking the window's close button acts like
+.Ic q :
+if all files are clean,
+.Nm
+exits; otherwise the window stays open and prints
+.Li ?changed files
+in the command window.
+Clicking the close button a second time with no intervening changes closes
+.Nm
+and saves unwritten changes
+.Pq unlike a second Ic q , No which discards them .
+If the editor is busy, the close request waits until it finishes; a second
+close request closes immediately and terminates any running shell command.
+.Ss Unwritten changes
+In graphical mode, if
+.Nm
+exits while files have unwritten changes\(emfrom clicking the close button
+twice, receiving
+.Dv SIGHUP ,
+.Dv SIGINT ,
+or
+.Dv SIGTERM ,
+losing the display connection, or encountering an internal error\(emit saves
+every modified non-empty file in full under
+.Pa $XDG_STATE_HOME/gamgee/saved/
+.Pq default Pa ~/.local/state/gamgee/saved/
+and prints the save directory path to standard error.
+Each save is its own directory containing an index and the files stored under
+their full paths.
+.Pp
+To protect against abrupt termination such as
+.Dv SIGKILL ,
+out-of-memory kills, or power loss, graphical mode also writes live saves of
+modified files under
+.Pa running/
+in the same state directory: two seconds after editing pauses, or every twenty
+seconds during continuous editing.
+Text typed in the interface but not yet flushed to the editing core
+.Pq at most part of one line
+is not included.
+Live saves are deleted when
+.Nm
+exits cleanly or when
+.Ic q
+is run twice to discard unwritten changes.
+.Pp
+The next graphical
+.Nm
+session automatically claims pending saves from
+.Pa saved/
+and abandoned saves from
+.Pa running/ ,
+moves them to
+.Pa restored/
+.Pq where they are kept for 14 days before automatic removal ,
+reopens each saved file as a modification against what is currently on disk,
+and lists them in the command window.
+From there,
+.Ic w
+writes a restored file back to disk
+.Pq warning first if the file on disk changed in the meantime ,
+.Ic D
+twice discards it, and
+.Ic u
+reverts to the current on-disk contents.
+.Pp
+Files with the
+.Cm norescue
+option are never copied to the state directory; if
+.Nm
+exits with unsaved changes to such files, those changes are lost and only the
+count of unsaved files is printed to standard error, without their names.
+This protects sensitive text, such as files on encrypted mounts or temporary
+decrypted copies.
+Set
+.Cm norescue
+before editing sensitive files
+.Po
+via
+.Fl o Cm norescue ,
+.Cm rescue = false ,
+or top-level
+.Cm norescue
+patterns in
+.Pa config.toml
+.Pc
+so that periodic live saves never write their text to disk.
+A session whose default option is
+.Cm norescue
+also leaves earlier sessions' saves untouched.
+.Ss Configuration
+At startup,
+.Nm
+reads a TOML configuration file from
+.Pa $XDG_CONFIG_HOME/gamgee/config.toml
+.Pq Pa ~/.config/gamgee/config.toml No if Ev XDG_CONFIG_HOME No is unset ,
+or from the path given to
+.Fl config .
+Every setting is optional.
+Unknown keys emit warnings in the command window
+.Pq or standard error in Fl d No mode .
+If the default configuration file has an error,
+.Nm
+reports it and falls back to built-in defaults while preserving any valid
+rescue settings; if rescue settings cannot be safely read from a broken file,
+.Nm
+disables saving and restoration for that session.
+.Bl -tag -width Ds
+.It Cm shell = Ar string
+Shell program used for
+.Ic \&! ,
+.Ic < ,
+.Ic > ,
+and
+.Ic |
+commands, invoked as
+.Ql "shell \-c command" .
+A bare command name is searched in
+.Ev PATH .
+Default:
+.Qq /bin/sh .
+.It Cm norescue = Op Ar pattern , ...
+List of path patterns for files that must never be saved in the state
+directory.
+Patterns use
+.Pa .editorconfig
+glob syntax
+.Pq Li * , ** , \&? , [...] , {a,b}
+and must start with
+.Li / ,
+.Li ~ ,
+or
+.Li ** .
+Each pattern matches against a file's full path and every ancestor directory,
+following symbolic links, so naming a directory covers everything inside it.
+Default:
+.Li [] .
+.It Cm [options]
+Default file options:
+.Cm tab
+.Pq integer 1\(en32, default 8 ,
+.Cm expand
+.Pq false ,
+.Cm indent
+.Pq false ,
+.Cm trim
+.Pq false ,
+.Cm finalnl
+.Pq false ,
+.Cm reload
+.Pq true ,
+.Cm crlf
+.Pq false ,
+and
+.Cm rescue
+.Pq true .
+.It Cm [font]
+.Cm family
+names an installed typeface or a comma-separated fallback list, including
+generic names such as
+.Qq monospace
+.Pq default Qq "Go Mono" .
+The
+.Qq "Go Mono"
+and
+.Qq Go
+typefaces are built in.
+If none of the listed families is installed,
+.Nm
+warns and falls back to
+.Qq "Go Mono" .
+Emoji sequences automatically use an installed emoji font.
+.Cm size
+sets the font size in points, from 4 to 200
+.Pq default 12 .
+.It Cm [mouse]
+.Cm wheel
+sets the number of lines scrolled per scroll-wheel notch, from 1 to 100
+.Pq default 3 .
+.Cm focus_follows_mouse
+enables focus-follows-mouse mode when
+.Cm true
+.Pq default Cm false .
+.It Cm [colors]
+.Cm foreground ,
+.Cm background ,
+and
+.Cm border
+accept SVG color names
+.Pq such as Qq seashell
+or hex values
+.Pq Li #rgb No or Li #rrggbb .
+.Cm background
+may be a single color or a list of colors cycled across newly created windows.
+When neither
+.Cm foreground
+nor
+.Cm background
+is set,
+.Nm
+uses pale yellow file windows, a pale blue command window, and green menus.
+Setting
+.Cm foreground
+or
+.Cm background
+switches to a unified scheme with highlight and menu colors derived from them.
+.It Cm [keys]
+Adds or overrides key bindings.
+Each key name consists of optional modifiers joined by
+.Li \-
+.Pq Li C No for Control, Li A No for Alt, Li S No for Shift
+followed by a letter, digit, punctuation mark, or one of
+.Li Escape ,
+.Li Return ,
+.Li Tab ,
+.Li Space ,
+.Li Backspace ,
+.Li Delete ,
+.Li Up ,
+.Li Down ,
+.Li Left ,
+.Li Right ,
+.Li Home ,
+.Li End ,
+.Li PageUp ,
+.Li PageDown ,
+or
+.Li F1
+through
+.Li F12 .
+.Pp
+Each value is one of:
+.Bl -tag -width Ds -compact
+.It Ar command-name
+One of the built-in commands listed below.
+.It Li "{ send = \(dqtext\(dq }"
+Append
+.Li text
+to the command window and run it.
+.It Li "{ cmd = \(dqtext\(dq }"
+Run
+.Li text
+as an editor command without echoing it in the command window.
+.It Qq none
+Do nothing and suppress the key's character.
+.It Qq unbound
+Remove a default binding so the key types its character.
+.El
+.Pp
+Bindable command names:
+.Bl -tag -width "selectcharleft, selectcharright" -compact
+.It Cm charleft , charright , lineup , linedown , bol , eol
+Move the cursor.
+.It Cm selectcharleft , selectcharright , selectlineup , selectlinedown
+Extend or shrink the selection.
+.It Cm scrollup , scrolldown
+Scroll by one window minus one line.
+.It Cm scrollupline , scrolldownline
+Scroll by one line.
+.It Cm del , delbs , delword , delbol
+Delete forward, backward, previous word, or to start of line.
+.It Cm cut , snarf , paste , exchange
+Snarf buffer and system clipboard operations.
+.It Cm escape
+Select recently typed text.
+.It Cm jump
+Toggle focus between the command window and the active file window.
+.It Cm look , search
+Find the selection literally; repeat the last regular expression search.
+.It Cm write
+Write the current file.
+.It Cm open
+Open the selected text or the name around the cursor.
+.It Cm tab
+Insert a tab, or spaces if
+.Cm expand
+is enabled.
+.It Cm complete
+Complete the file name before the cursor.
+.El
+.It Cm [[chord]]
+Array of tables defining mouse chords.
+Each entry specifies
+.Cm from
+and
+.Cm to
+.Po
+strings of held button numbers
+.Li 1
+to
+.Li 5 ,
+where
+.Li 4
+and
+.Li 5
+are scroll wheel up and down, and
+.Li \(dq\(dq
+means no buttons held
+.Pc ,
+.Cm command
+.Pq a command name, Li none , No or a Li send No / Li cmd No table ,
+and an optional
+.Cm target
+of
+.Qq current
+.Pq default
+or
+.Qq mouse
+.Pq the window under the pointer .
+Default chords bind
+.Li 1
+to
+.Li 12
+.Pq Cm cut ,
+.Li 1
+to
+.Li 13
+.Pq Cm paste ,
+.Li 4
+to
+.Li \(dq\(dq
+.Pq Cm scrollupline , No target Cm mouse ,
+and
+.Li 5
+to
+.Li \(dq\(dq
+.Pq Cm scrolldownline , No target Cm mouse .
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width "GAMGEE_SHELL_TOKEN"
+.It Ev GAMGEE_SOCKET
+Path of the Unix domain socket for a running graphical
+.Nm
+instance.
+Set automatically for shell commands launched by
+.Nm ,
+and preferred by
+.Fl B
+and
+.Fl E
+over searching the runtime directory.
+.It Ev GAMGEE_SHELL_TOKEN
+Internal token list exported to shell commands so that
+.Fl E
+detects when the parent editor is waiting on the command and opens a new window
+instead of deadlocking.
+.It Ev HOME
+User's home directory, used for
+.Li ~
+expansion,
+.Ic cd
+without arguments, and default configuration and state paths.
+.It Ev PATH
+Searched when
+.Cm shell
+in
+.Pa config.toml
+is a bare command name, and used to find
+.Xr xdg-open 1 .
+.It Ev USER
+Used to name the shell diagnostic output file
+.Pa /tmp/sam. Ns Ar user Ns Pa .err
+.Pq falls back to the login name, then Qq nobody .
+.It Ev XDG_CONFIG_HOME
+Base directory for
+.Pa gamgee/config.toml
+.Pq defaults to Pa ~/.config .
+.It Ev XDG_RUNTIME_DIR
+Base directory for
+.Pa gamgee/ Ns Ar pid Ns Pa .sock
+control sockets
+.Pq defaults to Pa gamgee\- Ns Ar uid No under Ev TMPDIR No or Pa /tmp .
+.It Ev XDG_STATE_HOME
+Base directory for
+.Pa gamgee/
+saved unwritten changes
+.Pq defaults to Pa ~/.local/state .
+.It Ev samfile , Ev %
+Set in the environment of shell commands
+.Pq Ic \&! , < , > , |
+to the current file's path.
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa ~/.config/gamgee/config.toml
+Default configuration file
+.Pq under Ev XDG_CONFIG_HOME No when set .
+.It Pa ~/.local/state/gamgee/
+State directory for unwritten changes
+.Pq under Ev XDG_STATE_HOME No when set ,
+containing
+.Pa saved/ ,
+.Pa running/ ,
+and
+.Pa restored/ .
+.It Pa $XDG_RUNTIME_DIR/gamgee/ Ns Ar pid Ns Pa .sock
+Control socket for a running graphical instance, used by
+.Fl B
+and
+.Fl E .
+.It Pa /tmp/sam. Ns Ar user Ns Pa .err
+Collected diagnostic and unassigned output of shell commands in graphical mode.
+.It Pa .editorconfig
+Per-directory editing options consulted for opened files.
+.El
+.Sh EXIT STATUS
+.Ex -std
+Specifically:
+.Bl -tag -width Ds -compact
+.It 0
+Normal exit, including
+.Fl version
+and successful
+.Fl B
+or
+.Fl E .
+.It 1
+Runtime error, abnormal termination,
+.Fl B
+with no running instance, or
+.Fl E
+when the editor ends before the files are closed.
+.It 2
+Invalid flags, incompatible flag combinations, or an error in a file specified
+with
+.Fl config .
+.El
+.Sh EXAMPLES
+Open a file and jump to line 42:
+.Bd -literal -offset indent
+gamgee main.go:42
+.Ed
+.Pp
+Open files in an already-running window:
+.Bd -literal -offset indent
+gamgee \-B notes.txt src/app.go:108
+.Ed
+.Pp
+Use
+.Nm
+as the system editor for tools that wait until editing finishes:
+.Bd -literal -offset indent
+export EDITOR='gamgee \-E'
+git commit
+.Ed
+.Pp
+Run a scripted edit in line-editor mode:
+.Bd -literal -offset indent
+printf ',s/foo/bar/g\enw\enq\en' | gamgee \-d file.txt
+.Ed
+.Pp
+Set 4-column soft tabs for the current file, or hard tabs for every open Go
+file:
+.Bd -literal -offset indent
+o tab=4 expand
+X/\e.go$/ o tab=8 noexpand
+.Ed
+.Pp
+Convert a Latin-1 file to UTF-8 in place:
+.Bd -literal -offset indent
+,| iconv \-f latin1 \-t utf\-8
+.Ed
+.Sh CAVEATS
+Text is shaped one grapheme cluster at a time and laid out left to right;
+cursive joining and right-to-left bidirectional layout are not supported.
+.Pp
+Each open file is held in memory as a contiguous array of 32-bit Unicode code
+points, which makes
+.Nm
+unsuitable for multi-gigabyte files.
+.Pp
+Only the system clipboard is synchronized; the X11/Wayland primary selection is
+not supported.
+.Pp
+Standalone CR line endings are not treated as line breaks; files using them are
+read as a single line containing literal CR characters.
+.Pp
+The
+.Li Insert ,
+.Li Super ,
+.Li F13
+and higher, and non-ASCII keys cannot be bound in
+.Pa config.toml .
+On Wayland, dead keys and Compose sequences require an active input method; on
+X11, input methods work only via IBus.
+.Pp
+In line-editor mode
+.Pq Fl d ,
+periodic live saves are disabled and termination signals exit without saving
+unwritten changes.
+.Sh SEE ALSO
+.Xr ed 1 ,
+.Xr grep 1 ,
+.Xr iconv 1 ,
+.Xr sed 1 ,
+.Xr sh 1 ,
+.Xr xdg-open 1
+.Pp
+.Rs
+.%A Rob Pike
+.%T The Text Editor sam
+.%J Software\(emPractice and Experience
+.%V Vol. 17, No. 11
+.%P 813\(en845
+.%D November 1987
+.Re

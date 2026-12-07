@@ -1,4 +1,4 @@
-# Builds gamgee, and installs it with its desktop entry and icon.
+# Builds gamgee, and installs it with its man page, desktop entry, and icon.
 #
 #	make					build ./gamgee
 #	make install				under /usr/local
@@ -13,6 +13,7 @@
 PREFIX = /usr/local
 BINDIR = $(PREFIX)/bin
 DATADIR = $(PREFIX)/share
+MANDIR = $(DATADIR)/man
 GO = go
 
 ICONDIR = $(DATADIR)/icons/hicolor
@@ -40,8 +41,9 @@ gamgee: $(SRC)
 # The desktop entry starts the program by its full path, since the desktop's
 # PATH may not have BINDIR in it.
 install: gamgee
-	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(DATADIR)/applications" "$(DESTDIR)$(ICONDIR)/scalable/apps"
+	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(MANDIR)/man1" "$(DESTDIR)$(DATADIR)/applications" "$(DESTDIR)$(ICONDIR)/scalable/apps"
 	install -m 755 gamgee "$(DESTDIR)$(BINDIR)/gamgee"
+	install -m 644 doc/gamgee.1 "$(DESTDIR)$(MANDIR)/man1/gamgee.1"
 	sed -e 's|^Exec=gamgee|Exec=$(BINDIR)/gamgee|' -e 's|^TryExec=gamgee|TryExec=$(BINDIR)/gamgee|' \
 		internal/desktop/gamgee.desktop >"$(DESTDIR)$(DATADIR)/applications/gamgee.desktop"
 	chmod 644 "$(DESTDIR)$(DATADIR)/applications/gamgee.desktop"
@@ -53,7 +55,8 @@ install: gamgee
 	@$(CACHES)
 
 uninstall:
-	rm -f "$(DESTDIR)$(BINDIR)/gamgee" "$(DESTDIR)$(DATADIR)/applications/gamgee.desktop" \
+	rm -f "$(DESTDIR)$(BINDIR)/gamgee" "$(DESTDIR)$(MANDIR)/man1/gamgee.1" \
+		"$(DESTDIR)$(DATADIR)/applications/gamgee.desktop" \
 		"$(DESTDIR)$(ICONDIR)/scalable/apps/gamgee.svg"
 	$(EACHPNG) rm -f "$(DESTDIR)$(ICONDIR)/$${n}x$${n}/apps/gamgee.png"; done
 	@$(CACHES)
