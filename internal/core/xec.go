@@ -76,6 +76,9 @@ func (s *Sam) b_cmd(f *File, cp *Cmd) bool {
 		f, jumps = s.tofile(cp.ctext)
 	} else {
 		f, jumps = s.getfile(cp.ctext)
+		if f == nil {
+			return true
+		}
 	}
 	if f.unread {
 		s.load(f)
@@ -187,8 +190,17 @@ func (s *Sam) o_cmd(f *File, cp *Cmd) bool {
 		return true
 	}
 	f.opts.Merge(set)
-	if set.Rescue != nil && *set.Rescue && s.norescued(f, f.name) {
-		s.dprint("?warning: norescue in the configuration file covers this file\n")
+	if set.Rescue != nil && *set.Rescue {
+		switch {
+		case s.norescued(f, f.name):
+			s.dprint("?warning: norescue in the configuration file covers this file\n")
+		case s.unrescuable(f.name):
+			if s.badwd {
+				s.dprint("?warning: working directory is not valid UTF-8; this file cannot be rescued\n")
+			} else {
+				s.dprint("?warning: working directory is unknown; this file cannot be rescued\n")
+			}
+		}
 	}
 	s.telloptions(f)
 	return true

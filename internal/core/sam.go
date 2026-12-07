@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ixtenu/gamgee/internal/rescue"
 )
@@ -58,10 +59,13 @@ type Sam struct {
 	ioR      io.Reader
 	ioW      io.Writer
 	ioC      io.Closer
-	inbr     *bufio.Reader // buffered command input (non-downloaded)
+	inbr     *bufio.Reader     // buffered command input (non-downloaded)
+	inpend   [utf8.UTFMax]byte // unread bytes after an invalid UTF-8 sequence in inbr
+	inpendn  int
 	genstr   []rune
 	rhs      []rune
 	curwd    []rune
+	badwd    bool // working directory is not valid UTF-8
 	cmdstr   []rune
 	genc     string
 	curfile  *File
@@ -551,10 +555,21 @@ func (s *Sam) getname1(f *File, t []rune, save, allowLine bool) (n, line Posn, h
 			// untested
 			s.error(Enewline)
 		}
-		s.genstr = s.fixname(s.expandS(raw))
+		if hasraw(raw) {
+			s.errorBadName(string(encode(nil, raw)))
+		}
+		expanded, ok := s.expandS(raw)
+		if !ok {
+			s.errorBadName(expandname(string(raw), s.home()))
+		}
+		s.genstr = s.fixname(expanded)
 		if allowLine && !fileExists(string(s.genstr)) {
 			for _, ref := range SplitLine(string(raw)) {
-				ct := s.fixname(s.expandS([]rune(ref.Name)))
+				ce, ok := s.expandS([]rune(ref.Name))
+				if !ok {
+					continue
+				}
+				ct := s.fixname(ce)
 				if nonDirExists(string(ct)) {
 					s.genstr = ct
 					line, hasline = Posn(ref.Line), true
@@ -699,8 +714,32 @@ func (s *Sam) readcmd(t []rune) int {
 	return retcode
 }
 
+func (s *Sam) warnBadName(name string) {
+	if !utf8.ValidString(name) {
+		s.dprint("?warning: skipping file whose name is not valid UTF-8: %q\n", name)
+		return
+	}
+	s.dprint("?warning: skipping file whose name contains a NUL byte: %q\n", name)
+}
+
+func (s *Sam) errorBadName(name string) {
+	if !utf8.ValidString(name) {
+		s.hiccough(fmt.Sprintf("?file name is not valid UTF-8: %q", name))
+	}
+	s.hiccough(fmt.Sprintf("?file name contains a NUL byte: %q", name))
+}
+
 func (s *Sam) getcurwd() {
 	buf, _ := os.Getwd()
+	if !utf8.ValidString(buf) {
+		if !s.badwd {
+			s.dprint("?warning: working directory %q is not valid UTF-8; unwritten changes to relative files will not be saved\n", buf)
+		}
+		s.badwd = true
+		s.curwd = nil
+		return
+	}
+	s.badwd = false
 	s.curwd = []rune(buf)
 	if len(s.curwd) == 0 {
 		// untested
@@ -717,6 +756,16 @@ func (s *Sam) cd(str []rune) {
 		dir = s.genc
 	} else {
 		dir = s.home()
+		if !utf8.ValidString(dir) {
+			s.errorBadName(dir)
+		}
+	}
+	if s.badwd {
+		for _, f := range s.file {
+			if f != s.cmd && len(f.name) != 0 && f.name[0] != '/' {
+				s.hiccough("?can't cd while relative files are open in a non-UTF-8 directory")
+			}
+		}
 	}
 	if err := os.Chdir(dir); err != nil {
 		s.syserror("chdir", err)
@@ -736,12 +785,14 @@ func (s *Sam) cd(str []rune) {
 			s.sortname(f)
 		}
 	}
-	for _, f := range s.tempfile {
-		if f != s.cmd && runesHasPrefix(f.name, s.curwd) {
-			// untested: rescue/dead/menu edge not reached by the
-			// differential cases
-			f.name = s.fixname(f.name)
-			s.sortname(f)
+	if len(s.curwd) > 0 {
+		for _, f := range s.tempfile {
+			if f != s.cmd && runesHasPrefix(f.name, s.curwd) {
+				// untested: rescue/dead/menu edge not reached by the
+				// differential cases
+				f.name = s.fixname(f.name)
+				s.sortname(f)
+			}
 		}
 	}
 	owd = nil
@@ -802,10 +853,8 @@ func addJump(jumps []fileJump, f *File, line Posn) []fileJump {
 	return append(jumps, fileJump{f: f, line: line})
 }
 
-func (s *Sam) readflist(readall, delete bool) (*File, []fileJump) {
-	var f *File
+func (s *Sam) readflist(readall, delete bool) (f *File, jumps []fileJump, skipped, tried bool) {
 	var t []rune
-	var jumps []fileJump
 	t = nil
 
 	i := Posn(0)
@@ -832,7 +881,25 @@ func (s *Sam) readflist(readall, delete bool) (*File, []fileJump) {
 			// advances past 0
 			break
 		}
-		shown = s.expandS(raw)
+		if hasraw(raw) {
+			s.warnBadName(string(encode(nil, raw)))
+			skipped = true
+			if i < Posn(len(s.genstr)) {
+				i++ // skip the separating blank
+			}
+			continue
+		}
+		exp, ok := s.expandS(raw)
+		if !ok {
+			s.warnBadName(expandname(string(raw), s.home()))
+			skipped = true
+			if i < Posn(len(s.genstr)) {
+				i++ // skip the separating blank
+			}
+			continue
+		}
+		tried = true
+		shown = exp
 		t = s.fixname(slices.Clone(shown))
 		f = s.lookfile(t)
 		if delete {
@@ -846,7 +913,10 @@ func (s *Sam) readflist(readall, delete bool) (*File, []fileJump) {
 			hasline := false
 			if f == nil && (!readall || !fileExists(string(t))) {
 				for _, ref := range SplitLine(string(raw)) {
-					ce := s.expandS([]rune(ref.Name))
+					ce, ok := s.expandS([]rune(ref.Name))
+					if !ok {
+						continue
+					}
 					ct := s.fixname(slices.Clone(ce))
 					if cf := s.lookfile(ct); cf != nil {
 						f = cf
@@ -888,7 +958,7 @@ func (s *Sam) readflist(readall, delete bool) (*File, []fileJump) {
 		s.genstr = shown
 	}
 	t = nil
-	return f, jumps
+	return f, jumps, skipped, tried
 }
 
 func isShellFlist(str []rune) bool {
@@ -900,7 +970,7 @@ func isShellFlist(str []rune) bool {
 }
 
 // splitflist splits a file list using the same whitespace and backslash-escape
-// rules as readflist.
+// rules as readflist, leaving out names with raw runes.
 func splitflist(buf []rune) []string {
 	var words []string
 	i := 0
@@ -912,7 +982,9 @@ func splitflist(buf []rune) []string {
 			break
 		}
 		raw, n := scanname(buf, i, func(c rune) bool { return c == ' ' || c == '\t' || c == '\n' })
-		words = append(words, string(raw))
+		if !hasraw(raw) {
+			words = append(words, string(raw))
+		}
 		i = n
 		if i < len(buf) {
 			i++ // skip the separating blank
@@ -954,6 +1026,7 @@ func (s *Sam) tofile(str []rune) (*File, []fileJump) {
 	}
 	var f *File
 	var jumps []fileJump
+	var skipped, tried bool
 	if s.loadflist(str) == 0 {
 		f = s.lookfile(s.genstr) // empty string ==> nameless file
 	} else {
@@ -961,12 +1034,18 @@ func (s *Sam) tofile(str []rune) (*File, []fileJump) {
 		if !isShellFlist(str) {
 			raw = slices.Clone(s.genstr)
 		}
-		f, jumps = s.readflist(false, false)
+		f, jumps, skipped, tried = s.readflist(false, false)
 		if f == nil && raw != nil {
 			f, jumps = s.fuzzyflist(raw)
 		}
 	}
 	if f == nil {
+		if skipped {
+			if !tried {
+				s.hiccough("")
+			}
+			s.error_s(Emenu, string(s.genstr))
+		}
 		s.error_s(Emenu, s.genc)
 	}
 	return s.current(f), jumps
@@ -978,10 +1057,16 @@ func (s *Sam) getfile(str []rune) (*File, []fileJump) {
 	if s.loadflist(str) == 0 {
 		f = s.newfile()
 		s.logsetname(f, s.genstr)
-	} else if f, jumps = s.readflist(true, false); f == nil {
-		// untested: rescue/dead/menu edge not reached by the
-		// differential cases
-		s.error(Eblank)
+	} else {
+		var skipped bool
+		if f, jumps, skipped, _ = s.readflist(true, false); f == nil {
+			if skipped {
+				return nil, nil
+			}
+			// untested: rescue/dead/menu edge not reached by the
+			// differential cases
+			s.error(Eblank)
+		}
 	}
 	return s.current(f), jumps
 }

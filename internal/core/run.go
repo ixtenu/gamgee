@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ixtenu/gamgee/internal/rescue"
 )
@@ -178,6 +179,10 @@ func (s *Sam) run(cfg Config) (status string) {
 	}
 
 	for _, arg := range files {
+		if !utf8.ValidString(arg) {
+			s.warnBadName(arg)
+			continue
+		}
 		s.protect(func() {
 			name, line, hasline := s.resolveStartFile(arg)
 			s.genstr = name

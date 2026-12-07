@@ -183,10 +183,17 @@ func (s *Sam) optionsnamed(f *File, name []rune, found OptionSet) Options {
 	found.apply(&o)
 	s.editorconfig(f, name).apply(&o)
 	f.opts.apply(&o)
-	if s.norescued(f, name) {
+	if s.norescued(f, name) || s.unrescuable(name) {
 		o.Rescue = false // whatever o says
 	}
 	return o
+}
+
+// unrescuable reports whether a file with the given name cannot be saved for
+// rescue because its full path cannot be represented in UTF-8: the name is
+// relative and the working directory is not valid UTF-8 (or unknown).
+func (s *Sam) unrescuable(name []rune) bool {
+	return len(name) > 0 && name[0] != '/' && len(s.curwd) == 0
 }
 
 // norescued reports whether the configuration file's norescue patterns name f

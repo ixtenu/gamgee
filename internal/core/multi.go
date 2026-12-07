@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 func (s *Sam) newfile() *File {
@@ -58,7 +59,7 @@ func (s *Sam) fixname(name []rune) []rune {
 	}
 	name = []rune(str)
 
-	if runesHasPrefix(name, s.curwd) {
+	if len(s.curwd) > 0 && runesHasPrefix(name, s.curwd) {
 		name = slices.Delete(name, 0, len(s.curwd))
 	}
 	return name
@@ -85,12 +86,17 @@ func expandname(name, home string) string {
 
 // expandS is ExpandName for a name that a command was given, typed or printed
 // by the shell command of B <.  A file's own name is never expanded: it is a
-// path, in which a ~ is a directory of that name.
-func (s *Sam) expandS(name []rune) []rune {
+// path, in which a ~ is a directory of that name.  If ~ expands against a home
+// directory whose name is not valid UTF-8, ok is false.
+func (s *Sam) expandS(name []rune) ([]rune, bool) {
 	if len(name) == 0 || name[0] != '~' {
-		return name
+		return name, true
 	}
-	return []rune(expandname(string(name), s.home()))
+	exp := expandname(string(name), s.home())
+	if !utf8.ValidString(exp) {
+		return nil, false
+	}
+	return []rune(exp), true
 }
 
 // tildename returns a file's name as it is shown, a path that is in home with ~

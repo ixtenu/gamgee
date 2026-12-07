@@ -73,6 +73,9 @@ func Resolve(text, base string) (Action, error) {
 	if fi.IsDir() || !fi.Mode().IsRegular() || !isText(path) {
 		return Action{External: path}, nil
 	}
+	if !utf8.ValidString(path) {
+		return Action{}, fmt.Errorf("%q: cannot open a file whose name is not valid UTF-8", path)
+	}
 	if strings.ContainsRune(path, '\n') {
 		// A command ends at a newline, and no quoting gets past one.
 		return Action{}, fmt.Errorf("%q: cannot open a file whose name contains a newline", path)

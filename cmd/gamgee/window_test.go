@@ -1490,3 +1490,43 @@ func TestWindowFocusFollowsMouse(t *testing.T) {
 	}
 	checkNoSave(t, e)
 }
+
+// TestWindowBadName checks that starting the graphical editor with a non-UTF-8
+// file name skips it while opening valid files, and that -B refuses a non-UTF-8
+// file name without opening a mangled buffer.
+func TestWindowBadName(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	home := t.TempDir()
+	bad := "caf\xe9.txt"
+	mangled := filepath.Join(home, "caf\ufffd.txt")
+	good := filepath.Join(home, "good.txt")
+	writeFile(t, filepath.Join(home, bad), "bad\n")
+	writeFile(t, good, "one\n")
+
+	e := startEditor(t, home, onWayland(wl), bad, "good.txt")
+	e.sync()
+
+	// The valid file opened normally; no mangled buffer was added.
+	foundBad := filepath.Join(home, "foundbad")
+	e.send("X/caf/ !touch "+foundBad, "B good.txt", "$a/two\\n/", "w")
+	e.waitFor("good.txt to be written", func() bool { return readFile(t, good) == "one\ntwo\n" })
+	if _, err := os.Stat(foundBad); !os.IsNotExist(err) {
+		t.Errorf("a mangled buffer matching caf was opened")
+	}
+	if _, err := os.Stat(mangled); !os.IsNotExist(err) {
+		t.Errorf("mangled file %q was created", mangled)
+	}
+
+	// -B rejects the non-UTF-8 name before sending anything to the editor.
+	out, err := e.command("-B", bad).CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "not valid UTF-8") {
+		t.Errorf("gamgee -B %q = %v, %q; want failure mentioning UTF-8", bad, err, out)
+	}
+
+	e.send("q")
+	if code := e.wait(); code != 0 {
+		t.Errorf("gamgee exited with status %d after q, want 0", code)
+	}
+	checkNoSave(t, e)
+}

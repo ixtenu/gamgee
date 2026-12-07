@@ -43,11 +43,6 @@ a brief explanation of why they belong there.
 - **Non-UTF-8 raw bytes cannot be searched for.**  They are displayed as �, but
   searching for � matches only literal U+FFFD characters.  Making � in a pattern
   also match preserved raw bytes would solve this.  Small.
-- **Non-UTF-8 file names cannot be opened.**  Invalid bytes in a file name are
-  converted to U+FFFD, so the original file is not found and `w` creates a new
-  file under the mangled name.  Raw runes could represent file names just as
-  they represent buffer text, but file names are converted to Go strings in many
-  places.  Medium.
 - **Rendering performance has not been measured.**  Every frame repaints the
   entire window.  Optimization is needed only if profiling shows it is slow.
   Small to measure.

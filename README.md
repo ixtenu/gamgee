@@ -217,6 +217,12 @@ literal U+FFFD in the file is treated like any other character.  Preserved raw
 bytes cannot be searched for, and copying them to the system clipboard replaces
 them with �.
 
+File names themselves must be valid UTF-8: Gamgee warns and skips non-UTF-8 file
+names at startup and in `B`, `b`, and `D`, and rejects them in other file
+commands, `-B`, `-E`, and `open`.  If the working directory is not valid UTF-8,
+Gamgee warns and disables rescue saving for relative files (whose full paths
+cannot be represented in UTF-8).
+
 **Trailing whitespace.**  With `trim` set, `w` (and `write` in the button 3
 menu) strips trailing spaces and tabs from every line, updating both the file on
 disk and the editor buffer as a single change that `u` can undo.  This applies

@@ -93,6 +93,16 @@ uses a different protocol version, so the protocol cases do not apply.
   dropped with sam's original warning.  Because the recorded cases `nulfile`,
   `mbread`, and `readpartial` assert sam's behavior, they run only against
   another sam; matching cases in `testdata/g` test Gamgee's behavior.
+- File names must be valid UTF-8.  sam converts invalid UTF-8 bytes in a file
+  name to U+FFFD, leaving a buffer under a mangled name that `w` writes as a new
+  file.  Gamgee instead warns and skips non-UTF-8 names in startup arguments and
+  in `B`, `b`, and `D` (including `<command` output), rejects them with an error
+  in `e`, `r`, `w`, `f`, `cd`, `-B`, `-E`, and `open`, and omits them from
+  file-name completion.  File names containing a literal U+FFFD are valid UTF-8
+  and still work.  If the working directory itself is not valid UTF-8, Gamgee
+  warns once, disables rescue saving for buffers with relative names (whose full
+  paths cannot be represented in UTF-8), and refuses `cd` while any such buffer
+  is open.
 - Files modified on disk by a shell command are reloaded automatically if they
   have no unsaved edits.  One imported case, `datechange`, asserts the classic
   behavior (a touched file causes `w` to warn) and therefore runs with

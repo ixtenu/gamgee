@@ -33,6 +33,8 @@ func TestResolve(t *testing.T) {
 	write("my file.txt", []byte("text\n"))
 	write(`back\slash`, []byte("text\n"))
 	write("two\nlines/x.txt", []byte("text\n"))
+	write("caf\xe9/x.txt", []byte("text\n"))
+	write("caf\xe9/pic.png", []byte{0x89, 'P', 'N', 'G', 0, 0, 0})
 	write("empty", nil)
 	// Valid UTF-8 that is cut in the middle of a rune by the 8192-byte
 	// look.
@@ -79,6 +81,8 @@ func TestResolve(t *testing.T) {
 		{text: "my file.txt:3", cmds: []string{B("my file.txt"), "3"}},
 		{text: `back\slash`, cmds: []string{B(`back\slash`)}},
 		{text: "x.txt", base: in("two\nlines/other.txt"), err: "contains a newline"},
+		{text: "x.txt", base: in("caf\xe9/other.txt"), err: "not valid UTF-8"},
+		{text: "pic.png", base: in("caf\xe9/other.txt"), external: in("caf\xe9/pic.png")},
 		{text: "   ", err: "nothing to open"},
 		{text: "a\nb", err: "spans lines"},
 	}

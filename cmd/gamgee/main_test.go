@@ -185,11 +185,22 @@ func TestRemoteOpen(t *testing.T) {
 	}
 
 	for _, args := range [][]string{
-		{"-B"}, {"-B", "-d", "a.go"}, {"-B", "two\nlines"},
-		{"-E"}, {"-E", "-d", "a.go"}, {"-E", "-R", "a.go"}, {"-E", "two\nlines"},
+		{"-B"}, {"-B", "-d", "a.go"}, {"-B", "two\nlines"}, {"-B", "caf\xe9.txt"},
+		{"-E"}, {"-E", "-d", "a.go"}, {"-E", "-R", "a.go"}, {"-E", "two\nlines"}, {"-E", "caf\xe9.txt"},
 	} {
 		if code, _, stderr := gamgee(t, dir, "", args...); code == 0 || stderr == "" {
 			t.Errorf("gamgee %q = %d, %q; want a failure and an explanation", args, code, stderr)
+		}
+	}
+
+	// A non-UTF-8 working directory also makes -B and -E fail, because the
+	// absolute path sent to the running editor is not valid UTF-8.
+	badDir := filepath.Join(dir, "caf\xe9")
+	writeFile(t, filepath.Join(badDir, "ok.txt"), "hi\n")
+	for _, flag := range []string{"-B", "-E"} {
+		code, _, stderr := gamgee(t, badDir, "", flag, "ok.txt")
+		if code != 1 || !strings.Contains(stderr, "not valid UTF-8") {
+			t.Errorf("gamgee %s ok.txt in non-UTF-8 cwd = %d, %q; want 1 and UTF-8 complaint", flag, code, stderr)
 		}
 	}
 }

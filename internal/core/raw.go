@@ -1,6 +1,9 @@
 package core
 
-import "unicode/utf8"
+import (
+	"slices"
+	"unicode/utf8"
+)
 
 // Bytes that are not text.  A file need not be UTF-8 throughout: it may be in
 // Latin-1, end in a character cut short, or hold NUL bytes.  sam makes each
@@ -24,6 +27,31 @@ func rawrune(c byte) rune { return rawbase + rune(c) }
 
 // israw reports whether r is a raw rune.
 func israw(r rune) bool { return r&^0xFF == rawbase }
+
+// hasraw reports whether text contains any raw rune.
+func hasraw(text []rune) bool { return slices.ContainsFunc(text, israw) }
+
+// decodeCmd decodes bytes of command input, turning each byte that is not part
+// of a UTF-8 character into a raw rune while leaving NUL bytes as 0 for inputc
+// to drop.
+func decodeCmd(p []byte) []rune {
+	text := make([]rune, 0, len(p))
+	for i := 0; i < len(p); {
+		c := p[i]
+		if c < utf8.RuneSelf {
+			text = append(text, rune(c))
+			i++
+			continue
+		}
+		r, w := utf8.DecodeRune(p[i:])
+		if r == utf8.RuneError && w == 1 {
+			r = rawrune(c)
+		}
+		text = append(text, r)
+		i += w
+	}
+	return text
+}
 
 // decode appends the runes of the bytes p to text, each NUL and each byte that
 // is not part of a UTF-8 character as a raw rune.  It returns the runes, how

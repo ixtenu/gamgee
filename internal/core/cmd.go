@@ -3,6 +3,7 @@ package core
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // Addr is a parsed address.
@@ -162,7 +163,7 @@ Again:
 		}
 		return r
 	}
-	r, _, err := s.inbr.ReadRune()
+	r, err := s.readinrune()
 	if err != nil {
 		return -1
 	}
@@ -171,6 +172,53 @@ Again:
 		goto Again
 	}
 	return r
+}
+
+func (s *Sam) readinbyte() (byte, error) {
+	if s.inpendn > 0 {
+		b := s.inpend[0]
+		s.inpendn--
+		copy(s.inpend[:s.inpendn], s.inpend[1:s.inpendn+1])
+		return b, nil
+	}
+	return s.inbr.ReadByte()
+}
+
+// readinrune reads one rune from s.inbr, returning a raw rune for each byte
+// that is not part of a valid UTF-8 character so that file-name commands can
+// reject non-UTF-8 names instead of silently mangling them to U+FFFD.
+func (s *Sam) readinrune() (rune, error) {
+	b0, err := s.readinbyte()
+	if err != nil {
+		return 0, err
+	}
+	if b0 < utf8.RuneSelf {
+		return rune(b0), nil
+	}
+	var buf [utf8.UTFMax]byte
+	buf[0] = b0
+	n := 1
+	for !utf8.FullRune(buf[:n]) {
+		b, err := s.readinbyte()
+		if err != nil {
+			break
+		}
+		buf[n] = b
+		n++
+	}
+	r, w := utf8.DecodeRune(buf[:n])
+	if w < n {
+		// Put unread trailing bytes back ahead of anything already in
+		// inpend.
+		rem := n - w
+		copy(s.inpend[rem:rem+s.inpendn], s.inpend[:s.inpendn])
+		copy(s.inpend[:rem], buf[w:n])
+		s.inpendn += rem
+	}
+	if r == utf8.RuneError && w == 1 {
+		return rawrune(b0), nil
+	}
+	return r, nil
 }
 
 func (s *Sam) inputline() int {
@@ -407,6 +455,9 @@ func (s *Sam) getrhs(str []rune, delim, cmd rune) []rune {
 				str = s.appendString(str, '\\')
 			}
 		}
+		if israw(c) {
+			c = utf8.RuneError
+		}
 		str = s.appendString(str, c)
 	}
 	s.ungetch() // let client read whether delimiter, '\n', or whatever
@@ -454,6 +505,9 @@ func (s *Sam) collecttext() []rune {
 				c = s.getch()
 				if c <= 0 || c == '\n' {
 					break
+				}
+				if israw(c) {
+					c = utf8.RuneError
 				}
 				i++
 				str = s.appendString(str, c)
@@ -600,6 +654,9 @@ func (s *Sam) getregexp(delim rune) []rune {
 			}
 		} else if c == delim || c == '\n' {
 			break
+		}
+		if israw(c) {
+			c = utf8.RuneError
 		}
 		s.genstr = s.appendString(s.genstr, c)
 	}

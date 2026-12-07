@@ -564,7 +564,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			cb[i] = byte(c)
 		}
 		s.termlocked++
-		r := []rune(string(cb))
+		r := decodeCmd(cb)
 		if len(r) > 0 && r[len(r)-1] != '\n' {
 			r = append(r, '\n')
 		}

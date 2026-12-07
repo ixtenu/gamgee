@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // EnvSocket names the environment variable that holds the socket of the editor
@@ -209,6 +210,9 @@ func readRequest(r io.Reader) (*Request, error) {
 	sc.Buffer(make([]byte, 0, 4096), maxLine)
 	for sc.Scan() {
 		line := sc.Text()
+		if !utf8.ValidString(line) {
+			return nil, fmt.Errorf("%q: request is not valid UTF-8", line)
+		}
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -326,6 +330,9 @@ func send(cmds, wait []string) error {
 	for _, c := range slices.Concat(cmds, wait) {
 		if strings.ContainsAny(c, "\n\r") {
 			return fmt.Errorf("%q spans lines", c)
+		}
+		if !utf8.ValidString(c) {
+			return fmt.Errorf("%q is not valid UTF-8", c)
 		}
 	}
 	if path := os.Getenv(EnvSocket); path != "" {

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ixtenu/gamgee/internal/config"
 	"github.com/ixtenu/gamgee/internal/core"
@@ -220,6 +221,9 @@ func openCommands(name string) (cmds []string, path string, err error) {
 	path, err = filepath.Abs(name)
 	if err != nil {
 		return nil, "", err
+	}
+	if !utf8.ValidString(path) {
+		return nil, "", fmt.Errorf("%q: cannot open a file whose name is not valid UTF-8", path)
 	}
 	if strings.ContainsRune(path, '\n') {
 		// A command ends at a newline, and no quoting gets past one.

@@ -58,6 +58,9 @@ func TestSend(t *testing.T) {
 	if err := Send([]string{"two\nlines"}); err == nil {
 		t.Error("Send accepted a command that spans lines")
 	}
+	if err := Send([]string{"B /tmp/caf\xe9"}); err == nil {
+		t.Error("Send accepted a command that is not valid UTF-8")
+	}
 }
 
 // next waits for the next request to the server.
@@ -99,7 +102,7 @@ func TestSendWait(t *testing.T) {
 	if err := SendWait([]string{"B /x"}, []string{"/x"}); !errors.Is(err, ErrNoEditor) {
 		t.Fatalf("SendWait with no editor = %v, want ErrNoEditor", err)
 	}
-	for _, wait := range [][]string{nil, {"x"}, {"/a\nb"}} {
+	for _, wait := range [][]string{nil, {"x"}, {"/a\nb"}, {"/caf\xe9"}} {
 		if err := SendWait(nil, wait); err == nil || errors.Is(err, ErrNoEditor) {
 			t.Errorf("SendWait(nil, %q) = %v, want a complaint", wait, err)
 		}
@@ -164,6 +167,8 @@ func TestRequests(t *testing.T) {
 		{in: "@shell a b\n", wantErr: `@shell "a b": bad token`},
 		{in: "@shell a,b\n", wantErr: `@shell "a,b": bad token`},
 		{in: "@frob /a\n", wantErr: `unknown request "@frob /a"`},
+		{in: "B /caf\xe9\n", wantErr: `"B /caf\xe9": request is not valid UTF-8`},
+		{in: "@wait /caf\xe9\n", wantErr: `"@wait /caf\xe9": request is not valid UTF-8`},
 	} {
 		req, err := readRequest(strings.NewReader(c.in))
 		if c.wantErr != "" {
