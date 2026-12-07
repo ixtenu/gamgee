@@ -414,7 +414,17 @@ func (s *Sam) bldcclass() {
 	s.class = append(s.class, classp)
 }
 
+// matchrune reports whether buffer rune c matches literal pattern rune pat.
+// U+FFFD in a pattern also matches preserved raw bytes (which are displayed as
+// U+FFFD), while a raw rune in a pattern (as from Tlook) matches only itself.
+func matchrune(pat, c rune) bool {
+	return pat == c || (pat == utf8.RuneError && israw(c))
+}
+
 func (s *Sam) classmatch(classno int, c rune, negate bool) bool {
+	if israw(c) {
+		c = utf8.RuneError
+	}
 	p := s.class[classno]
 	i := 0
 	for i < len(p) {
@@ -491,7 +501,7 @@ func (s *Sam) execute(f *File, startp, eof Posn) bool {
 			break
 		}
 		// fast check for first char
-		if startchar != 0 && nnl == 0 && c != startchar {
+		if startchar != 0 && nnl == 0 && !matchrune(startchar, c) {
 			continue
 		}
 		tl := s.relist[flag]
@@ -517,7 +527,7 @@ func (s *Sam) execute(f *File, startp, eof Posn) bool {
 		Switchstmt:
 			switch inst.typ {
 			default: // regular character
-				if inst.typ == c {
+				if matchrune(inst.typ, c) {
 					goto Addinst
 				}
 			case LBRA:
@@ -628,7 +638,7 @@ func (s *Sam) bexecute(f *File, startp Posn) bool {
 		} else if ((wrapped != 0 && p <= startp) || s.sel.p[0].p1 > 0) && nnl == 0 {
 			break
 		}
-		if startchar != 0 && nnl == 0 && c != startchar {
+		if startchar != 0 && nnl == 0 && !matchrune(startchar, c) {
 			continue
 		}
 		tl := s.relist[flag]
@@ -654,7 +664,7 @@ func (s *Sam) bexecute(f *File, startp Posn) bool {
 		Switchstmt:
 			switch inst.typ {
 			default:
-				if inst.typ == c {
+				if matchrune(inst.typ, c) {
 					goto Addinst
 				}
 			case LBRA:

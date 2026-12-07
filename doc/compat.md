@@ -89,10 +89,13 @@ uses a different protocol version, so the protocol cases do not apply.
   Text sent to the terminal uses U+FFFD instead.  Files and shell command output
   are decoded the same way, and reading either emits the warning
   `N bytes that are not UTF-8 text are shown as �`.  A file containing NULs is
-  no longer marked modified upon reading.  NULs in command input are still
-  dropped with sam's original warning.  Because the recorded cases `nulfile`,
-  `mbread`, and `readpartial` assert sam's behavior, they run only against
-  another sam; matching cases in `testdata/g` test Gamgee's behavior.
+  no longer marked modified upon reading.  In a regular expression, U+FFFD
+  matches preserved raw bytes as well as literal U+FFFD characters, while `look`
+  on a selection containing a raw byte still matches only that exact byte.  NULs
+  in command input are still dropped with sam's original warning.  Because the
+  recorded cases `nulfile`, `mbread`, and `readpartial` assert sam's behavior,
+  they run only against another sam; matching cases in `testdata/g` test
+  Gamgee's behavior.
 - File names must be valid UTF-8.  sam converts invalid UTF-8 bytes in a file
   name to U+FFFD, leaving a buffer under a mangled name that `w` writes as a new
   file.  Gamgee instead warns and skips non-UTF-8 names in startup arguments and

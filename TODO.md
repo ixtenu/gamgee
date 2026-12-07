@@ -40,9 +40,6 @@ a brief explanation of why they belong there.
   signals, and only its host uses a read deadline to wake up and save while
   idle.  Line-editor mode is mostly used in repeatable scripts, so this is lower
   priority.  Small for signal handling.
-- **Non-UTF-8 raw bytes cannot be searched for.**  They are displayed as �, but
-  searching for � matches only literal U+FFFD characters.  Making � in a pattern
-  also match preserved raw bytes would solve this.  Small.
 - **Rendering performance has not been measured.**  Every frame repaints the
   entire window.  Optimization is needed only if profiling shows it is slow.
   Small to measure.

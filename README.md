@@ -213,9 +213,10 @@ byte, so Latin-1 or binary files can be edited without data loss.  Reading such
 a file prints a warning reporting how many non-text bytes were found.  Shell
 command output is read the same way, and text sent to shell commands restores
 the original bytes, so `,| iconv -f latin1 -t utf-8` converts a Latin-1 file.  A
-literal U+FFFD in the file is treated like any other character.  Preserved raw
-bytes cannot be searched for, and copying them to the system clipboard replaces
-them with �.
+literal U+FFFD in the file is treated like any other character.  Searching for �
+matches preserved raw bytes as well as literal U+FFFD characters (while `look`
+on a raw byte matches only that byte), and copying preserved raw bytes to the
+system clipboard replaces them with �.
 
 File names themselves must be valid UTF-8: Gamgee warns and skips non-UTF-8 file
 names at startup and in `B`, `b`, and `D`, and rejects them in other file
