@@ -345,10 +345,11 @@ leaving the system clipboard intact.
 
 **Opening things.**  Choosing `open` from the button 2 menu opens the selected
 text, or the file name around the cursor if nothing is selected.  Text files
-open in Gamgee (`name:12` jumps to line 12), while anything else, including
-URLs, opens in the desktop's default application (like `xdg-open`).  This
-replaces Plan 9's plumber.  If something cannot be opened, the command window
-reports the error.
+open in Gamgee (`name:12` jumps to line 12, even when line contents immediately
+follow a colon with no space, as in `grep -n` or `rg --vimgrep` output), while
+anything else, including URLs, opens in the desktop's default application (like
+`xdg-open`).  This replaces Plan 9's plumber.  If something cannot be opened,
+the command window reports the error.
 
 **Completing file names.**  In any window, Control-F completes the file name
 before the cursor to the longest prefix shared by matching entries in its

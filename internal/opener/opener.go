@@ -60,6 +60,16 @@ func Resolve(text, base string) (Action, error) {
 		}
 	}
 	if err != nil {
+		for _, ref := range splitLinePrefix(text) {
+			p := abs(ref.Name, base)
+			f, e := os.Stat(p)
+			if e == nil && !f.IsDir() {
+				name, line, path, fi, err = ref.Name, strconv.Itoa(ref.Line), p, f, nil
+				break
+			}
+		}
+	}
+	if err != nil {
 		if urlRE.MatchString(text) {
 			return Action{External: text}, nil
 		}
@@ -85,6 +95,33 @@ func Resolve(text, base string) (Action, error) {
 		a.Commands = append(a.Commands, line)
 	}
 	return a, nil
+}
+
+// splitLinePrefix returns each file:line: prefix in s, where file is non-empty
+// and does not end in / and line is a 31-bit non-negative decimal integer
+// followed by a colon.  This handles grep and compiler output where line
+// contents follow the colon with no space, as in README.md:14:27:to or
+// README.md:456:4:##.
+func splitLinePrefix(s string) []core.LineRef {
+	var refs []core.LineRef
+	for i := range len(s) {
+		if s[i] != ':' || i == 0 || s[i-1] == '/' {
+			continue
+		}
+		j := i + 1
+		for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+			j++
+		}
+		if j == i+1 || j >= len(s) || s[j] != ':' {
+			continue
+		}
+		v, err := strconv.ParseUint(s[i+1:j], 10, 31)
+		if err != nil {
+			continue
+		}
+		refs = append(refs, core.LineRef{Name: s[:i], Line: int(v)})
+	}
+	return refs
 }
 
 // abs returns name as an absolute path.  A name that starts with ~ is in the

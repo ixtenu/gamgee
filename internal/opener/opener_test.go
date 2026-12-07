@@ -28,6 +28,7 @@ func TestResolve(t *testing.T) {
 	write("main.go", []byte("package main\n"))
 	write("src/lib/util.c", []byte("int x;\n"))
 	write("odd:12", []byte("a file whose name looks like a line reference\n"))
+	write("18:37:29.log", []byte("timestamped log\n"))
 	write("pic.png", []byte{0x89, 'P', 'N', 'G', 0, 0, 0})
 	write("latin1.txt", []byte{'c', 'a', 'f', 0xE9, '\n'})
 	write("my file.txt", []byte("text\n"))
@@ -54,10 +55,18 @@ func TestResolve(t *testing.T) {
 		{text: "  main.go:7  ", cmds: []string{B("main.go"), "7"}},
 		{text: "main.go:7:3", cmds: []string{B("main.go"), "7"}},
 		{text: "main.go:7:3:", cmds: []string{B("main.go"), "7"}},
+		{text: "main.go:7:3:package", cmds: []string{B("main.go"), "7"}},
+		{text: "main.go:7:3:##", cmds: []string{B("main.go"), "7"}},
+		{text: "main.go:7:3:123", cmds: []string{B("main.go"), "7"}},
+		{text: "main.go:7:3://comment", cmds: []string{B("main.go"), "7"}},
+		{text: "main.go:7:package", cmds: []string{B("main.go"), "7"}},
+		{text: "main.go:7:addr:20", cmds: []string{B("main.go"), "7"}},
 		{text: "./main.go", cmds: []string{B("main.go")}},
 		{text: in("main.go"), cmds: []string{B("main.go")}},
 		{text: "~/main.go", cmds: []string{B("main.go")}},
+		{text: "~/main.go:7:3:package", cmds: []string{B("main.go"), "7"}},
 		{text: "util.c:3", base: "src/lib/other.c", cmds: []string{B("src/lib/util.c"), "3"}},
+		{text: "util.c:3:1:int", base: "src/lib/other.c", cmds: []string{B("src/lib/util.c"), "3"}},
 		{text: "../../main.go", base: in("src/lib/other.c"), cmds: []string{B("main.go")}},
 		// The editor shows a file in the home directory with ~.
 		{text: "util.c:3", base: "~/src/lib/other.c", cmds: []string{B("src/lib/util.c"), "3"}},
@@ -66,19 +75,31 @@ func TestResolve(t *testing.T) {
 		{text: "main.go:7),", cmds: []string{B("main.go"), "7"}},
 		{text: "odd:12", cmds: []string{B("odd:12")}},
 		{text: "odd:12:5", cmds: []string{B("odd:12"), "5"}},
+		{text: "odd:12:5:hello", cmds: []string{B("odd:12"), "5"}},
+		{text: "odd:12:5:3:hello", cmds: []string{B("odd:12"), "5"}},
+		{text: "18:37:29.log", cmds: []string{B("18:37:29.log")}},
+		{text: "18:37:29.log:42:hello", cmds: []string{B("18:37:29.log"), "42"}},
 		{text: "empty", cmds: []string{B("empty")}},
 		{text: "long.txt", cmds: []string{B("long.txt")}},
 		{text: "pic.png", external: in("pic.png")},
 		{text: "latin1.txt", external: in("latin1.txt")},
 		{text: "src", external: in("src")},
 		{text: "src:12", err: "src: no such file"},
+		{text: "src:12:foo", err: "src:12:foo: no such file"},
 		{text: "https://example.com/a?b=1", external: "https://example.com/a?b=1"},
+		{text: "https://example.com/a:1:b", external: "https://example.com/a:1:b"},
 		{text: "http://localhost:8080", external: "http://localhost:8080"},
 		{text: "mailto:someone@example.com", external: "mailto:someone@example.com"},
 		{text: "nothere.go:3", err: "nothere.go: no such file"},
+		{text: "nothere.go:3:1:foo", err: "nothere.go:3:1:foo: no such file"},
 		{text: "nothere", err: "nothere: no such file"},
+		{text: "main.go:7foo", err: "main.go:7foo: no such file"},
+		{text: "main.go:999999999999:foo", err: "main.go:999999999999:foo: no such file"},
+		{text: ":7:foo", err: ":7:foo: no such file"},
+		{text: "src/:7:foo", err: "src/:7:foo: no such file"},
 		{text: "my file.txt", cmds: []string{B("my file.txt")}},
 		{text: "my file.txt:3", cmds: []string{B("my file.txt"), "3"}},
+		{text: "my file.txt:3:1:text here\n", cmds: []string{B("my file.txt"), "3"}},
 		{text: `back\slash`, cmds: []string{B(`back\slash`)}},
 		{text: "x.txt", base: in("two\nlines/other.txt"), err: "contains a newline"},
 		{text: "x.txt", base: in("caf\xe9/other.txt"), err: "not valid UTF-8"},
