@@ -72,6 +72,7 @@ To build only the line editor, without any of the graphical dependencies:
 To run:
 
     ./gamgee [file[:line] ...]     # the graphical interface
+    ./gamgee -l session.toml       # restore a saved session
     ./gamgee -d [file[:line] ...]  # the line editor
     ./gamgee -S script [file ...]  # the stream editor (like ssam)
     ./gamgee -B file[:line] ...    # open files in a running Gamgee
@@ -239,8 +240,8 @@ editor buffer as a single change that `u` can undo (combined with `trim`, if
 both are set).  An empty file stays empty.
 
 **File names with spaces.**  In a file name given to a command (`B`, `b`, `D`,
-`e`, `r`, `w`, `f`, or `cd`), a backslash escapes a following space, tab, or
-backslash so it is treated as part of the name: `B my\ notes.txt` opens
+`e`, `r`, `w`, `f`, `cd`, `S`, or `L`), a backslash escapes a following space,
+tab, or backslash so it is treated as part of the name: `B my\ notes.txt` opens
 `my notes.txt`.  A backslash before any other character is kept literally as
 part of the name, as in sam.  File names are displayed without escape
 backslashes; `open` and `gamgee -B` add escapes automatically.
@@ -261,7 +262,7 @@ existing file or open buffer with the literal name always takes precedence;
 otherwise, in `B`, `b`, `e`, and startup arguments, the suffix is stripped only
 if the base file exists (in the menu or on disk).  If the line is past the end
 of the file, the file still opens and Gamgee reports `?address range`.  `D`,
-`r`, `w`, `f`, and `cd` always treat their arguments literally.
+`r`, `w`, `f`, `cd`, `S`, and `L` always treat their arguments literally.
 
 **Fuzzy matching in `b`, and `P`.**  Following deadpixi's sam, when no menu
 entry matches the name given to `b` exactly, Gamgee compares it against the
@@ -337,6 +338,28 @@ warning.  Patterns use `.editorconfig` glob syntax (`*`, `**`, `?`, `[...]`,
 pattern is matched against the file's full path and every ancestor directory, so
 naming a directory covers everything inside it; symbolic links are followed in
 both the file path and the pattern.
+
+**Sessions.**  The `S [file]` command saves the current editing session to a
+TOML file—`$XDG_STATE_HOME/gamgee/session.toml`
+(`~/.local/state/gamgee/session.toml`) by default—and `L [file]` (or
+`gamgee -l file` at startup) restores it.  A saved session records the working
+directory, open files (including unread menu entries, explicit `o` options,
+dots, marks, and the last search pattern), and, in graphical mode, every open
+window's position, size, stacking order, scroll position, selection, zerox
+clones, focus, and `C-k` jump target.  Modified and nameless buffers have their
+contents embedded in the session file; on restore, modified named files are
+reopened as a single undoable change against disk (so `u` reverts to disk and
+`w` warns if the file changed on disk in the meantime), while clean files are
+read fresh from disk.  If Gamgee's window is a different size on restore than
+when the session was saved, all sub-windows scale proportionally; on startup
+with `-l`, the saved window size is also requested from the window manager.
+Running `L` replaces the current session, warning `?changed files` once (as `q`
+does) if any open file has unwritten changes; repeating `L` for the same file
+with no intervening edits discards them and loads the session.  In line-editor
+mode (`-d`), `S`, `L`, and `-l` save and restore the host state without window
+geometry.  Because saving a session is an explicit user action, `norescue` files
+are included like any other open file (save inside an encrypted mount if you
+want to keep sensitive file names or edits there).
 
 **The clipboard.**  Cut and snarf copy text to the system clipboard, and paste
 reads from the system clipboard if another program has changed it since.  Text
@@ -414,6 +437,7 @@ exist, `C` resets to built-in defaults.
 **Flags.**
 
     -d            line-editor mode
+    -l file       load the session saved in file
     -S            stream-editor mode; edit input and print the result
     -e script     add script to stream-editing commands (implies -S; repeatable)
     -f file       read stream-editing commands from file (implies -S; repeatable)

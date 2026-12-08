@@ -2,13 +2,16 @@ package core
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 	"unicode/utf8"
 
 	"github.com/ixtenu/gamgee/internal/rescue"
+	"github.com/ixtenu/gamgee/internal/session"
 )
 
 // Config describes one editing session.
@@ -36,6 +39,13 @@ type Config struct {
 
 	// Files are the files to open, in order.
 	Files []string
+
+	// Load is the path of a session file to restore at startup (-l).  If
+	// Session is already populated (as when the caller pre-reads it to
+	// inspect its window size), Session is used instead of reading Load.
+	Load            string
+	Session         *session.Session
+	SessionWarnings []string
 
 	// Options are the option settings from the configuration file.  They
 	// override the built-in defaults and are overridden by the -o and -a
@@ -126,6 +136,13 @@ func (c *Config) RegisterFlags(fs *flag.FlagSet) {
 	fs.BoolFunc("a", "autoindent; the same as -o indent", func(string) error {
 		on := true
 		c.flagOptions.Indent = &on
+		return nil
+	})
+	fs.Func("l", "load the session saved in `file`", func(path string) error {
+		if path == "" {
+			return errors.New("empty session file name")
+		}
+		c.Load = path
 		return nil
 	})
 }
@@ -228,27 +245,85 @@ func (s *Sam) run(cfg Config) (status string) {
 		return s.runStream(cfg)
 	}
 
-	for _, arg := range files {
-		if !utf8.ValidString(arg) {
-			s.warnBadName(arg)
-			continue
+	startSess := cfg.Session
+	startWarn := cfg.SessionWarnings
+	if startSess == nil && cfg.Load != "" {
+		var err error
+		startSess, startWarn, err = session.Read(cfg.Load)
+		if err != nil {
+			fmt.Fprintf(s.err, "gamgee: %v\n", err)
+			return "1"
 		}
-		s.protect(func() {
-			name, line, hasline := s.resolveStartFile(arg)
-			s.genstr = name
-			f := s.newfile()
-			if hasline {
-				f.initline, f.hasinitline = line, true
+	}
+
+	if startSess != nil {
+		// Resolve any extra command-line file arguments against the
+		// launch directory before loading the session can change it.
+		type extraFile struct {
+			name    []rune
+			line    Posn
+			hasline bool
+		}
+		var extras []extraFile
+		for _, arg := range files {
+			if !utf8.ValidString(arg) {
+				s.warnBadName(arg)
+				continue
 			}
-			s.logsetname(f, s.genstr)
-		})
-	}
-	if len(files) == 0 && !s.downloaded {
-		s.newfile()
-	}
-	s.seq++
-	if len(s.file) > 0 {
-		s.current(s.file[0])
+			s.protect(func() {
+				name, line, hasline := s.resolveStartFile(arg)
+				full := []rune(cleanname(string(s.fullname(slices.Clone(name)))))
+				extras = append(extras, extraFile{name: full, line: line, hasline: hasline})
+			})
+		}
+		if s.downloaded {
+			// Wait for the terminal's startup handshake (Tversion,
+			// Tfeatures, Tstartcmdfile) so s.cmd and s.termfeatures
+			// are known before restoring the layout.
+			s.deferUnlock = true
+			for s.cmd == nil {
+				if s.rcv() == 0 {
+					return "eof"
+				}
+			}
+		}
+		s.seq++
+		s.loadSession(startSess, startWarn, true)
+		for _, ex := range extras {
+			rel := s.fixname(slices.Clone(ex.name))
+			if s.lookfile(rel) != nil {
+				continue
+			}
+			f := s.newfile()
+			if ex.hasline {
+				f.initline, f.hasinitline = ex.line, true
+			}
+			s.logsetname(f, rel)
+		}
+		s.layoutsent = false
+	} else {
+		for _, arg := range files {
+			if !utf8.ValidString(arg) {
+				s.warnBadName(arg)
+				continue
+			}
+			s.protect(func() {
+				name, line, hasline := s.resolveStartFile(arg)
+				s.genstr = name
+				f := s.newfile()
+				if hasline {
+					f.initline, f.hasinitline = line, true
+				}
+				s.logsetname(f, s.genstr)
+			})
+		}
+		if len(files) == 0 && !s.downloaded {
+			s.newfile()
+		}
+		s.seq++
+		if len(s.file) > 0 {
+			s.current(s.file[0])
+		}
 	}
 	// A session that saves nothing unless told to opens no saves either:
 	// one started to edit a secret, by gpgedit say, should neither take the

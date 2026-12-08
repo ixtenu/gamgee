@@ -61,6 +61,7 @@ const (
 	Tcomplete
 	Tundo
 	Tcmd
+	Tlayout
 	TMAX
 )
 
@@ -99,6 +100,8 @@ const (
 	Hoptions
 	Hcomplete
 	Hconfig
+	Hgetlayout
+	Hsetlayout
 	HMAX
 )
 
@@ -201,7 +204,12 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			s.cmdstr = slices.Delete(s.cmdstr, 0, int(Posn(len(s.cmdstr))))
 		}
 		s.fileupdate(s.cmd, false, true)
-		s.outT0(Hunlock)
+		if s.deferUnlock {
+			s.deferUnlock = false
+			s.termlocked++
+		} else {
+			s.outT0(Hunlock)
+		}
 
 	case Tcheck:
 		// go through whichfile to check the tag
@@ -572,6 +580,18 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		if len(r) > 0 {
 			s.cmdq = append(s.cmdq, r)
 		}
+
+	case Tlayout:
+		cb := make([]byte, s.inposn())
+		for i := range cb {
+			c := s.rcvchar()
+			if c == -1 {
+				return 0
+			}
+			cb[i] = byte(c)
+		}
+		s.layoutdata = cb
+		s.waitlayout = false
 
 	case Tack:
 		s.waitack = false

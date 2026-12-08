@@ -19,7 +19,7 @@ func (s *Sam) cmdexec(f *File, cp *Cmd) bool {
 		s.load(f)
 	}
 	if f == nil && (cp.addr == nil || cp.addr.typ != '"') &&
-		!strings.ContainsRune("bBCnqUXY!", cp.cmdc) &&
+		!strings.ContainsRune("bBCLnqSUXY!", cp.cmdc) &&
 		cp.cmdc != ('c'|0x100) && !(cp.cmdc == 'D' && cp.ctext != nil) {
 		s.error(Enofile)
 	}

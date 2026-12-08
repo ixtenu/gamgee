@@ -24,9 +24,13 @@ type Sam struct {
 	err io.Writer
 
 	// flags / mode (sam.c)
-	downloaded bool
-	quitok     bool
-	stream     bool
+	downloaded  bool
+	quitok      bool
+	loadok      bool
+	loadpath    string
+	stream      bool
+	deferUnlock bool // hold Hunlock in Tstartcmdfile until startup session finishes
+	layoutsent  bool // L sent Hsetlayout; suppress cmdloop's trailing Hcurrent
 
 	// session settings (Config)
 	defaults     Options                    // options for a file that sets none of its own
@@ -146,6 +150,8 @@ type Sam struct {
 	cmdptadv    Posn
 	snarfbuf    Buffer
 	waitack     bool
+	waitlayout  bool
+	layoutdata  []byte
 	outbuffered bool
 	tversion    int
 	// rcvchar's 64-byte read buffer (mesg.c rcvchar static locals)
@@ -524,6 +530,9 @@ func (s *Sam) edit(f *File, cmd rune) {
 	} else {
 		s.quitok = false
 	}
+	if !empty {
+		s.loadok = false
+	}
 	if empty {
 		s.state(f, Clean)
 		f.cleanseq = f.seq
@@ -587,6 +596,7 @@ func (s *Sam) getname1(f *File, t []rune, save, allowLine bool) (n, line Posn, h
 			s.logsetname(f, s.genstr)
 			if runesCompare(f.name, s.genstr) != 0 {
 				s.quitok = false
+				s.loadok = false
 				f.closeok = false
 				f.disk.qid = 0
 				f.disk.mtime = time.Time{}
@@ -671,6 +681,7 @@ func (s *Sam) undostep(f *File, isundo bool) (q0, q1 Posn) {
 	if f.mod {
 		f.closeok = false
 		s.quitok = false
+		s.loadok = false
 	} else {
 		f.closeok = true
 	}

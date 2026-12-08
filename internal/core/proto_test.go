@@ -232,4 +232,24 @@ func TestRcvEOFInRawPayload(t *testing.T) {
 			t.Errorf("unexpected output: %x", out.Bytes())
 		}
 	})
+
+	t.Run("Tlayout", func(t *testing.T) {
+		var msg []byte
+		msg = append(msg, byte(Tlayout), 4, 0)
+		msg = binary.LittleEndian.AppendUint32(msg, 10)
+		msg = append(msg, "{}"...) // 8 bytes short before EOF
+
+		var out bytes.Buffer
+		s := newSam(bytes.NewReader(msg), &out, io.Discard)
+		s.waitlayout = true
+		if r := s.rcv(); r != 0 {
+			t.Errorf("rcv = %d, want 0", r)
+		}
+		if !s.waitlayout {
+			t.Errorf("waitlayout = false, want true on truncated Tlayout")
+		}
+		if out.Len() != 0 {
+			t.Errorf("unexpected output: %x", out.Bytes())
+		}
+	})
 }

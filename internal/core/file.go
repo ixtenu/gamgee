@@ -474,6 +474,7 @@ func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {
 	if f.mod {
 		f.closeok = false
 		s.quitok = false
+		s.loadok = false
 	} else {
 		f.closeok = true
 	}

@@ -365,6 +365,12 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 
 	case proto.Hconfig:
 		t.reloaded++
+
+	case proto.Hgetlayout:
+		t.hgetlayout()
+
+	case proto.Hsetlayout:
+		t.wantraw(t.inlong(0), t.hsetlayout)
 	}
 }
 

@@ -248,6 +248,31 @@ func rscale(r image.Rectangle, old, new image.Point) image.Rectangle {
 	return r
 }
 
+// scaleRect maps r (relative to a screen of size old) proportionally onto
+// t.screen, clamping it to fit and enforcing minimum window dimensions.
+func (t *Term) scaleRect(r image.Rectangle, old image.Point) image.Rectangle {
+	dr := t.screen
+	if old.X <= 0 || old.Y <= 0 || dr.Dx() <= 0 || dr.Dy() <= 0 {
+		return dr
+	}
+	r = rscale(r, old, dr.Size())
+	r = r.Add(dr.Min)
+	r = r.Intersect(dr)
+	if r.Dx() < t.met.MinWidth {
+		r.Min.X = dr.Min.X
+	}
+	if r.Dx() < t.met.MinWidth {
+		r.Max.X = dr.Max.X
+	}
+	if r.Dy() < 2*t.met.Margin+t.m.LineHeight() {
+		r.Min.Y = dr.Min.Y
+	}
+	if r.Dy() < 2*t.met.Margin+t.m.LineHeight() {
+		r.Max.Y = dr.Max.Y
+	}
+	return r
+}
+
 // flresize moves every window to the same relative place on a screen of a new
 // size.
 func (t *Term) flresize(dr image.Rectangle) {
@@ -260,22 +285,7 @@ func (t *Term) flresize(dr image.Rectangle) {
 		return
 	}
 	for _, l := range t.llist {
-		r := l.entire.Sub(old.Min)
-		r = rscale(r, old.Size(), dr.Size())
-		r = r.Add(dr.Min)
-		r = r.Intersect(dr)
-		if r.Dx() < t.met.MinWidth {
-			r.Min.X = dr.Min.X
-		}
-		if r.Dx() < t.met.MinWidth {
-			r.Max.X = dr.Max.X
-		}
-		if r.Dy() < 2*t.met.Margin+t.m.LineHeight() {
-			r.Min.Y = dr.Min.Y
-		}
-		if r.Dy() < 2*t.met.Margin+t.m.LineHeight() {
-			r.Max.Y = dr.Max.Y
-		}
+		r := t.scaleRect(l.entire.Sub(old.Min), old.Size())
 		l.visible = visNone
 		l.ready = false
 		l.marked = false

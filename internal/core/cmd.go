@@ -73,6 +73,7 @@ var cmdtabInit = []Cmdtab{
 	{'g', false, true, false, 'p', aDot, 0, "", (*Sam).g_cmd},
 	{'i', true, false, false, 0, aDot, 0, "", (*Sam).i_cmd},
 	{'k', false, false, false, 0, aDot, 0, "", (*Sam).k_cmd},
+	{'L', false, false, false, 0, aNo, 0, wordx, (*Sam).L_cmd},
 	{'m', false, false, true, 0, aDot, 0, "", (*Sam).m_cmd},
 	{'n', false, false, false, 0, aNo, 0, "", (*Sam).n_cmd},
 	{'o', false, false, false, 0, aNo, 0, linex, (*Sam).o_cmd},
@@ -81,6 +82,7 @@ var cmdtabInit = []Cmdtab{
 	{'q', false, false, false, 0, aNo, 0, "", (*Sam).q_cmd},
 	{'r', false, false, false, 0, aDot, 0, wordx, (*Sam).e_cmd},
 	{'s', false, true, false, 0, aDot, 1, "", (*Sam).s_cmd},
+	{'S', false, false, false, 0, aNo, 0, wordx, (*Sam).S_cmd},
 	{'t', false, false, true, 0, aDot, 0, "", (*Sam).m_cmd},
 	{'u', false, false, false, 0, aNo, 2, "", (*Sam).u_cmd},
 	{'v', false, true, false, 'p', aDot, 0, "", (*Sam).g_cmd},
@@ -387,10 +389,11 @@ func (s *Sam) cmdloop() {
 			s.diskcheck = false
 			s.checkdisk()
 		}
-		if s.downloaded && s.curfile != nil &&
+		if s.downloaded && !s.layoutsent && s.curfile != nil &&
 			(ocurfile != s.curfile || (!loaded && !s.curfile.unread)) {
 			s.outTs(Hcurrent, s.curfile.tag)
 		}
+		s.layoutsent = false
 		// don't allow type ahead on files that aren't bound
 		if s.downloaded && s.curfile != nil && !s.curfile.rasp.init {
 			if s.cmdin != nil {

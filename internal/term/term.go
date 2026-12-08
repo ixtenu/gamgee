@@ -131,6 +131,10 @@ type Config struct {
 	Tab    int // columns between tab stops; 0 means 8
 	Expand bool
 	Indent bool
+
+	// PxPerDp is the display's pixel density (pixels per dp), if known,
+	// used to record logical window dimensions when saving a session.
+	PxPerDp float32
 }
 
 // A Text is a file open in the terminal: its rasp and up to NL windows.
@@ -188,6 +192,7 @@ type Term struct {
 	deftab            int
 	defexp            bool
 	defind            bool
+	pxPerDp           float32
 
 	// main.c
 	cmd         Text
@@ -292,6 +297,7 @@ func New(cfg Config) *Term {
 		deftab:            cfg.Tab,
 		defexp:            cfg.Expand,
 		defind:            cfg.Indent,
+		pxPerDp:           cfg.PxPerDp,
 		hostlock:          1,
 		typestart:         -1,
 		typeend:           -1,
@@ -320,7 +326,7 @@ func New(cfg Config) *Term {
 	t.cmd.tag = Untagged
 	t.outTs(proto.Tversion, VERSION)
 	t.outstart(proto.Tfeatures)
-	t.outlong(proto.FeatureOptions | proto.FeatureConfig)
+	t.outlong(proto.FeatureOptions | proto.FeatureConfig | proto.FeatureLayout)
 	t.outsend()
 	t.startnewfile(proto.Tstartcmdfile, &t.cmd)
 	return t
@@ -401,6 +407,12 @@ func (t *Term) SetKeys(tab *keys.Table) {
 // current without clicking.
 func (t *Term) SetFocusFollowsMouse(on bool) {
 	t.focusFollowsMouse = on
+}
+
+// SetDpScale records the display's pixel density (pixels per dp) so session
+// saves can record logical window dimensions alongside pixel dimensions.
+func (t *Term) SetDpScale(pxPerDp float32) {
+	t.pxPerDp = pxPerDp
 }
 
 // pump does whatever work is waiting and can be done now.  Bytes from the host

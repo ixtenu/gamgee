@@ -1,0 +1,128 @@
+Saving a session with S records the open files, dirty edits, window
+rectangles, z-order, scroll origins, and selections; L replaces the open
+session and restores the layout, scaling proportionally when the screen size
+changes.
+
+-- script --
+size 48 16
+args a.txt b.txt
+# Open a.txt on the left and b.txt on the right.
+menu 3 20 8 a.txt
+mouse 0 3 3
+mouse 24 16 3
+mouse 24 16
+menu 3 20 8 b.txt
+mouse 24 3 3
+mouse 48 16 3
+mouse 48 16
+# Scroll b.txt down 2 lines and type into a.txt.
+wheel down 32 8 2
+click 1 5 5
+type HI ^J
+# Save the session from the command window.
+key C-k
+command S sess.toml
+show
+# Close b.txt and resize a.txt, then try L: warns once on dirty a.txt.
+menu 3 30 8 close
+click 3 30 8
+command L sess.toml
+show
+# Second L proceeds and restores both windows in place.
+command L sess.toml
+show
+# Resize the screen and load again to verify proportional scaling.
+resize 60 20
+command L sess.toml
+command L sess.toml
+-- a.txt --
+alpha line
+second a
+-- b.txt --
+b line 1
+b line 2
+b line 3
+b line 4
+b line 5
+b line 6
+-- want --
+   0         1         2         3         4
+   012345678901234567890123456789012345678901234567
+ 0 ╔══════════════════════════════════════════════╗
+ 1 ║█sess.toml                                    ║
+ 2 ╚══════════════════════════════════════════════╝
+ 3 ┌──────────────────────┐┌──────────────────────┐
+ 4 │█HI alpha line        ││░b line 3             │
+        ^
+ 5 │█second a             ││░b line 4             │
+ 6 │█                     ││░b line 5             │
+ 7 │█                     ││█b line 6             │
+ 8 │█                     ││█                     │
+ 9 │█                     ││█                     │
+10 │█                     ││█                     │
+11 │█                     ││█                     │
+12 │█                     ││█                     │
+13 │█                     ││█                     │
+14 │█                     ││█                     │
+15 └──────────────────────┘└──────────────────────┘
+   0         1         2         3         4
+   012345678901234567890123456789012345678901234567
+ 0 ╔══════════════════════════════════════════════╗
+ 1 ║█?changed files                               ║
+ 2 ╚══════════════════════════════════════════════╝
+ 3 ┌──────────────────────┐
+ 4 │█HI alpha line        │
+        ^
+ 5 │█second a             │
+ 6 │█                     │
+ 7 │█                     │
+ 8 │█                     │
+ 9 │█                     │
+10 │█                     │
+11 │█                     │
+12 │█                     │
+13 │█                     │
+14 │█                     │
+15 └──────────────────────┘
+   0         1         2         3         4
+   012345678901234567890123456789012345678901234567
+ 0 ╔══════════════════════════════════════════════╗
+ 1 ║█L sess.toml                                  ║
+ 2 ╚══════════════════════════════════════════════╝
+ 3 ┌──────────────────────┐┌──────────────────────┐
+ 4 │█HI alpha line        ││░b line 3             │
+        ^
+ 5 │█second a             ││░b line 4             │
+ 6 │█                     ││░b line 5             │
+ 7 │█                     ││█b line 6             │
+ 8 │█                     ││█                     │
+ 9 │█                     ││█                     │
+10 │█                     ││█                     │
+11 │█                     ││█                     │
+12 │█                     ││█                     │
+13 │█                     ││█                     │
+14 │█                     ││█                     │
+15 └──────────────────────┘└──────────────────────┘
+   0         1         2         3         4         5
+   012345678901234567890123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════════════════════════╗
+ 1 ║█L sess.toml                                              ║
+ 2 ╚══════════════════════════════════════════════════════════╝
+ 3 ┌────────────────────────────┐┌────────────────────────────┐
+ 4 │█HI alpha line              ││░b line 3                   │
+        ^
+ 5 │█second a                   ││░b line 4                   │
+ 6 │█                           ││░b line 5                   │
+ 7 │█                           ││░b line 6                   │
+ 8 │█                           ││░                           │
+ 9 │█                           ││█                           │
+10 │█                           ││█                           │
+11 │█                           ││█                           │
+12 │█                           ││█                           │
+13 │█                           ││█                           │
+14 │█                           ││█                           │
+15 │█                           ││█                           │
+16 │█                           ││█                           │
+17 │█                           ││█                           │
+18 │█                           ││█                           │
+19 └────────────────────────────┘└────────────────────────────┘

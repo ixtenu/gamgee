@@ -37,7 +37,7 @@ func TestRandomInput(t *testing.T) {
 		"Home", "End", "PageUp", "PageDown",
 		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-h",
 		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab", "C-f",
-		"F1", "F2", "F3", "F4", "F5", "F6",
+		"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8",
 	}
 	tab := keys.Default()
 	for name, cmd := range map[string]string{
@@ -47,6 +47,8 @@ func TestRandomInput(t *testing.T) {
 		"F4": "999d",
 		"F5": "{",
 		"F6": "C",
+		"F7": "S sess.toml",
+		"F8": "L sess.toml",
 	} {
 		k, err := keys.ParseKey(name)
 		if err != nil {

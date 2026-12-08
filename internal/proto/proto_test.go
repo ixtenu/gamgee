@@ -103,6 +103,34 @@ func TestReadHframeAdditions(t *testing.T) {
 			t.Errorf("String() = %q, want %q", got, want)
 		}
 	})
+
+	t.Run("Hgetlayout", func(t *testing.T) {
+		wire := buildFrame(Hgetlayout, nil, nil)
+		m, err := ReadHframe(bytes.NewReader(wire))
+		if err != nil {
+			t.Fatalf("ReadHframe: %v", err)
+		}
+		if m.Typ != Hgetlayout || m.String() != "Hgetlayout" {
+			t.Errorf("got typ=%v str=%q", m.Typ, m.String())
+		}
+	})
+
+	t.Run("Hsetlayout", func(t *testing.T) {
+		extra := []byte(`{"screen":[80,24],"windows":[]}`)
+		var data [4]byte
+		binary.LittleEndian.PutUint32(data[:], uint32(len(extra)))
+		wire := buildFrame(Hsetlayout, data[:], extra)
+		m, err := ReadHframe(bytes.NewReader(wire))
+		if err != nil {
+			t.Fatalf("ReadHframe: %v", err)
+		}
+		if m.Typ != Hsetlayout || !bytes.Equal(m.Extra, extra) || !bytes.Equal(m.Raw, wire) {
+			t.Fatalf("frame mismatch: typ=%v extra=%q", m.Typ, m.Extra)
+		}
+		if got, want := m.String(), fmt.Sprintf("Hsetlayout %d", len(extra)); got != want {
+			t.Errorf("String() = %q, want %q", got, want)
+		}
+	})
 }
 
 func TestReadHframeTruncated(t *testing.T) {
@@ -119,6 +147,7 @@ func TestReadHframeTruncated(t *testing.T) {
 		{"header", []byte{byte(Hoptions), 6}},
 		{"data", []byte{byte(Hoptions), 6, 0, 1, 2}},
 		{"Hsnarf extra", buildFrame(Hsnarf, snarfHdr[:], []byte("short"))},
+		{"Hsetlayout extra", buildFrame(Hsetlayout, snarfHdr[:], []byte("short"))},
 		{"Hsetsnarf extra", buildFrame(Hsetsnarf, setSnarfHdr[:], []byte("short"))},
 		{"Hplumb extra", buildFrame(Hplumb, setSnarfHdr[:], []byte("short"))},
 	}

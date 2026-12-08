@@ -60,6 +60,21 @@ uses a different protocol version, so the protocol cases do not apply.
   current file.  Errors leave the active configuration unchanged; a missing
   default configuration file resets to built-in defaults.  No recorded case uses
   `C`.
+- The `S [file]` and `L [file]` commands (and the `-l file` startup flag), which
+  sam does not have, save and restore editing sessions as TOML files (defaulting
+  to `$XDG_STATE_HOME/gamgee/session.toml` or
+  `~/.local/state/gamgee/session.toml`).  Neither accepts an address, neither
+  requires a current file, and neither is allowed in stream-editor mode (`-S`).
+  A session records the working directory, open files (including unread files,
+  explicit `o` options, dots, marks, and last search pattern), embedded contents
+  for modified and nameless buffers (base64-encoded when non-UTF-8 or NUL bytes
+  are present), and, when attached to a terminal supporting `FeatureLayout`,
+  the display dimensions and all open windows (including resized or zeroxed
+  command windows and file clones) with proportional scaling on restore.  `L`
+  replaces the current session, warning `?changed files` once if any open file
+  is modified (repeating `L` for the same path with no intervening edits
+  discards them).  Files with `norescue` are included because saving a session
+  is explicit.  No recorded case uses `S` or `L`.
 - The `P` command, taken from deadpixi's sam, prints the current file's menu
   line (using its displayed name).  Unlike `f`, it takes no arguments; like `f`,
   it takes no address and requires a current file.  No recorded case uses `P`.
@@ -106,18 +121,18 @@ uses a different protocol version, so the protocol cases do not apply.
   name to U+FFFD, leaving a buffer under a mangled name that `w` writes as a new
   file.  Gamgee instead warns and skips non-UTF-8 names in startup arguments and
   in `B`, `b`, and `D` (including `<command` output), rejects them with an error
-  in `e`, `r`, `w`, `f`, `cd`, `-B`, `-E`, and `open`, and omits them from
-  file-name completion.  File names containing a literal U+FFFD are valid UTF-8
-  and still work.  If the working directory itself is not valid UTF-8, Gamgee
-  warns once, disables rescue saving for buffers with relative names (whose full
-  paths cannot be represented in UTF-8), and refuses `cd` while any such buffer
-  is open.
+  in `e`, `r`, `w`, `f`, `cd`, `S`, `L`, `-B`, `-E`, and `open`, and omits them
+  from file-name completion.  File names containing a literal U+FFFD are valid
+  UTF-8 and still work.  If the working directory itself is not valid UTF-8,
+  Gamgee warns once, disables rescue saving for buffers with relative names
+  (whose full paths cannot be represented in UTF-8), and refuses `cd` and `S`
+  while any such buffer is open.
 - Files modified on disk by a shell command are reloaded automatically if they
   have no unsaved edits.  One imported case, `datechange`, asserts the classic
   behavior (a touched file causes `w` to warn) and therefore runs with
   `-o noreload`.  All other imported cases pass with `reload` enabled.
-- In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f`, or `cd`, a
-  backslash escapes a following space, tab, or backslash so it is treated as
+- In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f`, `cd`, `S`, or `L`,
+  a backslash escapes a following space, tab, or backslash so it is treated as
   part of the name (e.g., `B my\ notes` opens `my notes`).  In sam, a file name
   ends at the first whitespace character and backslashes are always literal; in
   Gamgee, a backslash before any other character remains literal.  (By
@@ -127,9 +142,9 @@ uses a different protocol version, so the protocol cases do not apply.
   `open` add escapes to the commands they generate.  File names containing
   newlines still cannot be specified.  No recorded case contains a backslash in
   a file name.
-- In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f`, or `cd`, a leading
-  `~` (alone or followed by `/`) expands to the home directory (`$HOME`), as in
-  a shell; `~user` is not expanded.  sam treats `~` literally.  File names
+- In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f`, `cd`, `S`, or `L`,
+  a leading `~` (alone or followed by `/`) expands to the home directory
+  (`$HOME`), as in a shell; `~user` is not expanded.  sam treats `~` literally.  File names
   passed on the command line are used as given, since the shell has already
   expanded them.  A file under the home directory is displayed with a leading
   `~` unless it lies inside the current directory (which sam already shows as a
@@ -150,9 +165,9 @@ uses a different protocol version, so the protocol cases do not apply.
   base file exists (in the menu or on disk), the name is kept literally.  For a
   two-number suffix such as `name:12:3`, if no file named `name` exists, Gamgee
   also checks `name:12` at line `3`.  An out-of-range line leaves the file open
-  and reports `?address range`.  `D`, `r`, `w`, `f`, and `cd` treat their
-  arguments literally.  sam always treats `:line` as part of the file name.  No
-  recorded case is affected.
+  and reports `?address range`.  `D`, `r`, `w`, `f`, `cd`, `S`, and `L` treat
+  their arguments literally.  sam always treats `:line` as part of the file
+  name.  No recorded case is affected.
 - The write-time check ("write might change good version") compares full
   modification timestamps rather than truncating to whole seconds, so it also
   catches changes made within a second of the last read.
@@ -371,7 +386,7 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Texportsnarf` | Send the whole snarf buffer.  Answered by `Hsnarf`. |
 | `Hsnarf` n[4], then n bytes | The snarf buffer. |
 | `Timportsnarf` n[4], then n bytes | Replace the snarf buffer.  Answered by `Hsnarflen`. |
-| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`. |
+| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`.  Bit 2: handle `Hgetlayout` and `Hsetlayout`. |
 | `Hoptions` tag[2] tab[2] flags[2] | A file's tab width, and whether it expands tabs (bit 0) and indents (bit 1). |
 | `Hconfig` | The configuration file has been reloaded via `C`; the front end should apply the updated display settings once no pointer gesture is in progress. |
 | `Tcheckdisk` | Check for files that have changed on disk.  The host unlocks the terminal after sending any updates from reloading them. |
@@ -381,6 +396,9 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Hcomplete` tag[2] p[4] text[] | Text to insert at `p` to complete the file name there; empty if nothing can be added. |
 | `Tundo` tag[2] bits[2] | Undo the file's last `Tpaste` (bit 0) and then its last `Tcut` (bit 1), each only if nothing else has modified the file since: restore the previous text, select it, and mark the file modified only if it was before.  The host then sends the updated selection and unlocks the file with `Hunlockfile`.  Because pasting over a selection performs a `Tcut` followed by a `Tpaste`, undoing it requires both bits. |
 | `Tcmd` n[4], then n bytes | Run the bytes as sam commands without inserting them into the command window, suppressing the `!` marker printed by shell commands and `cd`.  Any other output or errors still appear in the command window, and the host unlocks the terminal once the commands finish. |
+| `Hgetlayout` | Ask the terminal for its current display dimensions and open windows (z-order, rectangles, scroll origins, selections, color indices, and focus/work/jump targets).  Answered by `Tlayout`. |
+| `Tlayout` n[4], then n bytes | JSON-encoded window layout sent in response to `Hgetlayout`. |
+| `Hsetlayout` n[4], then n bytes | JSON-encoded window layout and bound file lengths/options; the terminal replaces its open windows, scales rectangles proportionally to its current screen, and requests visible text for each window. |
 
 `Tstartsnarf` and `Tsetsnarf`, which transfer at most 32000 bytes, still work,
 but Gamgee's terminal does not use them.

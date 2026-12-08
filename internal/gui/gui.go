@@ -81,6 +81,11 @@ type Options struct {
 	// another gamgee had sent them.
 	Commands []string
 
+	// WindowSize hints the initial OS window dimensions in dp (width,
+	// height), such as from a loaded session file.  Zero uses the default
+	// size (900x700).
+	WindowSize [2]float32
+
 	// LogInput prints every pointer and key event the window system
 	// delivers to standard error, for working out what a mouse or a key
 	// sends.
@@ -199,7 +204,12 @@ func run(o Options) int {
 	// only when it makes the window.
 	app.ID = desktop.ID
 	u := &ui{o: o, w: new(app.Window), systemFonts: true, stop: make(chan struct{}), hostDone: make(chan struct{})}
-	u.w.Option(app.Title("gamgee"), app.Size(900, 700))
+	winW, winH := unit.Dp(900), unit.Dp(700)
+	if o.WindowSize[0] > 0 && o.WindowSize[1] > 0 {
+		winW = unit.Dp(min(max(o.WindowSize[0], 200), 10000))
+		winH = unit.Dp(min(max(o.WindowSize[1], 150), 10000))
+	}
+	u.w.Option(app.Title("gamgee"), app.Size(winW, winH))
 	u.kick = make(chan struct{}, 1)
 	go u.kicker()
 	u.link = link.New(u.wake)
@@ -430,6 +440,7 @@ func (u *ui) start() {
 		Measurer:          u.font,
 		Metrics:           term.PixelMetrics(u.metric.PxPerDp),
 		Screen:            image.Rectangle{Max: u.size},
+		PxPerDp:           u.metric.PxPerDp,
 		Send:              u.link.Send,
 		Clipboard:         u,
 		Keys:              u.o.Keys,
@@ -619,6 +630,7 @@ func (u *ui) setMetric(m unit.Metric) {
 		u.font.Set(face, fixed.I(px))
 	}
 	if u.term != nil {
+		u.term.SetDpScale(u.metric.PxPerDp)
 		u.term.SetMetrics(term.PixelMetrics(u.metric.PxPerDp))
 	}
 }

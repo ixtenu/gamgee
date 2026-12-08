@@ -9,6 +9,7 @@
 .Op Fl a
 .Op Fl d
 .Op Fl config Ar file
+.Op Fl l Ar file
 .Op Fl o Ar options
 .Op Ar file ...
 .Nm
@@ -71,7 +72,8 @@ If
 is set, commands are sent to that instance; otherwise they are sent to the most
 recently started instance.
 Cannot be combined with
-.Fl d
+.Fl d ,
+.Fl l ,
 or stream-editor flags
 .Pq Fl S , Fl e , Fl f , Fl n .
 .It Fl config Ar file
@@ -113,7 +115,8 @@ a new
 .Nm
 window is started for the files and exits when that window closes.
 Cannot be combined with
-.Fl d
+.Fl d ,
+.Fl l ,
 or stream-editor flags.
 .It Fl e Ar script
 Add
@@ -143,6 +146,27 @@ and
 scripts run in the order given.
 Implies
 .Fl S .
+.It Fl l Ar file
+Load the editing session saved in
+.Ar file
+.Pq see Sx Sessions .
+If
+.Ar file
+cannot be read or contains an error,
+.Nm
+exits without starting.
+In graphical mode, the saved window dimensions are used as the initial window
+size hint, and sub-windows scale proportionally to the actual window size.
+Any
+.Ar file
+arguments following
+.Fl l
+are resolved against the launch directory and added to the menu after the
+session is restored.
+Cannot be combined with
+.Fl B ,
+.Fl E ,
+or stream-editor flags.
 .It Fl n
 Suppress the default output in stream-editor mode, so only text printed
 explicitly
@@ -173,8 +197,9 @@ is specified, the first non-flag argument is taken as the script.
 Cannot be combined with
 .Fl B ,
 .Fl d ,
+.Fl E ,
 or
-.Fl E .
+.Fl l .
 .It Fl version
 Print the version to standard output and exit.
 .El
@@ -241,13 +266,15 @@ and rejected with an error in
 .Ic w ,
 .Ic f ,
 .Ic cd ,
+.Ic S ,
+.Ic L ,
 .Fl B ,
 .Fl E ,
 and
 .Ic open .
 .Pp
 In commands that take file names
-.Pq Ic B , b , D , e , r , w , f , cd ,
+.Pq Ic B , b , D , e , r , w , f , cd , S , L ,
 a backslash escapes a following space, tab, or backslash so that it is treated
 as part of the name
 .Pq for example, Li "B my\e notes.txt" .
@@ -319,8 +346,10 @@ The
 .Ic r ,
 .Ic w ,
 .Ic f ,
+.Ic cd ,
+.Ic S ,
 and
-.Ic cd
+.Ic L
 commands always treat their arguments literally.
 .Ss Regular expressions
 Regular expressions match substrings of Unicode code points across lines, using
@@ -916,6 +945,21 @@ defaults.
 Takes no arguments and is not recorded for undo.
 .It Ic k
 Set the current file's mark to the range without changing dot.
+.It Sy * Ic L Op Ar file
+Replace the current session with the session saved in
+.Ar file
+.Pq default Pa ~/.local/state/gamgee/session.toml ; see Sx Sessions .
+If
+.Ar file
+cannot be read or is invalid, the current session is left unchanged.
+If any open file has unwritten changes, the first
+.Ic L
+reports
+.Li ?changed files
+without closing anything; repeating
+.Ic L
+for the same path with no intervening edits discards them and loads the session.
+Not allowed in stream-editor mode and not recorded for undo.
 .It Sy * Ic o Op Ar option ...
 Print the current file's editing options when given no arguments, or set the
 named options for the current file immediately.
@@ -925,6 +969,12 @@ Quit.
 It is an error to quit while any file is modified, but a second
 .Ic q
 succeeds and discards unwritten changes.
+.It Sy * Ic S Op Ar file
+Save the current session to
+.Ar file
+.Pq default Pa ~/.local/state/gamgee/session.toml ; see Sx Sessions
+and print the path written.
+Not allowed in stream-editor mode and not recorded for undo.
 .It Sy * Ic u Op Ar n
 Undo the last
 .Ar n
@@ -940,7 +990,7 @@ is negative,
 .Ic u
 redoes changes, moving forward in time.
 Commands that do not edit files
-.Pq Ic C , cd , o , q , u , D
+.Pq Ic C , cd , L , o , q , S , u , D
 are not undone;
 .Ic w
 itself is not undone, though changes applied while writing by
@@ -1508,6 +1558,64 @@ so that periodic live saves never write their text to disk.
 A session whose default option is
 .Cm norescue
 also leaves earlier sessions' saves untouched.
+.Ss Sessions
+The
+.Ic S Op Ar file
+command writes the current session as a TOML file to
+.Ar file ,
+or to
+.Pa $XDG_STATE_HOME/gamgee/session.toml
+.Pq default Pa ~/.local/state/gamgee/session.toml
+when omitted, using an atomic write with mode 0600 for newly created files
+.Pq preserving existing permissions when overwriting .
+The
+.Ic L Op Ar file
+command, or the
+.Fl l Ar file
+flag at startup, restores a saved session.
+.Pp
+A session file records the working directory, open files
+.Pq including unread menu entries, explicit Ic o No options, dots, marks, and the last search pattern ,
+and, in graphical mode, the display size and every open window's rectangle,
+stacking order, scroll position, selection, zerox clones, color index, focus,
+active file window, and
+.Li C\-k
+jump target.
+Command-window text, the snarf buffer, and global configuration settings
+.Pq which continue to come from Pa config.toml No and Pa .editorconfig
+are not stored in session files.
+.Pp
+Clean named files are stored by path and read fresh from disk when restored;
+missing files or a missing working directory emit warnings and do not abort
+loading.
+Modified files and nameless buffers have their contents embedded in the session
+file
+.Pq base64-encoded if they contain non-UTF-8 or NUL bytes .
+When restored, a modified named file is loaded against what is currently on
+disk as a single undoable change so that
+.Ic u
+reverts to disk and
+.Ic w
+warns if the file changed on disk since the session was saved.
+.Pp
+In graphical mode, if the display size differs when a session is restored, all
+windows scale proportionally with minimum-size clamping.
+In line-editor mode
+.Pq Fl d ,
+.Ic S ,
+.Ic L ,
+and
+.Fl l
+save and restore host state while omitting or ignoring window geometry.
+Starting with
+.Fl l
+still restores any pending crash-recovery saves from the state directory.
+.Pp
+Because saving a session is an explicit user action, files with the
+.Cm norescue
+option are included in saved sessions without special exclusion; if a session
+contains sensitive files, save it in an appropriate location such as an
+encrypted mount.
 .Ss Configuration
 At startup,
 .Nm
@@ -1804,7 +1912,9 @@ control sockets
 .It Ev XDG_STATE_HOME
 Base directory for
 .Pa gamgee/
-saved unwritten changes
+saved unwritten changes and the default
+.Pa gamgee/session.toml
+session file
 .Pq defaults to Pa ~/.local/state .
 .It Ev samfile , Ev %
 Set in the environment of shell commands
@@ -1824,6 +1934,12 @@ containing
 .Pa running/ ,
 and
 .Pa restored/ .
+.It Pa ~/.local/state/gamgee/session.toml
+Default session file for
+.Ic S
+and
+.Ic L
+.Pq under Ev XDG_STATE_HOME No when set .
 .It Pa $XDG_RUNTIME_DIR/gamgee/ Ns Ar pid Ns Pa .sock
 Control socket for a running graphical instance, used by
 .Fl B
@@ -1856,7 +1972,9 @@ when the editor ends before the files are closed.
 Invalid flags, incompatible flag combinations, missing stream-editor script,
 reading both script and input from standard input, or an error in a file
 specified with
-.Fl config .
+.Fl config
+or
+.Fl l .
 .El
 .Sh EXAMPLES
 Open a file and jump to line 42:
@@ -1904,6 +2022,12 @@ X/\e.go$/ o tab=8 noexpand
 Convert a Latin-1 file to UTF-8 in place:
 .Bd -literal -offset indent
 ,| iconv \-f latin1 \-t utf\-8
+.Ed
+.Pp
+Save a session to a named file and restore it later from the command line:
+.Bd -literal -offset indent
+S ~/work.toml
+gamgee \-l ~/work.toml
 .Ed
 .Sh CAVEATS
 Text is shaped one grapheme cluster at a time and laid out left to right;

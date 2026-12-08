@@ -651,3 +651,57 @@ func TestConfigReload(t *testing.T) {
 		t.Errorf("-config after cd and delete: code = %d, stderr = %q", code, stderr)
 	}
 }
+
+func TestLoadSessionCLI(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.txt"), "hello\n")
+	writeFile(t, filepath.Join(dir, "extra.txt"), "extra\n")
+	sessPath := filepath.Join(dir, "work.toml")
+
+	// Save a session in line mode, then reload it with -d -l and an extra
+	// command-line file.
+	code, _, stderr := gamgee(t, dir, "1a/ world/\nS work.toml\nq\nq\n", "-d", "a.txt")
+	if code != 0 {
+		t.Fatalf("save session: code = %d, stderr = %q", code, stderr)
+	}
+	code, stdout, stderr := gamgee(t, dir, ",p\nb extra.txt\n,p\nq\nq\n", "-d", "-l", sessPath, "extra.txt")
+	if code != 0 || stdout != "hello\n worldextra\n" {
+		t.Errorf("gamgee -d -l = code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+
+	// GUI startup passes the saved dp window size hint to startGUI.
+	var got guiConfig
+	real := startGUI
+	startGUI = func(c guiConfig, stderr io.Writer) int {
+		got = c
+		return 0
+	}
+	defer func() { startGUI = real }()
+
+	writeFile(t, sessPath, "version = 1\n[screen]\nwidth = 1600\nheight = 1000\ndp_width = 800\ndp_height = 500\n")
+	code, _, stderr = gamgee(t, dir, "", "-l", sessPath)
+	if code != 0 || stderr != "" {
+		t.Fatalf("gamgee -l gui = code %d, stderr %q", code, stderr)
+	}
+	if got.core.Session == nil || got.windowSize != [2]float32{800, 500} {
+		t.Errorf("guiConfig = Session:%v WindowSize:%v; want non-nil and [800 500]", got.core.Session != nil, got.windowSize)
+	}
+
+	// Missing, corrupt, or incompatible flag combinations fail with status 2.
+	writeFile(t, filepath.Join(dir, "bad.toml"), "version = 99\n")
+	for _, args := range [][]string{
+		{"-l", ""},
+		{"-l", filepath.Join(dir, "missing.toml")},
+		{"-l", filepath.Join(dir, "bad.toml")},
+		{"-l", sessPath, "-B", "a.txt"},
+		{"-l", sessPath, "-E", "a.txt"},
+		{"-l", sessPath, "-R"},
+		{"-l", sessPath, "-S", ",p"},
+		{"-l", sessPath, "-e", ",p"},
+	} {
+		code, _, stderr = gamgee(t, dir, "", args...)
+		if code != 2 || stderr == "" {
+			t.Errorf("gamgee %q = code %d, stderr %q; want 2 and error", args, code, stderr)
+		}
+	}
+}

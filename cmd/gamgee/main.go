@@ -20,6 +20,7 @@ import (
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/remote"
 	"github.com/ixtenu/gamgee/internal/rescue"
+	"github.com/ixtenu/gamgee/internal/session"
 )
 
 func main() {
@@ -32,11 +33,12 @@ var hidden = map[string]bool{"R": true, "debug-input": true}
 
 // A guiConfig is what the graphical interface needs to start.
 type guiConfig struct {
-	core     core.Config
-	file     *config.Config
-	reload   func() (*config.Config, []string, error)
-	logInput bool
-	commands []string // sam commands to run once the host has started
+	core       core.Config
+	file       *config.Config
+	reload     func() (*config.Config, []string, error)
+	logInput   bool
+	commands   []string   // sam commands to run once the host has started
+	windowSize [2]float32 // optional initial window dimensions in dp
 }
 
 // startGUI runs the graphical interface.  It is a variable so that tests can
@@ -88,8 +90,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	var startCommands []string
 	if *remoteOpen || *waitOpen {
-		if cfg.Line || *proto || cfg.Stream {
-			fmt.Fprintf(stderr, "gamgee: -B and -E cannot be used with -d, -R, or stream mode (-S, -e, -f, -n)\n")
+		if cfg.Line || *proto || cfg.Stream || cfg.Load != "" {
+			fmt.Fprintf(stderr, "gamgee: -B and -E cannot be used with -d, -l, -R, or stream mode (-S, -e, -f, -n)\n")
 			return 2
 		}
 		cmds, names, err := fileCommands(cfg.Files)
@@ -126,6 +128,23 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "gamgee: -d, -R, and stream mode (-S, -e, -f, -n) are mutually exclusive\n")
 		return 2
 	}
+	if cfg.Load != "" && (*proto || cfg.Stream) {
+		fmt.Fprintf(stderr, "gamgee: -l cannot be used with -R or stream mode (-S, -e, -f, -n)\n")
+		return 2
+	}
+	var windowSize [2]float32
+	if cfg.Load != "" {
+		sess, warnings, err := session.Read(cfg.Load)
+		if err != nil {
+			fmt.Fprintf(stderr, "gamgee: %v\n", err)
+			return 2
+		}
+		cfg.Session = sess
+		cfg.SessionWarnings = warnings
+		if sess.Screen != nil && sess.Screen.DpWidth > 0 && sess.Screen.DpHeight > 0 {
+			windowSize = [2]float32{float32(sess.Screen.DpWidth), float32(sess.Screen.DpHeight)}
+		}
+	}
 	if cfg.Stream {
 		if err := cfg.SetStreamArgs(flags.Args()); err != nil {
 			fmt.Fprintf(stderr, "gamgee: %v\n", err)
@@ -153,7 +172,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if !cfg.Line && !*proto && !cfg.Stream {
 		cfg.Restore = true
 		cfg.SaveIdle = saveIdle
-		return startGUI(guiConfig{core: cfg, file: file, reload: cfgSrc.reload, logInput: *logInput, commands: startCommands}, stderr)
+		return startGUI(guiConfig{core: cfg, file: file, reload: cfgSrc.reload, logInput: *logInput, commands: startCommands, windowSize: windowSize}, stderr)
 	}
 
 	if status := core.Run(cfg, stdin, stdout, stderr); status != "0" && status != "" {

@@ -37,6 +37,7 @@ import (
 	"github.com/ixtenu/gamgee/internal/desktop"
 	"github.com/ixtenu/gamgee/internal/remote"
 	"github.com/ixtenu/gamgee/internal/rescue"
+	"github.com/ixtenu/gamgee/internal/session"
 )
 
 // runMain, set in the environment, has the test binary run as gamgee, so that a
@@ -1675,4 +1676,84 @@ focus_follows_mouse = true
 		t.Errorf("gamgee wrote %q; want 1 file not saved (norescue)", out)
 	}
 	checkSave(t, home, a, "MOD\n")
+}
+
+// TestWindowSession checks saving a session with S (including modified files,
+// norescue files, explicit options, working directory, and GUI window layout)
+// and restoring it in a fresh editor via -l.
+func TestWindowSession(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "config", "gamgee", "config.toml"), "norescue = [\"~/Private\"]\n")
+	sub := filepath.Join(home, "work")
+	a := filepath.Join(sub, "a.txt")
+	secret := filepath.Join(home, "Private", "secret.txt")
+	writeFile(t, a, "alpha\n")
+	writeFile(t, secret, "top secret\n")
+
+	e1 := startEditor(t, home, onWayland(wl))
+	e1.send(
+		"cd work",
+		"B a.txt ~/Private/secret.txt",
+		"b a.txt",
+		"1c/edited alpha\\n/",
+		"o tab=4",
+		"b ~/Private/secret.txt",
+		"1c/edited secret\\n/",
+		"S",
+	)
+	e1.sync()
+	e1.send("q", "q")
+	if code := e1.wait(); code != 0 {
+		t.Fatalf("first editor exited %d; output:\n%s", code, e1.output.String())
+	}
+
+	sessPath := filepath.Join(home, "state", "gamgee", "session.toml")
+	sess, warnings, err := session.Read(sessPath)
+	if err != nil {
+		t.Fatalf("session.Read(%q): %v", sessPath, err)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("unexpected session warnings: %v", warnings)
+	}
+	if sess.Cwd != sub {
+		t.Errorf("saved Cwd = %q, want %q", sess.Cwd, sub)
+	}
+	if sess.Screen == nil || sess.Screen.Width <= 0 || sess.Screen.Height <= 0 || sess.Screen.DpWidth <= 0 {
+		t.Errorf("saved Screen = %+v", sess.Screen)
+	}
+	if len(sess.Files) != 2 || len(sess.Windows) < 2 {
+		t.Errorf("saved %d files, %d windows; want 2 files and >=2 windows", len(sess.Files), len(sess.Windows))
+	}
+
+	// Start a fresh editor with -l and verify both files (including the
+	// norescue file), their dirty text, explicit options, window layout,
+	// and restored cwd.
+	e2 := startEditor(t, home, onWayland(wl), "-l", sessPath)
+	pwdOut := filepath.Join(home, "pwd.out")
+	sess2Path := filepath.Join(home, "sess2.toml")
+	e2.send("!pwd >"+pwdOut, "S "+sess2Path, "b a.txt", "w", "b ~/Private/secret.txt", "w", "q")
+	if code := e2.wait(); code != 0 {
+		t.Fatalf("second editor exited %d; output:\n%s", code, e2.output.String())
+	}
+	if got := strings.TrimSpace(readFile(t, pwdOut)); got != sub {
+		t.Errorf("restored cwd = %q, want %q", got, sub)
+	}
+	if got := readFile(t, a); got != "edited alpha\n" {
+		t.Errorf("a.txt = %q, want %q", got, "edited alpha\n")
+	}
+	if got := readFile(t, secret); got != "edited secret\n" {
+		t.Errorf("secret.txt = %q, want %q", got, "edited secret\n")
+	}
+	sess2, _, err := session.Read(sess2Path)
+	if err != nil {
+		t.Fatalf("session.Read(%q): %v", sess2Path, err)
+	}
+	if len(sess2.Files) != 2 || sess2.Files[0].Options == nil || sess2.Files[0].Options.Tab == nil || *sess2.Files[0].Options.Tab != 4 {
+		t.Errorf("re-saved session options = %+v, want tab=4 on a.txt", sess2.Files)
+	}
+	if len(sess2.Windows) != len(sess.Windows) {
+		t.Errorf("re-saved %d windows, want %d", len(sess2.Windows), len(sess.Windows))
+	}
 }

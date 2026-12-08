@@ -50,12 +50,14 @@ const (
 	Tcomplete    // tag[2] p[4]: complete the file name that ends at p (answered by Hcomplete)
 	Tundo        // tag[2] bits[2]: undo the last paste, then the last cut, if nothing has changed the file since
 	Tcmd         // n[4], then n bytes: run sam commands without inserting them into the command window
+	Tlayout      // n[4], then n bytes: the terminal's current window layout (in answer to Hgetlayout)
 )
 
 // Bits of Tfeatures.
 const (
 	FeatureOptions = 1 << iota // send Hoptions
 	FeatureConfig              // send Hconfig
+	FeatureLayout              // understand Hgetlayout and Hsetlayout
 )
 
 // Bits of Tundo.
@@ -97,6 +99,7 @@ var tname = [...]string{
 	Tcomplete:     "Tcomplete",
 	Tundo:         "Tundo",
 	Tcmd:          "Tcmd",
+	Tlayout:       "Tlayout",
 }
 
 func (t Tmesg) String() string {
@@ -137,10 +140,12 @@ const (
 	Hexit
 	Hplumb
 
-	Hsnarf    // the snarf buffer: n[4], then n bytes outside the frame
-	Hoptions  // tag[2] tab[2] flags[2]: a file's editing options
-	Hcomplete // tag[2] p[4] text[]: what to type at p to complete the name there
-	Hconfig   // the configuration file has been reloaded
+	Hsnarf     // the snarf buffer: n[4], then n bytes outside the frame
+	Hoptions   // tag[2] tab[2] flags[2]: a file's editing options
+	Hcomplete  // tag[2] p[4] text[]: what to type at p to complete the name there
+	Hconfig    // the configuration file has been reloaded
+	Hgetlayout // send me the terminal's current window layout (answered by Tlayout)
+	Hsetlayout // restore the window layout: n[4], then n bytes outside the frame
 )
 
 // Bits of the flags of Hoptions.
@@ -180,6 +185,8 @@ var hname = [...]string{
 	Hoptions:    "Hoptions",
 	Hcomplete:   "Hcomplete",
 	Hconfig:     "Hconfig",
+	Hgetlayout:  "Hgetlayout",
+	Hsetlayout:  "Hsetlayout",
 }
 
 func (t Hmesg) String() string {
@@ -219,7 +226,7 @@ func ReadHframe(r io.Reader) (*Hframe, error) {
 			return nil, err
 		}
 	}
-	if typ == Hsnarf && len(data) >= 4 {
+	if (typ == Hsnarf || typ == Hsetlayout) && len(data) >= 4 {
 		xn := int(binary.LittleEndian.Uint32(data[0:]))
 		raw = slices.Grow(raw, xn)[:3+n+xn]
 		data = raw[3 : 3+n]
@@ -256,8 +263,10 @@ func (m *Hframe) String() string {
 	d := m.Data
 	name := m.Typ.String()
 	switch m.Typ {
-	case Hack, Hunlock, Hexit, Hconfig:
+	case Hack, Hunlock, Hexit, Hconfig, Hgetlayout:
 		return name
+	case Hsetlayout:
+		return fmt.Sprintf("%s %v", name, long(d, 0))
 	case Hplumb:
 		// The payload carries an absolute wdir, so render only the name
 		// to keep goldens stable; the raw-byte comparison still checks
