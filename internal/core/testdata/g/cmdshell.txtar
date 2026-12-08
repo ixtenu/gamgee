@@ -1,0 +1,163 @@
+Tcmd suppresses the "!" marker printed by shell commands (!, <, >, |, and
+B/b/D <command) and cd, while keeping all output and warnings from the commands
+themselves.  Shell commands and cd typed in the command window still print "!".
+
+-- args --
+-R f.txt
+-- f.txt --
+hello world
+-- other.txt --
+other line
+-- proto --
+Hversion 2
+Hnewname tag=0
+Hmovname tag=0 "f.txt"
+Tversion 2
+Tstartcmdfile
+Hnewname tag=1
+Hbindname tag=1
+Hcurrent tag=1
+Hmovname tag=1 "~~sam~~"
+Hcheck0 tag=1
+Hack
+Tack
+Hunlock
+Tstartfile 0
+Hbindname tag=0
+Hcurrent tag=0
+Hgrow tag=0 p=0 n=12
+Hcheck0 tag=0
+Hcheck0 tag=0
+Hack
+Trequest 0 0 12
+Hdata tag=0 p=0 "hello world\n"
+Tack
+Hgrow tag=1 p=0 n=10
+Hcheck0 tag=1
+Hack
+Trequest 1 0 10
+Hdata tag=1 p=0 " +. f.txt\n"
+Tack
+Hsetdot tag=1 p=10 n=10
+Hunlock
+Tcmd ,|tr a-z A-Z
+Hsnarflen 12
+Hdirty tag=0
+Hgrowdata tag=0 p=12 n=12 "HELLO WORLD\n"
+Hcut tag=0 p=0 n=12
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=0 n=12
+Hunlock
+Tcmd u
+Hgrowdata tag=0 p=0 n=12 "hello world\n"
+Hcut tag=0 p=12 n=12
+Hcheck0 tag=0
+Hack
+Tack
+Hclean tag=0
+Hsetdot tag=0 p=0 n=0
+Hunlock
+Tcmd ,|
+Hsnarflen 12
+Hdirty tag=0
+Hgrowdata tag=0 p=12 n=12 "HELLO WORLD\n"
+Hcut tag=0 p=0 n=12
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=0 n=12
+Hunlock
+Tcmd ,<echo from-lt
+Hsnarflen 12
+Hgrowdata tag=0 p=12 n=8 "from-lt\n"
+Hcut tag=0 p=0 n=12
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=0 n=8
+Hunlock
+Tcmd ,>cat
+Hgrowdata tag=1 p=10 n=8 "from-lt\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=18 n=18
+Hunlock
+Tcmd !echo hello
+Hgrowdata tag=1 p=18 n=6 "hello\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=24 n=24
+Hunlock
+Tcmd !true
+Hunlock
+Tcmd ,|sh -c 'echo err >&2; exit 1'
+Hsnarflen 8
+Hgrowdata tag=1 p=24 n=32 "?warning: exit status not 0\nerr\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=56 n=56
+Hcut tag=0 p=0 n=8
+Hcheck0 tag=0
+Hack
+Tack
+Hsetdot tag=0 p=0 n=0
+Hunlock
+Tcmd cd .
+Hmovname tag=0 "f.txt"
+Hunlock
+Tcmd !printf nonl
+Hgrowdata tag=1 p=56 n=4 "nonl"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=60 n=60
+Hunlock
+cmd =\n
+Hgrowdata tag=1 p=62 n=6 "1; #0\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=68 n=68
+Hunlock
+cmd !echo interactive\n
+Hgrowdata tag=1 p=86 n=14 "interactive\n!\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=100 n=100
+Hunlock
+cmd cd .\n
+Hmovname tag=0 "f.txt"
+Hgrowdata tag=1 p=105 n=2 "!\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=107 n=107
+Hunlock
+Tcmd B <echo other.txt
+Hnewname tag=2
+Hmovname tag=2 "other.txt"
+Hgrowdata tag=1 p=107 n=14 " -. other.txt\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=121 n=121
+Hcurrent tag=2
+Hunlock
+Tcmd q
+Hcurrent tag=2
+Hgrowdata tag=1 p=121 n=15 "?changed files\n"
+Hcheck0 tag=1
+Hack
+Tack
+Hsetdot tag=1 p=136 n=136
+Hunlock
+Tcmd q
+Hexit
+Hunlock
+Texit

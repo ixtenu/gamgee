@@ -83,7 +83,7 @@ type Sam struct {
 	termline []rune
 	terminp  int
 	termoutp int
-	cmdin    []rune   // current Tcmd command being parsed, if any
+	cmdin    []rune   // current Tcmd command being run, if any
 	cmdinp   int      // index into cmdin
 	cmdq     [][]rune // Tcmd commands waiting to run when control returns to inputc
 
@@ -774,7 +774,7 @@ func (s *Sam) cd(str []rune) {
 	if err := os.Chdir(dir); err != nil {
 		s.syserror("chdir", err)
 	}
-	if !s.stream {
+	if !s.stream && s.cmdin == nil {
 		s.dprint("!\n")
 	}
 	var owd []rune

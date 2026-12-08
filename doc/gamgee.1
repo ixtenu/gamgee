@@ -1,4 +1,4 @@
-.Dd December 6, 2026
+.Dd December 7, 2026
 .Dt GAMGEE 1
 .Os
 .Sh NAME
@@ -1640,7 +1640,12 @@ to the command window and run it.
 .It Li "{ cmd = \(dqtext\(dq }"
 Run
 .Li text
-as an editor command without echoing it in the command window.
+as an editor command without echoing it in the command window, suppressing the
+.Li \&!
+marker printed when a shell command or
+.Ic cd
+finishes.
+Output and errors from the command still appear in the command window.
 .It Qq none
 Do nothing and suppress the key's character.
 .It Qq unbound

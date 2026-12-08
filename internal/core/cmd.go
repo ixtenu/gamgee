@@ -331,7 +331,8 @@ func (s *Sam) termcommand() {
 // runcmd runs text as commands read from its own bounded input rather than the
 // command window.  The parser's line buffer is saved and restored around it so
 // a Tcmd arriving in the middle of a multi-line command in the command window
-// (such as { or a) runs independently instead of being consumed by it.  If a
+// (such as { or a) runs independently instead of being consumed by it.  While
+// cmdin is non-nil, shell commands and cd omit their trailing "!" marker.  If a
 // command fails, hiccough calls resetcmd and unwinds to the top-level command
 // loop.
 func (s *Sam) runcmd(text []rune) {

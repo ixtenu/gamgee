@@ -91,7 +91,8 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 # or to one of these forms:
 #
 #   { send = "text" }   type text in the command window and run it
-#   { cmd = "text" }    run text as a sam command without echoing it
+#   { cmd = "text" }    run text as a sam command without echoing it or the
+#                       "!" marker from shell commands and cd
 #   "none"              do nothing and suppress the key's character
 #   "unbound"           remove a default binding so the key inserts its character
 #
