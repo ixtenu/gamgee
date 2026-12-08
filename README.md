@@ -50,11 +50,12 @@ platforms might also work.
 ## Dependencies
 
 Go 1.26 or later is required.  The graphical interface is drawn with
-[Gio](https://gioui.org), which needs a C compiler, `pkg-config`, and the
-development files for Wayland, X11, xkbcommon, EGL, and Vulkan.  If using the
-Nix package manager, running `nix-shell` will start an interactive shell from
-[shell.nix](shell.nix) that has Go and the libraries the interface needs.  For
-other package managers, install the equivalent packages.
+[Gio](https://gioui.org) and [FreeType](https://freetype.org), which need a C
+compiler, `pkg-config`, and the development files for FreeType, Wayland, X11,
+xkbcommon, EGL, and Vulkan.  If using the Nix package manager, running
+`nix-shell` will start an interactive shell from [shell.nix](shell.nix) that has
+Go and the libraries the interface needs.  For other package managers, install
+the equivalent packages.
 
 Installing plan9port's sam (also provided by shell.nix) allows comparing its
 behavior to Gamgee.

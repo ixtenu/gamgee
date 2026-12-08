@@ -7,8 +7,9 @@ pkgs.mkShell {
     plan9port # the reference sam, used as a test oracle
     python3 # so coding agents can write throwaway scripts
 
-    # Build dependencies for Gio, the graphical interface toolkit.
+    # Build dependencies for Gio and FreeType text rendering.
     pkg-config
+    freetype
     wayland
     libxkbcommon
     libx11
@@ -26,8 +27,9 @@ pkgs.mkShell {
     desktop-file-utils
   ];
 
-  # Runtime libraries loaded by Gio.
+  # Runtime libraries loaded by Gio and the GUI.
   LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (with pkgs; [
+    freetype
     libGL
     vulkan-loader
     wayland

@@ -33,15 +33,18 @@ import (
 	"github.com/ixtenu/gamgee/internal/frame"
 )
 
-// A Shaper resolves fonts, shapes grapheme clusters with HarfBuzz, and caches
-// decoded color bitmap glyphs.  Unlike Gio's text.Shaper, it falls back to
-// vector outlines attached to embedded bitmap glyphs (such as Fixedsys
-// Excelsior's 'A') and renders 1-bit monochrome bitmaps (as in .otb fonts).
+// A Shaper resolves fonts, shapes grapheme clusters with HarfBuzz, rasterizes
+// hinted outline glyphs with FreeType into a texture atlas, and caches decoded
+// color bitmap glyphs.  Unlike Gio's text.Shaper, it hints and blends glyphs
+// cleanly on light and dark backgrounds, falls back to vector outlines attached
+// to embedded bitmap glyphs (such as Fixedsys Excelsior's 'A'), and renders
+// 1-bit monochrome bitmaps (as in .otb fonts).
 type Shaper struct {
 	fontMap      *fontscan.FontMap
 	defaultFaces []string
 	segmenter    shaping.Segmenter
 	hb           shaping.HarfbuzzShaper
+	ft           *ftRasterizer
 	bitmaps      map[bitmapKey]bitmapGlyph
 }
 
@@ -60,6 +63,7 @@ type bitmapGlyph struct {
 func NewShaper(systemFonts bool, collection []font.FontFace) *Shaper {
 	s := &Shaper{
 		fontMap: fontscan.NewFontMap(discardLogger{}),
+		ft:      newFTRasterizer(),
 		bitmaps: make(map[bitmapKey]bitmapGlyph),
 	}
 	if systemFonts {
@@ -68,7 +72,11 @@ func NewShaper(systemFonts bool, collection []font.FontFace) *Shaper {
 	}
 	for _, f := range collection {
 		desc := opentype.FontToDescription(f.Font)
-		s.fontMap.AddFace(f.Face.Face(), fontscan.Location{File: fmt.Sprint(desc)}, desc)
+		face := f.Face.Face()
+		s.fontMap.AddFace(face, fontscan.Location{File: fmt.Sprint(desc)}, desc)
+		if data := builtInFontBytes(f.Font); data != nil {
+			s.ft.fontBytes[face.Font] = data
+		}
 		s.defaultFaces = append(s.defaultFaces, string(f.Font.Typeface))
 	}
 	s.hb.SetFontCacheSize(32)
@@ -103,6 +111,16 @@ type glyph struct {
 	advance int           // in whole pixels
 }
 
+type glyphKind uint8
+
+const (
+	glyphEmpty glyphKind = iota
+	glyphOutline
+	glyphFallbackOutline
+	glyphColorBitmap
+	glyphMonoBitmap
+)
+
 type shapedGlyph struct {
 	face   *gotextfont.Face
 	gid    gotextfont.GID
@@ -110,6 +128,7 @@ type shapedGlyph struct {
 	x      fixed.Int26_6
 	offset fixed.Point26_6
 	bounds fixed.Rectangle26_6
+	kind   glyphKind
 }
 
 // NewFont returns a font that draws in the given face at a size in pixels.
@@ -277,11 +296,74 @@ func (f *Font) shape(families []string, runes []rune) (gs []shapedGlyph, advance
 				x:      advance,
 				offset: fixed.Point26_6{X: sg.XOffset, Y: sg.YOffset},
 				bounds: bounds,
+				kind:   classifyGlyph(out.Face, sg.GlyphID),
 			})
 			advance += sg.Advance
 		}
 	}
 	return gs, advance, notdefs
+}
+
+func classifyGlyph(face *gotextfont.Face, gid gotextfont.GID) glyphKind {
+	if face == nil {
+		return glyphEmpty
+	}
+	switch data := face.GlyphData(gid).(type) {
+	case gotextfont.GlyphOutline:
+		if len(data.Segments) > 0 {
+			return glyphOutline
+		}
+	case gotextfont.GlyphSVG:
+		if len(data.Outline.Segments) > 0 {
+			return glyphFallbackOutline
+		}
+	case gotextfont.GlyphBitmap:
+		switch data.Format {
+		case gotextfont.PNG, gotextfont.JPG, gotextfont.TIFF:
+			return glyphColorBitmap
+		case gotextfont.BlackAndWhite, gotextfont.BlackAndWhiteByteAligned:
+			if data.Outline != nil && len(data.Outline.Segments) > 0 {
+				return glyphOutline
+			}
+			if data.Width > 0 && data.Height > 0 {
+				return glyphMonoBitmap
+			}
+		default:
+			if data.Outline != nil && len(data.Outline.Segments) > 0 {
+				return glyphOutline
+			}
+		}
+	}
+	return glyphEmpty
+}
+
+// prepareLine ensures every outline glyph in l is rasterized into the atlas so
+// the upcoming frame uploads each modified atlas page only once.
+func (f *Font) prepareLine(col color.NRGBA, l frame.Line) {
+	for i := 0; i < len(l.Runes); {
+		n := max(l.Len[i], 1)
+		g := f.lookup(l.Runes[i : i+n])
+		for _, sg := range g.gs {
+			if sg.kind == glyphOutline {
+				f.shaper.ft.glyph(f.shaper.fontMap, sg, col)
+			}
+		}
+		i += n
+	}
+}
+
+// prepareString ensures every outline glyph in s is rasterized into the atlas.
+func (f *Font) prepareString(col color.NRGBA, s string) {
+	runes := []rune(s)
+	frame.EachCluster(runes, func(start, end int) bool {
+		g := f.lookup(runes[start:end])
+		for _, sg := range g.gs {
+			if sg.kind == glyphOutline {
+				f.shaper.ft.glyph(f.shaper.fontMap, sg, col)
+			}
+		}
+		return true
+	})
 }
 
 // Draw paints one laid-out line of text.
@@ -320,10 +402,59 @@ type colorBitmap struct {
 	data gotextfont.GlyphBitmap
 }
 
+type rasterDraw struct {
+	ag   atlasGlyph
+	x, y int
+}
+
 func (f *Font) drawGlyphs(ops *op.Ops, col color.NRGBA, gs []shapedGlyph, y int) {
 	if len(gs) == 0 {
 		return
 	}
+	baseline := y + f.ascent
+	var (
+		rasters []rasterDraw
+		others  []shapedGlyph
+	)
+	for _, g := range gs {
+		if g.face == nil || g.kind == glyphEmpty {
+			continue
+		}
+		if g.kind == glyphOutline {
+			ag := f.shaper.ft.glyph(f.shaper.fontMap, g, col)
+			if !ag.fallback {
+				if ag.page != nil {
+					penX := (g.x + g.offset.X).Round()
+					penY := baseline - g.offset.Y.Round()
+					rasters = append(rasters, rasterDraw{
+						ag: ag,
+						x:  penX + ag.left,
+						y:  penY - ag.top,
+					})
+				}
+				continue
+			}
+		}
+		others = append(others, g)
+	}
+
+	// Emit atlas quads only after every glyph on the line is packed, so a
+	// newly dirtied page produces at most one paint.ImageOp.
+	for _, rd := range rasters {
+		off := op.Offset(image.Pt(rd.x-rd.ag.rect.Min.X, rd.y-rd.ag.rect.Min.Y)).Push(ops)
+		cl := clip.Rect(rd.ag.rect).Push(ops)
+		rd.ag.page.imageOp().Add(ops)
+		paint.PaintOp{}.Add(ops)
+		cl.Pop()
+		off.Pop()
+	}
+
+	if len(others) > 0 {
+		f.drawVectorAndBitmaps(ops, col, others, y)
+	}
+}
+
+func (f *Font) drawVectorAndBitmaps(ops *op.Ops, col color.NRGBA, gs []shapedGlyph, y int) {
 	xFloor := gs[0].x.Floor()
 	xBase := fixed.I(xFloor)
 	off := op.Offset(image.Pt(xFloor, y+f.ascent)).Push(ops)

@@ -139,6 +139,7 @@ func border(ops *op.Ops, r image.Rectangle, w int, c color.NRGBA) {
 
 // Paint draws s.
 func (p *Painter) Paint(ops *op.Ops, s *term.Scene) {
+	p.prepare(s)
 	th := &p.Theme
 	screen := clip.Rect(s.Screen).Push(ops)
 	fill(ops, s.Screen, th.Screen)
@@ -152,6 +153,29 @@ func (p *Painter) Paint(ops *op.Ops, s *term.Scene) {
 		border(ops, *s.Sweep, 2*p.Scale, th.Sweep)
 	}
 	screen.Pop()
+}
+
+// prepare pre-rasterizes all visible text into the glyph atlas before any draw
+// ops are emitted, so each modified atlas page produces a single ImageOp.
+func (p *Painter) prepare(s *term.Scene) {
+	if p.Font == nil {
+		return
+	}
+	th := &p.Theme
+	for i := range s.Windows {
+		for _, l := range s.Windows[i].Lines {
+			p.Font.prepareLine(th.Text, l)
+		}
+	}
+	if s.Menu != nil {
+		for _, it := range s.Menu.Items {
+			col := th.MenuText
+			if it.Selected {
+				col = th.MenuHText
+			}
+			p.Font.prepareString(col, it.Text)
+		}
+	}
 }
 
 func (p *Painter) window(ops *op.Ops, w *term.Window) {
