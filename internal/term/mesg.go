@@ -553,9 +553,16 @@ func (t *Term) horigin(l *Flayer, p0 int) {
 		return
 	}
 	a := p0 - l.origin
-	if a >= 0 && a < l.f.NumChars {
-		l.f.Delete(0, a)
-	} else if a < 0 && -a < l.f.NumChars {
+	if a >= 0 {
+		// l.f holds only present runes (skipping holes), so delete
+		// only the present runes in [l.origin, p0).
+		b := a - tx.rasp.missing(l.origin, p0)
+		if b < l.f.NumChars {
+			l.f.Delete(0, b)
+		} else {
+			l.f.Delete(0, l.f.NumChars)
+		}
+	} else if -a < l.f.NumChars {
 		r := t.load(&tx.rasp, p0, l.origin)
 		l.f.Insert(r, 0)
 	} else {
@@ -698,10 +705,7 @@ func (t *Term) hgrow(m, a, new int, req bool) {
 			(l.f.NumChars == 0 && a-o > 0) {
 			continue
 		}
-		if new > TBLOCKSIZE {
-			new = TBLOCKSIZE
-		}
-		t.outTsls(proto.Trequest, m, a, new)
+		t.outTsls(proto.Trequest, m, a, min(new, TBLOCKSIZE))
 		tx.lock++
 		req = false
 	}
@@ -714,8 +718,17 @@ func (t *Term) hdata1(tx *Text, a int, r []rune) int {
 			continue
 		}
 		o := l.origin
+		if a < o {
+			// If the incoming span straddles the window's origin,
+			// insert the portion starting at o before tx.rasp.data
+			// marks it present.
+			if a+len(r) > o {
+				t.flinsert(l, r[o-a:], o)
+			}
+			continue
+		}
 		b := a - o - tx.rasp.missing(o, a)
-		if a < o || (b > 0 && b > l.f.NumChars) {
+		if b > l.f.NumChars {
 			continue
 		}
 		t.flinsert(l, r, o+b)
@@ -758,9 +771,6 @@ func (t *Term) hcut(m, a, old int) {
 		t.ClearPreedit()
 	}
 	tx := t.whichtext(m)
-	if tx.lock != 0 {
-		tx.lock--
-	}
 	for i := range tx.l {
 		l := &tx.l[i]
 		if !l.open {

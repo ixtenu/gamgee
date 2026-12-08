@@ -545,7 +545,6 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		if p0 < p1 {
 			if t.typestart >= 0 && t.typestart <= p0 && p1 == t.typeend {
 				l.p0, l.p1 = p0, p1
-				tx.lock++ // to call hcut
 				t.hcut(tx.tag, p0, p1-p0)
 				t.hcheck(tx.tag)
 				if t.typeesc >= l.p0 {
@@ -692,7 +691,6 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		if p0 != p1 {
 			// cut locally if possible
 			if t.typestart >= 0 && t.typestart <= p0 && p1 <= t.typeend {
-				tx.lock++ // to call hcut
 				t.hcut(tx.tag, p0, p1-p0)
 				// hcheck is local because we know rasp is
 				// contiguous

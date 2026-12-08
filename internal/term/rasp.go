@@ -158,6 +158,9 @@ func (r *Rasp) clean() {
 // load returns the present runes in [p0,p1), skipping holes.  The result
 // aliases the Term's scratch buffer, valid until the next load.
 func (t *Term) load(r *Rasp, p0, p1 int) []rune {
+	if p0 >= p1 {
+		return t.scratch[:0]
+	}
 	t.scratch = slices.Grow(t.scratch[:0], p1-p0+1)
 	p := 0
 	s := r.sect
@@ -185,6 +188,9 @@ func (t *Term) load(r *Rasp, p0, p1 int) []rune {
 
 // missing returns the number of not-yet-loaded runes in [p0, p1).
 func (r *Rasp) missing(p0, p1 int) int {
+	if p0 >= p1 {
+		return 0
+	}
 	nm := 0
 	p := 0
 	s := r.sect
@@ -209,6 +215,9 @@ func (r *Rasp) missing(p0, p1 int) int {
 // contig returns the number of runes from p0 that are contiguously present
 // (text=true) or absent (text=false), up to p1.
 func (r *Rasp) contig(p0, p1 int, text bool) int {
+	if p0 >= p1 {
+		return 0
+	}
 	np := 0
 	p := 0
 	s := r.sect

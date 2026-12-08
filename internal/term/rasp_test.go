@@ -136,3 +136,30 @@ func runRaspScript(t *testing.T, script string) string {
 	}
 	return out.String()
 }
+
+func TestRaspReversedRange(t *testing.T) {
+	tm := &Term{}
+	var r Rasp
+	r.init()
+	r.resize(0, 0, 100)
+	if got := r.missing(60, 40); got != 0 {
+		t.Errorf("missing(60, 40) in hole = %d, want 0", got)
+	}
+	if got := r.contig(60, 40, false); got != 0 {
+		t.Errorf("contig(60, 40, false) in hole = %d, want 0", got)
+	}
+	if got := tm.load(&r, 60, 40); len(got) != 0 {
+		t.Errorf("load(60, 40) in hole = %q, want empty", string(got))
+	}
+
+	r.data(0, 100, []rune(strings.Repeat("a", 100)))
+	if got := r.missing(60, 40); got != 0 {
+		t.Errorf("missing(60, 40) in text = %d, want 0", got)
+	}
+	if got := r.contig(60, 40, true); got != 0 {
+		t.Errorf("contig(60, 40, true) in text = %d, want 0", got)
+	}
+	if got := tm.load(&r, 60, 40); len(got) != 0 {
+		t.Errorf("load(60, 40) in text = %q, want empty", string(got))
+	}
+}

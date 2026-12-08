@@ -178,6 +178,9 @@ func TestRandomInput(t *testing.T) {
 					s.term.SetFocusFollowsMouse(reloadSeq.Load()%2 == 1)
 				}
 				s.term.Scene()
+				if msg := s.term.CheckInvariants(); msg != "" {
+					t.Fatal(msg)
+				}
 			}
 			// Let go of the mouse, and see that the host still
 			// answers.

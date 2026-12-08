@@ -815,7 +815,6 @@ func (t *Term) cut(tx *Text, w int, save saveKind, check bool) bool {
 	}
 	t.outTsll(proto.Tcut, tx.tag, p0, p1)
 	t.flsetselect(l, p0, p0)
-	tx.lock++
 	t.hcut(tx.tag, p0, p1-p0)
 	if check {
 		t.hcheck(tx.tag)
