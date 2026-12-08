@@ -894,6 +894,26 @@ defaults to
 .Ic f .
 .Ss Miscellany
 .Bl -tag -width Ds
+.It Sy * Ic C
+Reload the configuration file
+.Pq Pa config.toml No or the file given to Fl config
+and re-read
+.Pa .editorconfig
+files for open files, applying updated fonts, colors, key bindings, mouse
+settings, shell,
+.Cm norescue
+patterns, and default options immediately while preserving
+.Fl o ,
+.Fl a ,
+and explicit
+.Ic o
+settings.
+If the configuration file contains an error
+.Pq or a file specified via Fl config No is missing ,
+the error is reported and the active configuration is left unchanged.
+If the default configuration file does not exist, settings reset to built-in
+defaults.
+Takes no arguments and is not recorded for undo.
 .It Ic k
 Set the current file's mark to the range without changing dot.
 .It Sy * Ic o Op Ar option ...
@@ -920,7 +940,7 @@ is negative,
 .Ic u
 redoes changes, moving forward in time.
 Commands that do not edit files
-.Pq Ic cd , o , q , u , D
+.Pq Ic C , cd , o , q , u , D
 are not undone;
 .Ic w
 itself is not undone, though changes applied while writing by
@@ -1505,6 +1525,12 @@ reports it and falls back to built-in defaults while preserving any valid
 rescue settings; if rescue settings cannot be safely read from a broken file,
 .Nm
 disables saving and restoration for that session.
+The
+.Ic C
+command reloads the configuration file
+.Pq and Pa .editorconfig No files
+during a session, keeping the active configuration unchanged if the file has an
+error and resetting to built-in defaults if the default file has been removed.
 .Bl -tag -width Ds
 .It Cm shell = Ar string
 Shell program used for

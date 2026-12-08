@@ -84,7 +84,21 @@ type Config struct {
 	// problems with the configuration file, say.
 	Warnings []string
 
+	// ReloadConfig, if not nil, is called by the C command to re-read the
+	// configuration file and return the host's updated settings.  Any error
+	// stops the reload and leaves the current configuration unchanged.
+	ReloadConfig func() (HostConfig, error)
+
 	flagOptions OptionSet // from -o and -a
+}
+
+// HostConfig is the subset of the configuration file that the host uses,
+// returned by Config.ReloadConfig when the C command runs.
+type HostConfig struct {
+	Shell    string    // empty resets to DefaultShell
+	Options  OptionSet // overrides built-in defaults, under -o and -a
+	NoRescue []string
+	Warnings []string
 }
 
 // RegisterFlags adds the session flags to fs, so that the command and the test
@@ -185,6 +199,8 @@ func (s *Sam) run(cfg Config) (status string) {
 		cfg.Stream = true
 	}
 	s.stream = cfg.Stream
+	s.flagOptions = cfg.flagOptions
+	s.reloadConfig = cfg.ReloadConfig
 	s.defaults = cfg.defaults()
 	if cfg.Shell != "" {
 		s.shellprog = cfg.Shell

@@ -46,6 +46,19 @@ import (
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
+// DisplayConfig holds the display and input settings that can be updated when
+// the configuration file is reloaded.
+type DisplayConfig struct {
+	Keys  *keys.Table // nil means keys.Default()
+	Theme *Theme      // nil means DefaultTheme()
+
+	FontFamily string  // a typeface, or several separated by commas; "" means Go Mono
+	FontSize   float32 // in points; 0 means 12
+
+	WheelLines        int  // lines scrolled by one notch of the wheel; 0 means 3
+	FocusFollowsMouse bool // moving the pointer into a window makes it current
+}
+
 // Options configure the editor's window.
 type Options struct {
 	Core  core.Config // for the host
@@ -57,6 +70,12 @@ type Options struct {
 
 	WheelLines        int  // lines scrolled by one notch of the wheel; 0 means 3
 	FocusFollowsMouse bool // moving the pointer into a window makes it current
+
+	// ReloadConfig, if not nil, is called by the host when the C command
+	// reloads the configuration file.  It returns the updated settings for
+	// the host and the display; any error leaves the current configuration
+	// unchanged.
+	ReloadConfig func() (core.HostConfig, DisplayConfig, error)
 
 	// Commands are sam commands to run once the host has started, as if
 	// another gamgee had sent them.
@@ -99,10 +118,20 @@ type ui struct {
 	link        *link.Link
 	term        *term.Term
 	shaper      *Shaper
+	systemFonts bool                // whether shaper indexes system fonts
+	fontCatalog func() *fontCatalog // for tests; nil uses systemFontCatalog
 	font        *Font
 	fontFamily  string // resolved typeface list; "" before initFont
 	fontWarning string // startup warning if o.FontFamily fell back
 	paint       Painter
+
+	// Reloaded display configurations, queued by the host goroutine when C
+	// runs and applied on the window's goroutine once Hconfig arrives.
+	reloadMu       sync.Mutex
+	reloads        []pendingReload
+	lastFontFamily string
+	lastFontWarn   string
+	reloadReady    int // Hconfig notifications waiting to be applied
 
 	size    image.Point
 	metric  unit.Metric
@@ -151,6 +180,15 @@ type ui struct {
 // An openReq is some text to open, and the file it was found in.
 type openReq struct{ text, file string }
 
+// A pendingReload holds display settings loaded on the host goroutine until
+// Hconfig arrives on the window's goroutine.
+type pendingReload struct {
+	dc          DisplayConfig
+	fontFamily  string
+	fontWarning string
+	shaper      *Shaper // non-nil if system fonts were re-scanned
+}
+
 func (u *ui) Read()             { u.clipRead = true }
 func (u *ui) Write(text []byte) { u.clipWrite = bytes.Clone(text) }
 
@@ -160,7 +198,7 @@ func run(o Options) int {
 	// program was run by, which a link or a test changes.  Gio reads it
 	// only when it makes the window.
 	app.ID = desktop.ID
-	u := &ui{o: o, w: new(app.Window), stop: make(chan struct{}), hostDone: make(chan struct{})}
+	u := &ui{o: o, w: new(app.Window), systemFonts: true, stop: make(chan struct{}), hostDone: make(chan struct{})}
 	u.w.Option(app.Title("gamgee"), app.Size(900, 700))
 	u.kick = make(chan struct{}, 1)
 	go u.kicker()
@@ -174,7 +212,7 @@ func run(o Options) int {
 		os.Setenv(remote.EnvSocket, srv.Path)
 	}
 	go u.signals()
-	u.shaper = NewShaper(true, gofont.Collection())
+	u.shaper = NewShaper(u.systemFonts, gofont.Collection())
 	u.initFont(nil)
 	u.paint.Theme = DefaultTheme()
 	if o.Theme != nil {
@@ -263,6 +301,10 @@ func (u *ui) serve() bool {
 	busy := false
 	if data := u.link.Recv(); len(data) > 0 {
 		u.term.HostData(data)
+		busy = true
+	}
+	if u.reloadReady > 0 {
+		u.applyReloads()
 		busy = true
 	}
 	if u.checkDisk {
@@ -395,6 +437,9 @@ func (u *ui) start() {
 		Open: func(text, file string) {
 			u.opens = append(u.opens, openReq{text, file})
 		},
+		Reload: func() {
+			u.reloadReady++
+		},
 	})
 	cfg := u.o.Core
 	if u.fontWarning != "" {
@@ -404,6 +449,11 @@ func (u *ui) start() {
 	cfg.Stop = u.stop
 	if u.remote != nil {
 		cfg.ShellWait = u.remote.ShellWait
+	}
+	u.lastFontFamily = u.fontFamily
+	u.lastFontWarn = u.fontWarning
+	if u.o.ReloadConfig != nil {
+		cfg.ReloadConfig = u.reloadConfig
 	}
 	u.hostMu.Lock()
 	defer u.hostMu.Unlock()
@@ -423,12 +473,122 @@ func (u *ui) start() {
 func (u *ui) initFont(cat *fontCatalog) {
 	if u.o.FontFamily == "" {
 		u.fontFamily = defaultFontFamily
+		u.fontWarning = ""
 		return
 	}
 	if cat == nil {
-		cat = systemFontCatalog(gofont.Collection())
+		cat = u.getFontCatalog()
 	}
 	u.fontFamily, u.fontWarning = resolveFontFamily(u.o.FontFamily, cat)
+}
+
+func (u *ui) getFontCatalog() *fontCatalog {
+	if u.fontCatalog != nil {
+		return u.fontCatalog()
+	}
+	return systemFontCatalog(gofont.Collection())
+}
+
+// reloadConfig runs on the host goroutine when the C command reloads the
+// configuration file.  It resolves the font so any fallback warning is printed
+// alongside other configuration warnings, and queues the display settings for
+// the window's goroutine to apply once Hconfig arrives.
+func (u *ui) reloadConfig() (core.HostConfig, error) {
+	hc, dc, err := u.o.ReloadConfig()
+	if err != nil {
+		return core.HostConfig{}, err
+	}
+	r := pendingReload{dc: dc}
+	if dc.FontFamily == "" {
+		r.fontFamily = defaultFontFamily
+	} else {
+		r.fontFamily, r.fontWarning = resolveFontFamily(dc.FontFamily, u.getFontCatalog())
+		if r.fontWarning != "" {
+			hc.Warnings = append(slices.Clone(hc.Warnings), r.fontWarning)
+		}
+	}
+	u.reloadMu.Lock()
+	needShaper := u.systemFonts && r.fontFamily != defaultFontFamily &&
+		(r.fontFamily != u.lastFontFamily || u.lastFontWarn != "")
+	u.reloadMu.Unlock()
+	if needShaper {
+		r.shaper = NewShaper(true, gofont.Collection())
+	}
+	u.reloadMu.Lock()
+	u.lastFontFamily = r.fontFamily
+	u.lastFontWarn = r.fontWarning
+	u.reloads = append(u.reloads, r)
+	u.reloadMu.Unlock()
+	return hc, nil
+}
+
+func (u *ui) applyReloads() {
+	n := u.reloadReady
+	u.reloadReady = 0
+	u.reloadMu.Lock()
+	if n > len(u.reloads) {
+		n = len(u.reloads)
+	}
+	var r pendingReload
+	var shaper *Shaper
+	if n > 0 {
+		for i := range n {
+			if u.reloads[i].shaper != nil {
+				shaper = u.reloads[i].shaper
+			}
+		}
+		r = u.reloads[n-1]
+		if r.shaper == nil {
+			r.shaper = shaper
+		}
+		u.reloads = slices.Delete(u.reloads, 0, n)
+	}
+	u.reloadMu.Unlock()
+	if n == 0 {
+		return
+	}
+	u.applyConfig(r)
+}
+
+func effectiveFontSize(size float32) float32 {
+	if size <= 0 {
+		return defaultFontSize
+	}
+	return size
+}
+
+func (u *ui) applyConfig(r pendingReload) {
+	u.o.WheelLines = r.dc.WheelLines
+	u.wheel = 0
+	u.o.FocusFollowsMouse = r.dc.FocusFollowsMouse
+	u.term.SetFocusFollowsMouse(r.dc.FocusFollowsMouse)
+	u.o.Keys = r.dc.Keys
+	u.term.SetKeys(r.dc.Keys)
+	u.o.Theme = r.dc.Theme
+	u.paint.Theme = DefaultTheme()
+	if r.dc.Theme != nil {
+		u.paint.Theme = *r.dc.Theme
+	}
+	oldSize := effectiveFontSize(u.o.FontSize)
+	newSize := effectiveFontSize(r.dc.FontSize)
+	fontChanged := r.fontFamily != u.fontFamily || newSize != oldSize || r.shaper != nil
+	u.o.FontFamily = r.dc.FontFamily
+	u.o.FontSize = r.dc.FontSize
+	u.fontFamily = r.fontFamily
+	u.fontWarning = r.fontWarning
+	if r.shaper != nil {
+		u.shaper = r.shaper
+		if u.font != nil {
+			u.font.shaper = u.shaper
+		}
+	}
+	if fontChanged && u.metric != (unit.Metric{}) {
+		u.term.ClearPreedit()
+		u.setMetric(u.metric)
+	}
+	if u.w != nil {
+		u.w.Invalidate()
+	}
 }
 
 // setMetric sizes the font and the fixed parts of the display for the screen's

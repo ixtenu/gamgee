@@ -98,6 +98,7 @@ const (
 	Hsnarf
 	Hoptions
 	Hcomplete
+	Hconfig
 	HMAX
 )
 

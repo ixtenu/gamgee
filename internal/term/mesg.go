@@ -362,6 +362,9 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		if len(t.indata) >= 6 {
 			t.hcomplete(m, l, t.indata[6:])
 		}
+
+	case proto.Hconfig:
+		t.reloaded++
 	}
 }
 

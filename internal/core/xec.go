@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/ixtenu/gamgee/internal/proto"
 )
 
 func (s *Sam) resetxec() {
@@ -17,7 +19,7 @@ func (s *Sam) cmdexec(f *File, cp *Cmd) bool {
 		s.load(f)
 	}
 	if f == nil && (cp.addr == nil || cp.addr.typ != '"') &&
-		!strings.ContainsRune("bBnqUXY!", cp.cmdc) &&
+		!strings.ContainsRune("bBCnqUXY!", cp.cmdc) &&
 		cp.cmdc != ('c'|0x100) && !(cp.cmdc == 'D' && cp.ctext != nil) {
 		s.error(Enofile)
 	}
@@ -97,6 +99,44 @@ func (s *Sam) c_cmd(f *File, cp *Cmd) bool {
 	f.ndot.r.p1 = s.addr.r.p2
 	f.ndot.r.p2 = s.addr.r.p2
 	return s.append(f, cp, s.addr.r.p2)
+}
+
+// C_cmd reloads the configuration file (via Config.ReloadConfig, if set) and
+// re-reads .editorconfig files for open files.  Like o and cd, it is not
+// recorded for undo.
+func (s *Sam) C_cmd(f *File, cp *Cmd) bool {
+	if s.reloadConfig != nil {
+		hc, err := s.reloadConfig()
+		if err != nil {
+			s.hiccough("?" + err.Error())
+		}
+		for _, w := range hc.Warnings {
+			s.dprint("?warning: %s\n", w)
+		}
+		if hc.Shell != "" {
+			s.shellprog = hc.Shell
+		} else {
+			s.shellprog = DefaultShell
+		}
+		if !s.stream {
+			s.norescue = hc.NoRescue
+		}
+		o := defaultOptions
+		hc.Options.apply(&o)
+		s.flagOptions.apply(&o)
+		s.defaults = o
+	}
+	for _, g := range s.file {
+		g.ecpath = ""
+		g.ec = OptionSet{}
+		g.nrpath = ""
+		g.nr = false
+		s.telloptions(g)
+	}
+	if s.reloadConfig != nil && s.downloaded && s.termfeatures&proto.FeatureConfig != 0 {
+		s.outT0(Hconfig)
+	}
+	return true
 }
 
 func (s *Sam) d_cmd(f *File, cp *Cmd) bool {

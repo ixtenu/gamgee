@@ -5,22 +5,45 @@ package main
 import (
 	"io"
 
+	"github.com/ixtenu/gamgee/internal/config"
+	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/gui"
 )
 
 func rungui(c guiConfig, stderr io.Writer) int {
+	dc := displayConfig(c.file)
 	o := gui.Options{
 		Core:              c.core,
-		Keys:              c.file.Keys,
-		FontFamily:        c.file.Font.Family,
-		FontSize:          float32(c.file.Font.Size),
-		WheelLines:        c.file.WheelLines,
-		FocusFollowsMouse: c.file.FocusFollowsMouse,
+		Keys:              dc.Keys,
+		Theme:             dc.Theme,
+		FontFamily:        dc.FontFamily,
+		FontSize:          dc.FontSize,
+		WheelLines:        dc.WheelLines,
+		FocusFollowsMouse: dc.FocusFollowsMouse,
 		LogInput:          c.logInput,
 		Commands:          c.commands,
 	}
-	th := gui.ThemeFromColors(c.file.Colors.Foreground, c.file.Colors.Background, c.file.Colors.Border)
-	o.Theme = &th
+	if c.reload != nil {
+		o.ReloadConfig = func() (core.HostConfig, gui.DisplayConfig, error) {
+			f, warnings, err := c.reload()
+			if err != nil {
+				return core.HostConfig{}, gui.DisplayConfig{}, err
+			}
+			return hostConfig(f, warnings), displayConfig(f), nil
+		}
+	}
 	gui.Main(o) // does not return
 	return 0
+}
+
+func displayConfig(f *config.Config) gui.DisplayConfig {
+	th := gui.ThemeFromColors(f.Colors.Foreground, f.Colors.Background, f.Colors.Border)
+	return gui.DisplayConfig{
+		Keys:              f.Keys,
+		Theme:             &th,
+		FontFamily:        f.Font.Family,
+		FontSize:          float32(f.Font.Size),
+		WheelLines:        f.WheelLines,
+		FocusFollowsMouse: f.FocusFollowsMouse,
+	}
 }

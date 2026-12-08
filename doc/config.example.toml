@@ -1,9 +1,10 @@
 # Example configuration for Gamgee.
 #
 # Gamgee reads $XDG_CONFIG_HOME/gamgee/config.toml (~/.config/gamgee/config.toml
-# if XDG_CONFIG_HOME is unset), or the file specified by -config.  Every setting
-# is optional.  The values shown here are the built-in defaults, except for
-# commented-out lines, which illustrate settings that have no default.
+# if XDG_CONFIG_HOME is unset), or the file specified by -config, at startup and
+# whenever the C command is run.  Every setting is optional.  The values shown
+# here are the built-in defaults, except for commented-out lines, which
+# illustrate settings that have no default.
 
 # The shell used to run !, <, >, and | commands, invoked as "shell -c command".
 # A bare command name is looked up in $PATH.

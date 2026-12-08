@@ -7,9 +7,11 @@ import (
 	"math/rand/v2"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/term"
 )
@@ -35,7 +37,7 @@ func TestRandomInput(t *testing.T) {
 		"Home", "End", "PageUp", "PageDown",
 		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-h",
 		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab", "C-f",
-		"F1", "F2", "F3", "F4", "F5",
+		"F1", "F2", "F3", "F4", "F5", "F6",
 	}
 	tab := keys.Default()
 	for name, cmd := range map[string]string{
@@ -44,6 +46,7 @@ func TestRandomInput(t *testing.T) {
 		"F3": "a\nx\n.",
 		"F4": "999d",
 		"F5": "{",
+		"F6": "C",
 	} {
 		k, err := keys.ParseKey(name)
 		if err != nil {
@@ -66,12 +69,27 @@ func TestRandomInput(t *testing.T) {
 				}
 			}
 			rng := rand.New(rand.NewPCG(seed, 1))
-			s := &session{
+			var reloadSeq atomic.Int64
+			var reloadPending bool
+			var s *session
+			s = &session{
 				t:                 t,
 				size:              image.Pt(50, 24),
 				msec:              1000,
 				keys:              tab,
 				focusFollowsMouse: seed%2 == 1,
+				reloadConfig: func() (core.HostConfig, error) {
+					n := reloadSeq.Add(1)
+					w := 4
+					if n%2 == 0 {
+						w = 8
+					}
+					exp := n%2 == 1
+					return core.HostConfig{Options: core.OptionSet{Tab: &w, Expand: &exp}}, nil
+				},
+				onReload: func() {
+					reloadPending = true
+				},
 			}
 			var log []string
 			t.Cleanup(func() {
@@ -153,6 +171,10 @@ func TestRandomInput(t *testing.T) {
 				}
 				// Building the scene walks every window's
 				// layout.
+				if reloadPending {
+					reloadPending = false
+					s.term.SetFocusFollowsMouse(reloadSeq.Load()%2 == 1)
+				}
 				s.term.Scene()
 			}
 			// Let go of the mouse, and see that the host still

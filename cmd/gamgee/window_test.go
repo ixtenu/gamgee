@@ -1530,3 +1530,149 @@ func TestWindowBadName(t *testing.T) {
 	}
 	checkNoSave(t, e)
 }
+
+// TestWindowReloadConfig checks the C command in the full graphical editor:
+// reloading config.toml updates the shell, focus-follows-mouse, colors, font,
+// and norescue patterns on the fly, re-reads .editorconfig, keeps the current
+// configuration when the file contains an error, and resets to defaults when
+// the default configuration file is removed.
+func TestWindowReloadConfig(t *testing.T) {
+	t.Parallel()
+	display := startXwayland(t, waylandSocket(t)).display
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, "config", "gamgee", "config.toml")
+	writeFile(t, cfgPath, "[mouse]\nfocus_follows_mouse = false\n[options]\ntab = 8\n")
+	shell := filepath.Join(home, "myshell")
+	shellOut := filepath.Join(home, "shell.out")
+	writeFile(t, shell, "#!/bin/sh\nif [ \"$2\" = check ]; then printf ok >'"+shellOut+"'; else exec /bin/sh -c \"$2\"; fi\n")
+	if err := os.Chmod(shell, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := filepath.Join(home, "a.txt")
+	b := filepath.Join(home, "b.txt")
+	z := filepath.Join(home, "0.txt")
+	secret := filepath.Join(home, "Private", "secret.txt")
+	writeFile(t, a, "alpha\n")
+	writeFile(t, b, "beta\n")
+	writeFile(t, z, "scratch\n")
+	writeFile(t, secret, "secret\n")
+	writeFile(t, filepath.Join(home, ".editorconfig"), "root = true\n[*.txt]\ntrim_trailing_whitespace = false\n")
+
+	e := startEditor(t, home, onX11(display), "0.txt", "a.txt", "b.txt", "Private/secret.txt")
+	e.sync()
+
+	x, w := e.x11Window(display)
+	defer x.Close()
+	r, err := x.geometry(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := x.pointer()
+	if err != nil {
+		t.Skip(err)
+	}
+	do := func(steps ...func() error) {
+		t.Helper()
+		for _, step := range steps {
+			if err := step(); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	at := func(x, y int) func() error { return func() error { return p.move(r.Min.Add(image.Pt(x, y))) } }
+	press := func(b byte) func() error { return func() error { return p.press(b) } }
+	release := func(b byte) func() error { return func() error { return p.release(b) } }
+
+	// Sweep a.txt on the left and b.txt on the right, then close 0.txt.
+	// Menu order: ~~sam~~, 0.txt, Private/secret.txt, a.txt, b.txt.
+	top := r.Dy() / 5
+	do(at(300, 260), press(3), at(300, 332), release(3))
+	do(at(10, top+10), press(3), at(290, 360), release(3))
+	do(at(300, 260), press(3), at(300, 284), release(3))
+	do(at(310, top+10), press(3), at(600, 360), release(3))
+	e.send("D 0.txt")
+	e.sync()
+
+	// Edit config.toml and .editorconfig, then reload with C.
+	goodCfg := fmt.Sprintf(`
+shell = %q
+norescue = ["~/Private"]
+
+[options]
+tab = 4
+
+[font]
+family = "Go"
+size = 14
+
+[colors]
+foreground = "white"
+background = "black"
+
+[mouse]
+focus_follows_mouse = true
+`, shell)
+	writeFile(t, cfgPath, goodCfg)
+	writeFile(t, filepath.Join(home, ".editorconfig"), "root = true\n[*.txt]\ntrim_trailing_whitespace = true\n")
+	e.send("C", "!check")
+	e.sync()
+
+	if got := readFile(t, shellOut); got != "ok" {
+		t.Errorf("reloaded shell wrote %q, want %q", got, "ok")
+	}
+
+	// Hover into a.txt without clicking (focus_follows_mouse is now on) and
+	// write trailing spaces to verify reloaded .editorconfig trim = true.
+	do(at(150, top+60))
+	e.send(",x/alpha/c/ALPHA   /", "w")
+	e.sync()
+	if got := readFile(t, a); got != "ALPHA\n" {
+		t.Fatalf("after hover + C (.editorconfig trim): a.txt = %q, want %q", got, "ALPHA\n")
+	}
+
+	// Break config.toml and reload: the previous settings (including
+	// focus_follows_mouse) must remain active.
+	writeFile(t, cfgPath, "[colors\n")
+	e.send("C")
+	e.sync()
+	do(at(450, top+60))
+	e.send(",x/beta/c/BETA/", "w")
+	e.sync()
+	if got := readFile(t, b); got != "BETA\n" {
+		t.Fatalf("after broken C, focus_follows_mouse stopped working: b.txt = %q, want %q", got, "BETA\n")
+	}
+
+	// Delete the default config.toml and reload: focus_follows_mouse resets
+	// to false, so hovering back into a.txt leaves b.txt current.
+	if err := os.Remove(cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	e.send("C")
+	e.sync()
+	do(at(150, top+60))
+	e.send("$a/STILLB\\n/", "w")
+	e.sync()
+	if got := readFile(t, b); got != "BETA\nSTILLB\n" {
+		t.Fatalf("after deleting default config + C, hover switched away from b.txt: b.txt = %q", got)
+	}
+	if got := readFile(t, a); got != "ALPHA\n" {
+		t.Fatalf("after deleting default config + C, a.txt changed unexpectedly: %q", got)
+	}
+
+	// Restore config.toml with norescue = ["~/Private"], reload, modify
+	// a.txt and Private/secret.txt, then terminate with SIGTERM: reloaded
+	// norescue must protect Private/secret.txt while saving a.txt.
+	writeFile(t, cfgPath, goodCfg)
+	e.send("C", "B a.txt", ",x/ALPHA/c/MOD/", "B Private/secret.txt", ",x/secret/c/SECRET/")
+	e.sync()
+	e.cmd.Process.Signal(syscall.SIGTERM)
+	if code := e.wait(); code != 1 {
+		t.Errorf("gamgee exited with status %d on SIGTERM, want 1", code)
+	}
+	out := e.output.String()
+	if !strings.Contains(out, "gamgee: unwritten changes to 1 file not saved (norescue)\n") {
+		t.Errorf("gamgee wrote %q; want 1 file not saved (norescue)", out)
+	}
+	checkSave(t, home, a, "MOD\n")
+}

@@ -148,6 +148,8 @@ type session struct {
 	warnings          []string    // for the host to say as it starts
 	keys              *keys.Table // key bindings; nil means keys.Default()
 	focusFollowsMouse bool
+	reloadConfig      func() (core.HostConfig, error)
+	onReload          func()
 }
 
 func (s *session) Read()             { s.clipread = true }
@@ -156,7 +158,7 @@ func (s *session) Write(text []byte) { s.clipboard = bytes.Clone(text) }
 func (s *session) start(args []string) {
 	s.link = link.New(nil)
 	s.done = make(chan string, 1)
-	cfg := core.Config{Files: args, Warnings: s.warnings}
+	cfg := core.Config{Files: args, Warnings: s.warnings, ReloadConfig: s.reloadConfig}
 	var flags []string
 	for len(cfg.Files) > 0 && strings.HasPrefix(cfg.Files[0], "-") {
 		flags = append(flags, cfg.Files[0])
@@ -178,6 +180,7 @@ func (s *session) start(args []string) {
 		Open: func(text, file string) {
 			fmt.Fprintf(&s.out, "open %q found in %q\n", text, file)
 		},
+		Reload: s.onReload,
 		Send: func(p []byte) {
 			if s.trace {
 				s.traceT(p)
@@ -713,6 +716,99 @@ func TestCmdLong(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "line 59: ") {
 		t.Errorf("long cmd did not append all lines; got %d bytes", len(data))
+	}
+}
+
+// TestReloadConfig checks Hconfig notification (including deferral while a
+// button-1 drag is in progress) and SetKeys / SetFocusFollowsMouse.
+func TestReloadConfig(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("alpha\nbeta\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	reloads := 0
+	s := &session{
+		t:    t,
+		size: image.Pt(40, 15),
+		msec: 1000,
+		reloadConfig: func() (core.HostConfig, error) {
+			return core.HostConfig{}, nil
+		},
+		onReload: func() {
+			reloads++
+		},
+	}
+	s.start([]string{"f.txt"})
+	defer s.stop()
+	s.term.Command("B f.txt")
+	s.settle()
+
+	// Normal reload notifies Reload immediately.
+	s.term.Command("C")
+	s.settle()
+	if reloads != 1 {
+		t.Fatalf("after C: reloads = %d, want 1", reloads)
+	}
+
+	// SetFocusFollowsMouse switches windows on hover once enabled and stops
+	// once disabled.
+	s.term.SetFocusFollowsMouse(true)
+	// Pointer into f.txt (below the command window).
+	s.mouse(image.Pt(10, 6), 0)
+	curCmd := func() bool {
+		for _, w := range s.term.Scene().Windows {
+			if w.Current {
+				return w.Command
+			}
+		}
+		return false
+	}
+	if curCmd() {
+		t.Errorf("hovering file window with focus-follows-mouse on kept command window current")
+	}
+	s.mouse(image.Pt(10, 1), 0)
+	if !curCmd() {
+		t.Errorf("hovering command window with focus-follows-mouse on did not make it current")
+	}
+	s.term.SetFocusFollowsMouse(false)
+	s.mouse(image.Pt(10, 6), 0)
+	if !curCmd() {
+		t.Errorf("hovering file window with focus-follows-mouse off changed current window")
+	}
+
+	// SetKeys replaces bindings immediately, and nil restores defaults.
+	custom := keys.Default()
+	f7, _ := keys.ParseKey("F7")
+	custom.Bind(f7, keys.Action{Command: keys.Cmd, Arg: "C"})
+	s.term.SetKeys(custom)
+	if !s.term.Key(f7) {
+		t.Fatalf("F7 was not bound after SetKeys")
+	}
+	s.settle()
+	if reloads != 2 {
+		t.Errorf("after F7 -> C: reloads = %d, want 2", reloads)
+	}
+	s.term.SetKeys(nil)
+	if s.term.Key(f7) {
+		t.Errorf("F7 remained bound after SetKeys(nil)")
+	}
+
+	// An Hconfig arriving while button 1 is selecting text must wait until
+	// the drag ends before invoking Reload.
+	s.mouse(image.Pt(5, 4), keys.B1) // focus f.txt
+	s.mouse(image.Pt(5, 4), 0)
+	s.mouse(image.Pt(5, 4), keys.B1) // start selectMode drag
+	// Queue C directly on the host as if arrived asynchronously during drag.
+	s.term.HostData([]byte{byte(proto.Hconfig), 0, 0})
+	if reloads != 2 {
+		t.Errorf("Hconfig fired Reload during selectMode drag: reloads = %d, want 2", reloads)
+	}
+	s.mouse(image.Pt(7, 4), 0) // end drag
+	if reloads != 3 {
+		t.Errorf("Reload did not fire after drag ended: reloads = %d, want 3", reloads)
 	}
 }
 

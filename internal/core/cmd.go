@@ -65,6 +65,7 @@ var cmdtabInit = []Cmdtab{
 	{'b', false, false, false, 0, aNo, 0, linex, (*Sam).b_cmd},
 	{'B', false, false, false, 0, aNo, 0, linex, (*Sam).b_cmd},
 	{'c', true, false, false, 0, aDot, 0, "", (*Sam).c_cmd},
+	{'C', false, false, false, 0, aNo, 0, "", (*Sam).C_cmd},
 	{'d', false, false, false, 0, aDot, 0, "", (*Sam).d_cmd},
 	{'D', false, false, false, 0, aNo, 0, linex, (*Sam).D_cmd},
 	{'e', false, false, false, 0, aNo, 0, wordx, (*Sam).e_cmd},

@@ -55,6 +55,7 @@ const (
 // Bits of Tfeatures.
 const (
 	FeatureOptions = 1 << iota // send Hoptions
+	FeatureConfig              // send Hconfig
 )
 
 // Bits of Tundo.
@@ -139,6 +140,7 @@ const (
 	Hsnarf    // the snarf buffer: n[4], then n bytes outside the frame
 	Hoptions  // tag[2] tab[2] flags[2]: a file's editing options
 	Hcomplete // tag[2] p[4] text[]: what to type at p to complete the name there
+	Hconfig   // the configuration file has been reloaded
 )
 
 // Bits of the flags of Hoptions.
@@ -177,6 +179,7 @@ var hname = [...]string{
 	Hsnarf:      "Hsnarf",
 	Hoptions:    "Hoptions",
 	Hcomplete:   "Hcomplete",
+	Hconfig:     "Hconfig",
 }
 
 func (t Hmesg) String() string {
@@ -253,7 +256,7 @@ func (m *Hframe) String() string {
 	d := m.Data
 	name := m.Typ.String()
 	switch m.Typ {
-	case Hack, Hunlock, Hexit:
+	case Hack, Hunlock, Hexit, Hconfig:
 		return name
 	case Hplumb:
 		// The payload carries an absolute wdir, so render only the name

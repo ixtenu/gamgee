@@ -34,6 +34,7 @@ var hidden = map[string]bool{"R": true, "debug-input": true}
 type guiConfig struct {
 	core     core.Config
 	file     *config.Config
+	reload   func() (*config.Config, []string, error)
 	logInput bool
 	commands []string // sam commands to run once the host has started
 }
@@ -131,10 +132,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	file, err := loadConfig(*configPath, &cfg)
+	file, cfgSrc, err := loadConfig(*configPath, &cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "gamgee: %v\n", err)
 		return 2
+	}
+	cfg.ReloadConfig = func() (core.HostConfig, error) {
+		f, warnings, err := cfgSrc.reload()
+		if err != nil {
+			return core.HostConfig{}, err
+		}
+		return hostConfig(f, warnings), nil
 	}
 	if !*proto && !cfg.Stream {
 		// Unwritten changes are saved in gamgee's state directory, and
@@ -145,7 +153,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if !cfg.Line && !*proto && !cfg.Stream {
 		cfg.Restore = true
 		cfg.SaveIdle = saveIdle
-		return startGUI(guiConfig{core: cfg, file: file, logInput: *logInput, commands: startCommands}, stderr)
+		return startGUI(guiConfig{core: cfg, file: file, reload: cfgSrc.reload, logInput: *logInput, commands: startCommands}, stderr)
 	}
 
 	if status := core.Run(cfg, stdin, stdout, stderr); status != "0" && status != "" {
@@ -154,28 +162,72 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// configSource identifies the configuration file a session reads and reloads.
+type configSource struct {
+	path     string // absolute path if known; empty if the default location was unavailable
+	explicit bool   // true if specified via -config
+}
+
+// reload re-reads the configuration file for the C command.  If the default
+// file does not exist, it returns built-in defaults; a missing -config file or
+// any parse or validation error is returned as an error.
+func (s configSource) reload() (*config.Config, []string, error) {
+	none := &config.Config{Keys: keys.Default()}
+	path := s.path
+	if path == "" && !s.explicit {
+		var err error
+		if path, err = config.Path(); err != nil {
+			return none, nil, nil
+		}
+	}
+	file, warnings, err := config.Load(path)
+	if err != nil {
+		if !s.explicit && errors.Is(err, fs.ErrNotExist) {
+			return none, nil, nil
+		}
+		return nil, nil, err
+	}
+	return file, warnings, nil
+}
+
+func hostConfig(f *config.Config, warnings []string) core.HostConfig {
+	return core.HostConfig{
+		Shell:    f.Shell,
+		Options:  f.Options,
+		NoRescue: f.NoRescue,
+		Warnings: warnings,
+	}
+}
+
 // loadConfig reads the configuration file, applies what it says about the host
-// to cfg, and returns it.  With no path it reads the default file, which need
-// not exist.  A default file that cannot be used does not stop the editor from
-// starting; what it says about saving unwritten changes is still used, and if
-// that cannot be read, nothing is saved.  Problems with the file go in
-// cfg.Warnings, for the command window.
-func loadConfig(path string, cfg *core.Config) (*config.Config, error) {
+// to cfg, and returns it along with the source for reloading.  With no path it
+// reads the default file, which need not exist.  A default file that cannot be
+// used does not stop the editor from starting; what it says about saving
+// unwritten changes is still used, and if that cannot be read, nothing is
+// saved.  Problems with the file go in cfg.Warnings, for the command window.
+func loadConfig(path string, cfg *core.Config) (*config.Config, configSource, error) {
 	none := &config.Config{Keys: keys.Default()}
 	explicit := path != ""
 	if !explicit {
 		var err error
 		if path, err = config.Path(); err != nil {
-			return none, nil // no home directory, so no configuration
+			return none, configSource{}, nil // no home directory, so no configuration
 		}
 	}
+	// Resolve the path before the editor can cd elsewhere, so reloading
+	// with C later always reads the same file.
+	abs := path
+	if a, err := filepath.Abs(path); err == nil {
+		abs = a
+	}
+	src := configSource{path: abs, explicit: explicit}
 	file, warnings, err := config.Load(path)
 	if err != nil {
 		if explicit {
-			return nil, err
+			return nil, configSource{}, err
 		}
 		if errors.Is(err, fs.ErrNotExist) {
-			return none, nil
+			return none, src, nil
 		}
 		// Not knowing which files must never be saved, save none.
 		patterns, option, known := config.Rescue(path)
@@ -191,13 +243,13 @@ func loadConfig(path string, cfg *core.Config) (*config.Config, error) {
 		default:
 			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("%v; the file is not used", err))
 		}
-		return none, nil
+		return none, src, nil
 	}
 	cfg.Warnings = append(cfg.Warnings, warnings...)
 	cfg.Options = file.Options
 	cfg.NoRescue = file.NoRescue
 	cfg.Shell = file.Shell
-	return file, nil
+	return file, src, nil
 }
 
 // fileCommands returns the sam commands that have a running gamgee open the

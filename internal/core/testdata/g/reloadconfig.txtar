@@ -1,0 +1,41 @@
+The C command re-reads .editorconfig files for open files without affecting
+files' explicit o settings, rejects addresses and arguments, and works with no
+current file.
+
+-- args --
+-d -o trim a.txt
+-- .editorconfig --
+root = true
+
+[*.txt]
+indent_style = space
+indent_size = 4
+-- a.txt --
+hello
+-- stdin --
+o
+!printf 'root = true\n[*.txt]\nindent_style = tab\ntab_width = 2\ntrim_trailing_whitespace = false\n' >.editorconfig
+C
+o
+o tab=6
+!printf 'root = true\n[*.txt]\nindent_size = 3\n' >.editorconfig
+C
+o
+1C
+C extra
+D
+C
+q
+-- stderr --
+ -. a.txt
+tab=4 expand noindent trim nofinalnl reload nocrlf rescue
+!
+tab=2 noexpand noindent notrim nofinalnl reload nocrlf rescue
+!
+tab=6 noexpand noindent trim nofinalnl reload nocrlf rescue
+?command takes no address
+?newline expected
+-- .editorconfig.out --
+root = true
+[*.txt]
+indent_size = 3

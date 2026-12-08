@@ -403,6 +403,14 @@ file fails to parse and contains the word `rescue`—Gamgee saves nothing for th
 session and leaves earlier saves unopened.  If a file specified via `-config`
 has an error, Gamgee refuses to start.
 
+Running the `C` command reloads the configuration file and re-reads
+`.editorconfig` files for open buffers, applying changes to fonts, colors, key
+bindings, mouse settings, the shell, `norescue`, and default options immediately
+while preserving `-o`/`-a` flags and explicit `o` settings.  If the file has an
+error (or a `-config` file is missing), `C` reports the error and leaves the
+active configuration unchanged; if the default configuration file does not
+exist, `C` resets to built-in defaults.
+
 **Flags.**
 
     -d            line-editor mode

@@ -54,6 +54,12 @@ uses a different protocol version, so the protocol cases do not apply.
 ## Deliberate differences from plan9port's C sam
 
 - The `o` command, which sam does not have, prints or sets a file's options.
+- The `C` command, which sam does not have, reloads the configuration file
+  (`config.toml` or the path passed to `-config`) and re-reads `.editorconfig`
+  files for open buffers, taking no address or arguments and requiring no
+  current file.  Errors leave the active configuration unchanged; a missing
+  default configuration file resets to built-in defaults.  No recorded case uses
+  `C`.
 - The `P` command, taken from deadpixi's sam, prints the current file's menu
   line (using its displayed name).  Unlike `f`, it takes no arguments; like `f`,
   it takes no address and requires a current file.  No recorded case uses `P`.
@@ -365,8 +371,9 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Texportsnarf` | Send the whole snarf buffer.  Answered by `Hsnarf`. |
 | `Hsnarf` n[4], then n bytes | The snarf buffer. |
 | `Timportsnarf` n[4], then n bytes | Replace the snarf buffer.  Answered by `Hsnarflen`. |
-| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`. |
+| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`. |
 | `Hoptions` tag[2] tab[2] flags[2] | A file's tab width, and whether it expands tabs (bit 0) and indents (bit 1). |
+| `Hconfig` | The configuration file has been reloaded via `C`; the front end should apply the updated display settings once no pointer gesture is in progress. |
 | `Tcheckdisk` | Check for files that have changed on disk.  The host unlocks the terminal after sending any updates from reloading them. |
 | `Tquit` | Exit like `q`, except that instead of discarding unwritten changes on a second attempt, it saves them as on losing the terminal. |
 | `Tmessage` text[] | Display a line in the command window (alongside the host's own messages), such as why `open` failed.  The host unlocks the terminal once it has been printed. |

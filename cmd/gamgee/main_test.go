@@ -543,3 +543,111 @@ func TestConfigProblems(t *testing.T) {
 		t.Errorf("unknown key: %d, %q; want 0, a warning, and tab=3", code, stderr)
 	}
 }
+
+func TestConfigReload(t *testing.T) {
+	dir := t.TempDir()
+	shell := filepath.Join(dir, "myshell")
+	writeFile(t, shell, "#!/bin/sh\ncase \"$2\" in\nhi|still-myshell) echo \"from-myshell: $2\" ;;\n*) exec /bin/sh -c \"$2\" ;;\nesac\n")
+	if err := os.Chmod(shell, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "a.txt"), "hello\n")
+	writeFile(t, filepath.Join(dir, "Private/secret.txt"), "secret\n")
+	cfgPath := filepath.Join(dir, "config/gamgee/config.toml")
+
+	// Start with no default config file, create it, reload, break it,
+	// reload (must keep previous config), delete it, reload (must reset to
+	// built-in defaults while preserving -o trim).
+	script := strings.Join([]string{
+		"b a.txt",
+		"o",
+		"!mkdir -p '" + filepath.Dir(cfgPath) + "' && printf 'colour = 1\\nshell = \"%s\"\\nnorescue = [\"~/Private\"]\\n[options]\\ntab = 4\\nexpand = true\\ntrim = false\\n' '" + shell + "' >'" + cfgPath + "'",
+		"C",
+		"o",
+		"!hi",
+		"b Private/secret.txt",
+		"o",
+		"b a.txt",
+		"!printf '[options\\ntab = 2\\n' >'" + cfgPath + "'",
+		"C",
+		"o",
+		"!still-myshell",
+		"b Private/secret.txt",
+		"o",
+		"b a.txt",
+		"!rm '" + cfgPath + "'",
+		"C",
+		"o",
+		"b Private/secret.txt",
+		"o",
+		"!echo back-to-sh",
+		"q",
+		"",
+	}, "\n")
+	code, stdout, stderr := gamgee(t, dir, script, "-d", "-o", "trim", "a.txt", "Private/secret.txt")
+	if code != 0 {
+		t.Fatalf("reload default config: code = %d, stderr = %q", code, stderr)
+	}
+	wantStdout := "from-myshell: hi\nfrom-myshell: still-myshell\nback-to-sh\n"
+	if stdout != wantStdout {
+		t.Errorf("stdout = %q, want %q", stdout, wantStdout)
+	}
+	for _, want := range []string{
+		"tab=8 noexpand noindent trim nofinalnl reload nocrlf rescue\n",
+		`?warning: ` + cfgPath + `: unknown key "colour"`,
+		"tab=4 expand noindent trim nofinalnl reload nocrlf rescue\n",
+		"tab=4 expand noindent trim nofinalnl reload nocrlf norescue\n",
+		"?" + cfgPath + ":",
+		"tab=8 noexpand noindent trim nofinalnl reload nocrlf rescue\n",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q;\ngot:\n%s", want, stderr)
+		}
+	}
+	// After deleting the default config, Private/secret.txt is rescued again.
+	if !strings.HasSuffix(stderr, " -. Private/secret.txt\ntab=8 noexpand noindent trim nofinalnl reload nocrlf rescue\n!\n") {
+		t.Errorf("after deleting default config, stderr ended:\n%s", stderr)
+	}
+
+	// Fixing a broken default config file that disabled rescue at startup
+	// restores normal options and rescue on C.
+	dir2 := t.TempDir()
+	writeFile(t, filepath.Join(dir2, "a.txt"), "a\n")
+	cfgPath2 := filepath.Join(dir2, "config/gamgee/config.toml")
+	writeFile(t, cfgPath2, "norescue = [\"~/Private\"\n")
+	script2 := "o\n!printf '[options]\\ntab = 4\\n' >" + cfgPath2 + "\nC\no\nq\n"
+	code, _, stderr = gamgee(t, dir2, script2, "-d", "a.txt")
+	if code != 0 ||
+		!strings.Contains(stderr, "tab=8 noexpand noindent notrim nofinalnl reload nocrlf norescue\n") ||
+		!strings.HasSuffix(stderr, "tab=4 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") {
+		t.Errorf("fixing broken startup config: code = %d, stderr = %q", code, stderr)
+	}
+
+	// An explicit relative -config path still reloads after cd, and
+	// deleting it reports an error without resetting the active config.
+	dir3 := t.TempDir()
+	writeFile(t, filepath.Join(dir3, "a.txt"), "a\n")
+	writeFile(t, filepath.Join(dir3, "sub/keep"), "")
+	custom := filepath.Join(dir3, "custom.toml")
+	writeFile(t, custom, "[options]\ntab = 4\n")
+	script3 := strings.Join([]string{
+		"o",
+		"cd sub",
+		"!printf '[options]\\ntab = 2\\n' >../custom.toml",
+		"C",
+		"o",
+		"!rm ../custom.toml",
+		"C",
+		"o",
+		"q",
+		"",
+	}, "\n")
+	code, _, stderr = gamgee(t, dir3, script3, "-d", "-config", "custom.toml", "a.txt")
+	if code != 0 ||
+		!strings.Contains(stderr, "tab=4 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") ||
+		!strings.Contains(stderr, "tab=2 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") ||
+		!strings.Contains(stderr, "?"+"open "+custom+":") ||
+		!strings.HasSuffix(stderr, "tab=2 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") {
+		t.Errorf("-config after cd and delete: code = %d, stderr = %q", code, stderr)
+	}
+}

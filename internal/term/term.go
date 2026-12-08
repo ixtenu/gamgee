@@ -117,6 +117,11 @@ type Config struct {
 	// window.  Open must not call back into the Term.  It may be nil.
 	Open func(text, file string)
 
+	// Reload is called when the host announces that the configuration file
+	// has been reloaded, once no pointer gesture is in progress.  Reload
+	// must not call back into the Term.  It may be nil.
+	Reload func()
+
 	// FocusFollowsMouse makes moving the pointer into a window make it
 	// current without clicking, leaving the current window unchanged when
 	// the pointer moves over blank space.
@@ -178,6 +183,7 @@ type Term struct {
 	clip              Clipboard
 	keys              *keys.Table
 	openfn            func(text, file string)
+	reloadfn          func()
 	focusFollowsMouse bool
 	deftab            int
 	defexp            bool
@@ -247,6 +253,7 @@ type Term struct {
 	untilUp    bool        // ignore the mouse until all buttons are up
 	mode       mode
 	resized    *image.Rectangle // a resize waiting for the host to be ready
+	reloaded   int              // Hconfig messages waiting to notify reloadfn
 
 	// snarf
 	exporting   int       // answers to Texportsnarf still to come
@@ -280,6 +287,7 @@ func New(cfg Config) *Term {
 		clip:              cfg.Clipboard,
 		keys:              cfg.Keys,
 		openfn:            cfg.Open,
+		reloadfn:          cfg.Reload,
 		focusFollowsMouse: cfg.FocusFollowsMouse,
 		deftab:            cfg.Tab,
 		defexp:            cfg.Expand,
@@ -312,7 +320,7 @@ func New(cfg Config) *Term {
 	t.cmd.tag = Untagged
 	t.outTs(proto.Tversion, VERSION)
 	t.outstart(proto.Tfeatures)
-	t.outlong(proto.FeatureOptions)
+	t.outlong(proto.FeatureOptions | proto.FeatureConfig)
 	t.outsend()
 	t.startnewfile(proto.Tstartcmdfile, &t.cmd)
 	return t
@@ -380,6 +388,21 @@ func (t *Term) SetMetrics(m Metrics) {
 	t.pump()
 }
 
+// SetKeys replaces the terminal's key bindings and mouse chords.  A nil table
+// restores the built-in defaults.
+func (t *Term) SetKeys(tab *keys.Table) {
+	if tab == nil {
+		tab = keys.Default()
+	}
+	t.keys = tab
+}
+
+// SetFocusFollowsMouse sets whether moving the pointer into a window makes it
+// current without clicking.
+func (t *Term) SetFocusFollowsMouse(on bool) {
+	t.focusFollowsMouse = on
+}
+
 // pump does whatever work is waiting and can be done now.  Bytes from the host
 // come first.  Keys wait while a gesture is in progress or the host is busy, as
 // they do in samterm, where the corresponding loops read only the mouse.  So do
@@ -403,6 +426,14 @@ func (t *Term) pump() {
 		case len(t.hostq) > 0:
 			t.kbdblocked = false
 			t.rcv()
+		case t.reloaded > 0 && t.hasunlocked:
+			n := t.reloaded
+			t.reloaded = 0
+			if t.reloadfn != nil {
+				for range n {
+					t.reloadfn()
+				}
+			}
 		case t.resized != nil && t.hasunlocked:
 			r := *t.resized
 			t.resized = nil

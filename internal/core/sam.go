@@ -29,22 +29,24 @@ type Sam struct {
 	stream     bool
 
 	// session settings (Config)
-	defaults     Options                   // options for a file that sets none of its own
-	shellprog    string                    // program that runs shell commands
-	savedir      string                    // where rescue saves files; "" for sam.save
-	norescue     []string                  // patterns naming files never saved (rescue.Excluded)
-	keeper       *rescue.Keeper            // saves files as one goes; nil if not (keep.go)
-	keepidle     time.Duration             // how long the terminal must be quiet before saving
-	keepin       deadliner                 // s.in, which can stop waiting for the terminal
-	kept         []rescue.Buffer           // what the last save as one goes was asked to hold, without the texts
-	keepsince    time.Time                 // when a change not yet saved was first seen; zero if none
-	keepfailed   bool                      // the last save as one goes failed
-	bufver       uint64                    // the last Buffer.ver given out
-	stop         <-chan struct{}           // closed when the terminal has gone
-	shellwait    func() ([]string, func()) // called around each shell command
-	diskcheck    bool                      // a shell command ran: look for files changed on disk
-	termfeatures uint32                    // the protocol additions the terminal understands
-	tidies       []tidy                    // changes made by w, awaiting tidydone
+	defaults     Options                    // options for a file that sets none of its own
+	flagOptions  OptionSet                  // options from -o and -a, kept for C
+	reloadConfig func() (HostConfig, error) // called by C to re-read the configuration file
+	shellprog    string                     // program that runs shell commands
+	savedir      string                     // where rescue saves files; "" for sam.save
+	norescue     []string                   // patterns naming files never saved (rescue.Excluded)
+	keeper       *rescue.Keeper             // saves files as one goes; nil if not (keep.go)
+	keepidle     time.Duration              // how long the terminal must be quiet before saving
+	keepin       deadliner                  // s.in, which can stop waiting for the terminal
+	kept         []rescue.Buffer            // what the last save as one goes was asked to hold, without the texts
+	keepsince    time.Time                  // when a change not yet saved was first seen; zero if none
+	keepfailed   bool                       // the last save as one goes failed
+	bufver       uint64                     // the last Buffer.ver given out
+	stop         <-chan struct{}            // closed when the terminal has gone
+	shellwait    func() ([]string, func())  // called around each shell command
+	diskcheck    bool                       // a shell command ran: look for files changed on disk
+	termfeatures uint32                     // the protocol additions the terminal understands
+	tidies       []tidy                     // changes made by w, awaiting tidydone
 
 	// compat makes error text match the C sam byte-for-byte (capitalized %r
 	// strings).  Off in ordinary use (Go's lowercase errors read better and
