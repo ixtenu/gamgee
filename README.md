@@ -54,11 +54,26 @@ Go 1.26 or later is required.  The graphical interface is drawn with
 compiler, `pkg-config`, and the development files for FreeType, Wayland, X11,
 xkbcommon, EGL, and Vulkan.  If using the Nix package manager, running
 `nix-shell` will start an interactive shell from [shell.nix](shell.nix) that has
-Go and the libraries the interface needs.  For other package managers, install
-the equivalent packages.
+Go and the libraries the interface needs.  On Ubuntu 26.04, install these
+packages instead:
+
+    sudo apt install golang-go build-essential pkg-config libfreetype-dev \
+        libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-dev \
+        libxkbcommon-x11-dev libxcursor-dev libxfixes-dev libegl-dev \
+        libvulkan-dev
+
+Earlier Ubuntu releases package a Go older than 1.26; on those, install Go from
+[go.dev](https://go.dev/dl/) instead of `golang-go`.  The tests that run the
+full program under a compositor and validate the desktop entry also need the
+following packages, and are skipped without them:
+
+    sudo apt install weston xwayland desktop-file-utils
+
+For other package managers, install the equivalent packages.
 
 Installing plan9port's sam (also provided by shell.nix) allows comparing its
-behavior to Gamgee.
+behavior to Gamgee.  Ubuntu does not package plan9port, but it can be built from
+[source](https://github.com/9fans/plan9port).
 
 ## Building and running
 
