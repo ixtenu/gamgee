@@ -149,7 +149,8 @@ describe it in detail.  In brief:
   button 2 jumps to a position in the file.
 - **The scroll wheel** scrolls three lines per notch, both up and down; the
   `[mouse]` table in the configuration file can change this amount.  A touchpad
-  scrolls in proportion to finger movement.
+  scrolls in proportion to finger movement.  Holding Control while turning the
+  scroll wheel increases or decreases the font size.
 - **Chords**: while holding button 1, pressing button 2 cuts and pressing button
   3 pastes.  As in acme, if you keep holding button 1, pressing the other button
   undoes the first action: 2 then 3 copies the selection, and 3 then 2 undoes a

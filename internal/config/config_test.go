@@ -143,6 +143,7 @@ func TestLoadErrors(t *testing.T) {
 		{"key send needs text", `keys = { "C-a" = "send" }`, `unknown command "send"`},
 		{"key table", `keys = { "C-a" = { type = "x" } }`, "want { send"},
 		{"key value", `keys = { "C-a" = 3 }`, "3 is not a command"},
+		{"chord modifiers", "[[chord]]\nmodifiers = \"X\"\nfrom = \"4\"\nto = \"\"\ncommand = \"zoomin\"\n", `unknown modifier "X"`},
 		{"chord buttons", "[[chord]]\nfrom = \"9\"\nto = \"1\"\ncommand = \"cut\"\n", "buttons are numbered 1 to 5"},
 		{"chord no to", "[[chord]]\nfrom = \"1\"\ncommand = \"cut\"\n", `chord 1: no "to"`},
 		{"chord same", "[[chord]]\nfrom = \"1\"\nto = \"1\"\ncommand = \"cut\"\n", "are the same"},
@@ -195,6 +196,19 @@ from = "3"
 to = ""
 command = { send = "w" }
 target = "mouse"
+
+[[chord]]
+modifiers = "C-S"
+from = "4"
+to = ""
+command = "scrollup"
+target = "mouse"
+
+[[chord]]
+modifiers = "C"
+from = "5"
+to = ""
+command = "unbound"
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -248,14 +262,24 @@ target = "mouse"
 		t.Errorf("C-e is bound to %+v, want it unbound", got)
 	}
 
-	if c, ok := cfg.Keys.Chord(keys.B1, keys.B1|keys.B2); !ok || c.Action.Command != keys.Snarf || c.Target != keys.Current {
+	if c, ok := cfg.Keys.Chord(0, keys.B1, keys.B1|keys.B2); !ok || c.Action.Command != keys.Snarf || c.Target != keys.Current {
 		t.Errorf("chord 1 -> 12 = %+v, %v; want snarf in the current window", c, ok)
 	}
-	if c, ok := cfg.Keys.Chord(keys.B3, 0); !ok || c.Action != (keys.Action{Command: keys.Send, Arg: "w"}) || c.Target != keys.Mouse {
+	if c, ok := cfg.Keys.Chord(0, keys.B3, 0); !ok || c.Action != (keys.Action{Command: keys.Send, Arg: "w"}) || c.Target != keys.Mouse {
 		t.Errorf("chord 3 -> none = %+v, %v; want send w under the pointer", c, ok)
 	}
-	if c, ok := cfg.Keys.Chord(keys.B1, keys.B1|keys.B3); !ok || c.Action.Command != keys.Paste {
+	if c, ok := cfg.Keys.Chord(0, keys.B1, keys.B1|keys.B3); !ok || c.Action.Command != keys.Paste {
 		t.Errorf("default chord 1 -> 13 = %+v, %v; want paste", c, ok)
+	}
+	if c, ok := cfg.Keys.Chord(keys.Ctrl|keys.Shift, keys.B4, 0); !ok || c.Action.Command != keys.ScrollUp || c.Target != keys.Mouse {
+		t.Errorf("chord C-S + 4 -> none = %+v, %v; want scrollup under the pointer", c, ok)
+	}
+	if c, ok := cfg.Keys.Chord(keys.Ctrl, keys.B4, 0); !ok || c.Action.Command != keys.ZoomIn {
+		t.Errorf("default chord C + 4 -> none = %+v, %v; want zoomin", c, ok)
+	}
+	// Unbinding C + 5 -> none lets it fall back to the unmodified scroll chord.
+	if c, ok := cfg.Keys.Chord(keys.Ctrl, keys.B5, 0); !ok || c.Action.Command != keys.ScrollDownLine {
+		t.Errorf("unbound chord C + 5 -> none = %+v, %v; want fallback scrolldownline", c, ok)
 	}
 }
 
@@ -353,13 +377,13 @@ func TestExampleFile(t *testing.T) {
 	// must leave every one of them as it was.
 	var raw struct {
 		Keys  map[string]any
-		Chord []struct{ From, To string }
+		Chord []struct{ Modifiers, From, To string }
 	}
 	if _, err := toml.DecodeFile("../../doc/config.example.toml", &raw); err != nil {
 		t.Fatal(err)
 	}
 	def := keys.Default()
-	if len(raw.Keys) < 20 || len(raw.Chord) != 4 {
+	if len(raw.Keys) < 20 || len(raw.Chord) != 6 {
 		t.Fatalf("example lists %d keys and %d chords; has it lost some?", len(raw.Keys), len(raw.Chord))
 	}
 	listed := make(map[keys.Key]bool)
@@ -381,12 +405,27 @@ func TestExampleFile(t *testing.T) {
 			t.Errorf("example does not list the default binding of %s, %v", k, a.Command)
 		}
 	}
+	type chordKey struct {
+		mods     keys.Mod
+		from, to int
+	}
+	listedChords := make(map[chordKey]bool)
 	for _, c := range raw.Chord {
+		mods, err := keys.ParseMods(c.Modifiers)
+		if err != nil {
+			t.Fatal(err)
+		}
 		from, _ := keys.ParseButtons(c.From)
 		to, _ := keys.ParseButtons(c.To)
-		want, isDefault := def.Chord(from, to)
-		if got, _ := cfg.Keys.Chord(from, to); !isDefault || got != want {
-			t.Errorf("example's chord %q -> %q is %+v; the default is %+v (bound: %v)", c.From, c.To, got, want, isDefault)
+		listedChords[chordKey{mods, from, to}] = true
+		want, isDefault := def.Chord(mods, from, to)
+		if got, _ := cfg.Keys.Chord(mods, from, to); !isDefault || got != want || want.Mods != mods {
+			t.Errorf("example's chord %q %q -> %q is %+v; the default is %+v (bound: %v)", c.Modifiers, c.From, c.To, got, want, isDefault)
+		}
+	}
+	for c := range def.Chords() {
+		if !listedChords[chordKey{c.Mods, c.From, c.To}] {
+			t.Errorf("example does not list the default chord %+v", c)
 		}
 	}
 	if cfg.Font.Family != "Go Mono" || cfg.Font.Size != 12 {

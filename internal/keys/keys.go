@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -129,6 +130,43 @@ const (
 	Shift
 )
 
+// ParseMods parses a set of modifier keys written as names joined by "-", such
+// as "C", "C-S", or "A-C".  The modifiers are C (Control), A (Alt), and S
+// (Shift).  The empty string is no modifiers.
+func ParseMods(s string) (Mod, error) {
+	if s == "" {
+		return 0, nil
+	}
+	var m Mod
+	for part := range strings.SplitSeq(s, "-") {
+		switch part {
+		case "C":
+			m |= Ctrl
+		case "A":
+			m |= Alt
+		case "S":
+			m |= Shift
+		default:
+			return 0, fmt.Errorf("bad modifiers %q: unknown modifier %q", s, part)
+		}
+	}
+	return m, nil
+}
+
+func (m Mod) String() string {
+	var parts []string
+	if m&Ctrl != 0 {
+		parts = append(parts, "C")
+	}
+	if m&Alt != 0 {
+		parts = append(parts, "A")
+	}
+	if m&Shift != 0 {
+		parts = append(parts, "S")
+	}
+	return strings.Join(parts, "-")
+}
+
 // A Key is a key press with its modifiers.  Name is an upper-case letter, a
 // digit or punctuation mark, or one of the names in keyNames.
 type Key struct {
@@ -210,8 +248,9 @@ const (
 )
 
 // A Chord runs an action when the set of held mouse buttons changes from From
-// to To.
+// to To while Mods are held.
 type Chord struct {
+	Mods     Mod
 	From, To int
 	Action   Action
 	Target   Target
@@ -256,11 +295,11 @@ func (t *Table) Lookup(k Key) (Action, bool) {
 // Keys returns the keys that have bindings, in no particular order.
 func (t *Table) Keys() iter.Seq[Key] { return maps.Keys(t.keys) }
 
-// BindChord adds a chord, replacing any earlier chord for the same change of
-// buttons.
+// BindChord adds a chord, replacing any earlier chord for the same modifiers
+// and change of buttons.
 func (t *Table) BindChord(c Chord) {
 	for i := range t.chords {
-		if t.chords[i].From == c.From && t.chords[i].To == c.To {
+		if t.chords[i].Mods == c.Mods && t.chords[i].From == c.From && t.chords[i].To == c.To {
 			t.chords[i] = c
 			return
 		}
@@ -268,15 +307,37 @@ func (t *Table) BindChord(c Chord) {
 	t.chords = append(t.chords, c)
 }
 
-// Chord returns the chord for a change of buttons.
-func (t *Table) Chord(from, to int) (Chord, bool) {
+// UnbindChord removes the chord for the given modifiers and change of buttons.
+func (t *Table) UnbindChord(mods Mod, from, to int) {
+	for i := range t.chords {
+		if t.chords[i].Mods == mods && t.chords[i].From == from && t.chords[i].To == to {
+			t.chords = slices.Delete(t.chords, i, i+1)
+			return
+		}
+	}
+}
+
+// Chord returns the chord for a change of buttons with the given modifiers.
+// An exact modifier match takes precedence; if none is bound and mods is
+// non-zero, it falls back to an unmodified chord for the same button change.
+func (t *Table) Chord(mods Mod, from, to int) (Chord, bool) {
+	if mods != 0 {
+		for _, c := range t.chords {
+			if c.Mods == mods && c.From == from && c.To == to {
+				return c, true
+			}
+		}
+	}
 	for _, c := range t.chords {
-		if c.From == from && c.To == to {
+		if c.Mods == 0 && c.From == from && c.To == to {
 			return c, true
 		}
 	}
 	return Chord{}, false
 }
+
+// Chords returns the chords that have bindings.
+func (t *Table) Chords() iter.Seq[Chord] { return slices.Values(t.chords) }
 
 // Default returns the built-in bindings.
 func Default() *Table {
@@ -346,5 +407,7 @@ func Default() *Table {
 	t.BindChord(Chord{From: B1, To: B1 | B3, Action: Action{Command: Paste}})
 	t.BindChord(Chord{From: B4, To: 0, Action: Action{Command: ScrollUpLine}, Target: Mouse})
 	t.BindChord(Chord{From: B5, To: 0, Action: Action{Command: ScrollDownLine}, Target: Mouse})
+	t.BindChord(Chord{Mods: Ctrl, From: B4, To: 0, Action: Action{Command: ZoomIn}})
+	t.BindChord(Chord{Mods: Ctrl, From: B5, To: 0, Action: Action{Command: ZoomOut}})
 	return t
 }

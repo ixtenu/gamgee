@@ -306,11 +306,13 @@ Intentional differences from samterm:
   no further prefix, and omits dotfiles unless the typed prefix begins with a
   dot.
 - Control-+ (and Control-=), Control--, and Control-0 (`zoomin`, `zoomout`, and
-  `zoomreset`) adjust the font size at runtime by 15% per step (clamped to 4–200
-  points) or reset it to the configured size without editing `config.toml`,
-  preserving existing window rectangles.  Reloading the configuration with `C`
-  also resets any runtime zoom to the reloaded font size.  Neither plan9port's
-  nor deadpixi's sam has runtime font-size commands.
+  `zoomreset`), as well as Control with the scroll wheel (one step per notch,
+  configured via modifier-qualified `[[chord]]` entries), adjust the font size
+  at runtime by 15% per step (clamped to 4–200 points) or reset it to the
+  configured size without editing `config.toml`, preserving existing window
+  rectangles.  Reloading the configuration with `C` also resets any runtime zoom
+  to the reloaded font size.  Neither plan9port's nor deadpixi's sam has runtime
+  font-size commands or modifier-qualified mouse chords.
 - The scroll wheel scrolls by the same number of lines up and down.  (deadpixi's
   sam scrolls two lines up for every one line down, because it asks the host for
   an origin two lines above the character preceding the top of the window.)

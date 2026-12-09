@@ -283,9 +283,13 @@ func (s *session) traceH(p []byte) {
 }
 
 func (s *session) mouse(pt image.Point, buttons int) {
+	s.mouseMod(pt, buttons, 0)
+}
+
+func (s *session) mouseMod(pt image.Point, buttons int, mods keys.Mod) {
 	s.msec += 10
 	s.pt = pt
-	s.term.Mouse(pt, buttons, s.msec)
+	s.term.Mouse(pt, buttons, mods, s.msec)
 	s.settle()
 }
 
@@ -498,8 +502,8 @@ func runScenario(t *testing.T, script string) string {
 			}
 			for range n {
 				s.msec += 10
-				s.term.Mouse(p, b, s.msec)
-				s.term.Mouse(p, 0, s.msec)
+				s.term.Mouse(p, b, 0, s.msec)
+				s.term.Mouse(p, 0, 0, s.msec)
 			}
 			s.pt = p
 			s.settle()

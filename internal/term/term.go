@@ -514,15 +514,31 @@ func (t *Term) pump() {
 
 func (t *Term) kbdblock() { t.kbdblocked = true }
 
-// Mouse reports the pointer's position and the buttons held (keys.B1 and so
-// on), with the time of the event in milliseconds.
-func (t *Term) Mouse(pt image.Point, buttons int, msec uint32) {
+// WheelScrolls reports whether turning the scroll wheel (keys.B4 or keys.B5)
+// with the given held buttons and modifiers runs a line-scrolling command
+// (ScrollUpLine or ScrollDownLine).  Front ends use this to scale wheel notches
+// by the configured lines-per-notch only when scrolling by lines, and otherwise
+// deliver one event per notch.
+func (t *Term) WheelScrolls(mods keys.Mod, buttons, wheel int) bool {
+	if c, ok := t.keys.Chord(mods, buttons|wheel, buttons); ok {
+		return c.Action.Command == keys.ScrollUpLine || c.Action.Command == keys.ScrollDownLine
+	}
+	if c, ok := t.keys.Chord(mods, buttons, buttons|wheel); ok {
+		return c.Action.Command == keys.ScrollUpLine || c.Action.Command == keys.ScrollDownLine
+	}
+	return false
+}
+
+// Mouse reports the pointer's position, the buttons held (keys.B1 and so on),
+// and the active keyboard modifiers, with the time of the event in
+// milliseconds.
+func (t *Term) Mouse(pt image.Point, buttons int, mods keys.Mod, msec uint32) {
 	ob := t.rawbuttons
 	t.rawbuttons = buttons
 	if buttons == 0 {
 		t.chording = false
 	}
-	if c, ok := t.keys.Chord(ob, buttons); ok && c.Action.Command != keys.None {
+	if c, ok := t.keys.Chord(mods, ob, buttons); ok && c.Action.Command != keys.None {
 		if c.Action.Command != keys.ScrollUpLine && c.Action.Command != keys.ScrollDownLine {
 			t.ClearPreedit()
 		}

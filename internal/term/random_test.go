@@ -117,6 +117,18 @@ func TestRandomInput(t *testing.T) {
 				// A little beyond the screen on every side.
 				return image.Pt(rng.IntN(s.size.X+4)-2, rng.IntN(s.size.Y+4)-2)
 			}
+			randMods := func() keys.Mod {
+				switch rng.IntN(4) {
+				case 1:
+					return keys.Ctrl
+				case 2:
+					return keys.Alt
+				case 3:
+					return keys.Shift
+				default:
+					return 0
+				}
+			}
 			pt := point()
 			for range events {
 				if s.link.Finished() {
@@ -129,13 +141,15 @@ func TestRandomInput(t *testing.T) {
 					s.mouse(pt, buttons)
 				case n < 60: // press or release one button
 					buttons ^= 1 << rng.IntN(3)
-					log = append(log, fmt.Sprintf("mouse %d %d %d", pt.X, pt.Y, buttons))
-					s.mouse(pt, buttons)
+					mods := randMods()
+					log = append(log, fmt.Sprintf("mouse %d %d %d %s", pt.X, pt.Y, buttons, mods))
+					s.mouseMod(pt, buttons, mods)
 				case n < 65: // the wheel
 					b := keys.B4 << rng.IntN(2)
-					log = append(log, fmt.Sprintf("wheel %d", b))
-					s.mouse(pt, buttons|b)
-					s.mouse(pt, buttons)
+					mods := randMods()
+					log = append(log, fmt.Sprintf("wheel %d %s", b, mods))
+					s.mouseMod(pt, buttons|b, mods)
+					s.mouseMod(pt, buttons, mods)
 				case n < 70: // time passes with the mouse still
 					k := 1 + rng.IntN(5)
 					log = append(log, fmt.Sprintf("tick %d", k))

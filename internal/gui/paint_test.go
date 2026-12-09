@@ -77,7 +77,7 @@ func (s *session) settle() {
 
 func (s *session) mouse(x, y, buttons int) {
 	s.msec += 10
-	s.term.Mouse(image.Pt(x, y), buttons, s.msec)
+	s.term.Mouse(image.Pt(x, y), buttons, 0, s.msec)
 	s.settle()
 }
 

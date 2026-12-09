@@ -76,32 +76,32 @@ func (h *sessionHarness) cmd(s string) {
 
 func (h *sessionHarness) drag(but int, x1, y1, x2, y2 int, msec *uint32) {
 	*msec += 10
-	h.term.Mouse(image.Pt(x1, y1), but, *msec)
+	h.term.Mouse(image.Pt(x1, y1), but, 0, *msec)
 	h.settle()
 	*msec += 10
-	h.term.Mouse(image.Pt(x2, y2), but, *msec)
+	h.term.Mouse(image.Pt(x2, y2), but, 0, *msec)
 	h.settle()
 	*msec += 10
-	h.term.Mouse(image.Pt(x2, y2), 0, *msec)
+	h.term.Mouse(image.Pt(x2, y2), 0, 0, *msec)
 	h.settle()
 }
 
 func (h *sessionHarness) click(but, x, y int, msec *uint32) {
 	*msec += 10
-	h.term.Mouse(image.Pt(x, y), but, *msec)
+	h.term.Mouse(image.Pt(x, y), but, 0, *msec)
 	h.settle()
 	*msec += 10
-	h.term.Mouse(image.Pt(x, y), 0, *msec)
+	h.term.Mouse(image.Pt(x, y), 0, 0, *msec)
 	h.settle()
 }
 
 func (h *sessionHarness) menuHit(but, x, y int, needle string, msec *uint32) {
 	h.t.Helper()
 	*msec += 10
-	h.term.Mouse(image.Pt(x, y), 0, *msec)
+	h.term.Mouse(image.Pt(x, y), 0, 0, *msec)
 	h.settle()
 	*msec += 10
-	h.term.Mouse(image.Pt(x, y), but, *msec)
+	h.term.Mouse(image.Pt(x, y), but, 0, *msec)
 	h.settle()
 	sc := h.term.Scene()
 	if sc.Menu == nil {
@@ -111,10 +111,10 @@ func (h *sessionHarness) menuHit(but, x, y int, needle string, msec *uint32) {
 		if strings.Contains(it.Text, needle) {
 			p := image.Pt((it.R.Min.X+it.R.Max.X)/2, (it.R.Min.Y+it.R.Max.Y)/2)
 			*msec += 10
-			h.term.Mouse(p, but, *msec)
+			h.term.Mouse(p, but, 0, *msec)
 			h.settle()
 			*msec += 10
-			h.term.Mouse(p, 0, *msec)
+			h.term.Mouse(p, 0, 0, *msec)
 			h.settle()
 			return
 		}
@@ -156,10 +156,10 @@ func TestSessionLayoutSaveAndRestore(t *testing.T) {
 	// Scroll the right zerox window down 10 lines with the wheel.
 	for range 10 {
 		msec += 10
-		h1.term.Mouse(image.Pt(40, 8), keys.B5, msec)
+		h1.term.Mouse(image.Pt(40, 8), keys.B5, 0, msec)
 		h1.settle()
 		msec += 10
-		h1.term.Mouse(image.Pt(40, 8), 0, msec)
+		h1.term.Mouse(image.Pt(40, 8), 0, 0, msec)
 		h1.settle()
 	}
 

@@ -104,6 +104,28 @@ func TestZoomCommands(t *testing.T) {
 	if want := []int{1}; !slices.Equal(got, want) {
 		t.Errorf("chord zoom deltas = %v, want %v", got, want)
 	}
+
+	// Default C-scrollwheel chords invoke Config.Zoom with +1 and -1, even
+	// when the pointer is outside any window, and WheelScrolls reports
+	// false for them while reporting true for unmodified wheel events.
+	if !s.term.WheelScrolls(0, 0, keys.B4) || !s.term.WheelScrolls(0, 0, keys.B5) {
+		t.Errorf("WheelScrolls(0, 0, B4/B5) = false, want true")
+	}
+	if s.term.WheelScrolls(keys.Ctrl, 0, keys.B4) || s.term.WheelScrolls(keys.Ctrl, 0, keys.B5) {
+		t.Errorf("WheelScrolls(Ctrl, 0, B4/B5) = true, want false")
+	}
+	if !s.term.WheelScrolls(keys.Alt, 0, keys.B4) {
+		t.Errorf("WheelScrolls(Alt, 0, B4) = false, want fallback true")
+	}
+	got = nil
+	outside := image.Pt(-1, -1)
+	s.mouseMod(outside, keys.B4, keys.Ctrl)
+	s.mouseMod(outside, 0, keys.Ctrl)
+	s.mouseMod(outside, keys.B5, keys.Ctrl)
+	s.mouseMod(outside, 0, keys.Ctrl)
+	if want := []int{1, -1}; !slices.Equal(got, want) {
+		t.Errorf("C-scrollwheel zoom deltas = %v, want %v", got, want)
+	}
 }
 
 func TestZoomNilCallback(t *testing.T) {

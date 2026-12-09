@@ -1367,6 +1367,8 @@ cancels the scroll.
 The scroll wheel scrolls 3 lines per notch up or down
 .Pq configurable via Cm wheel No under Cm [mouse] .
 A touchpad scrolls proportionally to finger movement.
+Holding Control while turning the scroll wheel increases or decreases the font
+size by one step per notch.
 .It Sy Chords
 While holding button 1, pressing button 2 cuts and pressing button 3 pastes.
 If you keep holding button 1 in a file window, pressing the other button undoes
@@ -1838,7 +1840,11 @@ Increase, decrease, or reset the font size.
 .El
 .It Cm [[chord]]
 Array of tables defining mouse chords.
-Each entry specifies
+Each entry specifies an optional
+.Cm modifiers
+string of keyboard modifiers joined by
+.Li \-
+.Pq Li C , A , S ; default Li \(dq\(dq ,
 .Cm from
 and
 .Cm to
@@ -1856,7 +1862,7 @@ are scroll wheel up and down, and
 means no buttons held
 .Pc ,
 .Cm command
-.Pq a command name, Li none , No or a Li send No / Li cmd No table ,
+.Pq a command name, Li none , Li unbound , No or a Li send No / Li cmd No table ,
 and an optional
 .Cm target
 of
@@ -1865,6 +1871,19 @@ of
 or
 .Qq mouse
 .Pq the window under the pointer .
+An exact modifier match takes precedence; if none is bound for the held
+modifiers, lookup falls back to an unmodified chord for the same button
+transition unless suppressed with
+.Li none .
+Setting
+.Cm command = \(dqunbound\(dq
+removes a default chord.
+Wheel chords bound to commands other than
+.Cm scrollupline
+or
+.Cm scrolldownline
+fire once per wheel notch regardless of
+.Cm wheel .
 Default chords bind
 .Li 1
 to
@@ -1878,11 +1897,21 @@ to
 to
 .Li \(dq\(dq
 .Pq Cm scrollupline , No target Cm mouse ,
+.Li 5
+to
+.Li \(dq\(dq
+.Pq Cm scrolldownline , No target Cm mouse ,
+and with
+.Cm modifiers = \(dqC\(dq ,
+.Li 4
+to
+.Li \(dq\(dq
+.Pq Cm zoomin
 and
 .Li 5
 to
 .Li \(dq\(dq
-.Pq Cm scrolldownline , No target Cm mouse .
+.Pq Cm zoomout .
 .El
 .Sh ENVIRONMENT
 .Bl -tag -width "GAMGEE_SHELL_TOKEN"

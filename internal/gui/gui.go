@@ -168,6 +168,7 @@ type ui struct {
 
 	x11          bool    // the window system is X11 rather than Wayland
 	wheel        float32 // lines of scrolling not yet passed on
+	wheelNotch   float32 // wheel notches for non-scrolling chords not yet passed on
 	notch        float32 // what Wayland reports for one notch of the wheel, once known
 	suppressText bool    // the key just handled also arrives as text; drop it
 
@@ -634,6 +635,7 @@ func (u *ui) applyZooms() {
 func (u *ui) applyConfig(r pendingReload) {
 	u.o.WheelLines = r.dc.WheelLines
 	u.wheel = 0
+	u.wheelNotch = 0
 	u.o.DoubleClick = r.dc.DoubleClick
 	u.term.SetDoubleClick(r.dc.DoubleClick)
 	u.o.FocusFollowsMouse = r.dc.FocusFollowsMouse
@@ -842,6 +844,7 @@ func (u *ui) input(gtx layout.Context) {
 		pointer.Filter{
 			Target:  u,
 			Kinds:   pointer.Press | pointer.Release | pointer.Move | pointer.Drag | pointer.Scroll,
+			ScrollX: pointer.ScrollRange{Min: -big, Max: big},
 			ScrollY: pointer.ScrollRange{Min: -big, Max: big},
 		},
 		key.FocusFilter{Target: u},
@@ -894,12 +897,27 @@ func (u *ui) input(gtx layout.Context) {
 	u.suppressText = false
 }
 
+func gioMods(m key.Modifiers) keys.Mod {
+	var mods keys.Mod
+	if m.Contain(key.ModCtrl) {
+		mods |= keys.Ctrl
+	}
+	if m.Contain(key.ModAlt) {
+		mods |= keys.Alt
+	}
+	if m.Contain(key.ModShift) {
+		mods |= keys.Shift
+	}
+	return mods
+}
+
 func (u *ui) pointer(e pointer.Event) {
 	pt := image.Pt(int(e.Position.X), int(e.Position.Y))
 	msec := uint32(e.Time / time.Millisecond)
 	if msec == 0 {
 		msec = 1
 	}
+	mods := gioMods(e.Modifiers)
 	b := 0
 	if e.Buttons.Contain(pointer.ButtonPrimary) {
 		b |= keys.B1
@@ -912,26 +930,46 @@ func (u *ui) pointer(e pointer.Event) {
 		// and touch pads that have only two.
 		if e.Modifiers.Contain(key.ModShift) {
 			b |= keys.B2
+			mods &^= keys.Shift
 		} else {
 			b |= keys.B3
 		}
 	}
 	if e.Kind == pointer.Scroll {
+		dy := e.Scroll.Y
+		if dy == 0 && e.Modifiers == key.ModShift {
+			// Gio moves vertical wheel movement to Scroll.X when
+			// Shift is held alone.
+			dy = e.Scroll.X
+		}
+		if dy == 0 {
+			return
+		}
+		btn := keys.B5
+		if dy < 0 {
+			btn = keys.B4
+		}
+		var n int
+		if u.term.WheelScrolls(mods, b, btn) {
+			n = u.wheelLines(dy)
+		} else {
+			n = u.wheelNotches(dy)
+		}
 		// The terminal knows the wheel as two buttons, pressed once for
-		// each line.
-		for n := u.wheelLines(e.Scroll.Y); n != 0; {
+		// each line or notch.
+		for n != 0 {
 			if n > 0 {
-				u.term.Mouse(pt, b|keys.B5, msec)
+				u.term.Mouse(pt, b|keys.B5, mods, msec)
 				n--
 			} else {
-				u.term.Mouse(pt, b|keys.B4, msec)
+				u.term.Mouse(pt, b|keys.B4, mods, msec)
 				n++
 			}
-			u.term.Mouse(pt, b, msec)
+			u.term.Mouse(pt, b, mods, msec)
 		}
 		return
 	}
-	u.term.Mouse(pt, b, msec)
+	u.term.Mouse(pt, b, mods, msec)
 }
 
 // wheelLines turns a distance scrolled, as Gio reports it, into a number of
@@ -969,6 +1007,40 @@ func (u *ui) wheelLines(dy float32) int {
 	}
 	n := int(u.wheel)
 	u.wheel -= float32(n)
+	return n
+}
+
+// wheelNotches turns a distance scrolled, as Gio reports it, into a number of
+// discrete wheel notches: positive for down.  It is used when a wheel chord
+// runs a command other than line scrolling (such as ZoomIn or ScrollUp), so one
+// physical notch triggers one action regardless of WheelLines.
+func (u *ui) wheelNotches(dy float32) int {
+	mag := dy
+	if mag < 0 {
+		mag = -mag
+	}
+	switch {
+	case u.x11:
+		// X11 reports ten units on press and ten on release: twenty to
+		// the notch.
+		u.wheelNotch += dy / 20
+	case mag >= 100 && float32(int(mag/50))*50 == mag:
+		if u.notch == 0 || mag < u.notch {
+			u.notch = mag
+		}
+		u.wheelNotch += dy / u.notch
+	default:
+		// A touch pad, in pixels: treat 48 dp (roughly three lines of
+		// default text) as one notch so gestures step steadily even as
+		// the font size changes.
+		step := float32(u.metric.Dp(48))
+		if step <= 0 {
+			step = 48
+		}
+		u.wheelNotch += dy / step
+	}
+	n := int(u.wheelNotch)
+	u.wheelNotch -= float32(n)
 	return n
 }
 
@@ -1013,17 +1085,7 @@ func (u *ui) key(e key.Event) {
 			return // a modifier on its own, or a key with no use here
 		}
 	}
-	var k keys.Key
-	k.Name = name
-	if e.Modifiers.Contain(key.ModCtrl) {
-		k.Mods |= keys.Ctrl
-	}
-	if e.Modifiers.Contain(key.ModAlt) {
-		k.Mods |= keys.Alt
-	}
-	if e.Modifiers.Contain(key.ModShift) {
-		k.Mods |= keys.Shift
-	}
+	k := keys.Key{Mods: gioMods(e.Modifiers), Name: name}
 	bound := u.term.Key(k)
 	if !bound && k.Mods&keys.Shift != 0 && !named && !unicode.IsLetter([]rune(name)[0]) {
 		// A shifted character already says so in its name: Shift and /

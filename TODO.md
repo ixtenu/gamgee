@@ -53,14 +53,6 @@ explanation of why they belong there.
   and synchronous save stalls when editing huge files.  Skipping a modified file
   should warn the user once in the command window so rescue protection is not
   dropped silently.  Small.
-- **Support keyboard modifiers on mouse chords (such as `C-scrollwheel`).**
-  Chords currently match only mouse button transitions (buttons 1–5) without
-  keyboard modifiers, so shortcuts like Control-scrollwheel to run `zoomin` and
-  `zoomout` cannot be expressed in `config.toml`.  Gio already reports active
-  keyboard modifiers on `pointer.Scroll` and button events on both X11 and
-  Wayland, so extending `keys.Chord` and `[[chord]]` to accept optional
-  modifiers (while preserving Shift-right-click as button 2) is straightforward.
-  Small.
 - **Wayland close requests are tested only manually.**  Under KDE Plasma,
   closing the window behaves like `q`.  Headless weston provides no way to
   trigger a close request; the Wayland close event reaches the same handler as

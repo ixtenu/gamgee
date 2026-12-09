@@ -103,8 +103,8 @@ func newUpdownSessionSize(t *testing.T, m frame.Measurer, size image.Point, cont
 	// Click inside the file window's text area to focus it.
 	w := s.fileWindow()
 	pt := w.Text.Min.Add(image.Pt(1, 1))
-	s.term.Mouse(pt, keys.B1, 1000)
-	s.term.Mouse(pt, 0, 1010)
+	s.term.Mouse(pt, keys.B1, 0, 1000)
+	s.term.Mouse(pt, 0, 0, 1010)
 	s.settle()
 	return s
 }

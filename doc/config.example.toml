@@ -146,8 +146,12 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 
 # Mouse chords run a command when the set of held buttons changes from one
 # combination to another.  Buttons are numbered 1 to 5: 4 and 5 are the scroll
-# wheel turning up and down, and "" means no buttons held.  target sets whether
-# the command applies to the current window ("current") or the window under the
+# wheel turning up and down, and "" means no buttons held.  An optional
+# modifiers field requires keyboard modifiers joined by "-" (C, A, S; "" means
+# unmodified): an exact modifier match takes precedence, falling back to an
+# unmodified chord for the same button transition unless overridden with "none".
+# Setting command = "unbound" removes a default chord.  target sets whether the
+# command applies to the current window ("current") or the window under the
 # pointer ("mouse").  As in acme, a paste chord that follows a cut chord in the
 # same window (before all buttons are released) undoes the cut instead, and a
 # cut chord after a paste chord undoes the paste; repeating the same chord in a
@@ -175,3 +179,17 @@ from = "5"
 to = ""
 command = "scrolldownline"
 target = "mouse"
+
+[[chord]]
+modifiers = "C"
+from = "4"
+to = ""
+command = "zoomin"
+target = "current"
+
+[[chord]]
+modifiers = "C"
+from = "5"
+to = ""
+command = "zoomout"
+target = "current"

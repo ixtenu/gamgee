@@ -45,6 +45,39 @@ func TestParseKey(t *testing.T) {
 	}
 }
 
+func TestParseMods(t *testing.T) {
+	tests := []struct {
+		in   string
+		want Mod
+	}{
+		{"", 0},
+		{"C", Ctrl},
+		{"A", Alt},
+		{"S", Shift},
+		{"C-S", Ctrl | Shift},
+		{"A-C", Ctrl | Alt},
+		{"S-A-C", Ctrl | Alt | Shift},
+	}
+	for _, tt := range tests {
+		got, err := ParseMods(tt.in)
+		if err != nil {
+			t.Errorf("ParseMods(%q): %v", tt.in, err)
+			continue
+		}
+		if got != tt.want {
+			t.Errorf("ParseMods(%q) = %v, want %v", tt.in, got, tt.want)
+		}
+		if back, err := ParseMods(got.String()); err != nil || back != got {
+			t.Errorf("ParseMods(%q) = %v, %v; want %v", got.String(), back, err, got)
+		}
+	}
+	for _, in := range []string{"X", "c", "C-", "-C", "C--S", "CS", "C-X"} {
+		if m, err := ParseMods(in); err == nil {
+			t.Errorf("ParseMods(%q) = %v, want an error", in, m)
+		}
+	}
+}
+
 func TestParseButtons(t *testing.T) {
 	tests := []struct {
 		in   string
@@ -116,14 +149,44 @@ func TestTable(t *testing.T) {
 		t.Error("C-a still bound after Unbind")
 	}
 
-	if c, ok := tab.Chord(B1, B1|B2); !ok || c.Action.Command != Cut {
+	if c, ok := tab.Chord(0, B1, B1|B2); !ok || c.Action.Command != Cut {
 		t.Errorf("default chord 1 -> 12 = %v, %v; want cut", c, ok)
 	}
+	if c, ok := tab.Chord(Ctrl, B4, 0); !ok || c.Action.Command != ZoomIn {
+		t.Errorf("default chord C + 4 -> none = %v, %v; want zoomin", c, ok)
+	}
+	if c, ok := tab.Chord(Ctrl, B5, 0); !ok || c.Action.Command != ZoomOut {
+		t.Errorf("default chord C + 5 -> none = %v, %v; want zoomout", c, ok)
+	}
+	// Unbound modifier falls back to the unmodified chord for the same
+	// button transition.
+	if c, ok := tab.Chord(Alt, B4, 0); !ok || c.Action.Command != ScrollUpLine {
+		t.Errorf("fallback chord A + 4 -> none = %v, %v; want scrollupline", c, ok)
+	}
+	// Binding a modified chord leaves the unmodified chord intact and takes
+	// precedence when that modifier is held.
+	tab.BindChord(Chord{Mods: Ctrl, From: B1, To: B1 | B2, Action: Action{Command: Snarf}})
+	if c, _ := tab.Chord(Ctrl, B1, B1|B2); c.Action.Command != Snarf {
+		t.Errorf("modified chord C + 1 -> 12 = %v, want snarf", c)
+	}
+	if c, _ := tab.Chord(0, B1, B1|B2); c.Action.Command != Cut {
+		t.Errorf("unmodified chord 1 -> 12 = %v, want cut", c)
+	}
+	// Binding Command: None for a modifier suppresses fallback.
+	tab.BindChord(Chord{Mods: Ctrl, From: B4, To: 0, Action: Action{Command: None}})
+	if c, ok := tab.Chord(Ctrl, B4, 0); !ok || c.Action.Command != None {
+		t.Errorf("suppressed chord C + 4 -> none = %v, %v; want none", c, ok)
+	}
+	// UnbindChord removes the modified chord so lookup falls back again.
+	tab.UnbindChord(Ctrl, B4, 0)
+	if c, ok := tab.Chord(Ctrl, B4, 0); !ok || c.Action.Command != ScrollUpLine {
+		t.Errorf("unbound chord C + 4 -> none = %v, %v; want fallback scrollupline", c, ok)
+	}
 	tab.BindChord(Chord{From: B1, To: B1 | B2, Action: Action{Command: Snarf}})
-	if c, _ := tab.Chord(B1, B1|B2); c.Action.Command != Snarf {
+	if c, _ := tab.Chord(0, B1, B1|B2); c.Action.Command != Snarf {
 		t.Errorf("rebound chord = %v, want snarf", c)
 	}
-	if _, ok := tab.Chord(B2, B3); ok {
+	if _, ok := tab.Chord(0, B2, B3); ok {
 		t.Error("found a chord that was never bound")
 	}
 }

@@ -12,11 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/font/gofont"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/unit"
 
 	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/link"
 )
 
@@ -279,5 +282,206 @@ func TestFontZoom(t *testing.T) {
 	if u.fontSize() != 18 || u.font.LineHeight() != h18 {
 		t.Fatalf("C-0 after reload to 18pt: size=%v height=%d, want size=18 height=%d",
 			u.fontSize(), u.font.LineHeight(), h18)
+	}
+}
+
+func TestPointerModifierChords(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	var content strings.Builder
+	for i := 1; i <= 80; i++ {
+		fmt.Fprintf(&content, "line %02d text\n", i)
+	}
+	if err := os.WriteFile("f.txt", []byte(content.String()), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	u := &ui{
+		o: Options{
+			Core:       core.Config{Files: []string{"f.txt"}},
+			WheelLines: 5,
+		},
+		shaper:      NewShaper(false, gofont.Collection()),
+		fontCatalog: func() *fontCatalog { return collectionFontCatalog(gofont.Collection()) },
+		link:        link.New(nil),
+		size:        image.Pt(900, 700),
+		stop:        make(chan struct{}),
+		hostDone:    make(chan struct{}),
+	}
+	u.paint.Theme = DefaultTheme()
+	u.initFont(collectionFontCatalog(gofont.Collection()))
+	u.setMetric(unit.Metric{PxPerDp: 1, PxPerSp: 1})
+	u.start()
+	t.Cleanup(func() {
+		u.stopHost()
+		select {
+		case <-u.hostDone:
+		case <-time.After(10 * time.Second):
+			t.Error("host did not exit")
+		}
+	})
+
+	settle := func() {
+		t.Helper()
+		for {
+			u.link.WaitIdle()
+			if !u.serve() {
+				break
+			}
+		}
+	}
+	fileFirstLine := func() string {
+		for _, w := range u.term.Scene().Windows {
+			if !w.Command && len(w.Lines) > 0 {
+				return string(w.Lines[0].Runes)
+			}
+		}
+		return ""
+	}
+	filePt := func() f32.Point {
+		for _, w := range u.term.Scene().Windows {
+			if !w.Command {
+				return f32.Pt(float32(w.Text.Min.X+10), float32(w.Text.Min.Y+10))
+			}
+		}
+		t.Fatal("no file window")
+		return f32.Point{}
+	}
+
+	settle()
+	u.term.Command("B f.txt")
+	settle()
+
+	pt := filePt()
+	now := time.Second
+	scroll := func(sx, sy float32, mods key.Modifiers) {
+		now += 10 * time.Millisecond
+		u.pointer(pointer.Event{
+			Kind:      pointer.Scroll,
+			Position:  pt,
+			Scroll:    f32.Pt(sx, sy),
+			Modifiers: mods,
+			Time:      now,
+		})
+	}
+
+	// Wayland: one C-scrollwheel notch up zooms by exactly 1 step even
+	// though WheelLines is 5, without scrolling the file.
+	scroll(0, -100, key.ModCtrl)
+	settle()
+	if u.fontStep != 1 {
+		t.Fatalf("after Wayland C-wheel up: fontStep = %d, want 1", u.fontStep)
+	}
+	if got := fileFirstLine(); got != "line 01 text\n" {
+		t.Errorf("C-wheel up scrolled file to %q", got)
+	}
+
+	// One C-scrollwheel notch down returns to step 0.
+	scroll(0, 100, key.ModCtrl)
+	settle()
+	if u.fontStep != 0 {
+		t.Fatalf("after Wayland C-wheel down: fontStep = %d, want 0", u.fontStep)
+	}
+
+	// Plain scrollwheel down scrolls by WheelLines (5 lines) and does not
+	// change fontStep.
+	scroll(0, 100, 0)
+	settle()
+	if u.fontStep != 0 {
+		t.Fatalf("plain scroll changed fontStep to %d", u.fontStep)
+	}
+	if got := fileFirstLine(); got != "line 06 text\n" {
+		t.Errorf("plain wheel down showed %q, want %q", got, "line 06 text\n")
+	}
+
+	// Unmodified horizontal scroll is ignored.
+	scroll(100, 0, 0)
+	settle()
+	if got := fileFirstLine(); got != "line 06 text\n" {
+		t.Errorf("horizontal scroll moved file to %q", got)
+	}
+
+	// X11: one notch arrives as two 10-unit events (press + release);
+	// C-scrollwheel up must zoom by exactly 1 step.
+	u.x11 = true
+	scroll(0, -10, key.ModCtrl)
+	scroll(0, -10, key.ModCtrl)
+	settle()
+	if u.fontStep != 1 {
+		t.Fatalf("after X11 C-wheel up: fontStep = %d, want 1", u.fontStep)
+	}
+	scroll(0, 10, key.ModCtrl)
+	scroll(0, 10, key.ModCtrl)
+	settle()
+	if u.fontStep != 0 {
+		t.Fatalf("after X11 C-wheel down: fontStep = %d, want 0", u.fontStep)
+	}
+	u.x11 = false
+
+	// Shift + right-click while holding button 1 must still trigger the
+	// 1-2 cut chord (Shift is consumed for button-2 emulation).  First
+	// click to focus the file window, then drag-select and chord.
+	u.term.Command("6")
+	settle()
+	now += 10 * time.Millisecond
+	u.pointer(pointer.Event{Kind: pointer.Press, Position: pt, Buttons: pointer.ButtonPrimary, Time: now})
+	now += 10 * time.Millisecond
+	u.pointer(pointer.Event{Kind: pointer.Release, Position: pt, Time: now})
+	settle()
+	now += 600 * time.Millisecond // past double-click interval
+	u.pointer(pointer.Event{
+		Kind:     pointer.Press,
+		Position: pt,
+		Buttons:  pointer.ButtonPrimary,
+		Time:     now,
+	})
+	// Drag to select "line" on the first visible line, then Shift+Right-click.
+	dragTo := f32.Pt(pt.X+float32(u.font.Advance([]rune{'M'})*4), pt.Y)
+	now += 10 * time.Millisecond
+	u.pointer(pointer.Event{
+		Kind:     pointer.Drag,
+		Position: dragTo,
+		Buttons:  pointer.ButtonPrimary,
+		Time:     now,
+	})
+	now += 10 * time.Millisecond
+	u.pointer(pointer.Event{
+		Kind:      pointer.Press,
+		Position:  dragTo,
+		Buttons:   pointer.ButtonPrimary | pointer.ButtonSecondary,
+		Modifiers: key.ModShift,
+		Time:      now,
+	})
+	now += 10 * time.Millisecond
+	u.pointer(pointer.Event{
+		Kind:     pointer.Release,
+		Position: dragTo,
+		Time:     now,
+	})
+	settle()
+	if got := fileFirstLine(); got == "line 06 text\n" {
+		t.Errorf("Shift+Right-click 1-2 chord did not cut selection; first line still %q", got)
+	}
+
+	// Custom Shift-wheel chord receives Gio's Scroll.X when Shift is held
+	// alone, and binding C-wheel up to none suppresses both zoom and scroll.
+	tab := keys.Default()
+	tab.BindChord(keys.Chord{Mods: keys.Shift, From: keys.B4, To: 0, Action: keys.Action{Command: keys.ZoomIn}})
+	tab.BindChord(keys.Chord{Mods: keys.Ctrl, From: keys.B4, To: 0, Action: keys.Action{Command: keys.None}})
+	u.term.SetKeys(tab)
+
+	scroll(-100, 0, key.ModShift)
+	settle()
+	if u.fontStep != 1 {
+		t.Fatalf("Shift-wheel via Scroll.X: fontStep = %d, want 1", u.fontStep)
+	}
+
+	beforeLine := fileFirstLine()
+	scroll(0, -100, key.ModCtrl)
+	settle()
+	if u.fontStep != 1 || fileFirstLine() != beforeLine {
+		t.Errorf("suppressed C-wheel up changed state: step=%d line=%q (want step=1 line=%q)",
+			u.fontStep, fileFirstLine(), beforeLine)
 	}
 }

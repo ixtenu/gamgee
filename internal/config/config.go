@@ -90,10 +90,11 @@ type file struct {
 	} `toml:"mouse"`
 	Keys  map[string]any `toml:"keys"`
 	Chord []struct {
-		From    string  `toml:"from"`
-		To      *string `toml:"to"`
-		Command any     `toml:"command"`
-		Target  string  `toml:"target"`
+		Modifiers string  `toml:"modifiers"`
+		From      string  `toml:"from"`
+		To        *string `toml:"to"`
+		Command   any     `toml:"command"`
+		Target    string  `toml:"target"`
 	} `toml:"chord"`
 }
 
@@ -258,6 +259,9 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 	for i, c := range f.Chord {
 		what := fmt.Sprintf("chord %d", i+1)
 		var ch keys.Chord
+		if ch.Mods, err = keys.ParseMods(c.Modifiers); err != nil {
+			return fail(what, err)
+		}
 		if ch.From, err = keys.ParseButtons(c.From); err != nil {
 			return fail(what, err)
 		}
@@ -270,9 +274,6 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 		if ch.From == ch.To {
 			return fail(what, errors.New("\"from\" and \"to\" are the same"))
 		}
-		if ch.Action, err = parseAction(c.Command); err != nil {
-			return fail(what, err)
-		}
 		switch c.Target {
 		case "", "current":
 			ch.Target = keys.Current
@@ -280,6 +281,13 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 			ch.Target = keys.Mouse
 		default:
 			return fail(what, fmt.Errorf("unknown target %q", c.Target))
+		}
+		if c.Command == "unbound" {
+			cfg.Keys.UnbindChord(ch.Mods, ch.From, ch.To)
+			continue
+		}
+		if ch.Action, err = parseAction(c.Command); err != nil {
+			return fail(what, err)
 		}
 		cfg.Keys.BindChord(ch)
 	}

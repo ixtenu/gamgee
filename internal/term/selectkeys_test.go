@@ -70,8 +70,8 @@ func newSelectSession(t *testing.T, m frame.Measurer, size image.Point, content 
 	}
 	w := s.fileWindow()
 	pt := w.Text.Min.Add(image.Pt(1, 1))
-	s.term.Mouse(pt, keys.B1, 1000)
-	s.term.Mouse(pt, 0, 1010)
+	s.term.Mouse(pt, keys.B1, 0, 1000)
+	s.term.Mouse(pt, 0, 0, 1010)
 	s.settle()
 	return s
 }
@@ -499,17 +499,17 @@ func TestClusterMovementSelectionAndDelete(t *testing.T) {
 		// "👨‍👩‍👧‍👦" at 3..10 (x=20..40), "👁\u200D🗨" at 10..13 (x=40..58),
 		// "🇺🇸" at 13..15 (x=58..78).
 		midFamily := l.X[3] + 10
-		s.term.Mouse(image.Pt(midFamily, y), keys.B1, 2000)
-		s.term.Mouse(image.Pt(midFamily, y), 0, 2010)
+		s.term.Mouse(image.Pt(midFamily, y), keys.B1, 0, 2000)
+		s.term.Mouse(image.Pt(midFamily, y), 0, 0, 2010)
 		s.settle()
 		s.press("S-Right")
 		s.checkSelected("👨‍👩‍👧‍👦")
 
 		// Drag from the middle of "👨‍👩‍👧‍👦" to the middle of "🇺🇸" selects
 		// the two whole clusters in between.
-		s.term.Mouse(image.Pt(midFamily, y), keys.B1, 3000)
-		s.term.Mouse(image.Pt(l.X[13]+5, y), keys.B1, 3010)
-		s.term.Mouse(image.Pt(l.X[13]+5, y), 0, 3020)
+		s.term.Mouse(image.Pt(midFamily, y), keys.B1, 0, 3000)
+		s.term.Mouse(image.Pt(l.X[13]+5, y), keys.B1, 0, 3010)
+		s.term.Mouse(image.Pt(l.X[13]+5, y), 0, 0, 3020)
 		s.settle()
 		s.checkSelected("👨‍👩‍👧‍👦👁\u200D🗨")
 	})

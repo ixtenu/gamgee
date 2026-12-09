@@ -7,6 +7,7 @@ import (
 
 	"gioui.org/font"
 	"gioui.org/font/gofont"
+	"gioui.org/unit"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -78,6 +79,63 @@ func TestWheelLines(t *testing.T) {
 				got := u.wheelLines(dy)
 				if got != tt.want[i] {
 					t.Errorf("event %d (%v): scrolled %d lines, want %d", i, dy, got, tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+// TestWheelNotches checks that discrete wheel chords (such as C-scrollwheel
+// zoom) emit one step per physical notch on X11 and Wayland regardless of
+// WheelLines, and step smoothly on a touch pad at both 1x and 2x DPI.
+func TestWheelNotches(t *testing.T) {
+	tests := []struct {
+		name   string
+		x11    bool
+		scale  float32
+		events []float32
+		want   []int
+	}{
+		{
+			name:   "X11 notches",
+			x11:    true,
+			events: []float32{-10, -10, -10, -10, 10, 10},
+			want:   []int{0, -1, 0, -1, 0, 1},
+		},
+		{
+			name:   "Wayland 100 per notch",
+			events: []float32{-100, -100, 100, -200},
+			want:   []int{-1, -1, 1, -2},
+		},
+		{
+			name:   "Wayland 150 per notch",
+			events: []float32{-150, 150, -300},
+			want:   []int{-1, 1, -2},
+		},
+		{
+			name:   "touch pad 1x",
+			scale:  1,
+			events: []float32{-20, -20, -20, 48, 48},
+			want:   []int{0, 0, -1, 0, 1},
+		},
+		{
+			name:   "touch pad 2x",
+			scale:  2,
+			events: []float32{-48, -48, 96},
+			want:   []int{0, -1, 1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u := &ui{x11: tt.x11}
+			u.o.WheelLines = 7 // must not affect discrete notch count
+			if tt.scale > 0 {
+				u.metric = unit.Metric{PxPerDp: tt.scale, PxPerSp: tt.scale}
+			}
+			for i, dy := range tt.events {
+				got := u.wheelNotches(dy)
+				if got != tt.want[i] {
+					t.Errorf("event %d (%v): %d notches, want %d", i, dy, got, tt.want[i])
 				}
 			}
 		})

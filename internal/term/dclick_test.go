@@ -68,40 +68,40 @@ func TestDoubleClickSlop(t *testing.T) {
 
 	// Click on 'l' (index 2) of "hello": x = l.f.R.Min.X + 25, y = l.f.R.Min.Y + 10.
 	pt := image.Pt(l.f.R.Min.X+25, l.f.R.Min.Y+10)
-	tm.Mouse(pt, keys.B1, 1000)
-	tm.Mouse(pt, 0, 1020)
+	tm.Mouse(pt, keys.B1, 0, 1000)
+	tm.Mouse(pt, 0, 0, 1020)
 
 	// Second press within 500 ms sends Tdclick; deliver host's reply.
-	tm.Mouse(pt, keys.B1, 1100)
+	tm.Mouse(pt, keys.B1, 0, 1100)
 	tm.HostData(append(hsetdotFrame(1, 0, 5), hunlockfileFrame(1)...))
 	if l.p0 != 0 || l.p1 != 5 {
 		t.Fatalf("after eager Tdclick reply: sel = (%d, %d), want (0, 5)", l.p0, l.p1)
 	}
 
 	// Jitter within Metrics.Click (5 px) keeps the double-click highlight.
-	tm.Mouse(pt.Add(image.Pt(5, -4)), keys.B1, 1120)
+	tm.Mouse(pt.Add(image.Pt(5, -4)), keys.B1, 0, 1120)
 	if l.p0 != 0 || l.p1 != 5 {
 		t.Fatalf("after jitter within slop: sel = (%d, %d), want (0, 5)", l.p0, l.p1)
 	}
-	tm.Mouse(pt.Add(image.Pt(5, -4)), 0, 1140)
+	tm.Mouse(pt.Add(image.Pt(5, -4)), 0, 0, 1140)
 	if l.p0 != 0 || l.p1 != 5 {
 		t.Fatalf("after release within slop: sel = (%d, %d), want (0, 5)", l.p0, l.p1)
 	}
 
 	// Double-click again and move 6 px (> Metrics.Click) into the next
 	// character: abandons the double-click highlight and sweeps from index 2.
-	tm.Mouse(pt, keys.B1, 2000)
-	tm.Mouse(pt, 0, 2020)
-	tm.Mouse(pt, keys.B1, 2100)
+	tm.Mouse(pt, keys.B1, 0, 2000)
+	tm.Mouse(pt, 0, 0, 2020)
+	tm.Mouse(pt, keys.B1, 0, 2100)
 	tm.HostData(append(hsetdotFrame(1, 0, 5), hunlockfileFrame(1)...))
 	if l.p0 != 0 || l.p1 != 5 {
 		t.Fatalf("second double-click: sel = (%d, %d), want (0, 5)", l.p0, l.p1)
 	}
-	tm.Mouse(pt.Add(image.Pt(10, 0)), keys.B1, 2120)
+	tm.Mouse(pt.Add(image.Pt(10, 0)), keys.B1, 0, 2120)
 	if l.p0 != 2 || l.p1 != 3 {
 		t.Fatalf("after drag past slop: sel = (%d, %d), want (2, 3)", l.p0, l.p1)
 	}
-	tm.Mouse(pt.Add(image.Pt(10, 0)), 0, 2140)
+	tm.Mouse(pt.Add(image.Pt(10, 0)), 0, 0, 2140)
 	if l.p0 != 2 || l.p1 != 3 {
 		t.Fatalf("after releasing drag: sel = (%d, %d), want (2, 3)", l.p0, l.p1)
 	}
@@ -115,12 +115,12 @@ func TestDoubleClickCancelBeforeReply(t *testing.T) {
 
 	// First click on index 2 ('l') of "hello".
 	pt := image.Pt(l.f.R.Min.X+2, l.f.R.Min.Y)
-	tm.Mouse(pt, keys.B1, 1000)
-	tm.Mouse(pt, 0, 1010)
+	tm.Mouse(pt, keys.B1, 0, 1000)
+	tm.Mouse(pt, 0, 0, 1010)
 	*sent = nil
 
 	// Second press sends Tdclick eagerly; drag before the host answers.
-	tm.Mouse(pt, keys.B1, 1100)
+	tm.Mouse(pt, keys.B1, 0, 1100)
 	if tx.lock != 1 || tx.dclick != dclickActive {
 		t.Fatalf("after eager press: lock=%d dclick=%v, want 1 active", tx.lock, tx.dclick)
 	}
@@ -131,14 +131,14 @@ func TestDoubleClickCancelBeforeReply(t *testing.T) {
 
 	// Drag to index 8 and release before Hsetdot/Hunlockfile arrive.
 	pt2 := image.Pt(l.f.R.Min.X+8, l.f.R.Min.Y)
-	tm.Mouse(pt2, keys.B1, 1110)
+	tm.Mouse(pt2, keys.B1, 0, 1110)
 	if tx.dclick != dclickCanceled {
 		t.Fatalf("after drag before reply: dclick=%v, want canceled", tx.dclick)
 	}
 	if l.p0 != 2 || l.p1 != 8 {
 		t.Fatalf("during drag: sel=(%d,%d), want (2,8)", l.p0, l.p1)
 	}
-	tm.Mouse(pt2, 0, 1120)
+	tm.Mouse(pt2, 0, 0, 1120)
 	if got := sentTypes(*sent); len(got) != 1 || got[0] != proto.Tworkfile {
 		t.Fatalf("after releasing canceled drag: sent %v, want [Tworkfile]", got)
 	}
@@ -167,13 +167,13 @@ func TestDoubleClickChordBeforeReply(t *testing.T) {
 	*sent = nil
 
 	pt := image.Pt(l.f.R.Min.X+2, l.f.R.Min.Y)
-	tm.Mouse(pt, keys.B1, 1000)
-	tm.Mouse(pt, 0, 1010)
+	tm.Mouse(pt, keys.B1, 0, 1000)
+	tm.Mouse(pt, 0, 0, 1010)
 	*sent = nil
 
 	// Second press sends Tdclick; chord B2 before the host replies.
-	tm.Mouse(pt, keys.B1, 1100)
-	tm.Mouse(pt, keys.B1|keys.B2, 1110)
+	tm.Mouse(pt, keys.B1, 0, 1100)
+	tm.Mouse(pt, keys.B1|keys.B2, 0, 1110)
 	if got := sentTypes(*sent); len(got) != 1 || got[0] != proto.Tdclick {
 		t.Fatalf("before reply: sent %v, want only [Tdclick]", got)
 	}
@@ -197,15 +197,15 @@ func TestDoubleClickLockedFallback(t *testing.T) {
 	tm.current(l)
 	// Host is still locked (hostlock == 1): Tdclick waits until release.
 	pt := image.Pt(l.f.R.Min.X+2, l.f.R.Min.Y)
-	tm.Mouse(pt, keys.B1, 1000)
-	tm.Mouse(pt, 0, 1010)
+	tm.Mouse(pt, keys.B1, 0, 1000)
+	tm.Mouse(pt, 0, 0, 1010)
 	*sent = nil
 
-	tm.Mouse(pt, keys.B1, 1100)
+	tm.Mouse(pt, keys.B1, 0, 1100)
 	if len(*sent) != 0 || tx.dclick != dclickNone {
 		t.Fatalf("while host locked, press sent %v (dclick=%v), want nothing", sentTypes(*sent), tx.dclick)
 	}
-	tm.Mouse(pt, 0, 1110)
+	tm.Mouse(pt, 0, 0, 1110)
 	if got := sentTypes(*sent); len(got) != 1 || got[0] != proto.Tdclick {
 		t.Fatalf("on release while host locked: sent %v, want [Tdclick]", got)
 	}
@@ -220,9 +220,9 @@ func TestDoubleClickMarginNoTick(t *testing.T) {
 
 	// Double-click in the top border/margin of l (inside l.entire, above l.f.R).
 	pt := image.Pt(l.f.R.Min.X+1, l.entire.Min.Y)
-	tm.Mouse(pt, keys.B1, 1000)
-	tm.Mouse(pt, 0, 1010)
-	tm.Mouse(pt, keys.B1, 1100)
+	tm.Mouse(pt, keys.B1, 0, 1000)
+	tm.Mouse(pt, 0, 0, 1010)
+	tm.Mouse(pt, keys.B1, 0, 1100)
 	tm.HostData(append(hsetdotFrame(1, 6, 12), hunlockfileFrame(1)...))
 
 	if tm.Ticking() {
@@ -244,15 +244,15 @@ func TestDoubleClickIntervalAndWindowSwitch(t *testing.T) {
 		t.Helper()
 		tm.HostData(hsetdotFrame(1, 0, 0))
 		*sent = nil
-		tm.Mouse(pt, keys.B1, 1000)
-		tm.Mouse(pt, 0, 1010)
+		tm.Mouse(pt, keys.B1, 0, 1000)
+		tm.Mouse(pt, 0, 0, 1010)
 		*sent = nil
-		tm.Mouse(pt, keys.B1, 1010+gap)
+		tm.Mouse(pt, keys.B1, 0, 1010+gap)
 		eager := len(*sent) == 1 && proto.Tmesg((*sent)[0][0]) == proto.Tdclick
 		if eager {
 			tm.HostData(append(hsetdotFrame(1, 0, 5), hunlockfileFrame(1)...))
 		}
-		tm.Mouse(pt, 0, 1010+gap+10)
+		tm.Mouse(pt, 0, 0, 1010+gap+10)
 		if tx.lock != 0 {
 			tm.HostData(hunlockfileFrame(1))
 		}
@@ -285,16 +285,16 @@ func TestDoubleClickIntervalAndWindowSwitch(t *testing.T) {
 	// Switching windows clears l.click so returning quickly does not
 	// double-click.
 	*sent = nil
-	tm.Mouse(pt, keys.B1, 5000)
-	tm.Mouse(pt, 0, 5010)
+	tm.Mouse(pt, keys.B1, 0, 5000)
+	tm.Mouse(pt, 0, 0, 5010)
 	tm.focus(&tm.cmd.l[0])
 	tm.focus(l)
 	*sent = nil
-	tm.Mouse(pt, keys.B1, 5100)
+	tm.Mouse(pt, keys.B1, 0, 5100)
 	if len(*sent) != 0 {
 		t.Errorf("click after window switch sent %v, want no Tdclick", sentTypes(*sent))
 	}
-	tm.Mouse(pt, 0, 5110)
+	tm.Mouse(pt, 0, 0, 5110)
 
 	// Config.DoubleClick sets the initial double-click interval.
 	tm2 := New(Config{
