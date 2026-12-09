@@ -246,6 +246,11 @@ Intentional differences from samterm:
 - Pressing Backspace or Delete with text selected deletes only the selection.
   samterm's source code appears to delete one additional character afterward,
   though this has not been verified by running it.
+- With a file's `expand` option set, Tab inserts spaces up to the next tab stop,
+  and pressing Backspace (or Control-H) with no selection after a space in
+  leading indentation (spaces or tabs only before the cursor) deletes spaces
+  back to the previous tab stop, stopping at any preceding tab.  Delete still
+  deletes a single grapheme cluster.
 - Pressing Left or Right with text selected collapses the cursor to the
   corresponding end of the selection without moving past it.
 - Shift with the arrow keys (`selectcharleft`, `selectcharright`,

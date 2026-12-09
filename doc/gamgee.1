@@ -1,4 +1,4 @@
-.Dd December 7, 2026
+.Dd December 8, 2026
 .Dt GAMGEE 1
 .Os
 .Sh NAME
@@ -1032,7 +1032,9 @@ Each file has a set of editing options:
 Width of a tab stop in columns, from 1 to 32
 .Pq default 8 .
 .It Cm expand No / Cm noexpand
-Typing Tab inserts spaces up to the next tab stop
+Typing Tab inserts spaces up to the next tab stop, and pressing Backspace in
+leading indentation after a space deletes spaces back to the previous tab stop,
+stopping at any preceding tab
 .Pq default Cm noexpand .
 .It Cm indent No / Cm noindent
 New lines copy the leading spaces and tabs of the preceding line
@@ -1413,6 +1415,11 @@ Move to the end of the line.
 Scroll up or down by one window minus one line.
 .It Li Backspace , C\-h
 Delete the grapheme cluster before the cursor, or the selection.
+When
+.Cm expand
+is set and the cursor follows a space in leading indentation, delete spaces back
+to the previous tab stop
+.Pq stopping at any preceding tab .
 .It Li Delete
 Delete the grapheme cluster after the cursor, or the selection.
 .It Li C\-w , C\-Backspace

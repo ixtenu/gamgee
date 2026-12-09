@@ -239,6 +239,50 @@ func (t *Term) tabrunes(tx *Text, a int) []keystroke {
 	return ks
 }
 
+// delbs returns the start of what Backspace deletes before position a in tx:
+// the grapheme cluster before a, or, when expand is enabled and a lies in
+// leading indentation immediately after a space, the spaces back to the
+// previous tab stop (stopping at any preceding tab).
+func (t *Term) delbs(tx *Text, a int) int {
+	r := &tx.rasp
+	if !tx.expand || tx.tab <= 1 || a <= 0 || !t.have(r, a-1) || t.raspc(r, a-1) != ' ' {
+		return t.prevcluster(r, a)
+	}
+	if a < r.nrunes && t.nextcluster(r, a-1) != a {
+		return t.prevcluster(r, a)
+	}
+	bol := a - 1
+	for bol > 0 {
+		if !t.have(r, bol-1) {
+			return t.prevcluster(r, a)
+		}
+		c := t.raspc(r, bol-1)
+		if c == '\n' {
+			break
+		}
+		if c != ' ' && c != '\t' {
+			return t.prevcluster(r, a)
+		}
+		bol--
+	}
+	line := t.load(r, bol, a)
+	col := 0
+	for _, c := range line {
+		if c == '\t' {
+			col += tx.tab - col%tx.tab
+		} else {
+			col++
+		}
+	}
+	target := ((col - 1) / tx.tab) * tx.tab
+	p := a
+	for col > target && p > bol && line[p-bol-1] == ' ' {
+		p--
+		col--
+	}
+	return p
+}
+
 // updown moves the cursor, or the active end of the selection when extend is
 // true, in l to the line above or below, at the same horizontal offset.
 // Offsets are measured with the terminal's Measurer and the file's tab stops,
@@ -675,7 +719,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		p0, p1 := a, a
 		switch k.cmd {
 		case keys.DelBS:
-			p0 = t.prevcluster(r, a)
+			p0 = t.delbs(tx, a)
 		case keys.Del:
 			p1 = t.nextcluster(r, a)
 		case keys.DelWord:

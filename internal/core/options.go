@@ -22,7 +22,7 @@ import (
 // .editorconfig, and finally whatever the o command has set for that file.
 type Options struct {
 	Tab     int  // width of a tab stop, in columns
-	Expand  bool // typing a tab inserts spaces up to the next tab stop
+	Expand  bool // tabs insert spaces, and backspace deletes leading spaces to a tab stop
 	Indent  bool // a new line starts with the indentation of the one before
 	Trim    bool // writing the file removes white space from the ends of its lines
 	FinalNL bool // writing the file ends its last line with a newline if it has none

@@ -173,7 +173,7 @@ Default key bindings:
 | Shift-Arrow keys | start, extend, or shrink the selection by a character or a line |
 | Home, End (Control-A, Control-E) | move to the start or end of the line |
 | Page Up, Page Down | scroll by a window |
-| Backspace (Control-H), Delete | delete a character |
+| Backspace (Control-H), Delete | delete a character; Backspace deletes leading spaces to a tab stop if `expand` is set |
 | Control-W, Control-Backspace | delete the word before the cursor |
 | Control-U | delete to the start of the line |
 | Escape | select what was just typed |
@@ -194,7 +194,7 @@ Keys and chords can be rebound in the configuration file.
 | Option | Meaning | Default |
 |---|---|---|
 | `tab=N` | width of a tab stop, in columns | 8 |
-| `expand` / `noexpand` | typing a tab inserts spaces | `noexpand` |
+| `expand` / `noexpand` | typing a tab inserts spaces, and Backspace deletes leading spaces to a tab stop | `noexpand` |
 | `indent` / `noindent` | new lines keep the previous line's indentation | `noindent` |
 | `trim` / `notrim` | writing the file removes trailing whitespace from its lines | `notrim` |
 | `finalnl` / `nofinalnl` | writing the file ends its last line with a newline | `nofinalnl` |

@@ -1,0 +1,107 @@
+With expand enabled, Backspace in leading indentation deletes spaces back to the
+previous tab stop (stopping at tabs), leaves spaces after text, selections, and
+the Delete key unaffected, and undoes in one step.
+
+-- script --
+size 40 16
+args f.txt
+# Open f.txt and enable 4-column soft tabs.
+menu 3 20 8 f.txt
+click 3 20 8
+key C-k
+type o tab=4 expand\n
+key C-k
+# Line 1 ("        a"): Backspace and C-h each delete 4 spaces.
+click 1 10 4
+key Backspace
+key C-h
+# Line 2 ("      b"): Backspace at col 6 deletes 2 to col 4; Delete deletes 1.
+click 1 8 5
+key Backspace
+key Left
+key Delete
+# Line 3 ("        c"): Backspace at col 5 deletes only backward (to col 4).
+click 1 7 6
+key Backspace
+# Line 4 ("        e"): Backspace with a selection deletes only the selection.
+click 1 10 7
+key S-Left
+key S-Left
+key Backspace
+# Line 5 ("\t    d"): Backspace deletes the 4 spaces and stops at the tab.
+click 1 10 8
+key Backspace
+# Line 6 ("hi  there"): Backspace at col 4 after text deletes only one space.
+click 1 6 9
+key Backspace
+# Line 7 (empty): Tab then Backspace stays local and leaves the line empty.
+click 1 2 10
+key Tab
+key Backspace
+# Line 8 (empty): Tab twice, Backspace once, Escape selects the remaining 4.
+click 1 2 11
+key Tab
+key Tab
+key Backspace
+key Escape
+show
+key C-s
+showfile f.txt
+# Undo line 8, then line 6 (skipping line 7, which stayed local), then line 5
+# (restoring all 4 spaces in a single undo step).
+key C-k
+type u\n
+type u\n
+type u\n
+type w\n
+showfile f.txt
+-- f.txt --
+        a
+      b
+        c
+        e
+	    d
+hi  there
+
+
+-- want --
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█o tab=4 expand                       │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█a                                    ║
+ 5 ║█   b                                 ║
+ 6 ║█       c                             ║
+ 7 ║█      e                              ║
+ 8 ║█    d                                ║
+ 9 ║█hi there                             ║
+10 ║█                                     ║
+11 ║█                                     ║
+     ~~~~
+12 ║█                                     ║
+13 ║█                                     ║
+14 ║█                                     ║
+15 ╚══════════════════════════════════════╝
+f.txt holds "a\n   b\n       c\n      e\n\td\nhi there\n\n    \n"
+f.txt holds "a\n   b\n       c\n      e\n\t    d\nhi  there\n\n\n"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║█f.txt: #43                           ║
+ 2 ╚══════════════════════════════════════╝
+ 3 ┌──────────────────────────────────────┐
+ 4 │█a                                    │
+ 5 │█   b                                 │
+ 6 │█       c                             │
+ 7 │█      e                              │
+ 8 │█        d                            │
+             ^
+ 9 │█hi  there                            │
+10 │█                                     │
+11 │█                                     │
+12 │█                                     │
+13 │█                                     │
+14 │█                                     │
+15 └──────────────────────────────────────┘

@@ -28,7 +28,8 @@ norescue = []
 # a file's .editorconfig, and the o command override them.
 [options]
 tab = 8          # width of a tab stop, in columns (1 to 32)
-expand = false   # typing a tab inserts spaces up to the next tab stop
+expand = false   # typing a tab inserts spaces, and backspace in leading
+                 # indentation deletes spaces back to the previous tab stop
 indent = false   # new lines copy the previous line's indentation
 trim = false     # writing the file strips trailing spaces and tabs from lines
 finalnl = false  # writing the file adds a trailing newline if the last line lacks one
