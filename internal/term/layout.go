@@ -118,6 +118,7 @@ func (t *Term) hsetlayout(data []byte) {
 	t.cmd.nwin = 0
 	t.cmd.front = 0
 	t.cmd.origins = nil
+	t.cmd.dclick = dclickNone
 	t.llist = nil
 
 	// Bind every non-command file that has windows in layout.

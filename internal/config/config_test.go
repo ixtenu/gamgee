@@ -70,7 +70,7 @@ func TestLoadEmpty(t *testing.T) {
 	if err != nil || len(warnings) != 0 {
 		t.Fatalf("Load = %v, %q; want no error or warnings", err, warnings)
 	}
-	if cfg.Shell != "" || cfg.Options.Tab != nil || cfg.FocusFollowsMouse {
+	if cfg.Shell != "" || cfg.Options.Tab != nil || cfg.DoubleClick != 0 || cfg.FocusFollowsMouse {
 		t.Errorf("empty file set something: %+v", cfg)
 	}
 }
@@ -129,6 +129,9 @@ func TestLoadErrors(t *testing.T) {
 		{"norescue type", `norescue = "~/Private"`, "config.toml:"},
 		{"font size", "[font]\nsize = 1\n", "size 1 is not between"},
 		{"wheel", "[mouse]\nwheel = 0\n", "wheel = 0 is not between"},
+		{"double_click too small", "[mouse]\ndouble_click = 10\n", "double_click = 10 is not between"},
+		{"double_click too big", "[mouse]\ndouble_click = 9999\n", "double_click = 9999 is not between"},
+		{"double_click type", "[mouse]\ndouble_click = \"fast\"\n", "config.toml:"},
 		{"focus_follows_mouse type", "[mouse]\nfocus_follows_mouse = \"yes\"\n", "config.toml:"},
 		{"colour name", `colors = { foreground = "octarine" }`, `unknown colour "octarine"`},
 		{"colour hex", `colors = { border = "#12345" }`, `bad colour "#12345"`},
@@ -172,6 +175,7 @@ border = "Light Gray"
 
 [mouse]
 wheel = 5
+double_click = 1000
 focus_follows_mouse = true
 
 [keys]
@@ -203,6 +207,9 @@ target = "mouse"
 	}
 	if cfg.WheelLines != 5 {
 		t.Errorf("WheelLines = %d, want 5", cfg.WheelLines)
+	}
+	if cfg.DoubleClick != 1000 {
+		t.Errorf("DoubleClick = %d, want 1000", cfg.DoubleClick)
 	}
 	if !cfg.FocusFollowsMouse {
 		t.Errorf("FocusFollowsMouse = false, want true")
@@ -338,7 +345,7 @@ func TestExampleFile(t *testing.T) {
 	if cfg.Shell != "/bin/sh" || o.Tab == nil || *o.Tab != 8 ||
 		o.Expand == nil || *o.Expand || o.Indent == nil || *o.Indent ||
 		o.Trim == nil || *o.Trim || o.Reload == nil || !*o.Reload ||
-		o.CRLF == nil || *o.CRLF || o.Rescue == nil || !*o.Rescue || len(cfg.NoRescue) != 0 || cfg.WheelLines != 3 || cfg.FocusFollowsMouse {
+		o.CRLF == nil || *o.CRLF || o.Rescue == nil || !*o.Rescue || len(cfg.NoRescue) != 0 || cfg.WheelLines != 3 || cfg.DoubleClick != 500 || cfg.FocusFollowsMouse {
 		t.Errorf("example file does not show the defaults: %+v", cfg)
 	}
 

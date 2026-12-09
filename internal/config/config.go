@@ -50,6 +50,10 @@ type Config struct {
 	// zero if the file does not say.
 	WheelLines int
 
+	// DoubleClick is the maximum interval in milliseconds between the two
+	// clicks of a double click, or zero if the file does not say.
+	DoubleClick int
+
 	// FocusFollowsMouse makes moving the pointer into a window make it
 	// current without clicking.
 	FocusFollowsMouse bool
@@ -81,6 +85,7 @@ type file struct {
 	} `toml:"colors"`
 	Mouse struct {
 		Wheel             int  `toml:"wheel"`
+		DoubleClick       int  `toml:"double_click"`
 		FocusFollowsMouse bool `toml:"focus_follows_mouse"`
 	} `toml:"mouse"`
 	Keys  map[string]any `toml:"keys"`
@@ -187,6 +192,12 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 			return fail("mouse", fmt.Errorf("wheel = %d is not between 1 and 100", f.Mouse.Wheel))
 		}
 		cfg.WheelLines = f.Mouse.Wheel
+	}
+	if md.IsDefined("mouse", "double_click") {
+		if f.Mouse.DoubleClick < 50 || f.Mouse.DoubleClick > 5000 {
+			return fail("mouse", fmt.Errorf("double_click = %d is not between 50 and 5000", f.Mouse.DoubleClick))
+		}
+		cfg.DoubleClick = f.Mouse.DoubleClick
 	}
 	cfg.FocusFollowsMouse = f.Mouse.FocusFollowsMouse
 

@@ -51,6 +51,7 @@ size = 12        # in points
 
 [mouse]
 wheel = 3                    # lines scrolled per scroll-wheel notch
+double_click = 500           # double-click interval, in milliseconds
 focus_follows_mouse = false  # moving the pointer into a window makes it current
 
 # Colors use SVG names ("seashell") or "#rrggbb" hex values.  When none are set,

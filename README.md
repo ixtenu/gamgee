@@ -126,10 +126,14 @@ The interface works like sam; `sam(1)` and the paper "The Text Editor `sam`"
 describe it in detail.  In brief:
 
 - **Button 1** (left) selects text and makes the clicked window current.  A
-  double click selects a word, a line, or the text between brackets or quotes.
-  Holding button 1 with the pointer above or below the window's text scrolls the
-  window in that direction (faster the farther the pointer is from the text), so
-  a selection can extend beyond the visible window.
+  double click selects a word, a line, or the text between brackets or quotes,
+  highlighting the selection on the second press while button 1 is still held
+  (as in acme, so 1-1-2 and 1-1-3 chords act on a visible selection); the
+  500 ms double-click interval can be changed via `double_click` under `[mouse]`
+  in the configuration file.  Holding button 1 with the pointer above or below
+  the window's text scrolls the window in that direction (faster the farther the
+  pointer is from the text), so a selection can extend beyond the visible
+  window.
 - **Button 2** (middle) opens the editing menu: cut, paste, snarf, look, open,
   and the last search pattern.  In the command window, `send` replaces the
   search item.  Shift with the right button also acts as button 2.
@@ -434,9 +438,10 @@ editing and restored on output (including for `p`, unless overridden with
 `o nocrlf` or `o crlf`); non-UTF-8 and NUL bytes are preserved with a warning on
 standard error; and rescue saving is disabled.
 
-**Configuration.**  Fonts, colors, key bindings, mouse chords, scroll-wheel
-speed, focus-follows-mouse, the shell, and default options can all be
-configured; see [doc/config.example.toml](doc/config.example.toml).
+**Configuration.**  Fonts, colors, key bindings, mouse chords, mouse settings
+(scroll-wheel speed, double-click interval, and focus-follows-mouse), the shell,
+and default options can all be configured; see
+[doc/config.example.toml](doc/config.example.toml).
 Configuration warnings and errors are reported in the command window at startup.
 If the default configuration file contains an error, Gamgee falls back to the
 built-in defaults while preserving any valid rescue settings (`norescue`, and

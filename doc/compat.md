@@ -272,6 +272,15 @@ Intentional differences from samterm:
   passing through a shorter line or a spanning character or tab does not
   permanently shift the cursor sideways.  Offsets are measured along the logical
   file line rather than the wrapped screen row.
+- Double-clicking sends `Tdclick` on the second button-1 press rather than on
+  release, highlighting the word, line, or bracketed span while button 1 is
+  still held (as in acme), so `1-1-2` and `1-1-3` chords act on a visible
+  selection.  Holding button 1 past the double-click interval preserves the
+  selection; dragging past a small click slop abandons it and sweeps from the
+  click point instead (discarding any late `Hsetdot` from the canceled
+  `Tdclick`).  The default double-click interval is 500 ms (as in acme, rather
+  than samterm's 1000 ms), configurable via `double_click` under `[mouse]` in
+  the configuration file, and switching windows clears any pending first click.
 - While holding button 1, pressing button 2 cuts and pressing button 3 pastes,
   as in deadpixi's sam.  As in acme, a paste chord immediately following a cut
   chord in the same window (before all buttons are released) undoes the cut

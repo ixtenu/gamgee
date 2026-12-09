@@ -19,6 +19,7 @@ func rungui(c guiConfig, stderr io.Writer) int {
 		FontFamily:        dc.FontFamily,
 		FontSize:          dc.FontSize,
 		WheelLines:        dc.WheelLines,
+		DoubleClick:       dc.DoubleClick,
 		FocusFollowsMouse: dc.FocusFollowsMouse,
 		LogInput:          c.logInput,
 		Commands:          c.commands,
@@ -45,6 +46,7 @@ func displayConfig(f *config.Config) gui.DisplayConfig {
 		FontFamily:        f.Font.Family,
 		FontSize:          float32(f.Font.Size),
 		WheelLines:        f.WheelLines,
+		DoubleClick:       f.DoubleClick,
 		FocusFollowsMouse: f.FocusFollowsMouse,
 	}
 }

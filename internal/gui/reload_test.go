@@ -109,6 +109,7 @@ func TestReloadDisplayConfig(t *testing.T) {
 		FontFamily:        "Go",
 		FontSize:          24,
 		WheelLines:        7,
+		DoubleClick:       1000,
 		FocusFollowsMouse: true,
 	}
 	nextErr = nil
@@ -143,6 +144,9 @@ func TestReloadDisplayConfig(t *testing.T) {
 	if got := u.wheelLines(20); got != 7 {
 		t.Errorf("wheelLines(20) on X11 = %d, want 7", got)
 	}
+	if u.o.DoubleClick != 1000 {
+		t.Errorf("DoubleClick = %d, want 1000", u.o.DoubleClick)
+	}
 	if !u.o.FocusFollowsMouse {
 		t.Errorf("FocusFollowsMouse = false, want true")
 	}
@@ -167,9 +171,9 @@ func TestReloadDisplayConfig(t *testing.T) {
 	if !strings.Contains(cmdText(), "?config.toml: bad syntax") {
 		t.Errorf("command window missing reload error: %q", cmdText())
 	}
-	if u.paint.Theme.Text != fg || u.font.LineHeight() != prevHeight || u.o.WheelLines != 7 || !u.o.FocusFollowsMouse {
-		t.Errorf("failed reload modified display state: theme=%v height=%d wheel=%d focus=%v",
-			u.paint.Theme.Text, u.font.LineHeight(), u.o.WheelLines, u.o.FocusFollowsMouse)
+	if u.paint.Theme.Text != fg || u.font.LineHeight() != prevHeight || u.o.WheelLines != 7 || u.o.DoubleClick != 1000 || !u.o.FocusFollowsMouse {
+		t.Errorf("failed reload modified display state: theme=%v height=%d wheel=%d dclick=%d focus=%v",
+			u.paint.Theme.Text, u.font.LineHeight(), u.o.WheelLines, u.o.DoubleClick, u.o.FocusFollowsMouse)
 	}
 
 	// Reloading a missing font warns in the command window and falls back
@@ -200,5 +204,8 @@ func TestReloadDisplayConfig(t *testing.T) {
 	}
 	if got := u.wheelLines(20); got != defaultWheelLines {
 		t.Errorf("wheelLines(20) after reset = %d, want %d", got, defaultWheelLines)
+	}
+	if u.o.DoubleClick != 0 {
+		t.Errorf("DoubleClick after reset = %d, want 0", u.o.DoubleClick)
 	}
 }

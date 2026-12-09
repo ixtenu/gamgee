@@ -16,7 +16,7 @@ const (
 	visAll
 )
 
-const clicktime = 1000 // milliseconds between the clicks of a double click
+const defaultClickTime = 500 // milliseconds between the clicks of a double click
 
 // A Flayer is one window on a Text: a frame of text with a scroll bar, stacked
 // among the other windows.

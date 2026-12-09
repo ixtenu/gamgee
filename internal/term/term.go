@@ -44,7 +44,7 @@ type Metrics struct {
 
 	MinWidth  int // the smallest window that can be swept
 	MinHeight int
-	Click     int // a sweep no larger than this is a click, which asks for a default window
+	Click     int // a sweep or pointer jitter no larger than this is a click
 
 	MenuMargin      int // between a menu's edge and its text
 	MenuBorder      int // width of a menu's border
@@ -127,6 +127,10 @@ type Config struct {
 	// the pointer moves over blank space.
 	FocusFollowsMouse bool
 
+	// DoubleClick is the maximum interval in milliseconds between the two
+	// clicks of a double click; 0 means 500.
+	DoubleClick int
+
 	// Defaults for files whose options the host has not announced.
 	Tab    int // columns between tab stops; 0 means 8
 	Expand bool
@@ -154,7 +158,21 @@ type Text struct {
 	// origins are the requests to the host for a new origin that have not
 	// been answered, in the order made; each Horigin answers the first.
 	origins []originReq
+
+	// dclick tracks an eager Tdclick sent on button-1 press until its
+	// Hunlockfile arrives.
+	dclick dclickState
 }
+
+// A dclickState tracks a Tdclick sent eagerly on the second button-1 press of a
+// double click until the host's Hunlockfile arrives.
+type dclickState int
+
+const (
+	dclickNone     dclickState = iota
+	dclickActive               // waiting for Hsetdot and Hunlockfile
+	dclickCanceled             // dragged past click slop before the reply arrived; ignore Hsetdot
+)
 
 // An originReq is a request to the host for a new origin for a window.
 type originReq struct {
@@ -189,6 +207,7 @@ type Term struct {
 	openfn            func(text, file string)
 	reloadfn          func()
 	focusFollowsMouse bool
+	clicktime         uint32
 	deftab            int
 	defexp            bool
 	defind            bool
@@ -294,6 +313,7 @@ func New(cfg Config) *Term {
 		openfn:            cfg.Open,
 		reloadfn:          cfg.Reload,
 		focusFollowsMouse: cfg.FocusFollowsMouse,
+		clicktime:         defaultClickTime,
 		deftab:            cfg.Tab,
 		defexp:            cfg.Expand,
 		defind:            cfg.Indent,
@@ -305,6 +325,9 @@ func New(cfg Config) *Term {
 		indata:            make([]byte, 0, DATASIZE),
 		cursor:            CursorLock,
 		curnow:            CursorLock,
+	}
+	if cfg.DoubleClick > 0 {
+		t.clicktime = uint32(cfg.DoubleClick)
 	}
 	if t.keys == nil {
 		t.keys = keys.Default()
@@ -409,6 +432,17 @@ func (t *Term) SetFocusFollowsMouse(on bool) {
 	t.focusFollowsMouse = on
 }
 
+// SetDoubleClick sets the maximum interval in milliseconds between the two
+// clicks of a double click.  A non-positive value restores the built-in default
+// (500).
+func (t *Term) SetDoubleClick(ms int) {
+	if ms <= 0 {
+		t.clicktime = defaultClickTime
+		return
+	}
+	t.clicktime = uint32(ms)
+}
+
 // SetDpScale records the display's pixel density (pixels per dp) so session
 // saves can record logical window dimensions alongside pixel dimensions.
 func (t *Term) SetDpScale(pxPerDp float32) {
@@ -429,7 +463,7 @@ func (t *Term) pump() {
 			}
 			t.kbdblocked = false
 			t.rcv()
-			if t.mode == s {
+			if t.mode == s && !s.dclick {
 				s.follow(t)
 			}
 			continue
@@ -575,6 +609,9 @@ func (t *Term) resize(r image.Rectangle) {
 }
 
 func (t *Term) current(nw *Flayer) {
+	if t.which != nil && t.which != nw {
+		t.which.click = 0
+	}
 	if t.preedit.l != nil && nw != t.preedit.l {
 		t.ClearPreedit()
 	}
@@ -599,6 +636,9 @@ func (t *Term) bound(l *Flayer) bool {
 // focus makes nw the current window without raising it, as when focus follows
 // the mouse.
 func (t *Term) focus(nw *Flayer) {
+	if t.which != nil && t.which != nw {
+		t.which.click = 0
+	}
 	if t.preedit.l != nil && nw != t.preedit.l {
 		t.ClearPreedit()
 	}
@@ -627,6 +667,9 @@ func (t *Term) close(l *Flayer) {
 	t.flclose(l)
 	if s, ok := t.mode.(*selectMode); ok && s.l == l {
 		// The host closed the window text was being selected in.
+		if s.dclick && tx.dclick == dclickActive {
+			tx.dclick = dclickCanceled
+		}
 		t.mode = nil
 		t.waitUp()
 	}

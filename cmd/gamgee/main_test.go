@@ -80,6 +80,7 @@ size = 14
 background = "seashell"
 
 [mouse]
+double_click = 1000
 focus_follows_mouse = true
 
 [keys]
@@ -107,6 +108,9 @@ focus_follows_mouse = true
 	if len(got.file.Colors.Background) != 1 {
 		t.Errorf("background = %v", got.file.Colors.Background)
 	}
+	if got.file.DoubleClick != 1000 {
+		t.Errorf("DoubleClick = %d, want 1000", got.file.DoubleClick)
+	}
 	if !got.file.FocusFollowsMouse {
 		t.Errorf("FocusFollowsMouse = false, want true")
 	}
@@ -119,6 +123,9 @@ focus_follows_mouse = true
 	code, _, stderr = gamgee(t, t.TempDir(), "")
 	if code != 0 || stderr != "" || started != 2 {
 		t.Fatalf("gamgee = %d, %q, started %d times", code, stderr, started)
+	}
+	if got.file.DoubleClick != 0 {
+		t.Errorf("default DoubleClick = %d, want 0", got.file.DoubleClick)
 	}
 	if got.file.FocusFollowsMouse {
 		t.Errorf("default FocusFollowsMouse = true, want false")

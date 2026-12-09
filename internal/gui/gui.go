@@ -56,6 +56,7 @@ type DisplayConfig struct {
 	FontSize   float32 // in points; 0 means 12
 
 	WheelLines        int  // lines scrolled by one notch of the wheel; 0 means 3
+	DoubleClick       int  // double-click interval, in milliseconds; 0 means 500
 	FocusFollowsMouse bool // moving the pointer into a window makes it current
 }
 
@@ -69,6 +70,7 @@ type Options struct {
 	FontSize   float32 // in points; 0 means 12
 
 	WheelLines        int  // lines scrolled by one notch of the wheel; 0 means 3
+	DoubleClick       int  // double-click interval, in milliseconds; 0 means 500
 	FocusFollowsMouse bool // moving the pointer into a window makes it current
 
 	// ReloadConfig, if not nil, is called by the host when the C command
@@ -445,6 +447,7 @@ func (u *ui) start() {
 		Clipboard:         u,
 		Keys:              u.o.Keys,
 		FocusFollowsMouse: u.o.FocusFollowsMouse,
+		DoubleClick:       u.o.DoubleClick,
 		Open: func(text, file string) {
 			u.opens = append(u.opens, openReq{text, file})
 		},
@@ -571,6 +574,8 @@ func effectiveFontSize(size float32) float32 {
 func (u *ui) applyConfig(r pendingReload) {
 	u.o.WheelLines = r.dc.WheelLines
 	u.wheel = 0
+	u.o.DoubleClick = r.dc.DoubleClick
+	u.term.SetDoubleClick(r.dc.DoubleClick)
 	u.o.FocusFollowsMouse = r.dc.FocusFollowsMouse
 	u.term.SetFocusFollowsMouse(r.dc.FocusFollowsMouse)
 	u.o.Keys = r.dc.Keys

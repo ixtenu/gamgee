@@ -134,6 +134,13 @@ func abs(n int) int {
 // where the button went down to the pointer.  It is kept in the window's p0 and
 // p1 as it grows, so that it survives the window scrolling.
 //
+// On the second press of a double click, Tdclick is sent immediately so the
+// host highlights the word, line, or bracketed span while button 1 is still
+// held (as in acme), letting 1-1-2 and 1-1-3 chords act on a visible selection.
+// As long as the pointer stays within Metrics.Click of where button 1 went
+// down, the double-click highlight stands; moving farther abandons it and
+// sweeps from the click offset instead.
+//
 // While the pointer is above or below the text, the window scrolls toward it a
 // step at a time, as in acme, so that a selection can take in more than the
 // window shows.  The first step is taken when the pointer leaves the text and
@@ -142,37 +149,79 @@ func abs(n int) int {
 // brought into view, which is why the terminal reads from the host during a
 // selection and during no other gesture.
 type selectMode struct {
-	l     *Flayer
-	b     int    // the buttons held when it began
-	back  bool   // the pointer is before where it began, which is l.p1 rather than l.p0
-	p0    int    // the selection's start before it began, for telling a double click
-	click uint32 // l.click before it began
-	due   bool   // a step of scrolling may be taken
+	l      *Flayer
+	b      int         // the buttons held when it began
+	back   bool        // the pointer is before where it began, which is l.p1 rather than l.p0
+	p0     int         // the selection's start before it began, for telling a double click
+	click  uint32      // l.click before it began
+	due    bool        // a step of scrolling may be taken
+	dclick bool        // holding a double-click selection sent eagerly on press
+	eager  bool        // Tdclick was already sent on press for this gesture
+	down   image.Point // where button 1 went down
+	anchor int         // offset where button 1 went down
 }
 
 func (t *Term) flselect(l *Flayer) {
 	if l.visible != visAll {
 		t.flupfront(l)
 	}
-	s := &selectMode{l: l, b: t.buttons, p0: l.p0, click: l.click, due: true}
+	s := &selectMode{l: l, b: t.buttons, p0: l.p0, click: l.click, due: true, down: t.pt}
 	q := l.origin + l.f.CharOf(t.pt)
+	s.anchor = q
+	tx := l.text
+	dclick := t.buttons == keys.B1 && l.p0 == l.p1 &&
+		l.click != 0 && t.msec-l.click < t.clicktime && q == l.p0
 	l.p0, l.p1 = q, q
 	l.selback = false
 	l.cleargoal()
 	l.f.P0, l.f.P1, _ = flfp0p1(l)
+	if dclick && t.hostlock == 0 && tx.lock == 0 && t.bound(l) {
+		l.click = 0
+		s.click = 0
+		s.dclick = true
+		s.eager = true
+		tx.dclick = dclickActive
+		t.outTsl(proto.Tdclick, tx.tag, q)
+		tx.lock++
+	}
 	t.mode = s
 }
 
 func (s *selectMode) mouse(t *Term) {
+	l := s.l
 	if t.buttons == s.b {
+		if s.dclick {
+			if abs(t.pt.X-s.down.X) <= t.met.Click && abs(t.pt.Y-s.down.Y) <= t.met.Click {
+				return
+			}
+			// Moved past click slop: abandon the double-click
+			// selection and sweep from where button 1 went down.
+			s.dclick = false
+			if l.text.dclick == dclickActive {
+				l.text.dclick = dclickCanceled
+			}
+			a := min(s.anchor, l.text.rasp.nrunes)
+			l.p0, l.p1 = a, a
+			s.back = false
+		}
 		s.follow(t)
 		return
 	}
-	l := s.l
 	t.mode = nil
+	if s.dclick {
+		// Double click was sent on press and kept (button 1 released,
+		// or a chord button pressed).
+		l.click = 0
+		l.selback = false
+		l.cleargoal()
+		if t.buttons&^keys.B1 != 0 {
+			t.waitUp()
+		}
+		return
+	}
 	dclick := false
 	if l.p0 == l.p1 {
-		if s.click != 0 && t.msec-s.click < clicktime && l.p0 == s.p0 {
+		if !s.eager && s.click != 0 && t.msec-s.click < t.clicktime && l.p0 == s.p0 {
 			dclick = true
 			l.click = 0
 		} else {
@@ -258,13 +307,13 @@ const TickInterval = 100 * time.Millisecond
 // pointer above or below the window, which then scrolls toward it.
 func (t *Term) Ticking() bool {
 	s, ok := t.mode.(*selectMode)
-	return ok && s.toward(t) != 0
+	return ok && !s.dclick && s.toward(t) != 0
 }
 
 // Tick tells the terminal that TickInterval has passed since Ticking began to
 // report true, or since the last Tick.
 func (t *Term) Tick() {
-	if s, ok := t.mode.(*selectMode); ok {
+	if s, ok := t.mode.(*selectMode); ok && !s.dclick {
 		s.due = true
 		s.follow(t)
 	}

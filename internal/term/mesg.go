@@ -275,12 +275,18 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		if t.havetext(m) {
 			if tx := t.whichtext(m); tx.lock != 0 {
 				tx.lock--
+				if tx.dclick != dclickNone {
+					tx.dclick = dclickNone
+				}
 				t.checkscroll(m, -1)
 			}
 		}
 
 	case proto.Hsetdot:
 		if t.havetext(m) {
+			if tx := t.whichtext(m); tx.dclick == dclickCanceled {
+				break
+			}
 			t.hsetdot(m, l, t.inlong(6))
 		}
 

@@ -1273,6 +1273,9 @@ or the text inside matching brackets
 .Pq Li () , [] , {} , <> , No or guillemets
 or matching quotes
 .Pq Li ' , \(dq , No or Li ` .
+The selection is highlighted on the second press while button 1 is still held,
+allowing button 2 or 3 chords to act on a visible selection; moving the pointer
+farther than a few pixels reverts to a normal drag from the click point.
 .It Sy "Button 2" Pq or Shift + Button 3
 Opens the editing menu:
 .Bl -tag -width "/regexp"
@@ -1711,6 +1714,10 @@ sets the font size in points, from 4 to 200
 .Cm wheel
 sets the number of lines scrolled per scroll-wheel notch, from 1 to 100
 .Pq default 3 .
+.Cm double_click
+sets the maximum interval between the two clicks of a double click, in
+milliseconds, from 50 to 5000
+.Pq default 500 .
 .Cm focus_follows_mouse
 enables focus-follows-mouse mode when
 .Cm true
