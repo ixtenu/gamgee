@@ -122,6 +122,12 @@ type Config struct {
 	// must not call back into the Term.  It may be nil.
 	Reload func()
 
+	// Zoom is called when the user runs a zoom command: delta is +1 to
+	// increase the font size, -1 to decrease it, or 0 to reset it to the
+	// configured size.  Zoom must not call back into the Term.  It may be
+	// nil.
+	Zoom func(delta int)
+
 	// FocusFollowsMouse makes moving the pointer into a window make it
 	// current without clicking, leaving the current window unchanged when
 	// the pointer moves over blank space.
@@ -206,6 +212,7 @@ type Term struct {
 	keys              *keys.Table
 	openfn            func(text, file string)
 	reloadfn          func()
+	zoomfn            func(delta int)
 	focusFollowsMouse bool
 	clicktime         uint32
 	deftab            int
@@ -312,6 +319,7 @@ func New(cfg Config) *Term {
 		keys:              cfg.Keys,
 		openfn:            cfg.Open,
 		reloadfn:          cfg.Reload,
+		zoomfn:            cfg.Zoom,
 		focusFollowsMouse: cfg.FocusFollowsMouse,
 		clicktime:         defaultClickTime,
 		deftab:            cfg.Tab,

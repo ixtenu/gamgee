@@ -90,6 +90,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 #   open                                         open what the selection names
 #   tab                                          insert a tab, or spaces if expand is enabled
 #   complete                                     complete the file name before the cursor
+#   zoomin zoomout zoomreset                     increase, decrease, or reset the font size
 #
 # or to one of these forms:
 #
@@ -130,6 +131,10 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 "C-v" = "paste"
 "C-q" = "exchange"
 "C-s" = "write"
+"C-+" = "zoomin"
+"C-=" = "zoomin"
+"C--" = "zoomout"
+"C-0" = "zoomreset"
 # Return and Control-J insert a newline, and Control-Tab inserts a tab; those
 # built-in bindings cannot be expressed in this file.  Examples of non-default
 # bindings:

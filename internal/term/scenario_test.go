@@ -14,6 +14,7 @@ import (
 
 	"github.com/ixtenu/gamgee/internal/cells"
 	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/frame"
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/link"
 	"github.com/ixtenu/gamgee/internal/proto"
@@ -145,11 +146,13 @@ type session struct {
 
 	future time.Time // modification time for the next file written
 
-	warnings          []string    // for the host to say as it starts
-	keys              *keys.Table // key bindings; nil means keys.Default()
+	warnings          []string       // for the host to say as it starts
+	keys              *keys.Table    // key bindings; nil means keys.Default()
+	measurer          frame.Measurer // nil means cells.Measurer{}
 	focusFollowsMouse bool
 	reloadConfig      func() (core.HostConfig, error)
 	onReload          func()
+	onZoom            func(delta int)
 }
 
 func (s *session) Read()             { s.clipread = true }
@@ -170,8 +173,12 @@ func (s *session) start(args []string) {
 		s.t.Fatal(err)
 	}
 	cfg.Line = false
+	meas := s.measurer
+	if meas == nil {
+		meas = cells.Measurer{}
+	}
 	s.term = term.New(term.Config{
-		Measurer:          cells.Measurer{},
+		Measurer:          meas,
 		Metrics:           term.CellMetrics,
 		Screen:            image.Rectangle{Max: s.size},
 		Clipboard:         s,
@@ -181,6 +188,7 @@ func (s *session) start(args []string) {
 			fmt.Fprintf(&s.out, "open %q found in %q\n", text, file)
 		},
 		Reload: s.onReload,
+		Zoom:   s.onZoom,
 		Send: func(p []byte) {
 			if s.trace {
 				s.traceT(p)

@@ -48,8 +48,11 @@ const (
 	Look   // search for the selected text
 	Search // search for the last regular expression
 	Write
-	Open     // open the file or address that the selection names
-	Complete // complete the file name before the cursor
+	Open      // open the file or address that the selection names
+	Complete  // complete the file name before the cursor
+	ZoomIn    // increase the font size
+	ZoomOut   // decrease the font size
+	ZoomReset // reset the font size to the configured size
 	numCommands
 )
 
@@ -87,6 +90,9 @@ var commandNames = [numCommands]string{
 	Write:           "write",
 	Open:            "open",
 	Complete:        "complete",
+	ZoomIn:          "zoomin",
+	ZoomOut:         "zoomout",
+	ZoomReset:       "zoomreset",
 }
 
 func (c Command) String() string {
@@ -329,6 +335,12 @@ func Default() *Table {
 	cmd("C-v", Paste)
 	cmd("C-q", Exchange)
 	cmd("C-s", Write)
+
+	// Display.
+	cmd("C-+", ZoomIn)
+	cmd("C-=", ZoomIn)
+	cmd("C--", ZoomOut)
+	cmd("C-0", ZoomReset)
 
 	t.BindChord(Chord{From: B1, To: B1 | B2, Action: Action{Command: Cut}})
 	t.BindChord(Chord{From: B1, To: B1 | B3, Action: Action{Command: Paste}})

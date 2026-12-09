@@ -17,7 +17,10 @@ func TestParseKey(t *testing.T) {
 		{"C-Backspace", Key{Ctrl, "Backspace"}},
 		{"S-Up", Key{Shift, "Up"}},
 		{"F12", Key{0, "F12"}},
+		{"C-+", Key{Ctrl, "+"}},
+		{"C-=", Key{Ctrl, "="}},
 		{"C--", Key{Ctrl, "-"}},
+		{"C-0", Key{Ctrl, "0"}},
 		{"-", Key{0, "-"}},
 		{"C-é", Key{Ctrl, "É"}},
 	}
@@ -94,6 +97,10 @@ func TestTable(t *testing.T) {
 		"S-Down":  SelectLineDown,
 		"S-Left":  SelectCharLeft,
 		"S-Right": SelectCharRight,
+		"C-+":     ZoomIn,
+		"C-=":     ZoomIn,
+		"C--":     ZoomOut,
+		"C-0":     ZoomReset,
 	} {
 		sk, _ := ParseKey(name)
 		if a, ok := tab.Lookup(sk); !ok || a.Command != want {

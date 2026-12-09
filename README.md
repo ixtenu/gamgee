@@ -184,6 +184,7 @@ Default key bindings:
 | Tab | insert a tab, or spaces if the file's `expand` option is set |
 | Control-Tab | always insert a tab |
 | Control-F | complete the file name before the cursor (see below) |
+| Control-+, Control-=, Control--, Control-0 | increase, decrease, or reset the font size |
 
 Keys and chords can be rebound in the configuration file.
 

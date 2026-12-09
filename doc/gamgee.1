@@ -1,4 +1,4 @@
-.Dd December 8, 2026
+.Dd December 9, 2026
 .Dt GAMGEE 1
 .Os
 .Sh NAME
@@ -1447,6 +1447,9 @@ Cut, snarf, and paste.
 Exchange the snarf buffer with the system clipboard.
 .It Li C\-s
 Write the current file.
+.It Li C\-+ , C\-= , C\-\- , C\-0
+Increase, decrease, or reset the font size
+.Pq 15% per step, 4\(en200 points; reset restores the configured size .
 .El
 .Pp
 Pressing
@@ -1830,6 +1833,8 @@ Insert a tab, or spaces if
 is enabled.
 .It Cm complete
 Complete the file name before the cursor.
+.It Cm zoomin , zoomout , zoomreset
+Increase, decrease, or reset the font size.
 .El
 .It Cm [[chord]]
 Array of tables defining mouse chords.

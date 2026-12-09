@@ -97,6 +97,9 @@ type Options struct {
 const (
 	defaultFontFamily = "Go Mono"
 	defaultFontSize   = 12
+	minFontSize       = 4
+	maxFontSize       = 200
+	fontZoomFactor    = 1.15
 
 	defaultWheelLines = 3
 
@@ -130,6 +133,8 @@ type ui struct {
 	font        *Font
 	fontFamily  string // resolved typeface list; "" before initFont
 	fontWarning string // startup warning if o.FontFamily fell back
+	fontStep    int    // zoom steps applied to the configured font size
+	zooms       []int  // zoom requests queued during input or host handling
 	paint       Painter
 
 	// Reloaded display configurations, queued by the host goroutine when C
@@ -319,6 +324,10 @@ func (u *ui) serve() bool {
 		u.applyReloads()
 		busy = true
 	}
+	if len(u.zooms) > 0 {
+		u.applyZooms()
+		busy = true
+	}
 	if u.checkDisk {
 		u.checkDisk = false
 		u.term.CheckDisk()
@@ -454,6 +463,9 @@ func (u *ui) start() {
 		Reload: func() {
 			u.reloadReady++
 		},
+		Zoom: func(delta int) {
+			u.zooms = append(u.zooms, delta)
+		},
 	})
 	cfg := u.o.Core
 	if u.fontWarning != "" {
@@ -571,6 +583,54 @@ func effectiveFontSize(size float32) float32 {
 	return size
 }
 
+// fontSize returns the active font size in points, applying any runtime zoom
+// steps to the configured (or default) size and clamping to
+// [minFontSize, maxFontSize].
+func (u *ui) fontSize() float32 {
+	base := float64(effectiveFontSize(u.o.FontSize))
+	if u.fontStep == 0 {
+		return float32(base)
+	}
+	size := base * math.Pow(fontZoomFactor, float64(u.fontStep))
+	if size < minFontSize {
+		return minFontSize
+	}
+	if size > maxFontSize {
+		return maxFontSize
+	}
+	return float32(size)
+}
+
+func (u *ui) applyZooms() {
+	zooms := u.zooms
+	u.zooms = nil
+	oldSize := u.fontSize()
+	for _, d := range zooms {
+		switch {
+		case d > 0:
+			if u.fontSize() < maxFontSize {
+				u.fontStep++
+			}
+		case d < 0:
+			if u.fontSize() > minFontSize {
+				u.fontStep--
+			}
+		default:
+			u.fontStep = 0
+		}
+	}
+	if u.fontSize() == oldSize {
+		return
+	}
+	if u.metric != (unit.Metric{}) {
+		u.term.ClearPreedit()
+		u.setMetric(u.metric)
+	}
+	if u.w != nil {
+		u.w.Invalidate()
+	}
+}
+
 func (u *ui) applyConfig(r pendingReload) {
 	u.o.WheelLines = r.dc.WheelLines
 	u.wheel = 0
@@ -585,11 +645,12 @@ func (u *ui) applyConfig(r pendingReload) {
 	if r.dc.Theme != nil {
 		u.paint.Theme = *r.dc.Theme
 	}
-	oldSize := effectiveFontSize(u.o.FontSize)
-	newSize := effectiveFontSize(r.dc.FontSize)
-	fontChanged := r.fontFamily != u.fontFamily || newSize != oldSize || r.shaper != nil
+	oldSize := u.fontSize()
 	u.o.FontFamily = r.dc.FontFamily
 	u.o.FontSize = r.dc.FontSize
+	u.fontStep = 0
+	newSize := u.fontSize()
+	fontChanged := r.fontFamily != u.fontFamily || newSize != oldSize || r.shaper != nil
 	u.fontFamily = r.fontFamily
 	u.fontWarning = r.fontWarning
 	if r.shaper != nil {
@@ -621,10 +682,7 @@ func (u *ui) setMetric(m unit.Metric) {
 	if family == "" {
 		family = defaultFontFamily
 	}
-	size := u.o.FontSize
-	if size <= 0 {
-		size = defaultFontSize
-	}
+	size := u.fontSize()
 	// A point is 1/72 inch and Gio's scaled pixel 1/96.
 	px := m.Sp(unit.Sp(size * 96 / 72))
 	face := font.Font{Typeface: font.Typeface(family)}

@@ -826,6 +826,21 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		t.flushtyping(false)
 		t.outTsl(proto.Tcomplete, tx.tag, a)
 		t.setlock()
+
+	case keys.ZoomIn:
+		if t.zoomfn != nil {
+			t.zoomfn(1)
+		}
+
+	case keys.ZoomOut:
+		if t.zoomfn != nil {
+			t.zoomfn(-1)
+		}
+
+	case keys.ZoomReset:
+		if t.zoomfn != nil {
+			t.zoomfn(0)
+		}
 	}
 }
 

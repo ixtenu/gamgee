@@ -274,7 +274,9 @@ func (t *Term) scaleRect(r image.Rectangle, old image.Point) image.Rectangle {
 }
 
 // flresize moves every window to the same relative place on a screen of a new
-// size.
+// size.  When dr equals the current screen (as when only the font or display
+// metrics changed), each window keeps its existing rectangle and is laid out
+// again in place.
 func (t *Term) flresize(dr image.Rectangle) {
 	old := t.screen
 	t.screen = dr
@@ -285,7 +287,10 @@ func (t *Term) flresize(dr image.Rectangle) {
 		return
 	}
 	for _, l := range t.llist {
-		r := t.scaleRect(l.entire.Sub(old.Min), old.Size())
+		r := l.entire
+		if dr != old {
+			r = t.scaleRect(l.entire.Sub(old.Min), old.Size())
+		}
 		l.visible = visNone
 		l.ready = false
 		l.marked = false

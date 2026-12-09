@@ -37,6 +37,7 @@ func TestRandomInput(t *testing.T) {
 		"Home", "End", "PageUp", "PageDown",
 		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-h",
 		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab", "C-f",
+		"C-+", "C-=", "C--", "C-0",
 		"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8",
 	}
 	tab := keys.Default()
@@ -73,6 +74,7 @@ func TestRandomInput(t *testing.T) {
 			rng := rand.New(rand.NewPCG(seed, 1))
 			var reloadSeq atomic.Int64
 			var reloadPending bool
+			var zoomPending bool
 			var s *session
 			s = &session{
 				t:                 t,
@@ -91,6 +93,9 @@ func TestRandomInput(t *testing.T) {
 				},
 				onReload: func() {
 					reloadPending = true
+				},
+				onZoom: func(int) {
+					zoomPending = true
 				},
 			}
 			var log []string
@@ -176,6 +181,11 @@ func TestRandomInput(t *testing.T) {
 				if reloadPending {
 					reloadPending = false
 					s.term.SetFocusFollowsMouse(reloadSeq.Load()%2 == 1)
+				}
+				if zoomPending {
+					zoomPending = false
+					s.term.SetMetrics(term.CellMetrics)
+					s.settle()
 				}
 				s.term.Scene()
 				if msg := s.term.CheckInvariants(); msg != "" {
