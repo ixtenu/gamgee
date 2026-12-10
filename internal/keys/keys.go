@@ -406,6 +406,11 @@ func Default() *Table {
 	cmd("C-q", Exchange)
 	cmd("C-s", Write)
 
+	// Undo.
+	cmdArg("C-z", Cmd, "u")
+	cmdArg("C-y", Cmd, "u-")
+	cmdArg("C-S-z", Cmd, "u-")
+
 	// Display.
 	cmd("C-+", ZoomIn)
 	cmd("C-=", ZoomIn)

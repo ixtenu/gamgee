@@ -1045,7 +1045,8 @@ Successive
 commands step further back in time.
 If
 .Ar n
-is negative,
+is negative
+.Pq for example, Ic u\- No or Ic u\-2 ,
 .Ic u
 redoes changes, moving forward in time.
 Commands that do not edit files
@@ -1462,7 +1463,7 @@ preserve the cursor's horizontal display position across tabs, wide characters,
 and proportional fonts.
 .Pp
 Default key bindings
-.Pq Li C\- No is Control and Li S\- No is Shift :
+.Pq Li C\- No is Control, Li A\- No is Alt, and Li S\- No is Shift :
 .Bl -tag -width "C-Backspace, C-w" -compact
 .It Li Up , Down , Left , Right
 Move the cursor by a line or grapheme cluster.
@@ -1511,6 +1512,12 @@ Cut, snarf, and paste.
 Exchange the snarf buffer with the system clipboard.
 .It Li C\-s
 Write the current file.
+.It Li C\-z
+Undo the last edit
+.Pq Ic u .
+.It Li C\-y , C\-S\-z
+Redo the last undone edit
+.Pq Ic u\- .
 .It Li C\-+ , C\-= , C\-\- , C\-0
 Increase, decrease, or reset the font size
 .Pq 15% per step, 4\(en200 points; reset restores the configured size .

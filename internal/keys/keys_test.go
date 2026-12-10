@@ -143,6 +143,9 @@ func TestTable(t *testing.T) {
 	for name, want := range map[string]Action{
 		"A-Left":  {Command: Cmd, Arg: "j"},
 		"A-Right": {Command: Cmd, Arg: "j-"},
+		"C-z":     {Command: Cmd, Arg: "u"},
+		"C-y":     {Command: Cmd, Arg: "u-"},
+		"C-S-z":   {Command: Cmd, Arg: "u-"},
 	} {
 		sk, _ := ParseKey(name)
 		if a, ok := tab.Lookup(sk); !ok || a != want {

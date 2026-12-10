@@ -133,6 +133,9 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 "C-v" = "paste"
 "C-q" = "exchange"
 "C-s" = "write"
+"C-z" = { cmd = "u" }
+"C-y" = { cmd = "u-" }
+"C-S-z" = { cmd = "u-" }
 "C-+" = "zoomin"
 "C-=" = "zoomin"
 "C--" = "zoomout"
@@ -141,7 +144,6 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 # built-in bindings cannot be expressed in this file.  Examples of non-default
 # bindings (including external tools using $samfile, $samline, $samcol,
 # $samword, $samdot, $sammod, and gamgee -B -q):
-# "C-z" = { cmd = "u" }
 # "C-S-s" = { send = "X w" }
 # "C-n" = "search"
 # "A-n" = "scrolldownline"

@@ -183,6 +183,8 @@ Default key bindings:
 | Control-X, Control-C, Control-V | cut, snarf, paste |
 | Control-Q | exchange the snarf buffer with the system clipboard |
 | Control-S | write the file |
+| Control-Z | undo the last edit (`u`) |
+| Control-Y, Control-Shift-Z | redo the last undone edit (`u-`) |
 | Tab | insert a tab, or spaces if the file's `expand` option is set |
 | Control-Tab | always insert a tab |
 | Control-F | complete the file name before the cursor (see below) |

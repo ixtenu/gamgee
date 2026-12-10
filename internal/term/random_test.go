@@ -37,6 +37,7 @@ func TestRandomInput(t *testing.T) {
 		"Home", "End", "PageUp", "PageDown",
 		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-h",
 		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab", "C-f",
+		"C-z", "C-y", "C-S-z",
 		"C-+", "C-=", "C--", "C-0", "A-Left", "A-Right",
 		"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8",
 	}
