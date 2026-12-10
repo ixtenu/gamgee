@@ -565,6 +565,10 @@ dot even when `,>` sends the whole file on standard input:
 "A-k" = { cmd = ',> my-lsp-cli hover "$samfile" "$samline" "$samcol"' }
 ```
 
+For a complete tutorial on using [acme-lsp](https://github.com/9fans/acme-lsp)
+with Gamgee (with Go/`gopls` and C/`clangd` examples), see
+[doc/acme-lsp.md](doc/acme-lsp.md).
+
 ## Testing
 
     go test ./...               # in nix-shell
