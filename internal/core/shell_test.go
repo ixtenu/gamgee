@@ -82,3 +82,51 @@ func TestShellEnvEdgeCases(t *testing.T) {
 		t.Errorf("stderr did not clear stale vars in B <command:\n%s", errb.String())
 	}
 }
+
+func TestCheckErrsByteCap(t *testing.T) {
+	dir := t.TempDir()
+	// Build a single long line whose 32 KiB boundary falls inside a 3-byte
+	// UTF-8 rune ("é" is 2 bytes, "€" is 3 bytes).
+	errfile := filepath.Join(dir, "sam.err")
+	prefix := strings.Repeat("a", errMaxBytes-1)
+	content := prefix + "€tail\n"
+	if err := os.WriteFile(errfile, []byte(content), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errb bytes.Buffer
+	s := newSam(strings.NewReader(""), &out, &errb)
+	s.downloaded = true
+	s.cmd = s.newfile()
+	s.cmd.unread = false
+	s.seq = 1
+
+	s.checkerrs(errfile)
+	s.fileupdate(s.cmd, false, false)
+
+	got := string(s.cmd.b.c)
+	want := prefix + "\n(sam: more in " + errfile + ")\n"
+	if got != want {
+		t.Errorf("checkerrs len=%d (want %d); tail=%q, want tail=%q",
+			len(got), len(want), got[max(0, len(got)-80):], want[max(0, len(want)-80):])
+	}
+	if strings.ContainsRune(got, '\uFFFD') {
+		t.Errorf("checkerrs split a UTF-8 rune at the byte cap")
+	}
+
+	// Exact byte cap (no extra bytes) must not emit "(sam: more in ...)".
+	exact := strings.Repeat("b", errMaxBytes-1) + "\n"
+	if err := os.WriteFile(errfile, []byte(exact), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	s2 := newSam(strings.NewReader(""), &out, &errb)
+	s2.downloaded = true
+	s2.cmd = s2.newfile()
+	s2.cmd.unread = false
+	s2.seq = 1
+	s2.checkerrs(errfile)
+	s2.fileupdate(s2.cmd, false, false)
+	if got2 := string(s2.cmd.b.c); got2 != exact {
+		t.Errorf("exact byte cap: len=%d, want %d; suffix=%q", len(got2), len(exact), got2[max(0, len(got2)-40):])
+	}
+}

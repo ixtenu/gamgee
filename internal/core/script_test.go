@@ -96,6 +96,9 @@ var replacedCases = map[string]bool{
 	"mbread":      true,
 	"nulfile":     true,
 	"readpartial": true,
+	// sam truncates graphical shell output at 25 lines / ~2 KiB; Gamgee
+	// raises the limit to 200 lines / 32 KiB.
+	"shelltrunc": true,
 }
 
 func runScripts(t *testing.T, glob string, imported bool) {

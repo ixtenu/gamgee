@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"unicode/utf8"
 )
 
 // DefaultShell is the program that runs shell commands unless the configuration
@@ -276,9 +277,18 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 	return retcode
 }
 
-// checkerrs shows the error file in the command window (shell.c checkerrs): the
-// first 25 lines, capped at BLOCKSIZE-11 bytes, then a "(sam: more in ...)"
-// note if there is more.  An empty (or missing) file is removed.
+const (
+	// Limits on how much shell command output checkerrs inserts into the
+	// command window before pointing the user at the error file instead.
+	// sam's original limits (25 lines, ~2 KiB) truncate typical search and
+	// compiler output too aggressively.
+	errMaxLines = 200
+	errMaxBytes = 32 * 1024
+)
+
+// checkerrs shows the error file in the command window: up to errMaxLines lines
+// and errMaxBytes bytes, then a "(sam: more in ...)" note if more remains.  An
+// empty (or missing) file is removed.
 func (s *Sam) checkerrs(errfile string) {
 	fi, err := os.Stat(errfile)
 	if err != nil || fi.Size() == 0 {
@@ -291,23 +301,54 @@ func (s *Sam) checkerrs(errfile string) {
 		return
 	}
 	defer fd.Close()
-	buf := make([]byte, BLOCKSIZE-10)
-	n, _ := fd.Read(buf[:len(buf)-1])
+	buf := make([]byte, errMaxBytes)
+	n, err := io.ReadFull(fd, buf)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return
+	}
 	if n <= 0 {
 		// untested: a non-empty file yields a read
 		return
 	}
 	nl, p := 0, 0
-	for nl < 25 && p < n {
+	for nl < errMaxLines && p < n {
 		if buf[p] == '\n' {
 			nl++
 		}
 		p++
 	}
-	s.dprint("%s", string(buf[:p]))
-	if int64(p) < fi.Size()-1 {
+	if p == n && int64(n) < fi.Size() {
+		p = trimPartialUTF8(buf[:p])
+	}
+	// Insert in chunks smaller than STRSIZE so loginsert never overflows.
+	for chunk := buf[:p]; len(chunk) > 0; {
+		m := min(len(chunk), BLOCKSIZE-1)
+		if m < len(chunk) {
+			m = trimPartialUTF8(chunk[:m])
+		}
+		s.termwrite(string(chunk[:m]))
+		chunk = chunk[m:]
+	}
+	if int64(p) < fi.Size() {
+		if p > 0 && buf[p-1] != '\n' {
+			s.termwrite("\n")
+		}
 		s.dprint("(sam: more in %s)\n", errfile)
 	}
+}
+
+// trimPartialUTF8 returns len(b) minus any incomplete multi-byte UTF-8 sequence
+// at the end of b.
+func trimPartialUTF8(b []byte) int {
+	for i := 1; i <= utf8.UTFMax && i <= len(b); i++ {
+		if tail := b[len(b)-i:]; utf8.RuneStart(tail[0]) {
+			if !utf8.FullRune(tail) {
+				return len(b) - i
+			}
+			break
+		}
+	}
+	return len(b)
 }
 
 // pipeplan9buf writes the text for a shell command to w, raw runes as the bytes

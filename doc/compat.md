@@ -9,7 +9,7 @@ records what has been tested and where Gamgee differs.
 `internal/core/testdata/d` (123 cases, line-editor mode) and
 `internal/core/testdata/r` (84 cases, terminal protocol) were recorded from
 plan9port's C sam by the authors of its Go port.  Every case runs in-process
-under `go test ./...`, except three that test behaviors Gamgee intentionally
+under `go test ./...`, except four that test behaviors Gamgee intentionally
 changes (`replacedCases` in `internal/core/script_test.go`), which run only
 against another sam.  Cases for Gamgee's own features live in
 `internal/core/testdata/g` and are not run against other sams.
@@ -199,6 +199,12 @@ uses a different protocol version, so the protocol cases do not apply.
   strings when no current file is loaded (such as with no files open or during
   `B <command`).  sam sets only `samfile` and `%`.  No recorded case inspects
   the shell environment.
+- In graphical mode, unassigned shell command output shown in the command window
+  is capped at 200 lines and 32 KiB (respecting UTF-8 character boundaries),
+  with `(sam: more in /tmp/sam.<user>.err)` appended when more remains.  sam
+  truncates at 25 lines and roughly 2 KiB (`BLOCKSIZE - 11` bytes).  Because the
+  recorded case `shelltrunc` asserts sam's 25-line cap, it runs only against
+  another sam; `testdata/g/shelltrunc.txtar` tests Gamgee's higher limit.
 - Remote mode (`-r`, `-s`, and `-t`) has been removed.
 - Stream-editor mode (`-S`, `-e`, `-f`, and `-n`) is built into `gamgee` instead
   of shipping a separate `ssam` shell script.  Input files (or standard input)
