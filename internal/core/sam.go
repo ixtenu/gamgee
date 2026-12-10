@@ -131,6 +131,11 @@ type Sam struct {
 	tempfile []*File
 	tag      int
 
+	// jump history (jump.go)
+	jumps        []jumpPos
+	jumpIdx      int
+	justSwitched *File
+
 	// executor (xec.c)
 	glooping int
 	nest     int

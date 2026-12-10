@@ -254,6 +254,10 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		if !f.rasp.init { // this might be a duplicate message
 			f.rasp = Rasp{p: []uint32{}, init: true}
 		}
+		if s.curfile != nil && s.curfile != f && s.curfile != s.cmd && !s.curfile.unread {
+			s.recordjump(s.curfile, s.curfile.dot.r)
+			s.justSwitched = nil
+		}
 		s.current(f)
 		s.outTsv(Hbindname, f.tag, s.invlong())
 		s.telloptions(f)
@@ -272,13 +276,25 @@ func (s *Sam) inmesg(typ Tmesg) int {
 	case Tworkfile:
 		i := s.inshort()
 		f := s.whichfile(i)
+		oldf := s.curfile
+		p1 := s.inposn()
+		p2 := s.inposn()
+		if oldf != nil && oldf != f && oldf != s.cmd && !oldf.unread {
+			s.recordjump(oldf, oldf.dot.r)
+		}
+		if f != s.justSwitched || p1 != f.dot.r.p1 || p2 != f.dot.r.p2 {
+			s.justSwitched = nil
+		}
 		s.current(f)
-		f.dot.r.p1 = s.inposn()
-		f.dot.r.p2 = s.inposn()
+		f.dot.r.p1 = p1
+		f.dot.r.p2 = p2
 		f.tdot = f.dot.r
 
 	case Ttype:
 		f := s.whichfile(s.inshort())
+		if f != s.cmd {
+			s.justSwitched = nil
+		}
 		p0 := s.inposn()
 		str := []rune(s.indataString())
 		i := Posn(len(str))
@@ -297,6 +313,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 
 	case Tcut:
 		f := s.whichfile(s.inshort())
+		if f != s.cmd {
+			s.justSwitched = nil
+		}
 		p0 := s.inposn()
 		p1 := s.inposn()
 		s.logdelete(f, p0, p1)
@@ -316,6 +335,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		// else has changed the file since, and undoing it puts back the
 		// file's changed state as well as the text.
 		f := s.whichfile(s.inshort())
+		if f != s.cmd {
+			s.justSwitched = nil
+		}
 		bits := s.inshort()
 		if bits&proto.UndoPaste != 0 && f.pasteseq != 0 && f.seq == f.pasteseq {
 			f.dot.r.p1, f.dot.r.p2 = s.undostep(f, true)
@@ -333,6 +355,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 
 	case Tpaste:
 		f := s.whichfile(s.inshort())
+		if f != s.cmd {
+			s.justSwitched = nil
+		}
 		p0 := s.inposn()
 		for l := Posn(0); l < s.snarfbuf.nc(); {
 			m := min(s.snarfbuf.nc()-l, BLOCKSIZE)
@@ -358,6 +383,10 @@ func (s *Sam) inmesg(typ Tmesg) int {
 
 	case Tstartnewfile:
 		v := s.invlong()
+		if s.curfile != nil && s.curfile != s.cmd && !s.curfile.unread {
+			s.recordjump(s.curfile, s.curfile.dot.r)
+			s.justSwitched = nil
+		}
 		s.genstr = slices.Clone(empty)
 		f := s.newfile()
 		f.rasp = Rasp{p: []uint32{}, init: true}
@@ -410,6 +439,10 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			}
 		}
 		s.nextmatch(f, s.genstr, p1, 1)
+		s.justSwitched = nil
+		if s.sel.p[0] != (Range{p0, p1}) {
+			s.recordjump(f, Range{p0, p1})
+		}
 		s.moveto(f, s.sel.p[0])
 
 	case Tsearch:
@@ -423,7 +456,12 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			// unreachable
 			s.panic("Tsearch")
 		}
+		oldr := s.curfile.dot.r
 		s.nextmatch(s.curfile, s.lastpat, s.curfile.dot.r.p2, 1)
+		s.justSwitched = nil
+		if s.sel.p[0] != oldr {
+			s.recordjump(s.curfile, oldr)
+		}
 		s.moveto(s.curfile, s.sel.p[0])
 
 	case Tsend:

@@ -75,6 +75,18 @@ uses a different protocol version, so the protocol cases do not apply.
   is modified (repeating `L` for the same path with no intervening edits
   discards them).  Files with `norescue` are included because saving a session
   is explicit.  No recorded case uses `S` or `L`.
+- The `j[n]` command, which sam does not have, steps backward (`j`, `j2`) or
+  forward (`j-`, `j-2`) through the session's jump history, mirroring `u`'s
+  signed-count syntax.  It takes no address, does not require a current file
+  (so you can jump back after closing a file with `D`), is not allowed in
+  stream-editor mode (`-S`), and is not recorded for undo.  File switches (`B`,
+  `b`, `Tworkfile`, `Tstartfile`, `Tstartnewfile`), explicit address jumps, and
+  `Tlook`/`Tsearch` record the previous `(file, dot)` pair (skipping nested
+  `X`/`Y`/`x`/`y` loops and coalescing a file switch immediately followed by a
+  line address on that file into one step); edits shift saved positions and
+  deleting a file or loading a session prunes or clears them.  In the default
+  key table, `A-Left` and `A-Right` are bound to `{ cmd = "j" }` and
+  `{ cmd = "j-" }`.  No recorded case uses `j`.
 - The `P` command, taken from deadpixi's sam, prints the current file's menu
   line (using its displayed name).  Unlike `f`, it takes no arguments; like `f`,
   it takes no address and requires a current file.  No recorded case uses `P`.

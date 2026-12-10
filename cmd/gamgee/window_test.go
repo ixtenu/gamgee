@@ -551,7 +551,7 @@ func TestWindowRemote(t *testing.T) {
 	wl := waylandSocket(t)
 	home := t.TempDir()
 	a := filepath.Join(home, "a.txt")
-	writeFile(t, a, "one\n")
+	writeFile(t, a, "one\ntwo\n")
 	b := filepath.Join(home, "b file.txt")
 	writeFile(t, b, "x\ny\nz\n")
 	e := startEditor(t, home, onWayland(wl), "a.txt")
@@ -563,8 +563,8 @@ func TestWindowRemote(t *testing.T) {
 	}
 	e.send(`c/TWO\n/`, "w")
 	e.waitFor("b file.txt to be written", func() bool { return readFile(t, b) == "x\nTWO\nz\n" })
-	if got := readFile(t, a); got != "one\n" {
-		t.Errorf("a.txt holds %q, want %q", got, "one\n")
+	if got := readFile(t, a); got != "one\ntwo\n" {
+		t.Errorf("a.txt holds %q, want %q", got, "one\ntwo\n")
 	}
 
 	// B with a :line suffix in the command window does the same.
@@ -572,12 +572,17 @@ func TestWindowRemote(t *testing.T) {
 	e.waitFor("b file.txt line 3 to be written", func() bool { return readFile(t, b) == "x\nTWO\nTHREE\n" })
 
 	// -B -q opens/selects the line without echoing the open commands into
-	// the command window.
+	// the command window, and j jumps back to the previous file and dot.
+	e.send("B a.txt", "2")
+	e.sync()
 	if out, err := e.command("-B", "-q", "b file.txt:1").CombinedOutput(); err != nil {
 		t.Fatalf("gamgee -B -q 'b file.txt:1': %v\n%s", err, out)
 	}
 	e.send(`c/ONE\n/`, "w")
 	e.waitFor("b file.txt line 1 to be written", func() bool { return readFile(t, b) == "ONE\nTWO\nTHREE\n" })
+
+	e.send("j", `c/BACK\n/`, "w")
+	e.waitFor("j to return to a.txt line 2", func() bool { return readFile(t, a) == "one\nBACK\n" })
 
 	e.send("q")
 	if code := e.wait(); code != 0 {

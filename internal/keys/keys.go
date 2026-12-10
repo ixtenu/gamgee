@@ -349,6 +349,13 @@ func Default() *Table {
 		}
 		t.Bind(k, Action{Command: c})
 	}
+	cmdArg := func(key string, c Command, arg string) {
+		k, err := ParseKey(key)
+		if err != nil {
+			panic(err)
+		}
+		t.Bind(k, Action{Command: c, Arg: arg})
+	}
 	raw := func(key string, r rune) {
 		k, err := ParseKey(key)
 		if err != nil {
@@ -373,6 +380,8 @@ func Default() *Table {
 	cmd("C-a", Bol)
 	cmd("C-e", Eol)
 	cmd("C-k", Jump)
+	cmdArg("A-Left", Cmd, "j")
+	cmdArg("A-Right", Cmd, "j-")
 
 	// Deletion.
 	cmd("Backspace", DelBS)

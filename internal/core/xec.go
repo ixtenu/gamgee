@@ -19,9 +19,17 @@ func (s *Sam) cmdexec(f *File, cp *Cmd) bool {
 		s.load(f)
 	}
 	if f == nil && (cp.addr == nil || cp.addr.typ != '"') &&
-		!strings.ContainsRune("bBCLnqSUXY!", cp.cmdc) &&
+		!strings.ContainsRune("bBCLjnqSUXY!", cp.cmdc) &&
 		cp.cmdc != ('c'|0x100) && !(cp.cmdc == 'D' && cp.ctext != nil) {
 		s.error(Enofile)
+	}
+	prevf := f
+	var prevr Range
+	if prevf != nil && !prevf.unread {
+		prevr = prevf.dot.r
+	}
+	if cp.cmdc != '\n' && cp.cmdc != 'b' && cp.cmdc != 'B' {
+		s.justSwitched = nil
 	}
 	i := lookup(cp.cmdc)
 	if i >= 0 && cmdtab[i].defaddr != aNo {
@@ -51,6 +59,17 @@ func (s *Sam) cmdexec(f *File, cp *Cmd) bool {
 		}
 	}
 	s.current(f)
+	if cp.cmdc == '\n' {
+		if cp.addr != nil {
+			coalesced := s.justSwitched == f && prevf == f
+			s.justSwitched = nil
+			if !coalesced && prevf != nil && !prevf.unread && (prevf != f || s.addr.r != prevr) {
+				s.recordjump(prevf, prevr)
+			}
+		} else {
+			s.justSwitched = nil
+		}
+	}
 	switch cp.cmdc {
 	case '{':
 		var a Address
@@ -74,6 +93,11 @@ func (s *Sam) a_cmd(f *File, cp *Cmd) bool {
 }
 
 func (s *Sam) b_cmd(f *File, cp *Cmd) bool {
+	oldf := s.curfile
+	var oldr Range
+	if oldf != nil && !oldf.unread {
+		oldr = oldf.dot.r
+	}
 	var jumps []fileJump
 	if cp.cmdc == 'b' {
 		f, jumps = s.tofile(cp.ctext)
@@ -83,13 +107,31 @@ func (s *Sam) b_cmd(f *File, cp *Cmd) bool {
 			return true
 		}
 	}
+	switched := oldf != nil && !oldf.unread && oldf != f
+	if switched {
+		s.recordjump(oldf, oldr)
+	}
+	hasline := f.hasinitline || len(jumps) > 0
 	if f.unread {
 		s.load(f)
 	} else if s.nest == 0 {
 		s.filename(f)
 	}
 	for _, j := range jumps {
+		if j.f == f && !switched {
+			olddot := f.dot.r
+			s.gotoline(j.f, j.line)
+			if f.dot.r != olddot {
+				s.recordjump(f, olddot)
+			}
+			continue
+		}
 		s.gotoline(j.f, j.line)
+	}
+	if switched && !hasline && s.nest == 0 {
+		s.justSwitched = f
+	} else {
+		s.justSwitched = nil
 	}
 	return true
 }

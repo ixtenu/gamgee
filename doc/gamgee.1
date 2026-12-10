@@ -970,6 +970,38 @@ the error is reported and the active configuration is left unchanged.
 If the default configuration file does not exist, settings reset to built-in
 defaults.
 Takes no arguments and is not recorded for undo.
+.It Sy * Ic j Op Ar n
+Jump backward
+.Ar n
+.Pq default 1
+entries in the session's jump history, or forward if
+.Ar n
+is negative
+.Pq for example, Ic j\- No or Ic j\-2 ,
+mirroring
+.Ic u .
+Switching files
+.Pq with Ic B , b , open , Fl B , No or selecting another window ,
+jumping to an explicit address
+.Pq such as a line number or regular expression ,
+and
+.Ic look
+or pattern search record the previous file and dot
+.Po
+coalescing a file switch immediately followed by an address on that file into
+one entry, and ignoring nested
+.Ic X ,
+.Ic Y ,
+.Ic x ,
+and
+.Ic y
+loops
+.Pc .
+Saved positions track subsequent edits, closing a file removes its entries, and
+.Ic L
+clears the history.
+Does not require a current file, is not allowed in stream-editor mode, and is
+not recorded for undo.
 .It Ic k
 Set the current file's mark to the range without changing dot.
 .It Sy * Ic L Op Ar file
@@ -1017,7 +1049,7 @@ is negative,
 .Ic u
 redoes changes, moving forward in time.
 Commands that do not edit files
-.Pq Ic C , cd , L , o , q , S , u , D
+.Pq Ic C , cd , j , L , o , q , S , u , D
 are not undone;
 .Ic w
 itself is not undone, though changes applied while writing by
@@ -1470,6 +1502,9 @@ Complete the file name before the cursor.
 Select the text typed since the last mouse action or cursor move.
 .It Li C\-k
 Jump between the command window and the active file window.
+.It Li A\-Left , A\-Right
+Jump backward or forward in the jump history
+.Pq Ic j No and Ic j\- .
 .It Li C\-x , C\-c , C\-v
 Cut, snarf, and paste.
 .It Li C\-q

@@ -250,6 +250,7 @@ func (s *Sam) loadSession(sess *session.Session, warnings []string, startup bool
 		s.current(nil)
 		s.lastfile = nil
 		s.merge = Merge{}
+		s.clearjumps()
 	}
 
 	if sess.Cwd != "" {

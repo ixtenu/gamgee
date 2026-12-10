@@ -117,6 +117,8 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 "C-a" = "bol"
 "C-e" = "eol"
 "C-k" = "jump"
+"A-Left" = { cmd = "j" }
+"A-Right" = { cmd = "j-" }
 "Backspace" = "delbs"
 "Delete" = "del"
 "C-h" = "delbs"

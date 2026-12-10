@@ -72,6 +72,7 @@ var cmdtabInit = []Cmdtab{
 	{'f', false, false, false, 0, aNo, 0, wordx, (*Sam).f_cmd},
 	{'g', false, true, false, 'p', aDot, 0, "", (*Sam).g_cmd},
 	{'i', true, false, false, 0, aDot, 0, "", (*Sam).i_cmd},
+	{'j', false, false, false, 0, aNo, 2, "", (*Sam).j_cmd},
 	{'k', false, false, false, 0, aDot, 0, "", (*Sam).k_cmd},
 	{'L', false, false, false, 0, aNo, 0, wordx, (*Sam).L_cmd},
 	{'m', false, false, true, 0, aDot, 0, "", (*Sam).m_cmd},
@@ -110,6 +111,7 @@ func (s *Sam) resetcmd() {
 		s.eof = false
 	}
 	s.cmdq = nil
+	s.justSwitched = nil
 }
 
 func (s *Sam) inputc() rune {

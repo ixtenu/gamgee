@@ -140,6 +140,15 @@ func TestTable(t *testing.T) {
 			t.Errorf("default %s = %v, %v; want %v", name, a, ok, want)
 		}
 	}
+	for name, want := range map[string]Action{
+		"A-Left":  {Command: Cmd, Arg: "j"},
+		"A-Right": {Command: Cmd, Arg: "j-"},
+	} {
+		sk, _ := ParseKey(name)
+		if a, ok := tab.Lookup(sk); !ok || a != want {
+			t.Errorf("default %s = %+v, %v; want %+v", name, a, ok, want)
+		}
+	}
 	tab.Bind(k, Action{Command: Eol})
 	if a, _ := tab.Lookup(k); a.Command != Eol {
 		t.Errorf("rebound C-a = %v, want eol", a)

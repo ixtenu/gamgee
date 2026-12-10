@@ -73,6 +73,7 @@ func (s *Sam) raspdone(f *File, toterm bool) {
 	if f.mark.p2 > f.b.nc() {
 		f.mark.p2 = f.b.nc()
 	}
+	s.jumpClamp(f)
 	if !f.rasp.init {
 		return
 	}
@@ -119,6 +120,7 @@ func (s *Sam) raspdelete(f *File, p1, p2 Posn, toterm bool) {
 		f.mark.p1 -= n
 		f.mark.p2 -= n
 	}
+	s.jumpDelete(f, p1, p2)
 
 	if !f.rasp.init {
 		return
@@ -163,6 +165,7 @@ func (s *Sam) raspinsert(f *File, p1 Posn, buf []rune, toterm bool) {
 		f.mark.p1 += n
 		f.mark.p2 += n
 	}
+	s.jumpInsert(f, p1, n)
 
 	if !f.rasp.init {
 		return

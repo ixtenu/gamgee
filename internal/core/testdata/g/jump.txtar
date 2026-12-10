@@ -1,0 +1,90 @@
+The j command steps backward (j, jN) and forward (j-, j-N) through recent file
+and address jumps, coalescing a file switch immediately followed by an address
+on that file, tracking edits in saved positions, pruning closed files, ignoring
+nested X/x loops, and working even after closing the current file.
+
+-- args --
+-d a.txt
+-- a.txt --
+a1
+a2
+a3
+a4
+-- b.txt --
+b1
+b2
+b3
+b4
+-- c.txt --
+c1
+c2
+c3
+-- stdin --
+j
+j-
+=
+2
+B b.txt
+3
+=
+j
+=
+j-
+=
+B c.txt:2
+=
+X/a\.txt/ 1i/prefix\n/
+j2
+=
+j-2
+=
+D
+j
+=
+1
+=
+j
+=
+j-
+=
+"a.txt"4
+=
+b a.txt:1
+=
+j
+=
+j
+=
+X/a\.txt/ u
+q
+-- stdout --
+a2
+b3
+b1
+a3
+-- stderr --
+ -. a.txt
+1; #0
+ -. b.txt
+3; #6,#9
+ -. a.txt
+2; #3,#6
+ -. b.txt
+3; #6,#9
+ -. c.txt
+2; #3,#6
+'-. a.txt
+3; #10,#13
+ -. c.txt
+2; #3,#6
+ -. b.txt
+3; #6,#9
+1; #0,#3
+3; #6,#9
+1; #0,#3
+4; #13,#16
+'-. a.txt
+1; #0,#7
+4; #13,#16
+ -. b.txt
+1; #0,#3

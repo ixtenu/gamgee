@@ -179,6 +179,7 @@ Default key bindings:
 | Control-U | delete to the start of the line |
 | Escape | select what was just typed |
 | Control-K | jump between the command window and the file |
+| Alt-Left, Alt-Right | jump backward or forward through recent file and line positions (`j`, `j-`) |
 | Control-X, Control-C, Control-V | cut, snarf, paste |
 | Control-Q | exchange the snarf buffer with the system clipboard |
 | Control-S | write the file |
@@ -413,6 +414,15 @@ command window, the name is parsed using command file-name rules, and spaces in
 the completed text are escaped with backslashes.  In a file window, relative
 names are resolved against that file's directory (as with `open`), and a name
 can immediately follow `=` or `:`.  A leading `~` expands to the home directory.
+
+**Jump history.**  The `j[n]` command moves backward (`j`, `j2`) or forward
+(`j-`, `j-2`) through recent file and address jumps—mirroring `u`'s signed-count
+syntax—and is bound by default to Alt-Left and Alt-Right.  Switching files (`B`,
+`b`, `open`, `gamgee -B`, or clicking another file window), jumping to an
+address (`42`, `/pattern/`), and `look`/search all record the previous position
+(coalescing a file switch immediately followed by a line address, as `open` and
+`-B` send, into one jump).  Saved positions track subsequent edits in their
+files, and closing a file removes its entries.
 
 **Shell command variables and output.**  Alongside `$samfile` and `$%`, shell
 commands (`!`, `<`, `>`, and `|`) receive `$samline` (1-based line of dot's

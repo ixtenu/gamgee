@@ -40,6 +40,7 @@ func (s *Sam) delfile(f *File) {
 	if s.downloaded {
 		s.outTs(Hdelname, f.tag)
 	}
+	s.jumpDropFile(f)
 	s.file = slices.Delete(s.file, w, w+1)
 	s.fileclose(f)
 }
