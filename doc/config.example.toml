@@ -139,12 +139,16 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 "C-0" = "zoomreset"
 # Return and Control-J insert a newline, and Control-Tab inserts a tab; those
 # built-in bindings cannot be expressed in this file.  Examples of non-default
-# bindings:
+# bindings (including external tools using $samfile, $samline, $samcol,
+# $samword, $samdot, $sammod, and gamgee -B -q):
 # "C-z" = { cmd = "u" }
 # "C-S-s" = { send = "X w" }
 # "C-n" = "search"
 # "A-n" = "scrolldownline"
 # "C-d" = "none"
+# "A-." = { cmd = '!tag-jump' }
+# "A-r" = { cmd = '!rg --vimgrep -F -- "$samword"' }
+# "A-b" = { cmd = '!git log -L "$samline,$samline:$samfile" -n 1' }
 
 # Mouse chords run a command when the set of held buttons changes from one
 # combination to another.  Buttons are numbered 1 to 5: 4 and 5 are the scroll

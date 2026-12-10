@@ -2174,6 +2174,27 @@ Save a session to a named file and restore it later from the command line:
 S ~/work.toml
 gamgee \-l ~/work.toml
 .Ed
+.Pp
+Bind keys in
+.Pa config.toml
+to external tools using the shell dot variables
+.Po
+jumping to a single result quietly with
+.Ql "gamgee \-B \-q file:line" ,
+or opening listed
+.Li file:line
+output with button 2
+.Ic open ,
+and returning with
+.Li A\-Left
+.Pc :
+.Bd -literal -offset indent
+[keys]
+"A\-." = { cmd = '!tag\-jump' }
+"A\-r" = { cmd = '!rg \-\-vimgrep \-F \-\- "$samword"' }
+"A\-b" = { cmd = '!git log \-L "$samline,$samline:$samfile" \-n 1' }
+"A\-k" = { cmd = ',> my\-analyzer "$samfile" "$samline" "$samcol"' }
+.Ed
 .Sh CAVEATS
 Text is shaped one grapheme cluster at a time and laid out left to right;
 cursive joining and right-to-left bidirectional layout are not supported.

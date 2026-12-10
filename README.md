@@ -505,6 +505,64 @@ Remote editing (`-r`) has been removed.
 [doc/limitations.md](doc/limitations.md) lists known limitations, and
 [TODO.md](TODO.md) lists planned work.
 
+## Integrating external tools
+
+Because Gamgee exports `$samfile`, `$samline`, `$samcol`, `$samdot`, `$samword`,
+`$sammod`, and `$GAMGEE_SOCKET` to shell commands, external tools can be bound
+directly to keys or mouse chords via `{ cmd = "..." }` in `config.toml`:
+
+```toml
+[keys]
+"A-." = { cmd = '!tag-jump' }
+"A-r" = { cmd = '!rg --vimgrep -F -- "$samword"' }
+"A-b" = { cmd = '!git log -L "$samline,$samline:$samfile" -n 1' }
+"A-m" = { cmd = '!man "$samword" | col -bx' }
+```
+
+Any `file:line` or `file:line:col: ...` output printed to the command window can
+be jumped to with button 2 `open`, and Alt-Left (`j`) and Alt-Right (`j-`) step
+backward and forward through the jump history afterward.
+
+To jump directly when a lookup yields a single match (such as a tag definition)
+and list candidates in the command window otherwise, have the helper call
+`gamgee -B -q`:
+
+```sh
+#!/usr/bin/env sh
+# tag-jump: jump to a universal-ctags definition (with a tags file built via
+# "ctags -R --excmd=number"), or replace the lookup line with a wrapper script
+# that prints "file:line" lines.
+[ -n "$samword" ] || exit 0
+dir=$PWD
+while [ ! -f "$dir/tags" ] && [ "$dir" != "/" ]; do
+    dir=$(dirname "$dir")
+done
+[ -f "$dir/tags" ] || { echo "?tag: no tags file found"; exit 1; }
+hits=$(readtags -t "$dir/tags" "$samword" | awk -F'\t' -v d="$dir" '{sub(/;".*/, "", $3); print d "/" $2 ":" $3}')
+case "$hits" in
+"")
+    echo "?tag: not found: $samword"
+    ;;
+*"
+"*)
+    printf '%s\n' "$hits"
+    ;;
+*)
+    gamgee -B -q "$hits"
+    ;;
+esac
+```
+
+For tools that analyze unsaved buffer contents (such as an external LSP CLI or
+linter), pipe the whole buffer with `,>` while reading cursor coordinates from
+the environment—`$samline`, `$samcol`, `$samdot`, and `$samword` still describe
+dot even when `,>` sends the whole file on standard input:
+
+```toml
+[keys]
+"A-k" = { cmd = ',> my-lsp-cli hover "$samfile" "$samline" "$samcol"' }
+```
+
 ## Testing
 
     go test ./...               # in nix-shell
