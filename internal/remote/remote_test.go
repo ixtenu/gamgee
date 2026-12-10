@@ -48,12 +48,19 @@ func TestSend(t *testing.T) {
 		t.Fatal("notify was not called")
 	}
 	req, ok := srv.Next()
-	if want := []string{"B /tmp/a file", "12"}; !ok || !slices.Equal(req.Commands, want) || len(req.Wait) != 0 {
-		t.Fatalf("Next = %+v, %v; want the commands %q", req, ok, want)
+	if want := []string{"B /tmp/a file", "12"}; !ok || !slices.Equal(req.Commands, want) || len(req.Wait) != 0 || req.Quiet {
+		t.Fatalf("Next = %+v, %v; want the commands %q (not quiet)", req, ok, want)
 	}
 	req.Done(nil) // does nothing for a client that does not wait
 	if req, ok := srv.Next(); ok {
 		t.Errorf("Next = %+v after the last request", req)
+	}
+	if err := SendQuiet([]string{"B /tmp/q", "7"}); err != nil {
+		t.Fatal(err)
+	}
+	req = next(t, srv, woken)
+	if want := []string{"B /tmp/q", "7"}; !slices.Equal(req.Commands, want) || !req.Quiet || len(req.Wait) != 0 {
+		t.Fatalf("SendQuiet Next = %+v; want quiet commands %q", req, want)
 	}
 	if err := Send([]string{"two\nlines"}); err == nil {
 		t.Error("Send accepted a command that spans lines")
@@ -135,6 +142,18 @@ func TestSendWait(t *testing.T) {
 		t.Errorf("SendWait = %v once the files were closed", err)
 	}
 
+	// Quiet wait.
+	doneQ := make(chan error, 1)
+	go func() { doneQ <- SendWaitQuiet([]string{"B /tmp/qw"}, []string{"/tmp/qw"}) }()
+	req = next(t, srv, woken)
+	if !req.Quiet || !slices.Equal(req.Commands, []string{"B /tmp/qw"}) || !slices.Equal(req.Wait, []string{"/tmp/qw"}) {
+		t.Errorf("SendWaitQuiet req = %+v, want quiet wait for /tmp/qw", req)
+	}
+	req.Done(nil)
+	if err := result(t, doneQ); err != nil {
+		t.Errorf("SendWaitQuiet = %v", err)
+	}
+
 	// Not opened.
 	done = sendWait([]string{"B /d"}, []string{"/d"})
 	next(t, srv, woken).Done(errors.New("/d:\nnot opened"))
@@ -157,10 +176,14 @@ func TestRequests(t *testing.T) {
 		in, wantErr string
 		wait        []string
 		shells      []string
+		quiet       bool
 	}{
 		{in: "B /a\n@wait /a\n", wait: []string{"/a"}},
+		{in: "B /a\n@quiet\n", quiet: true},
 		{in: "@wait /a/./b/\n@wait /c\n", wait: []string{"/a/b", "/c"}},
-		{in: "@wait /a\n@shell tok1\n@shell tok2\n", wait: []string{"/a"}, shells: []string{"tok1", "tok2"}},
+		{in: "@wait /a\n@shell tok1\n@shell tok2\n@quiet\n", wait: []string{"/a"}, shells: []string{"tok1", "tok2"}, quiet: true},
+		{in: "@quiet yes\n", wantErr: "@quiet takes no arguments"},
+		{in: "@quiet \n", wantErr: "@quiet takes no arguments"},
 		{in: "@wait a\n", wantErr: `@wait "a": not an absolute file name`},
 		{in: "@wait\n", wantErr: `@wait "": not an absolute file name`},
 		{in: "@shell\n", wantErr: `@shell "": bad token`},
@@ -177,8 +200,8 @@ func TestRequests(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || !slices.Equal(req.Wait, c.wait) || !slices.Equal(req.shells, c.shells) {
-			t.Errorf("%q: waits=%q shells=%q (%v), want %q %q", c.in, req.Wait, req.shells, err, c.wait, c.shells)
+		if err != nil || !slices.Equal(req.Wait, c.wait) || !slices.Equal(req.shells, c.shells) || req.Quiet != c.quiet {
+			t.Errorf("%q: waits=%q shells=%q quiet=%v (%v), want %q %q %v", c.in, req.Wait, req.shells, req.Quiet, err, c.wait, c.shells, c.quiet)
 		}
 	}
 }

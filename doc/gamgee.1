@@ -31,9 +31,11 @@
 .Op Ar file ...
 .Nm
 .Fl B
+.Op Fl q
 .Ar file ...
 .Nm
 .Fl E
+.Op Fl q
 .Op Fl a
 .Op Fl config Ar file
 .Op Fl o Ar options
@@ -180,6 +182,19 @@ Set default editing options for the session, using the syntax of the
 command
 .Pq see Sx "File options" .
 May be repeated; later flags override earlier ones.
+.It Fl q
+With
+.Fl B
+or
+.Fl E ,
+run the open commands quietly without inserting them into the command window
+.Pq as Li "{ cmd = ... }" No bindings do .
+The opened file's menu line and any errors or warnings still appear in the
+command window.
+Requires
+.Fl B
+or
+.Fl E .
 .It Fl S
 Stream-editor mode
 .Pq see Sx "Stream-editor mode" .

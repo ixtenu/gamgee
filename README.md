@@ -429,14 +429,16 @@ lines (and 32 KiB) of shell command output before truncating to
 already-running Gamgee instead of starting a new one—preferring the instance
 that launched it (via `GAMGEE_SOCKET` in its shell commands' environment), or
 otherwise the most recently started instance.  `gamgee -B file:12` also selects
-line 12.  `-B` returns immediately.  `gamgee -E file` does the same, but waits
-until the file is closed in the editor (with `D`, by closing its last window, or
-by quitting Gamgee), making `EDITOR='gamgee -E'` suitable for programs like git,
-`crontab -e`, and `sudoedit` that wait for the editor to finish.  It exits with
-status 1 if the editor is killed before the file closes.  If no Gamgee is
-running, or if the target Gamgee is waiting on the shell command that invoked
-`-E` (such as `!git commit`), `-E` runs a new editor window itself and exits
-when that editor quits.
+line 12.  `-B` returns immediately.  Adding `-q` (`gamgee -B -q file:12`) runs
+the open commands without echoing them into the command window, which is handy
+for scripts and key bindings that jump between files.  `gamgee -E file` does
+the same, but waits until the file is closed in the editor (with `D`, by closing
+its last window, or by quitting Gamgee), making `EDITOR='gamgee -E'` suitable
+for programs like git, `crontab -e`, and `sudoedit` that wait for the editor to
+finish.  It exits with status 1 if the editor is killed before the file closes.
+If no Gamgee is running, or if the target Gamgee is waiting on the shell command
+that invoked `-E` (such as `!git commit`), `-E` runs a new editor window itself
+and exits when that editor quits.
 
 **Stream-editor mode.**  `gamgee -S script [file ...]` edits the named files (or
 standard input, if none are given; `-` reads standard input) in memory and writes
@@ -481,6 +483,7 @@ exist, `C` resets to built-in defaults.
     -n            suppress default output in stream-editor mode (implies -S)
     -B            open the files in a running Gamgee
     -E            like -B, but wait until the files are closed; for $EDITOR
+    -q            with -B or -E, do not echo the open commands in the command window
     -o options    default options, in the o command's syntax; may be repeated
     -a            equivalent to -o indent
     -config file  read this configuration file instead of the default

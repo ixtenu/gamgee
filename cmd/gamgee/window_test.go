@@ -571,6 +571,14 @@ func TestWindowRemote(t *testing.T) {
 	e.send(`B b\ file.txt:3`, `c/THREE\n/`, "w")
 	e.waitFor("b file.txt line 3 to be written", func() bool { return readFile(t, b) == "x\nTWO\nTHREE\n" })
 
+	// -B -q opens/selects the line without echoing the open commands into
+	// the command window.
+	if out, err := e.command("-B", "-q", "b file.txt:1").CombinedOutput(); err != nil {
+		t.Fatalf("gamgee -B -q 'b file.txt:1': %v\n%s", err, out)
+	}
+	e.send(`c/ONE\n/`, "w")
+	e.waitFor("b file.txt line 1 to be written", func() bool { return readFile(t, b) == "ONE\nTWO\nTHREE\n" })
+
 	e.send("q")
 	if code := e.wait(); code != 0 {
 		t.Errorf("gamgee exited with status %d after q, want 0", code)

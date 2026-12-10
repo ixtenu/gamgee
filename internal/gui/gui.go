@@ -80,8 +80,10 @@ type Options struct {
 	ReloadConfig func() (core.HostConfig, DisplayConfig, error)
 
 	// Commands are sam commands to run once the host has started, as if
-	// another gamgee had sent them.
-	Commands []string
+	// another gamgee had sent them.  If QuietCommands is true, they run
+	// without being inserted into the command window.
+	Commands      []string
+	QuietCommands bool
 
 	// WindowSize hints the initial OS window dimensions in dp (width,
 	// height), such as from a loaded session file.  Zero uses the default
@@ -353,7 +355,11 @@ func (u *ui) serve() bool {
 				u.wait(req)
 			} else {
 				for _, cmd := range req.Commands {
-					u.term.Command(cmd)
+					if req.Quiet {
+						u.term.RunCommand(cmd)
+					} else {
+						u.term.Command(cmd)
+					}
 				}
 			}
 			raise = true
@@ -710,7 +716,11 @@ func (u *ui) frame(gtx layout.Context) {
 		u.size = size
 		u.start()
 		for _, cmd := range u.o.Commands {
-			u.term.Command(cmd) // waits for the host to be ready
+			if u.o.QuietCommands {
+				u.term.RunCommand(cmd)
+			} else {
+				u.term.Command(cmd) // waits for the host to be ready
+			}
 		}
 	} else if size != u.size {
 		u.size = size

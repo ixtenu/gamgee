@@ -65,6 +65,14 @@ func (t *Term) Command(text string) {
 	t.pump()
 }
 
+// RunCommand runs text as a sam command without inserting it into the command
+// window, as { cmd = "..." } bindings do.
+func (t *Term) RunCommand(text string) {
+	t.ClearPreedit()
+	t.kbdq = append(t.kbdq, keystroke{iscmd: true, cmd: keys.Cmd, arg: text})
+	t.pump()
+}
+
 // Quit asks the host to end, as a front end does when the user closes its
 // window.  The host ends as it does for q, unless files have unwritten changes:
 // the first time, it says so in the command window and goes on; if asked again

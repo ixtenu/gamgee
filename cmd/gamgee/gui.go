@@ -23,6 +23,7 @@ func rungui(c guiConfig, stderr io.Writer) int {
 		FocusFollowsMouse: dc.FocusFollowsMouse,
 		LogInput:          c.logInput,
 		Commands:          c.commands,
+		QuietCommands:     c.quietCommands,
 		WindowSize:        c.windowSize,
 	}
 	if c.reload != nil {

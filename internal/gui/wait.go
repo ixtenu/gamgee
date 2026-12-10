@@ -28,7 +28,11 @@ func (u *ui) wait(req *remote.Request) {
 	w := &fileWait{req: req}
 	u.waits = append(u.waits, w)
 	for _, cmd := range req.Commands {
-		u.term.Command(cmd)
+		if req.Quiet {
+			u.term.RunCommand(cmd)
+		} else {
+			u.term.Command(cmd)
+		}
 	}
 	// The files are looked for as soon as the commands have run, before
 	// anything sent later, which might close them.

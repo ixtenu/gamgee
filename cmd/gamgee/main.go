@@ -33,12 +33,13 @@ var hidden = map[string]bool{"R": true, "debug-input": true}
 
 // A guiConfig is what the graphical interface needs to start.
 type guiConfig struct {
-	core       core.Config
-	file       *config.Config
-	reload     func() (*config.Config, []string, error)
-	logInput   bool
-	commands   []string   // sam commands to run once the host has started
-	windowSize [2]float32 // optional initial window dimensions in dp
+	core          core.Config
+	file          *config.Config
+	reload        func() (*config.Config, []string, error)
+	logInput      bool
+	commands      []string   // sam commands to run once the host has started
+	quietCommands bool       // run commands without echoing them in the command window
+	windowSize    [2]float32 // optional initial window dimensions in dp
 }
 
 // startGUI runs the graphical interface.  It is a variable so that tests can
@@ -60,6 +61,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	logInput := flags.Bool("debug-input", false, "print the window system's input events")
 	remoteOpen := flags.Bool("B", false, "open the files in a gamgee that is already running; a name may end in :line")
 	waitOpen := flags.Bool("E", false, "as -B, but wait until the editor has closed them, as $EDITOR must; with none running, start one")
+	quietOpen := flags.Bool("q", false, "with -B or -E, do not echo the open commands in the command window")
 	flags.Usage = func() {
 		fmt.Fprintf(stderr, "usage: gamgee [options] [file ...]\n")
 		flags.VisitAll(func(f *flag.Flag) {
@@ -88,7 +90,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if cfg.NoPrint || len(cfg.Scripts) > 0 {
 		cfg.Stream = true
 	}
+	if *quietOpen && !*remoteOpen && !*waitOpen {
+		fmt.Fprintf(stderr, "gamgee: -q requires -B or -E\n")
+		return 2
+	}
 	var startCommands []string
+	var startQuiet bool
 	if *remoteOpen || *waitOpen {
 		if cfg.Line || *proto || cfg.Stream || cfg.Load != "" {
 			fmt.Fprintf(stderr, "gamgee: -B and -E cannot be used with -d, -l, -R, or stream mode (-S, -e, -f, -n)\n")
@@ -96,9 +103,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		cmds, names, err := fileCommands(cfg.Files)
 		if err == nil {
-			if *waitOpen {
+			switch {
+			case *waitOpen && *quietOpen:
+				err = remote.SendWaitQuiet(cmds, names)
+			case *waitOpen:
 				err = remote.SendWait(cmds, names)
-			} else {
+			case *quietOpen:
+				err = remote.SendQuiet(cmds)
+			default:
 				err = remote.Send(cmds)
 			}
 		}
@@ -112,7 +124,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		// With no editor to wait for (or only one waiting on us), be
 		// one: it opens the files as one already running would, and
 		// ends when the user is done with it.
-		cfg.Files, startCommands = nil, cmds
+		cfg.Files, startCommands, startQuiet = nil, cmds, *quietOpen
 	}
 	modes := 0
 	if cfg.Line {
@@ -172,7 +184,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if !cfg.Line && !*proto && !cfg.Stream {
 		cfg.Restore = true
 		cfg.SaveIdle = saveIdle
-		return startGUI(guiConfig{core: cfg, file: file, reload: cfgSrc.reload, logInput: *logInput, commands: startCommands, windowSize: windowSize}, stderr)
+		return startGUI(guiConfig{core: cfg, file: file, reload: cfgSrc.reload, logInput: *logInput, commands: startCommands, quietCommands: startQuiet, windowSize: windowSize}, stderr)
 	}
 
 	if status := core.Run(cfg, stdin, stdout, stderr); status != "0" && status != "" {

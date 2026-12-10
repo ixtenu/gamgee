@@ -191,9 +191,19 @@ func TestRemoteOpen(t *testing.T) {
 		t.Errorf("the editor was sent %q, want %q", got, want)
 	}
 
+	// -B -q marks the remote request quiet.
+	code, _, stderr = gamgee(t, dir, "", "-B", "-q", "a.go:12")
+	if code != 0 || stderr != "" {
+		t.Fatalf("gamgee -B -q = %d, %q; want 0 and no complaint", code, stderr)
+	}
+	if req, ok := srv.Next(); !ok || !req.Quiet || !slices.Equal(req.Commands, []string{B("a.go"), "12"}) {
+		t.Errorf("-B -q queued %+v, %v; want quiet %q", req, ok, []string{B("a.go"), "12"})
+	}
+
 	for _, args := range [][]string{
 		{"-B"}, {"-B", "-d", "a.go"}, {"-B", "two\nlines"}, {"-B", "caf\xe9.txt"},
 		{"-E"}, {"-E", "-d", "a.go"}, {"-E", "-R", "a.go"}, {"-E", "two\nlines"}, {"-E", "caf\xe9.txt"},
+		{"-q"}, {"-q", "a.go"}, {"-q", "-d", "a.go"},
 	} {
 		if code, _, stderr := gamgee(t, dir, "", args...); code == 0 || stderr == "" {
 			t.Errorf("gamgee %q = %d, %q; want a failure and an explanation", args, code, stderr)
@@ -236,12 +246,12 @@ func TestWaitOpen(t *testing.T) {
 		return 0
 	}
 	defer func() { startGUI = real }()
-	code, _, stderr := gamgee(t, dir, "", "-o", "tab=4", "-E", "msg.txt:3")
+	code, _, stderr := gamgee(t, dir, "", "-o", "tab=4", "-E", "-q", "msg.txt:3")
 	if code != 0 || stderr != "" {
-		t.Fatalf("gamgee -E with no editor = %d, %q; want an editor started", code, stderr)
+		t.Fatalf("gamgee -E -q with no editor = %d, %q; want an editor started", code, stderr)
 	}
-	if want := []string{B("msg.txt"), "3"}; len(got.core.Files) != 0 || !slices.Equal(got.commands, want) {
-		t.Errorf("the editor started with files %q and commands %q, want none and %q", got.core.Files, got.commands, want)
+	if want := []string{B("msg.txt"), "3"}; len(got.core.Files) != 0 || !slices.Equal(got.commands, want) || !got.quietCommands {
+		t.Errorf("the editor started with files %q, commands %q, quiet %v; want none, %q, true", got.core.Files, got.commands, got.quietCommands, want)
 	}
 
 	woken := make(chan struct{}, 16)
@@ -304,6 +314,16 @@ func TestWaitOpen(t *testing.T) {
 	req.Done(nil)
 	if r := wait(done); r.code != 0 || r.stderr != "" {
 		t.Errorf("gamgee -E = %d, %q once the files were closed; want 0 and no complaint", r.code, r.stderr)
+	}
+
+	done = start("-E", "-q", "msg.txt:3")
+	req = next()
+	if !req.Quiet || !slices.Equal(req.Commands, []string{B("msg.txt"), "3"}) {
+		t.Errorf("-E -q sent %+v, want quiet %q", req, []string{B("msg.txt"), "3"})
+	}
+	req.Done(nil)
+	if r := wait(done); r.code != 0 || r.stderr != "" {
+		t.Errorf("gamgee -E -q = %d, %q; want 0 and no complaint", r.code, r.stderr)
 	}
 
 	done = start("-E", "dir")

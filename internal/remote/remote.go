@@ -14,9 +14,10 @@
 // with q, or "error: REASON" if it will not be.  "@shell TOKEN" says that the
 // client was started by the shell command with that token; if the editor is
 // waiting on that command and the request asks to wait, it answers "deadlock"
-// at once instead of queuing the commands.  No sam command starts with @, so
-// an editor that does not know of requests rejects the line as an unknown
-// command, and answers "ok N" as before.
+// at once instead of queuing the commands.  "@quiet" asks the editor to run
+// the commands without echoing them in the command window.  No sam command
+// starts with @, so an editor that does not know of requests rejects the line
+// as an unknown command, and answers "ok N" as before.
 package remote
 
 import (
@@ -78,6 +79,9 @@ type Request struct {
 	// The client waits until Done is called, which should be once they have
 	// all been closed.
 	Wait []string
+	// Quiet asks the editor to run Commands without echoing them into the
+	// command window (via Tcmd rather than typing them there).
+	Quiet bool
 
 	shells []string // shell command tokens the client came from
 	s      *Server
@@ -220,7 +224,7 @@ func readRequest(r io.Reader) (*Request, error) {
 			req.Commands = append(req.Commands, line)
 			continue
 		}
-		switch verb, arg, _ := strings.Cut(line[1:], " "); verb {
+		switch verb, arg, hasArg := strings.Cut(line[1:], " "); verb {
 		case "wait":
 			if !filepath.IsAbs(arg) {
 				return nil, fmt.Errorf("@wait %q: not an absolute file name", arg)
@@ -231,6 +235,11 @@ func readRequest(r io.Reader) (*Request, error) {
 				return nil, fmt.Errorf("@shell %q: bad token", arg)
 			}
 			req.shells = append(req.shells, arg)
+		case "quiet":
+			if hasArg {
+				return nil, fmt.Errorf("@quiet takes no arguments")
+			}
+			req.Quiet = true
 		default:
 			return nil, fmt.Errorf("unknown request %q", line)
 		}
@@ -308,13 +317,29 @@ var ErrDeadlock = errors.New("the editor is waiting for this command to finish")
 // Send has a running editor run the given commands: the one named by
 // $GAMGEE_SOCKET if that is set, otherwise the one started most recently.
 func Send(cmds []string) error {
-	return send(cmds, nil)
+	return send(cmds, nil, false)
+}
+
+// SendQuiet is like Send, but asks the running editor to run the commands
+// without inserting them into the command window.
+func SendQuiet(cmds []string) error {
+	return send(cmds, nil, true)
 }
 
 // SendWait is Send for commands that open the files named in wait, which are
 // absolute.  It returns once the editor has closed them all, or has ended with
 // q.
 func SendWait(cmds, wait []string) error {
+	return sendWaiting(cmds, wait, false)
+}
+
+// SendWaitQuiet is like SendWait, but asks the running editor to run the
+// commands without inserting them into the command window.
+func SendWaitQuiet(cmds, wait []string) error {
+	return sendWaiting(cmds, wait, true)
+}
+
+func sendWaiting(cmds, wait []string, quiet bool) error {
 	if len(wait) == 0 {
 		return errors.New("no files to wait for")
 	}
@@ -323,10 +348,10 @@ func SendWait(cmds, wait []string) error {
 			return fmt.Errorf("%q is not an absolute file name", name)
 		}
 	}
-	return send(cmds, wait)
+	return send(cmds, wait, quiet)
 }
 
-func send(cmds, wait []string) error {
+func send(cmds, wait []string, quiet bool) error {
 	for _, c := range slices.Concat(cmds, wait) {
 		if strings.ContainsAny(c, "\n\r") {
 			return fmt.Errorf("%q spans lines", c)
@@ -336,10 +361,10 @@ func send(cmds, wait []string) error {
 		}
 	}
 	if path := os.Getenv(EnvSocket); path != "" {
-		return sendTo(path, cmds, wait)
+		return sendTo(path, cmds, wait, quiet)
 	}
 	for _, path := range sockets() {
-		err := sendTo(path, cmds, wait)
+		err := sendTo(path, cmds, wait, quiet)
 		if err == nil {
 			return nil
 		}
@@ -373,7 +398,7 @@ type dialError struct{ err error }
 func (e *dialError) Error() string { return e.err.Error() }
 func (e *dialError) Unwrap() error { return e.err }
 
-func sendTo(path string, cmds, wait []string) error {
+func sendTo(path string, cmds, wait []string, quiet bool) error {
 	conn, err := net.DialTimeout("unix", path, 2*time.Second)
 	if err != nil {
 		return &dialError{err}
@@ -383,6 +408,9 @@ func sendTo(path string, cmds, wait []string) error {
 	w := bufio.NewWriter(conn)
 	for _, c := range cmds {
 		fmt.Fprintf(w, "%s\n", c)
+	}
+	if quiet {
+		fmt.Fprintf(w, "@quiet\n")
 	}
 	for _, name := range wait {
 		fmt.Fprintf(w, "@wait %s\n", name)
