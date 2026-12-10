@@ -2,24 +2,104 @@ package core
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
 )
 
 // DefaultShell is the program that runs shell commands unless the configuration
 // names another.
 const DefaultShell = "/bin/sh"
 
+// maxSamWord is the maximum length, in runes, exported in $samword so a large
+// selection or minified token cannot make execve fail with E2BIG.
+const maxSamWord = 1024
+
 func (s *Sam) setname(c *exec.Cmd, f *File) {
-	var name string
+	var name, line, col, dot, word, mod string
 	if f != nil {
 		name = string(f.name)
+		if f != s.flist && !f.unread {
+			nc := f.b.nc()
+			p1 := min(max(f.dot.r.p1, 0), nc)
+			p2 := min(max(f.dot.r.p2, p1), nc)
+			line = strconv.Itoa(int(1 + nlcount(f, 0, p1)))
+			bol := p1
+			for bol > 0 && filereadc(f, bol-1) != '\n' {
+				bol--
+			}
+			col = strconv.Itoa(int(1 + (p1 - bol)))
+			dot = fmt.Sprintf("#%d,#%d", p1, p2)
+			word = dotword(f, p1, p2)
+			if fileisdirty(f) {
+				mod = "1"
+			} else {
+				mod = "0"
+			}
+		}
 	}
-	c.Env = append(os.Environ(), "samfile="+name, "%="+name)
+	c.Env = append(os.Environ(),
+		"samfile="+name,
+		"%="+name,
+		"samline="+line,
+		"samcol="+col,
+		"samdot="+dot,
+		"samword="+word,
+		"sammod="+mod,
+	)
+}
+
+func wordrune(c rune) bool {
+	return !israw(c) && alnum(c)
+}
+
+// dotword returns the text to export in $samword for dot [p1, p2] in f.  A
+// single-line UTF-8 selection up to maxSamWord runes is returned as selected;
+// an empty dot expands across surrounding word characters (using sam's
+// double-click word rule).  Multi-line selections, non-UTF-8 raw bytes, and
+// spans longer than maxSamWord yield "".
+func dotword(f *File, p1, p2 Posn) string {
+	if p1 < p2 {
+		if p2-p1 > maxSamWord {
+			return ""
+		}
+		buf := make([]rune, p2-p1)
+		for i := range buf {
+			c := filereadc(f, p1+Posn(i))
+			if c == '\n' || israw(c) {
+				return ""
+			}
+			buf[i] = c
+		}
+		return string(buf)
+	}
+	nc := f.b.nc()
+	lo, hi := p1, p1
+	for lo > 0 && wordrune(filereadc(f, lo-1)) {
+		lo--
+		if hi-lo > maxSamWord {
+			return ""
+		}
+	}
+	for hi < nc && wordrune(filereadc(f, hi)) {
+		hi++
+		if hi-lo > maxSamWord {
+			return ""
+		}
+	}
+	if lo == hi {
+		return ""
+	}
+	buf := make([]rune, hi-lo)
+	for i := range buf {
+		buf[i] = filereadc(f, lo+Posn(i))
+	}
+	return string(buf)
 }
 
 // getuser is unix.c getuser(): $USER if set, else the login name, else

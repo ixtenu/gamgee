@@ -414,6 +414,15 @@ the completed text are escaped with backslashes.  In a file window, relative
 names are resolved against that file's directory (as with `open`), and a name
 can immediately follow `=` or `:`.  A leading `~` expands to the home directory.
 
+**Shell command variables.**  Alongside `$samfile` and `$%`, shell commands
+(`!`, `<`, `>`, and `|`) receive `$samline` (1-based line of dot's start),
+`$samcol` (1-based code-point column on that line), `$samdot` (`#p1,#p2`),
+`$samword` (a single-line UTF-8 selection, or the word around the cursor when
+nothing is selected), and `$sammod` (`1` if modified, `0` if clean).  These
+always describe dot even when `<`, `>`, or `|` addresses another range (such as
+`,>`), making it easy to bind keys and chords to external tools such as ctags,
+`rg`, or `git`.
+
 **One window for many invocations.**  `gamgee -B file` opens `file` in an
 already-running Gamgee instead of starting a new one—preferring the instance
 that launched it (via `GAMGEE_SOCKET` in its shell commands' environment), or

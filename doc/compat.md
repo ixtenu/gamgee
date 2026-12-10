@@ -188,6 +188,17 @@ uses a different protocol version, so the protocol cases do not apply.
   retried).  Because line-editor mode loads the current file before each
   command, this difference is visible only with a terminal; the `unreaderror`
   scenario tests it.
+- Shell commands (`!`, `<`, `>`, and `|`) receive five additional environment
+  variables alongside `samfile` and `%`, all describing dot and the modified
+  state of the current file (even when `<`, `>`, or `|` addresses another range
+  such as `,>`): `samline` (1-based line number of dot's start), `samcol`
+  (1-based code-point column on that line), `samdot` (`#p1,#p2` character
+  offsets), `samword` (a single-line UTF-8 selection up to 1024 code points, or
+  when dot is empty, the surrounding word using sam's double-click word rule),
+  and `sammod` (`1` if modified, `0` if clean).  All five are set to empty
+  strings when no current file is loaded (such as with no files open or during
+  `B <command`).  sam sets only `samfile` and `%`.  No recorded case inspects
+  the shell environment.
 - Remote mode (`-r`, `-s`, and `-t`) has been removed.
 - Stream-editor mode (`-S`, `-e`, `-f`, and `-n`) is built into `gamgee` instead
   of shipping a separate `ssam` shell script.  Input files (or standard input)

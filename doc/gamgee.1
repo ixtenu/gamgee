@@ -830,8 +830,20 @@ with
 .Ev samfile
 and
 .Ev %
-set to the current file's path
-.Pq and Ev GAMGEE_SOCKET No and Ev GAMGEE_SHELL_TOKEN No set in graphical mode .
+set to the current file's path,
+.Ev samline ,
+.Ev samcol ,
+.Ev samdot ,
+.Ev samword ,
+and
+.Ev sammod
+describing dot and the file's modified state
+.Pq see Sx ENVIRONMENT ,
+and
+.Ev GAMGEE_SOCKET
+and
+.Ev GAMGEE_SHELL_TOKEN
+set in graphical mode.
 Standard input for
 .Ic \&!
 and
@@ -1968,6 +1980,41 @@ session file
 Set in the environment of shell commands
 .Pq Ic \&! , < , > , |
 to the current file's path.
+.It Ev samline , Ev samcol , Ev samdot , Ev samword , Ev sammod
+Set in the environment of shell commands
+.Pq Ic \&! , < , > , |
+to describe dot and the modified state of the current file
+.Po
+always reflecting dot even when
+.Ic < ,
+.Ic > ,
+or
+.Ic |
+addresses another range, such as
+.Li ,>
+.Pc :
+.Ev samline
+is the 1-based line number of dot's start;
+.Ev samcol
+is the 1-based code-point column on that line;
+.Ev samdot
+is dot's 0-based character range in
+.Li # Ns Ar p1 Ns Li ,# Ns Ar p2
+form;
+.Ev samword
+is dot's text when it is a single-line valid UTF-8 selection of at most 1024
+code points, or the surrounding word when dot is empty
+.Pq using the same word rule as double-clicking ,
+or empty otherwise;
+and
+.Ev sammod
+is
+.Li 1
+if the file has unwritten changes and
+.Li 0
+otherwise.
+All five are empty when no loaded current file is active
+.Pq for example, with no files open or during Ic B < Ns Ar command .
 .El
 .Sh FILES
 .Bl -tag -width Ds

@@ -1,0 +1,67 @@
+Shell commands (!, <, >, |) receive samline, samcol, samdot, samword, and
+sammod describing dot and the modified state of the current file.  Dot-based
+variables still reflect dot when an explicit range is piped (as in ,>).
+
+-- input.txt --
+alpha beta_1(gamma)
+café  delta
+-- stdin --
+#0
+!printf 'at0: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+#8
+!printf 'inword: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+#12
+!printf 'endword: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+#5
+!printf 'space: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+#6,#19
+!printf 'sel: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+2
+!printf 'line2: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+2-#0+#4
+!printf 'utf8col: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+2-#0+#5
+!printf 'betweensp: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+1,2
+!printf 'multiline: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+#8
+,>printf 'pipeall: line=%s col=%s dot=%s word=%s mod=%s stdin=%d\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod" "$(wc -c)"
+#0a/x/
+!printf 'dirty: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+u
+!printf 'cleanagain: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+D
+!printf 'nofile: file=%s line=%s col=%s dot=%s word=%s mod=%s\n' "$samfile" "$samline" "$samcol" "$samdot" "$samword" "$sammod"
+q
+-- stdout --
+at0: line=1 col=1 dot=#0,#0 word=alpha mod=0
+inword: line=1 col=9 dot=#8,#8 word=beta_1 mod=0
+endword: line=1 col=13 dot=#12,#12 word=beta_1 mod=0
+space: line=1 col=6 dot=#5,#5 word=alpha mod=0
+beta_1(gamma)sel: line=1 col=7 dot=#6,#19 word=beta_1(gamma) mod=0
+café  delta
+line2: line=2 col=1 dot=#20,#32 word= mod=0
+utf8col: line=2 col=5 dot=#24,#24 word=café mod=0
+betweensp: line=2 col=6 dot=#25,#25 word= mod=0
+alpha beta_1(gamma)
+café  delta
+multiline: line=1 col=1 dot=#0,#32 word= mod=0
+pipeall: line=1 col=9 dot=#8,#8 word=beta_1 mod=0 stdin=33
+dirty: line=1 col=1 dot=#0,#1 word=x mod=1
+cleanagain: line=1 col=9 dot=#8,#8 word=beta_1 mod=0
+nofile: file= line= col= dot= word= mod=
+-- stderr --
+ -. input.txt
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
