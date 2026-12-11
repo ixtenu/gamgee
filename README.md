@@ -467,15 +467,18 @@ standard error; and rescue saving is disabled.
 
 **Configuration.**  Fonts, colors, key bindings, mouse chords, mouse settings
 (scroll-wheel speed, double-click interval, and focus-follows-mouse), the shell,
-and default options can all be configured; see
-[doc/config.example.toml](doc/config.example.toml).
-Configuration warnings and errors are reported in the command window at startup.
-If the default configuration file contains an error, Gamgee falls back to the
-built-in defaults while preserving any valid rescue settings (`norescue`, and
-`rescue` in `[options]`).  If those settings cannot be read—for example, if the
-file fails to parse and contains the word `rescue`—Gamgee saves nothing for that
-session and leaves earlier saves unopened.  If a file specified via `-config`
-has an error, Gamgee refuses to start.
+and default options can all be configured.  See
+[doc/config.example.toml](doc/config.example.toml),
+which includes all the available settings with their default values, or see
+[config.toml](https://github.com/ixtenu/dotfiles/blob/master/dot_config/gamgee/config.toml)
+for the author's personal configuration file.  Configuration warnings and errors
+are reported in the command window at startup.  If the default configuration
+file contains an error, Gamgee falls back to the built-in defaults while
+preserving any valid rescue settings (`norescue`, and `rescue` in `[options]`).
+If those settings cannot be read—for example, if the file fails to parse and
+contains the word `rescue`—Gamgee saves nothing for that session and leaves
+earlier saves unopened.  If a file specified via `-config` has an error, Gamgee
+refuses to start.
 
 Running the `C` command reloads the configuration file and re-reads
 `.editorconfig` files for open buffers, applying changes to fonts, colors, key
