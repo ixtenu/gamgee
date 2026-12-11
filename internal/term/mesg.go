@@ -264,7 +264,15 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 				// The host worked the origin out from the file
 				// as it was when it was asked.  If text has
 				// been cut since, it may lie beyond the end.
-				t.horigin(req.l, min(l, tx.rasp.nrunes))
+				p0 := min(l, tx.rasp.nrunes)
+				if req.center && !hasOriginReq(tx, req.l) {
+					req.l.centering = true
+					req.l.centerAt = min(req.target, tx.rasp.nrunes)
+					req.l.centerSteps = maxCenterSteps
+					t.setorigin(req.l, p0)
+				} else {
+					t.horigin(req.l, p0)
+				}
 				if req.scroll {
 					t.scrolled(req.l)
 				}
@@ -551,8 +559,18 @@ func (t *Term) hsetdot(m, p0, p1 int) {
 	t.flsetselect(l, p0, p1)
 }
 
-// horigin makes p0 the first position shown in l.
+const maxCenterSteps = 256
+
+// horigin makes p0 the first position shown in l, canceling any hmoveto
+// centering adjustment in progress.
 func (t *Term) horigin(l *Flayer, p0 int) {
+	l.clearcenter()
+	t.setorigin(l, p0)
+}
+
+// setorigin makes p0 the first position shown in l without canceling a
+// centering adjustment in progress.
+func (t *Term) setorigin(l *Flayer, p0 int) {
 	tx := l.text
 	if !t.flprepare(l) {
 		l.origin = p0
@@ -581,9 +599,106 @@ func (t *Term) horigin(l *Flayer, p0 int) {
 func (t *Term) hmoveto(m, p0 int) {
 	tx := t.whichtext(m)
 	l := &tx.l[tx.front]
-	if p0 < l.origin || p0-l.origin > l.f.NumChars*9/10 {
-		t.outorigin(l, p0, 2)
+	if tx == &t.cmd {
+		if p0 < l.origin || p0-l.origin > l.f.NumChars*9/10 {
+			t.outorigin(l, p0, 2)
+		}
+		return
 	}
+	if !t.comfortable(l, p0) {
+		t.outcenter(l, p0)
+	}
+}
+
+// comfortable reports whether position p0 is already shown in l with enough
+// context above and below that jumping to it need not scroll.
+func (t *Term) comfortable(l *Flayer, p0 int) bool {
+	tx := l.text
+	if hasOriginReq(tx, l) {
+		return false
+	}
+	if l.origin == 0 && p0 == 0 {
+		return true
+	}
+	if !l.ready || l.visible == visNone || l.f.MaxLines <= 0 || l.f.NumChars == 0 {
+		return false
+	}
+	end := l.origin + l.f.NumChars
+	if p0 < l.origin || p0 > end || (p0 == end && (l.f.LastLineFull || end < tx.rasp.nrunes)) {
+		return false
+	}
+	h := t.m.LineHeight()
+	if h <= 0 {
+		return true
+	}
+	row := (l.f.PointOf(p0-l.origin).Y - l.f.R.Min.Y) / h
+	if row < 0 || row >= l.f.MaxLines {
+		return false
+	}
+	margin := 0
+	if l.f.MaxLines >= 4 {
+		margin = max(l.f.MaxLines/10, 1)
+	}
+	if l.origin > 0 && row < margin {
+		return false
+	}
+	if end < tx.rasp.nrunes && row >= l.f.MaxLines-margin {
+		return false
+	}
+	return true
+}
+
+// adjustcenter refines l.origin after an hmoveto jump when wrapped lines above
+// l.centerAt push it below the middle of the window (or past the bottom).  It
+// runs once the frame has finished loading its text from the host.
+func (t *Term) adjustcenter(l *Flayer) {
+	if !l.centering || !l.open || l.visible == visNone || !l.ready {
+		return
+	}
+	tx := l.text
+	p0 := min(l.centerAt, tx.rasp.nrunes)
+	if p0 < l.origin || l.f.MaxLines <= 0 || l.f.NumChars == 0 {
+		l.clearcenter()
+		return
+	}
+	targetRow := centerLine(l) - 1
+	end := l.origin + l.f.NumChars
+	if p0 < end || (p0 == end && !l.f.LastLineFull) {
+		// p0 is in the frame.  If wrapped lines above it pushed it
+		// below the middle row, advance l.origin by the excess visual
+		// rows so it lands on targetRow.
+		h := t.m.LineHeight()
+		if h <= 0 {
+			l.clearcenter()
+			return
+		}
+		row := (l.f.PointOf(p0-l.origin).Y - l.f.R.Min.Y) / h
+		if row <= targetRow {
+			l.clearcenter()
+			return
+		}
+		adv := l.f.LineStart(row - targetRow)
+		l.clearcenter()
+		if adv > 0 && l.origin+adv <= p0 {
+			t.setorigin(l, l.origin+adv)
+		}
+		return
+	}
+	// p0 was pushed past the bottom of the frame by wrapped lines above it.
+	// Advance l.origin downward while leaving at least targetRow visual
+	// rows above p0, then let hcheck load the newly exposed text.
+	if !l.f.LastLineFull || l.centerSteps <= 0 {
+		l.clearcenter()
+		return
+	}
+	step := max(l.f.Lines()-targetRow, 1)
+	adv := l.f.LineStart(step)
+	if adv <= 0 || l.origin+adv > p0 {
+		l.clearcenter()
+		return
+	}
+	l.centerSteps--
+	t.setorigin(l, l.origin+adv)
 }
 
 // hcheck fills the windows of the file with tag m from the rasp, and asks the
@@ -674,6 +789,16 @@ func (t *Term) hcheck(m int) {
 		}
 		l.f.P0, l.f.P1, _ = flfp0p1(l)
 	}
+	if tx.lock == 0 && len(tx.origins) == 0 {
+		for i := range tx.l {
+			if tx.l[i].centering {
+				t.adjustcenter(&tx.l[i])
+				if tx.lock != 0 || len(tx.origins) != 0 {
+					break
+				}
+			}
+		}
+	}
 }
 
 func (t *Term) flnewlyvisible(l *Flayer) {
@@ -688,6 +813,7 @@ func (t *Term) hgrow(m, a, new int, req bool) {
 		t.ClearPreedit()
 	}
 	tx := t.whichtext(m)
+	clearCenterReqs(tx)
 	tx.rasp.resize(a, 0, new)
 	for i := range tx.l {
 		l := &tx.l[i]
@@ -777,6 +903,7 @@ func (t *Term) hcut(m, a, old int) {
 		t.ClearPreedit()
 	}
 	tx := t.whichtext(m)
+	clearCenterReqs(tx)
 	for i := range tx.l {
 		l := &tx.l[i]
 		if !l.open {

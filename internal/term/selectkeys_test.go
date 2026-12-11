@@ -360,10 +360,17 @@ func TestShiftSelectUnloaded(t *testing.T) {
 		lines = append(lines, "")
 		s := newSelectSession(t, m, image.Pt(500, 180), strings.Join(lines, "\n"))
 
-		// Jump to 1-based line 31 (index 30), putting short line 29 at
-		// the top of the window with earlier lines unloaded.
+		// Jump to 1-based line 33 (index 32) so centering in this
+		// 8-line window puts short line 29 ("ab") at the top with
+		// earlier lines unloaded, then select line 31 (index 30,
+		// already in view so the origin stays on line 29).
+		s.term.Command("33")
+		s.settle()
 		s.term.Command("31")
 		s.settle()
+		if got := string(s.fileWindow().Lines[0].Runes); got != "ab\n" {
+			t.Fatalf("top line = %q, want %q", got, "ab\n")
+		}
 		s.press("Home")
 		for range 35 {
 			s.press("Right")

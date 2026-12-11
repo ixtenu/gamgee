@@ -1,4 +1,4 @@
-.Dd December 9, 2026
+.Dd December 11, 2026
 .Dt GAMGEE 1
 .Os
 .Sh NAME
@@ -1300,6 +1300,17 @@ makes current a file that has no window,
 automatically opens a window for it below the command window
 .Pq or across the whole display if little room remains ,
 leaving keyboard focus in the command window.
+Jumping to a line or match in a file window
+.Po
+via
+.Li : Ns Ar line ,
+addresses, regular expression searches,
+.Ic look ,
+or
+.Ic j
+.Pc
+centers the target line in the window when it is not already comfortably in
+view, clamping at the start of the file and adjusting for wrapped lines.
 .Pp
 By default, clicking button 1 in a non-current window makes it current and
 raises it.

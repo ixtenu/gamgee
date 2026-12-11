@@ -472,7 +472,7 @@ func TestPointerModifierChords(t *testing.T) {
 		Time:     now,
 	})
 	settle()
-	if got := fileFirstLine(); got == "line 06 text\n" || !strings.Contains(got, "06 text\n") {
+	if got := fileFirstLine(); got == "line 01 text\n" || !strings.Contains(got, "01 text\n") {
 		t.Errorf("Shift+Right-click 1-2 chord cut unexpected text; first line = %q", got)
 	}
 

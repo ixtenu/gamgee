@@ -37,8 +37,11 @@ type Flayer struct {
 
 	color int // counts up as windows are made; see Window.Color
 
-	scrolling  bool // scrollby is waiting for the host
-	scrollpend int  // lines to scroll when it answers; negative is up
+	scrolling   bool // scrollby is waiting for the host
+	scrollpend  int  // lines to scroll when it answers; negative is up
+	centering   bool // hmoveto is refining l.origin for wrapped lines once loaded
+	centerAt    int  // file offset being centered
+	centerSteps int  // remaining visual-row adjustments before giving up
 
 	visible vis
 	ready   bool            // the frame holds the text it should
@@ -50,6 +53,12 @@ func (l *Flayer) cleargoal() {
 	l.goalat = -1
 	l.goalpend = false
 	l.goalextend = false
+}
+
+func (l *Flayer) clearcenter() {
+	l.centering = false
+	l.centerAt = 0
+	l.centerSteps = 0
 }
 
 // selanchor returns the fixed end of l's selection.
@@ -120,6 +129,7 @@ func (t *Term) flinit(l *Flayer, r image.Rectangle) {
 	l.marked = false
 	l.scrolling = false
 	l.scrollpend = 0
+	l.clearcenter()
 	l.f.Init(t.flrect(l, r), t.m, t.tabwidth(l))
 	t.newvisibilities()
 }
@@ -129,6 +139,7 @@ func (t *Term) flclose(l *Flayer) {
 	t.lldelete(l)
 	l.open = false
 	l.ready = false
+	l.clearcenter()
 	t.newvisibilities()
 }
 
@@ -282,6 +293,7 @@ func (t *Term) flresize(dr image.Rectangle) {
 	t.screen = dr
 	for _, l := range t.llist {
 		l.cleargoal()
+		l.clearcenter()
 	}
 	if old.Dx() <= 0 || old.Dy() <= 0 || dr.Dx() <= 0 || dr.Dy() <= 0 {
 		return

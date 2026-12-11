@@ -184,6 +184,8 @@ const (
 type originReq struct {
 	l      *Flayer
 	scroll bool // made by scrollby, which is waiting for the answer
+	center bool // made by hmoveto; refine l.origin for wrapped lines once loaded
+	target int  // file offset being centered, when center is true
 }
 
 // A mode takes over the mouse until the gesture it tracks is finished.
@@ -966,9 +968,46 @@ func (t *Term) scrorigin(l *Flayer, but, p0 int) {
 // The answer is an Horigin, which carries only the file's tag, so the window is
 // remembered until it comes.
 func (t *Term) outorigin(l *Flayer, p, n int) {
+	l.clearcenter()
 	tx := l.text
 	tx.origins = append(tx.origins, originReq{l: l})
 	t.outTsll(proto.Torigin, tx.tag, p, n)
+}
+
+// outcenter asks the host for the origin that puts position p near the middle
+// of l, and arranges to refine l.origin by visual rows once the text arrives
+// in case long lines above p wrap.
+func (t *Term) outcenter(l *Flayer, p int) {
+	l.clearcenter()
+	tx := l.text
+	tx.origins = append(tx.origins, originReq{l: l, center: true, target: p})
+	t.outTsll(proto.Torigin, tx.tag, p, centerLine(l))
+}
+
+// centerLine returns the 1-based row in l that places a target position in the
+// middle of the window, or 1 if the window holds at most one line.
+func centerLine(l *Flayer) int {
+	return max((l.f.MaxLines+1)/2, 1)
+}
+
+// hasOriginReq reports whether tx has an unanswered origin request for l.
+func hasOriginReq(tx *Text, l *Flayer) bool {
+	for _, req := range tx.origins {
+		if req.l == l {
+			return true
+		}
+	}
+	return false
+}
+
+// clearCenterReqs cancels any in-flight hmoveto centering on tx's windows.
+func clearCenterReqs(tx *Text) {
+	for i := range tx.origins {
+		tx.origins[i].center = false
+	}
+	for i := range tx.l {
+		tx.l[i].clearcenter()
+	}
 }
 
 // scrollby scrolls l by n lines: down if n is positive, up if negative.
@@ -981,6 +1020,7 @@ func (t *Term) outorigin(l *Flayer, p, n int) {
 // is not what further scrolling should start from; lines asked for in the
 // meantime are added up and scrolled when it arrives, so that none are lost.
 func (t *Term) scrollby(l *Flayer, n int) {
+	l.clearcenter()
 	if l.scrolling {
 		l.scrollpend += n
 		return

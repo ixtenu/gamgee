@@ -375,6 +375,15 @@ Intentional differences from samterm:
   reads host messages while a selection is in progress; samterm defers reading
   until the button is released (as Gamgee still does for other pointer
   gestures).
+- When the host moves the view to a position in a file window (`Hmoveto`, as
+  for `:line` opens, line addresses, regular expression searches, `look`, and
+  `j`), Gamgee centers the target line near the middle of the window (clamping
+  at the start of the file, and adjusting by visual rows if long wrapped lines
+  above the target would push it below the middle or off-screen), rather than
+  placing it on the second row as samterm does.  If the target is already
+  comfortably visible—inside the window and away from a small top or bottom
+  margin when more text lies beyond that edge—the scroll position is left
+  unchanged.  The command window still scrolls as in samterm.
 - When the host makes current a file that has no window (such as after `B` or
   `b`), the terminal immediately opens a window where a single click would place
   one during a sweep: below the command window, or covering the whole screen if

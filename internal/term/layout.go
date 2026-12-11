@@ -183,6 +183,7 @@ func (t *Term) hsetlayout(data []byte) {
 		l.scrollpend = 0
 		l.click = 0
 		l.cleargoal()
+		l.clearcenter()
 		l.f.Init(t.flrect(l, r), t.m, t.tabwidth(l))
 
 		if tx == &t.cmd {
@@ -237,6 +238,7 @@ func (t *Term) hsetlayout(data []byte) {
 		l.scrollpend = 0
 		l.click = 0
 		l.cleargoal()
+		l.clearcenter()
 		l.f.Init(t.flrect(l, r), t.m, t.tabwidth(l))
 		end := t.cmd.rasp.nrunes
 		l.origin = 0

@@ -164,7 +164,9 @@ describe it in detail.  In brief:
 - Commands are typed in the command window at the top.  When a command (such as
   `B`) makes a file current and that file has no window, Gamgee automatically
   opens one below the command window so subsequent commands apply to it; in sam,
-  you must sweep a window for it manually.
+  you must sweep a window for it manually.  Jumping to a line or match (via
+  `:line`, addresses, searches, `look`, or `j`) centers it in the file window
+  when it is not already comfortably in view.
 
 Default key bindings:
 
