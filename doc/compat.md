@@ -348,6 +348,10 @@ Intentional differences from samterm:
   Lines are counted as displayed rows, so a wrapped line counts once per
   row—except when scrolling up into text the terminal has not yet received,
   where the host counts logical lines and a wrapped line counts as one.
+  Clicking immediately after scrolling—or after any chord that ends with all
+  buttons released—registers without needing to move the pointer first
+  (deadpixi's sam leaves chording active until the next event with no buttons
+  held, swallowing the first stationary click).
 - An optional focus-follows-mouse mode (`focus_follows_mouse = true` under
   `[mouse]` in the configuration file, off by default) activates any window
   (including the command window) when the pointer moves into it, without

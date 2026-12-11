@@ -1770,3 +1770,92 @@ func TestWindowSession(t *testing.T) {
 		t.Errorf("re-saved %d windows, want %d", len(sess2.Windows), len(sess.Windows))
 	}
 }
+
+// TestWindowWheelClickX11 checks that after turning the scroll wheel on X11,
+// pressing button 1, 2, or 3 without moving the pointer registers on the first
+// click.
+func TestWindowWheelClickX11(t *testing.T) {
+	t.Parallel()
+	display := startXwayland(t, waylandSocket(t)).display
+	home := t.TempDir()
+	a := filepath.Join(home, "a.txt")
+	b := filepath.Join(home, "b.txt")
+	var content strings.Builder
+	for i := 1; i <= 40; i++ {
+		fmt.Fprintf(&content, "line %02d\n", i)
+	}
+	writeFile(t, a, content.String())
+	writeFile(t, b, "beta\n")
+
+	e := startEditor(t, home, onX11(display), "a.txt")
+	e.sync()
+	// Opening b.txt after startup sets menu 3's remembered item to b.txt;
+	// switching back to a.txt leaves that remembered item intact.
+	e.send("B b.txt", "B a.txt")
+	e.sync()
+
+	x, w := e.x11Window(display)
+	defer x.Close()
+	r, err := x.geometry(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := x.pointer()
+	if err != nil {
+		t.Skip(err)
+	}
+	do := func(steps ...func() error) {
+		t.Helper()
+		for _, step := range steps {
+			if err := step(); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	at := func(x, y int) func() error { return func() error { return p.move(r.Min.Add(image.Pt(x, y))) } }
+	press := func(b byte) func() error { return func() error { return p.press(b) } }
+	release := func(b byte) func() error { return func() error { return p.release(b) } }
+
+	// Focus a.txt at a point near the middle of the window so neither
+	// button-2 nor button-3 menus need to shift away from the pointer.
+	do(at(200, 260), press(1), release(1))
+
+	// Wheel down, then click button 1 without moving: dot must move from
+	// line 1 to the line under the pointer.
+	e.send("1")
+	e.sync()
+	do(press(5), release(5), press(1), release(1))
+	e.send("a/CLICK1/", "w")
+	e.sync()
+	gotA := readFile(t, a)
+	if !strings.HasPrefix(gotA, "line 01\n") || !strings.Contains(gotA, "CLICK1") {
+		t.Fatalf("after wheel down + stationary B1: a.txt prefix=%q hasCLICK1=%v", gotA[:min(len(gotA), 24)], strings.Contains(gotA, "CLICK1"))
+	}
+
+	// Wheel up, then click button 2 without moving: menu 2 opens on "cut"
+	// (its initial item) and cuts line 1 on release.
+	e.send("1")
+	e.sync()
+	do(press(4), release(4), press(2), release(2))
+	e.send("w")
+	e.sync()
+	if got := readFile(t, a); !strings.HasPrefix(got, "line 02\n") {
+		t.Fatalf("after wheel up + stationary B2: a.txt starts with %q, want %q", got[:min(len(got), 16)], "line 02\n")
+	}
+
+	// Wheel down, then click button 3 without moving: menu 3 opens on b.txt
+	// (its remembered item) and switches the work file to it.
+	do(press(5), release(5), press(3), release(3))
+	e.send(`$a/CLICK3\n/`, "w")
+	e.sync()
+	if got := readFile(t, b); got != "beta\nCLICK3\n" {
+		t.Fatalf("after wheel down + stationary B3: b.txt = %q, want %q", got, "beta\nCLICK3\n")
+	}
+
+	e.send("q")
+	if code := e.wait(); code != 0 {
+		t.Errorf("gamgee exited with status %d after q, want 0", code)
+	}
+	checkNoSave(t, e)
+}

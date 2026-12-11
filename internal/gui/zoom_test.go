@@ -421,7 +421,9 @@ func TestPointerModifierChords(t *testing.T) {
 
 	// Shift + right-click while holding button 1 must still trigger the
 	// 1-2 cut chord (Shift is consumed for button-2 emulation).  First
-	// click to focus the file window, then drag-select and chord.
+	// click to focus the file window (at the exact same position as the
+	// preceding C-wheel, with no pointer motion), then drag-select and
+	// chord.
 	u.term.Command("6")
 	settle()
 	now += 10 * time.Millisecond
@@ -429,6 +431,15 @@ func TestPointerModifierChords(t *testing.T) {
 	now += 10 * time.Millisecond
 	u.pointer(pointer.Event{Kind: pointer.Release, Position: pt, Time: now})
 	settle()
+	fileCurrent := false
+	for _, w := range u.term.Scene().Windows {
+		if !w.Command {
+			fileCurrent = w.Current
+		}
+	}
+	if !fileCurrent {
+		t.Fatal("first click after C-wheel without moving pointer did not focus file window")
+	}
 	now += 600 * time.Millisecond // past double-click interval
 	u.pointer(pointer.Event{
 		Kind:     pointer.Press,
@@ -436,7 +447,8 @@ func TestPointerModifierChords(t *testing.T) {
 		Buttons:  pointer.ButtonPrimary,
 		Time:     now,
 	})
-	// Drag to select "line" on the first visible line, then Shift+Right-click.
+	// Drag to select 4 characters on the first visible line, then
+	// Shift+Right-click.
 	dragTo := f32.Pt(pt.X+float32(u.font.Advance([]rune{'M'})*4), pt.Y)
 	now += 10 * time.Millisecond
 	u.pointer(pointer.Event{
@@ -460,9 +472,38 @@ func TestPointerModifierChords(t *testing.T) {
 		Time:     now,
 	})
 	settle()
-	if got := fileFirstLine(); got == "line 06 text\n" {
-		t.Errorf("Shift+Right-click 1-2 chord did not cut selection; first line still %q", got)
+	if got := fileFirstLine(); got == "line 06 text\n" || !strings.Contains(got, "06 text\n") {
+		t.Errorf("Shift+Right-click 1-2 chord cut unexpected text; first line = %q", got)
 	}
+
+	// Plain wheel scroll followed immediately by button 2 or 3 at the same
+	// position (no pointer.Move) must register on the first press.
+	scroll(0, 100, 0)
+	settle()
+	now += 10 * time.Millisecond
+	u.pointer(pointer.Event{Kind: pointer.Press, Position: pt, Buttons: pointer.ButtonTertiary, Time: now})
+	if m := u.term.Scene().Menu; m == nil || len(m.Items) == 0 || m.Items[0].Text != "cut" {
+		t.Fatalf("first button-2 press after wheel scroll did not open menu 2: %+v", m)
+	}
+	off := f32.Pt(pt.X+300, pt.Y)
+	now += 10 * time.Millisecond
+	u.pointer(pointer.Event{Kind: pointer.Drag, Position: off, Buttons: pointer.ButtonTertiary, Time: now})
+	now += 10 * time.Millisecond
+	u.pointer(pointer.Event{Kind: pointer.Release, Position: off, Time: now})
+	settle()
+
+	scroll(0, -100, 0)
+	settle()
+	now += 10 * time.Millisecond
+	u.pointer(pointer.Event{Kind: pointer.Press, Position: pt, Buttons: pointer.ButtonSecondary, Time: now})
+	if m := u.term.Scene().Menu; m == nil || len(m.Items) == 0 || m.Items[0].Text != "new" {
+		t.Fatalf("first button-3 press after wheel scroll did not open menu 3: %+v", m)
+	}
+	now += 10 * time.Millisecond
+	u.pointer(pointer.Event{Kind: pointer.Drag, Position: off, Buttons: pointer.ButtonSecondary, Time: now})
+	now += 10 * time.Millisecond
+	u.pointer(pointer.Event{Kind: pointer.Release, Position: off, Time: now})
+	settle()
 
 	// Custom Shift-wheel chord receives Gio's Scroll.X when Shift is held
 	// alone, and binding C-wheel up to none suppresses both zoom and scroll.

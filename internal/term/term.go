@@ -538,6 +538,7 @@ func (t *Term) Mouse(pt image.Point, buttons int, mods keys.Mod, msec uint32) {
 	if buttons == 0 {
 		t.chording = false
 	}
+	chorded := false
 	if c, ok := t.keys.Chord(mods, ob, buttons); ok && c.Action.Command != keys.None {
 		if c.Action.Command != keys.ScrollUpLine && c.Action.Command != keys.ScrollDownLine {
 			t.ClearPreedit()
@@ -553,7 +554,11 @@ func (t *Term) Mouse(pt image.Point, buttons int, mods keys.Mod, msec uint32) {
 			pt:     pt,
 			chord:  t.gesture,
 		})
-		t.chording = true
+		chorded = true
+		// Keep ignoring buttons only while some are still held; when
+		// the chord itself ended with all buttons up (as with the
+		// scroll wheel), the next click must not be swallowed.
+		t.chording = buttons != 0
 	}
 	if t.chording {
 		buttons = 0
@@ -566,7 +571,7 @@ func (t *Term) Mouse(pt image.Point, buttons int, mods keys.Mod, msec uint32) {
 	if t.mode != nil {
 		t.mode.mouse(t)
 	} else {
-		t.handlemouse(moved)
+		t.handlemouse(moved && !chorded)
 	}
 	t.pump()
 }
