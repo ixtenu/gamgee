@@ -54,8 +54,11 @@ Go 1.26 or later is required.  The graphical interface is drawn with
 compiler, `pkg-config`, and the development files for FreeType, Wayland, X11,
 xkbcommon, EGL, and Vulkan.  If using the Nix package manager, running
 `nix-shell` will start an interactive shell from [shell.nix](shell.nix) that has
-Go and the libraries the interface needs.  On Ubuntu 26.04 or Debian 13, install
-these packages instead:
+Go and the libraries the interface needs.
+
+### Ubuntu 26.04 and Debian 13
+
+Install the build dependencies with `apt`.
 
     sudo apt install golang-go build-essential pkg-config libfreetype-dev \
         libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-dev \
@@ -72,11 +75,26 @@ following packages, and are skipped without them:
 
     sudo apt install weston xwayland desktop-file-utils
 
-For other package managers, install the equivalent packages.
+### Arch Linux and derivatives
+
+Install the build dependencies with `pacman` on Arch Linux and its derivatives,
+including EndeavourOS.
+
+    sudo pacman -S --needed go base-devel freetype2 wayland libx11 libxcb \
+        libxkbcommon libxkbcommon-x11 libxcursor libxfixes libglvnd \
+        vulkan-headers vulkan-icd-loader
+
+The window tests and desktop entry validation are skipped without the following
+packages.
+
+    sudo pacman -S --needed weston xorg-xwayland desktop-file-utils
+
+### Comparing with sam
 
 Installing plan9port's sam (also provided by shell.nix) allows comparing its
-behavior to Gamgee.  Neither Ubuntu nor Debian packages plan9port, but it can be
-built from [source](https://github.com/9fans/plan9port).
+behavior to Gamgee.  On Arch Linux, run `sudo pacman -S --needed plan9port`.
+Neither Ubuntu nor Debian packages plan9port, but it can be built from
+[source](https://github.com/9fans/plan9port).
 
 ## Building and running
 
