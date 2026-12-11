@@ -571,6 +571,24 @@ func (t *Term) have(r *Rasp, p int) bool {
 	return r.contig(p, p+1, true) == 1
 }
 
+// trimtyping updates the buffered typing bounds after a local cut ends at pos.
+func (t *Term) trimtyping(pos int) {
+	if t.typeesc >= pos {
+		t.typeesc = pos
+	}
+	if t.typestart >= 0 {
+		if t.typestart >= pos {
+			t.typestart = pos
+		}
+		t.typeend = pos
+		if t.typestart == t.typeend {
+			t.typestart = -1
+			t.typeend = -1
+			t.modified = false
+		}
+	}
+}
+
 // command runs a key or chord command in l, whose file is not locked.
 func (t *Term) command(l *Flayer, k keystroke) {
 	tx := l.text
@@ -598,19 +616,12 @@ func (t *Term) command(l *Flayer, k keystroke) {
 			if t.typestart >= 0 && t.typestart <= p0 && p1 == t.typeend {
 				l.p0, l.p1 = p0, p1
 				t.hcut(tx.tag, p0, p1-p0)
+				// Shrink the typing run before hcheck: deleting
+				// text can pull an unloaded rasp hole into view
+				// and make hcheck send Trequest, which flushes
+				// [typestart, typeend).
+				t.trimtyping(l.p0)
 				t.hcheck(tx.tag)
-				if t.typeesc >= l.p0 {
-					t.typeesc = l.p0
-				}
-				if t.typestart >= l.p0 {
-					t.typestart = l.p0
-				}
-				t.typeend = l.p0
-				if t.typestart == t.typeend {
-					t.typestart = -1
-					t.typeend = -1
-					t.modified = false
-				}
 			} else {
 				t.flushtyping(true)
 				l.p0, l.p1 = p0, p1
@@ -742,30 +753,20 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		l.p0, l.p1 = p0, p1
 		if p0 != p1 {
 			// cut locally if possible
-			if t.typestart >= 0 && t.typestart <= p0 && p1 <= t.typeend {
+			if t.typestart >= 0 && t.typestart <= p0 && p1 == t.typeend {
 				t.hcut(tx.tag, p0, p1-p0)
-				// hcheck is local because we know rasp is
-				// contiguous
+				// Shrink the typing run before hcheck: deleting
+				// text can pull an unloaded rasp hole into view
+				// and make hcheck send Trequest, which flushes
+				// [typestart, typeend).
+				t.trimtyping(l.p0)
 				t.hcheck(tx.tag)
 			} else {
 				t.flushtyping(false)
 				t.cut(tx, w, discard, true)
 			}
 		}
-		if t.typeesc >= l.p0 {
-			t.typeesc = l.p0
-		}
-		if t.typestart >= 0 {
-			if t.typestart >= l.p0 {
-				t.typestart = l.p0
-			}
-			t.typeend = l.p0
-			if t.typestart == t.typeend {
-				t.typestart = -1
-				t.typeend = -1
-				t.modified = false
-			}
-		}
+		t.trimtyping(l.p0)
 
 	case keys.Snarf:
 		t.flushtyping(false)

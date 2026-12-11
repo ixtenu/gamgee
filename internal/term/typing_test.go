@@ -200,3 +200,49 @@ func TestReplaceSelectionDirty(t *testing.T) {
 		}
 	})
 }
+
+// TestLocalDeleteUncoveringHole checks that deleting buffered typing locally
+// (via C-w or Backspace) updates typestart/typeend before hcheck runs, so that
+// uncovering an unloaded rasp hole at the bottom of the window does not flush
+// stale text to the host and desynchronize the rasp.
+func TestLocalDeleteUncoveringHole(t *testing.T) {
+	var b strings.Builder
+	for i := 1; i <= 40; i++ {
+		// 32 bytes per line: 16 lines fill exactly TBLOCKSIZE (512 bytes).
+		b.WriteString(strings.Repeat(string(rune('a'+(i-1)%26)), 31))
+		b.WriteByte('\n')
+	}
+	want := b.String()
+	// File window starts with 16 text rows (showing lines 1..16 = 512 bytes;
+	// lines 17..40 remain unloaded in the rasp).
+	s := newTypingSession(t, image.Pt(36, 22), want)
+
+	// Type a single word wide enough to wrap line 1 onto a second row
+	// without flushing (< 100 runes, no newline), then grow the window by
+	// one row so line 16 sits at the bottom and the unloaded hole at 512 is
+	// still just out of view.
+	word := strings.Repeat("Z", 34)
+	s.term.Type(word)
+	s.settle()
+	s.term.Resize(image.Rect(0, 0, 36, 23))
+	s.settle()
+
+	// Deleting the typed word locally unwraps line 1 and pulls the unloaded
+	// hole at offset 512 into view during hcheck.
+	s.term.Key(keys.Key{Mods: keys.Ctrl, Name: "W"})
+	s.settle()
+	if msg := s.term.CheckInvariants(); msg != "" {
+		t.Fatal(msg)
+	}
+
+	s.term.Command("w")
+	s.settle()
+	data, err := os.ReadFile("f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != want {
+		t.Errorf("saved file corrupted after local C-w: len=%d (want %d), prefix=%q",
+			len(data), len(want), string(data[:min(len(data), 80)]))
+	}
+}
