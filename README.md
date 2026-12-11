@@ -515,7 +515,6 @@ directly to keys or mouse chords via `{ cmd = "..." }` in `config.toml`:
 
 ```toml
 [keys]
-"A-." = { cmd = '!tag-jump' }
 "A-r" = { cmd = '!rg --vimgrep -F -- "$samword"' }
 "A-b" = { cmd = '!git log -L "$samline,$samline:$samfile" -n 1' }
 "A-m" = { cmd = '!man "$samword" | col -bx' }
@@ -525,25 +524,26 @@ Any `file:line` or `file:line:col: ...` output printed to the command window can
 be jumped to with button 2 `open`, and Alt-Left (`j`) and Alt-Right (`j-`) step
 backward and forward through the jump history afterward.
 
-To jump directly when a lookup yields a single match (such as a tag definition)
-and list candidates in the command window otherwise, have the helper call
-`gamgee -B -q`:
+Gamgee can be used with [universal-ctags](https://ctags.io/) (or a similar
+indexing tools) by creating a helper script which jumps directly to the result
+with `gamgee -B -q` when there is a single candidate, or otherwise prints the
+addresses of each candidate so they can be selected with button 2 `open`.  For
+example:
 
 ```sh
 #!/usr/bin/env sh
-# tag-jump: jump to a universal-ctags definition (with a tags file built via
-# "ctags -R --excmd=number"), or replace the lookup line with a wrapper script
-# that prints "file:line" lines.
+# gamgee-tag: jump to a universal-ctags definition with a tags file built via
+# `ctags -R --excmd=number`.
 [ -n "$samword" ] || exit 0
 dir=$PWD
 while [ ! -f "$dir/tags" ] && [ "$dir" != "/" ]; do
     dir=$(dirname "$dir")
 done
-[ -f "$dir/tags" ] || { echo "?tag: no tags file found"; exit 1; }
+[ -f "$dir/tags" ] || { echo "?tag: no tags file found" 1>&2; exit 1; }
 hits=$(readtags -t "$dir/tags" "$samword" | awk -F'\t' -v d="$dir" '{sub(/;".*/, "", $3); print d "/" $2 ":" $3}')
 case "$hits" in
 "")
-    echo "?tag: not found: $samword"
+    echo "?tag: not found: $samword" 1>&2
     ;;
 *"
 "*)
@@ -553,6 +553,24 @@ case "$hits" in
     gamgee -B -q "$hits"
     ;;
 esac
+```
+
+(To simplify the example, the above script requires a tags file built with
+`--excmd=number`; for a version which works with the default `--excmd=pattern`,
+see
+[gamgee-tag](https://github.com/ixtenu/dotfiles/blob/master/dot_local/bin/executable_gamgee-tag).)
+
+Then bind that helper script to a key or mouse choord:
+
+```toml
+[keys]
+"A-." = { cmd = '!gamgee-jump' }
+
+[[chord]]
+modifiers = "C"
+from = "1"
+to = ""
+command = { cmd = "!gamgee-tag" }
 ```
 
 For tools that analyze unsaved buffer contents (such as an external LSP CLI or
