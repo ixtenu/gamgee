@@ -160,7 +160,7 @@ Save the following wrapper script as `~/.local/bin/gamgee-lsp` (or elsewhere on
 set -eu
 
 if [ "$#" -lt 1 ]; then
-    echo "usage: gamgee-lsp <subcommand> [args...]" >&2
+    echo "usage: gamgee-lsp <subcommand> [args...]" 1>&2
     exit 2
 fi
 
@@ -187,7 +187,7 @@ esac
 
 # File-level subcommands pass an absolute path and dot in $acmeaddr.
 if [ -z "${samfile:-}" ]; then
-    echo "?lsp: no current file" >&2
+    echo "?lsp: no current file" 1>&2
     exit 1
 fi
 case "$samfile" in
@@ -209,11 +209,11 @@ comp)
 esac
 if [ "$writes_disk" = 1 ]; then
     if [ "${sammod:-0}" = 1 ]; then
-        echo "?lsp: write $samfile before running $cmd" >&2
+        echo "?lsp: write $samfile before running $cmd" 1>&2
         exit 1
     fi
 elif [ "${sammod:-0}" = 1 ]; then
-    echo "lsp: $samfile has unwritten changes; querying disk copy" >&2
+    echo "lsp: $samfile has unwritten changes; querying disk copy" 1>&2
 fi
 
 case "$cmd" in
