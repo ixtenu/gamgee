@@ -8,6 +8,8 @@ require (
 	github.com/editorconfig/editorconfig-core-go/v2 v2.6.5
 	github.com/go-text/typesetting v0.3.5
 	golang.org/x/image v0.26.0
+	golang.org/x/sys v0.50.0
+	golang.org/x/text v0.44.0
 	golang.org/x/tools v0.53.0
 )
 
@@ -17,7 +19,5 @@ require (
 	golang.org/x/exp/shiny v0.0.0-20250408133849-7e4ce0ab07d0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/ini.v1 v1.67.3 // indirect
 )

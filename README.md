@@ -458,6 +458,23 @@ If no Gamgee is running, or if the target Gamgee is waiting on the shell command
 that invoked `-E` (such as `!git commit`), `-E` runs a new editor window itself
 and exits when that editor quits.
 
+**Line-editor mode.**  When `gamgee -d` is run interactively on a terminal (and
+`TERM` is not `dumb`), it provides readline-style line editing with standard
+emacs keybindings: arrow keys and Control-B/F to move by grapheme cluster,
+Home/End and Control-A/E for line ends, Control-Left/Right and Alt-B/F for word
+motion, Backspace/Control-H, Delete/Control-D, Control-W (whitespace word),
+Alt-Backspace/Control-Backspace, Alt-D/Control-Delete, Control-U (to start of
+line), and Control-K (to end of line) for deletion, Control-Y to yank killed
+text, Control-T to transpose characters, Control-V for quoted insert, Control-L
+to clear the screen, and Tab to insert a literal tab.  Session-only in-memory
+history is navigated with Up/Down, Control-P/N, Alt-</Alt->, and Control-R/S
+incremental search (multi-line `a`/`c`/`i` text is editable but omitted from
+history).  Control-C cancels the current line without exiting (or aborts an
+in-progress multi-line `a`/`c`/`i` or `{ ... }` command with `?interrupt`),
+Control-D signals end-of-file on an empty line, and bracketed paste is
+supported.  The terminal is restored to cooked mode before each command runs and
+whenever Gamgee suspends or exits; piped and redirected input works unchanged.
+
 **Stream-editor mode.**  `gamgee -S script [file ...]` edits the named files (or
 standard input, if none are given; `-` reads standard input) in memory and writes
 the result to standard output, replacing plan9port's `ssam` shell script without
@@ -632,6 +649,7 @@ with Gamgee (with Go/`gopls` and C/`clangd` examples), see
     internal/link     joins host and terminal in one process
     internal/proto    the messages they exchange
     internal/keys     commands, key bindings, and chords
+    internal/lineedit interactive line editor for -d mode
     internal/config   the configuration file
     internal/remote   the socket behind -B and -E
     internal/opener   what "open" does with a piece of text

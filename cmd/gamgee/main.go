@@ -18,6 +18,7 @@ import (
 	"github.com/ixtenu/gamgee/internal/config"
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/lineedit"
 	"github.com/ixtenu/gamgee/internal/remote"
 	"github.com/ixtenu/gamgee/internal/rescue"
 	"github.com/ixtenu/gamgee/internal/session"
@@ -187,10 +188,57 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return startGUI(guiConfig{core: cfg, file: file, reload: cfgSrc.reload, logInput: *logInput, commands: startCommands, quietCommands: startQuiet, windowSize: windowSize}, stderr)
 	}
 
+	if cfg.Line {
+		if ed := openLineEditor(stdin, stdout, stderr); ed != nil {
+			defer ed.Close()
+			cfg.LineReader = ed
+		}
+	}
+
 	if status := core.Run(cfg, stdin, stdout, stderr); status != "0" && status != "" {
 		return 1
 	}
 	return 0
+}
+
+type lineReaderAdapter struct {
+	ed *lineedit.Editor
+}
+
+func (a *lineReaderAdapter) ReadLine(history bool) (string, error) {
+	line, err := a.ed.ReadLine(history)
+	if errors.Is(err, lineedit.ErrInterrupt) {
+		return "", core.ErrInterrupt
+	}
+	return line, err
+}
+
+func (a *lineReaderAdapter) Close() error {
+	return a.ed.Close()
+}
+
+// openLineEditor returns an interactive line editor when stdin is a terminal,
+// TERM is not "dumb", and either stderr or stdout is a terminal to write
+// editing updates to (preferring stderr so redirecting stdout does not capture
+// editing echoes).
+func openLineEditor(stdin io.Reader, stdout, stderr io.Writer) *lineReaderAdapter {
+	if os.Getenv("TERM") == "dumb" {
+		return nil
+	}
+	inFile, ok := stdin.(*os.File)
+	if !ok || !lineedit.IsTerminal(inFile.Fd()) {
+		return nil
+	}
+	var outFile *os.File
+	if f, ok := stderr.(*os.File); ok && lineedit.IsTerminal(f.Fd()) {
+		outFile = f
+	} else if f, ok := stdout.(*os.File); ok && lineedit.IsTerminal(f.Fd()) {
+		outFile = f
+	}
+	if outFile == nil {
+		return nil
+	}
+	return &lineReaderAdapter{ed: lineedit.New(inFile, outFile)}
 }
 
 // configSource identifies the configuration file a session reads and reloads.

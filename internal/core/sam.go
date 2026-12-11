@@ -83,15 +83,18 @@ type Sam struct {
 	seq      int
 
 	// command list / input buffer (cmd.c)
-	line     []rune // pending input line (runes), consumed via linep
-	linep    int
-	eof      bool
-	termline []rune
-	terminp  int
-	termoutp int
-	cmdin    []rune   // current Tcmd command being run, if any
-	cmdinp   int      // index into cmdin
-	cmdq     [][]rune // Tcmd commands waiting to run when control returns to inputc
+	line      []rune // pending input line (runes), consumed via linep
+	linep     int
+	eof       bool
+	liner     LineReader // interactive line editor in -d mode, if attached to a terminal
+	intext    bool       // collecting multi-line a/c/i text
+	parsenest int        // brace nesting depth in parsecmd
+	termline  []rune
+	terminp   int
+	termoutp  int
+	cmdin     []rune   // current Tcmd command being run, if any
+	cmdinp    int      // index into cmdin
+	cmdq      [][]rune // Tcmd commands waiting to run when control returns to inputc
 
 	// addressing (address.c)
 	addr    Address

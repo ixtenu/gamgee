@@ -14,6 +14,19 @@ import (
 	"github.com/ixtenu/gamgee/internal/session"
 )
 
+// ErrInterrupt is returned by a LineReader when the user cancels input (for
+// example, with Control-C).
+var ErrInterrupt = errors.New("interrupt")
+
+// LineReader provides interactive line editing for line-editor mode (-d).
+// ReadLine returns the next input line without a trailing newline, io.EOF at
+// end of input, or ErrInterrupt when the user cancels input.  When history is
+// false (such as while collecting multi-line a, c, or i text), the line should
+// not be recorded in command history.
+type LineReader interface {
+	ReadLine(history bool) (string, error)
+}
+
 // Config describes one editing session.
 type Config struct {
 	// Line selects line-editor mode (sam -d): commands are read from the
@@ -21,6 +34,10 @@ type Config struct {
 	// false (and Stream is false), the session speaks the terminal
 	// protocol on its input and output.
 	Line bool
+
+	// LineReader, if non-nil in line-editor mode, reads interactive input
+	// lines instead of reading raw bytes from the input stream.
+	LineReader LineReader
 
 	// Stream selects stream-editor mode (-S): input files (or standard
 	// input) are read into a single nameless buffer with the entire input
@@ -216,6 +233,9 @@ func (s *Sam) run(cfg Config) (status string) {
 		cfg.Stream = true
 	}
 	s.stream = cfg.Stream
+	if cfg.Line && !cfg.Stream {
+		s.liner = cfg.LineReader
+	}
 	s.flagOptions = cfg.flagOptions
 	s.reloadConfig = cfg.ReloadConfig
 	s.defaults = cfg.defaults()

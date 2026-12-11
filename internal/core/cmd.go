@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -103,6 +104,8 @@ var cmdtabInit = []Cmdtab{
 func (s *Sam) resetcmd() {
 	s.linep = 0
 	s.line[0] = 0
+	s.intext = false
+	s.parsenest = 0
 	s.terminp = 0
 	s.termoutp = 0
 	if s.cmdin != nil {
@@ -227,6 +230,9 @@ func (s *Sam) readinrune() (rune, error) {
 }
 
 func (s *Sam) inputline() int {
+	if s.liner != nil && !s.downloaded && s.cmdin == nil {
+		return s.readeditedline()
+	}
 	// Could set linep = 0 and i = 0 here and just error(Etoolong) below,
 	// but this way we keep old input buffer history around for a while.
 	// This is useful only for debugging.
@@ -253,6 +259,55 @@ func (s *Sam) inputline() int {
 	}
 	s.line[i] = 0
 	return 1
+}
+
+// readeditedline reads one line from the interactive line editor into s.line.
+// A Control-C interrupt at top level discards the line and prompts again;
+// mid-command (inside multi-line a/c/i text or a brace group), it aborts the
+// incomplete command with ?interrupt.
+func (s *Sam) readeditedline() int {
+	for {
+		line, err := s.liner.ReadLine(!s.intext)
+		if err != nil {
+			if errors.Is(err, ErrInterrupt) {
+				if s.intext || s.parsenest > 0 {
+					s.error(Eintr)
+				}
+				continue
+			}
+			return -1
+		}
+		i := s.linep
+		push := func(r rune) {
+			if i == len(s.line)-1 {
+				if s.linep == 0 {
+					s.error(Etoolong)
+				}
+				start := s.linep
+				copy(s.line[0:], s.line[start:i])
+				i -= start
+				s.linep = 0
+			}
+			s.line[i] = r
+			i++
+		}
+		for j := 0; j < len(line); {
+			r, w := utf8.DecodeRuneInString(line[j:])
+			if r == 0 {
+				s.warn(Wnulls)
+				j += w
+				continue
+			}
+			if r == utf8.RuneError && w == 1 {
+				r = rawrune(line[j])
+			}
+			push(r)
+			j += w
+		}
+		push('\n')
+		s.line[i] = 0
+		return 1
+	}
 }
 
 func (s *Sam) getch() rune {
@@ -504,6 +559,8 @@ func (s *Sam) collecttext() []rune {
 	str := newstring()
 	if s.skipbl() == '\n' {
 		s.getch()
+		s.intext = true
+		defer func() { s.intext = false }()
 		i := 0
 		for {
 			begline := i
@@ -615,6 +672,7 @@ func (s *Sam) parsecmd(nest int) *Cmd {
 	} else {
 		switch cmd.cmdc {
 		case '{':
+			s.parsenest++
 			var cp *Cmd
 			for {
 				if s.skipbl() == '\n' {
@@ -631,6 +689,7 @@ func (s *Sam) parsecmd(nest int) *Cmd {
 					break
 				}
 			}
+			s.parsenest--
 		case '}':
 			s.atnl()
 			if nest == 0 {

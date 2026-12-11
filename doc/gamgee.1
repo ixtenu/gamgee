@@ -89,7 +89,8 @@ cannot be read or contains an error,
 .Nm
 exits without starting.
 .It Fl d
-Line-editor mode.
+Line-editor mode
+.Pq see Sx "Line-editor mode" .
 Run without a graphical interface, reading commands from standard input and
 writing output to standard output, as in
 .Xr ed 1 .
@@ -1197,6 +1198,96 @@ The
 property and
 .Cm end_of_line = cr
 are ignored.
+.Ss Line-editor mode
+In line-editor mode
+.Pq Fl d ,
+when standard input is a terminal,
+.Ev TERM
+is not
+.Qq dumb ,
+and either standard error or standard output is a terminal,
+.Nm
+enables interactive line editing with emacs-style keybindings and session-only
+in-memory command history.
+Editing output is written to standard error when it is a terminal
+.Pq so redirecting standard output captures only command output ,
+and the terminal is restored to cooked mode before each command runs and
+whenever
+.Nm
+suspends or exits.
+When standard input is not a terminal or
+.Ev TERM
+is
+.Qq dumb ,
+lines are read directly without interactive editing.
+.Pp
+Interactive line-editing keys
+.Pq Li C\- No is Control and Li A\- No is Alt :
+.Bl -tag -width "C-Left, A-Left, A-b" -compact
+.It Li Left , Right , C\-b , C\-f
+Move the cursor by one grapheme cluster.
+.It Li Home , End , C\-a , C\-e
+Move to the start or end of the line.
+.It Li C\-Left , A\-Left , A\-b
+Move backward by one word.
+.It Li C\-Right , A\-Right , A\-f
+Move forward by one word.
+.It Li Backspace , C\-h
+Delete the grapheme cluster before the cursor.
+.It Li Delete , C\-d
+Delete the grapheme cluster at the cursor; on an empty line,
+.Li C\-d
+signals end-of-file.
+.It Li C\-w
+Kill the whitespace-delimited word before the cursor.
+.It Li A\-Backspace , C\-Backspace
+Kill the alphanumeric word before the cursor.
+.It Li A\-d , C\-Delete
+Kill the alphanumeric word after the cursor.
+.It Li C\-u , C\-k
+Kill to the start or end of the line.
+.It Li C\-y
+Yank the most recently killed text
+.Pq consecutive kills accumulate .
+.It Li C\-t
+Transpose the two grapheme clusters around the cursor.
+.It Li Tab
+Insert a literal tab character.
+.It Li C\-v
+Insert the next character literally.
+.It Li C\-l
+Clear the screen and redraw the current line.
+.It Li Up , Down , C\-p , C\-n
+Step backward or forward through command history.
+.It Li A\-< , A\->
+Jump to the oldest history entry or back to the current line.
+.It Li C\-r , C\-s
+Incremental reverse or forward history search
+.Pq Li C\-g No cancels and restores the previous line; Li Escape No or a movement key accepts the match for editing .
+.It Li C\-c
+Cancel and clear the current line without exiting, or abort an in-progress
+multi-line
+.Ic a ,
+.Ic c ,
+.Ic i ,
+or
+.Li "{ ... }"
+command with
+.Li ?interrupt .
+.It Li C\-z
+Suspend
+.Nm
+and redraw the current line upon resuming.
+.El
+.Pp
+Multi-line text entered for
+.Ic a ,
+.Ic c ,
+and
+.Ic i
+can be edited with the same keys, but is not recorded in command history.
+Bracketed paste is supported, inserting pasted text without triggering editing
+bindings.
 .Ss Stream-editor mode
 Stream-editor mode
 .Pq enabled by Fl S , Fl e , Fl f , No or Fl n
@@ -2033,6 +2124,11 @@ in
 .Pa config.toml
 is a bare command name, and used to find
 .Xr xdg-open 1 .
+.It Ev TERM
+When set to
+.Qq dumb ,
+disables interactive line editing in line-editor mode
+.Pq Fl d .
 .It Ev USER
 Used to name the shell diagnostic output file
 .Pa /tmp/sam. Ns Ar user Ns Pa .err

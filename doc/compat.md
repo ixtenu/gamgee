@@ -222,6 +222,21 @@ uses a different protocol version, so the protocol cases do not apply.
   recorded case `shelltrunc` asserts sam's 25-line cap, it runs only against
   another sam; `testdata/g/shelltrunc.txtar` tests Gamgee's higher limit.
 - Remote mode (`-r`, `-s`, and `-t`) has been removed.
+- In line-editor mode (`-d`), when standard input is attached to an interactive
+  terminal, `TERM` is not `dumb`, and either standard error or standard output
+  is a terminal, Gamgee provides built-in readline-style line editing rather
+  than relying on the kernel's canonical line discipline.  Standard emacs
+  movement, word motion, deletion, kill/yank, transpose, quoted insert (`C-v`),
+  clear screen (`C-l`), literal `Tab`, bracketed paste, and session-only
+  in-memory history (`Up`/`Down`, `C-p`/`C-n`, `A-<`/`A->`, and `C-r`/`C-s`
+  incremental search) are supported; multi-line `a`/`c`/`i` text lines remain
+  editable but are not added to command history.  Editing echoes go to standard
+  error when it is a terminal (so redirecting standard output captures only `p`
+  output), and cooked mode is restored before each command runs and on suspend
+  or termination.  While editing a line, `C-c` cancels the line without exiting
+  at top level, or aborts an in-progress multi-line `a`/`c`/`i` or `{ ... }`
+  command with `?interrupt`.  Piped or redirected input and `TERM=dumb` keep
+  plain byte-stream input, so all recorded `-d` cases are unaffected.
 - Stream-editor mode (`-S`, `-e`, `-f`, and `-n`) is built into `gamgee` instead
   of shipping a separate `ssam` shell script.  Input files (or standard input)
   are concatenated directly into a single nameless in-memory buffer with no

@@ -1,0 +1,259 @@
+//go:build unix
+
+package lineedit
+
+import (
+	"io"
+	"os"
+	"os/signal"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+const (
+	enableBracketedPaste  = "\x1b[?2004h"
+	disableBracketedPaste = "\x1b[?2004l"
+)
+
+// IsTerminal reports whether fd refers to a terminal device.
+func IsTerminal(fd uintptr) bool {
+	_, err := getTermios(int(fd))
+	return err == nil
+}
+
+type unixTTY struct {
+	in    *os.File
+	out   *os.File
+	inFd  int
+	outFd int
+
+	pipeR int
+	pipeW int
+
+	orig      *unix.Termios
+	rawActive bool
+
+	sigCh    chan os.Signal
+	stopSig  chan struct{}
+	sigDone  chan struct{}
+	resized  atomic.Bool
+	fatalSig atomic.Int32
+}
+
+func newUnixTTY(in, out *os.File) ttyBackend {
+	if in == nil || out == nil {
+		return nil
+	}
+	var fds [2]int
+	if err := unix.Pipe(fds[:]); err != nil {
+		return nil
+	}
+	for _, fd := range fds {
+		unix.CloseOnExec(fd)
+		_ = unix.SetNonblock(fd, true)
+	}
+	return &unixTTY{
+		in:    in,
+		out:   out,
+		inFd:  int(in.Fd()),
+		outFd: int(out.Fd()),
+		pipeR: fds[0],
+		pipeW: fds[1],
+	}
+}
+
+func (t *unixTTY) close() error {
+	if t.rawActive {
+		t.leaveRaw()
+	}
+	var firstErr error
+	if t.pipeR >= 0 {
+		if err := unix.Close(t.pipeR); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		t.pipeR = -1
+	}
+	if t.pipeW >= 0 {
+		if err := unix.Close(t.pipeW); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		t.pipeW = -1
+	}
+	return firstErr
+}
+
+func (t *unixTTY) width() int {
+	ws, err := unix.IoctlGetWinsize(t.outFd, unix.TIOCGWINSZ)
+	if err != nil || ws.Col == 0 {
+		ws, err = unix.IoctlGetWinsize(t.inFd, unix.TIOCGWINSZ)
+	}
+	if err != nil || ws.Col == 0 {
+		return defaultCols
+	}
+	return int(ws.Col)
+}
+
+func (t *unixTTY) enterRaw() error {
+	orig, err := getTermios(t.inFd)
+	if err != nil {
+		return err
+	}
+	raw := *orig
+	raw.Iflag &^= unix.IGNBRK | unix.BRKINT | unix.PARMRK | unix.ISTRIP |
+		unix.INLCR | unix.IGNCR | unix.ICRNL | unix.IXON
+	raw.Oflag &^= unix.OPOST
+	raw.Lflag &^= unix.ECHO | unix.ECHONL | unix.ICANON | unix.ISIG | unix.IEXTEN
+	raw.Cflag &^= unix.CSIZE | unix.PARENB
+	raw.Cflag |= unix.CS8
+	raw.Cc[unix.VMIN] = 1
+	raw.Cc[unix.VTIME] = 0
+
+	if err := setTermios(t.inFd, &raw); err != nil {
+		return err
+	}
+	t.orig = orig
+	t.rawActive = true
+	_, _ = t.out.WriteString(enableBracketedPaste)
+
+	t.resized.Store(false)
+	t.fatalSig.Store(0)
+	t.drainPipe()
+
+	t.sigCh = make(chan os.Signal, 8)
+	t.stopSig = make(chan struct{})
+	t.sigDone = make(chan struct{})
+	signal.Notify(t.sigCh, unix.SIGWINCH, unix.SIGTERM, unix.SIGHUP, unix.SIGINT)
+	go t.watchSignals()
+	return nil
+}
+
+func (t *unixTTY) leaveRaw() {
+	if !t.rawActive {
+		return
+	}
+	if t.sigCh != nil {
+		signal.Stop(t.sigCh)
+		close(t.stopSig)
+		<-t.sigDone
+		t.sigCh = nil
+	}
+	t.drainPipe()
+	_, _ = t.out.WriteString(disableBracketedPaste)
+	if t.orig != nil {
+		_ = setTermios(t.inFd, t.orig)
+	}
+	t.rawActive = false
+}
+
+func (t *unixTTY) watchSignals() {
+	defer close(t.sigDone)
+	var b [1]byte
+	for {
+		select {
+		case sig := <-t.sigCh:
+			if sig == unix.SIGWINCH {
+				t.resized.Store(true)
+			} else if s, ok := sig.(syscall.Signal); ok {
+				t.fatalSig.CompareAndSwap(0, int32(s))
+			}
+			_, _ = unix.Write(t.pipeW, b[:])
+		case <-t.stopSig:
+			return
+		}
+	}
+}
+
+func (t *unixTTY) drainPipe() {
+	if t.pipeR < 0 {
+		return
+	}
+	var buf [64]byte
+	for {
+		n, err := unix.Read(t.pipeR, buf[:])
+		if n <= 0 || err != nil {
+			break
+		}
+	}
+}
+
+func (t *unixTTY) poll(timeout time.Duration) error {
+	var deadline time.Time
+	if timeout >= 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	for {
+		if err := t.checkSignals(); err != nil {
+			return err
+		}
+		ms := -1
+		if timeout >= 0 {
+			rem := time.Until(deadline)
+			if rem <= 0 {
+				return errTimeout
+			}
+			ms = int(rem.Milliseconds())
+			if ms == 0 {
+				ms = 1
+			}
+		}
+		fds := []unix.PollFd{
+			{Fd: int32(t.inFd), Events: unix.POLLIN},
+			{Fd: int32(t.pipeR), Events: unix.POLLIN},
+		}
+		n, err := unix.Poll(fds, ms)
+		if err != nil {
+			if err == unix.EINTR {
+				continue
+			}
+			return err
+		}
+		if fds[1].Revents != 0 {
+			t.drainPipe()
+			if err := t.checkSignals(); err != nil {
+				return err
+			}
+		}
+		if n == 0 {
+			return errTimeout
+		}
+		if fds[0].Revents != 0 {
+			return nil
+		}
+	}
+}
+
+func (t *unixTTY) checkSignals() error {
+	if s := t.fatalSig.Swap(0); s != 0 {
+		sig := syscall.Signal(s)
+		t.leaveRaw()
+		signal.Reset(sig)
+		_ = unix.Kill(os.Getpid(), sig)
+		return io.EOF
+	}
+	if t.resized.Swap(false) {
+		return errResize
+	}
+	return nil
+}
+
+// suspend calls before, restores cooked mode, stops the process with SIGTSTP,
+// and re-enters raw mode once resumed by SIGCONT.  It reports whether the
+// process was actually suspended (false when SIGTSTP is ignored).
+func (t *unixTTY) suspend(before func()) (bool, error) {
+	if signal.Ignored(unix.SIGTSTP) {
+		return false, nil
+	}
+	if before != nil {
+		before()
+	}
+	t.leaveRaw()
+	contCh := make(chan os.Signal, 1)
+	signal.Notify(contCh, unix.SIGCONT)
+	_ = unix.Kill(os.Getpid(), unix.SIGTSTP)
+	<-contCh
+	signal.Stop(contCh)
+	return true, t.enterRaw()
+}
