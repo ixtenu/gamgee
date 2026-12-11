@@ -1,6 +1,10 @@
 package core
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/ixtenu/gamgee/internal/proto"
+)
 
 // moveto.c: dot movement and (terminal-only) double-click selection.
 
@@ -10,6 +14,21 @@ func (s *Sam) moveto(f *File, r Range) {
 	if f.rasp.init {
 		s.telldot(f)
 		s.outTsl(Hmoveto, f.tag, f.dot.r.p1)
+		f.hasOrigin = false
+	}
+}
+
+func (s *Sam) jumpto(f *File, r Range, origin Posn, hasOrigin bool) {
+	if !hasOrigin || s.termfeatures&proto.FeatureJumpOrigin == 0 {
+		s.moveto(f, r)
+		return
+	}
+	f.dot.r.p1 = r.p1
+	f.dot.r.p2 = r.p2
+	if f.rasp.init {
+		s.telldot(f)
+		s.outTsll(Hjumpto, f.tag, f.dot.r.p1, origin)
+		f.hasOrigin = false
 	}
 }
 

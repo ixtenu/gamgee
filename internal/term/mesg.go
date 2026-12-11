@@ -261,11 +261,18 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 				tx.origins = tx.origins[1:]
 			}
 			if req.l.open {
+				if req.stale {
+					if req.scroll {
+						t.scrolled(req.l)
+					}
+					break
+				}
 				// The host worked the origin out from the file
 				// as it was when it was asked.  If text has
 				// been cut since, it may lie beyond the end.
 				p0 := min(l, tx.rasp.nrunes)
 				if req.center && !hasOriginReq(tx, req.l) {
+					req.l.clearjump()
 					req.l.centering = true
 					req.l.centerAt = min(req.target, tx.rasp.nrunes)
 					req.l.centerSteps = maxCenterSteps
@@ -287,6 +294,14 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 					tx.dclick = dclickNone
 				}
 				t.checkscroll(m, -1)
+				if tx.lock == 0 {
+					for i := range tx.l {
+						if tx.l[i].open && (tx.l[i].jumpCheck || tx.l[i].centering) {
+							t.hcheck(m)
+							break
+						}
+					}
+				}
 			}
 		}
 
@@ -385,6 +400,11 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 
 	case proto.Hsetlayout:
 		t.wantraw(t.inlong(0), t.hsetlayout)
+
+	case proto.Hjumpto:
+		if t.havetext(m) {
+			t.hjumpto(m, l, t.inlong(6))
+		}
 	}
 }
 
@@ -424,12 +444,16 @@ func (t *Term) clrlock() {
 }
 
 func (t *Term) startfile(tx *Text) {
+	t.flushOrigins()
 	t.outTsv(proto.Tstartfile, tx.tag, t.token(tx))
 	t.setlock()
 }
 
 func (t *Term) startnewfile(typ proto.Tmesg, tx *Text) {
 	tx.tag = Untagged
+	if typ == proto.Tstartnewfile {
+		t.flushOrigins()
+	}
 	t.outTv(typ, t.token(tx))
 }
 
@@ -562,9 +586,10 @@ func (t *Term) hsetdot(m, p0, p1 int) {
 const maxCenterSteps = 256
 
 // horigin makes p0 the first position shown in l, canceling any hmoveto
-// centering adjustment in progress.
+// centering adjustment or hjumpto check in progress.
 func (t *Term) horigin(l *Flayer, p0 int) {
 	l.clearcenter()
+	l.clearjump()
 	t.setorigin(l, p0)
 }
 
@@ -605,7 +630,59 @@ func (t *Term) hmoveto(m, p0 int) {
 		}
 		return
 	}
+	tx.reportedOrigin = -1
 	if !t.comfortable(l, p0) {
+		t.outcenter(l, p0)
+	}
+}
+
+// hjumpto restores a saved scroll origin for a jump-history step to p0, falling
+// back to centering p0 if edits, a resize, or font zoom prevent p0 from fitting
+// in view at origin.
+func (t *Term) hjumpto(m, p0, origin int) {
+	tx := t.whichtext(m)
+	l := &tx.l[tx.front]
+	if tx == &t.cmd {
+		t.hmoveto(m, p0)
+		return
+	}
+	tx.reportedOrigin = -1
+	p0 = min(max(p0, 0), tx.rasp.nrunes)
+	origin = min(max(origin, 0), tx.rasp.nrunes)
+	// Any unanswered Torigin for l (such as from an earlier scroll or
+	// center) is superseded by this jump.
+	for i := range tx.origins {
+		if tx.origins[i].l == l {
+			tx.origins[i].stale = true
+			tx.origins[i].center = false
+		}
+	}
+	if origin > p0 || (origin == tx.rasp.nrunes && tx.rasp.nrunes > 0) {
+		t.outcenter(l, p0)
+		return
+	}
+	l.clearcenter()
+	l.jumpCheck = true
+	l.jumpTarget = p0
+	t.setorigin(l, origin)
+}
+
+// checkjump verifies that l.jumpTarget is visible in l after an hjumpto origin
+// restore finishes loading, falling back to outcenter only if it fell out of
+// view.
+func (t *Term) checkjump(l *Flayer) {
+	if !l.jumpCheck || !l.open || l.visible == visNone || !l.ready {
+		return
+	}
+	tx := l.text
+	p0 := min(l.jumpTarget, tx.rasp.nrunes)
+	l.clearjump()
+	if l.f.MaxLines <= 0 {
+		return
+	}
+	end := l.origin + l.f.NumChars
+	if (l.origin == tx.rasp.nrunes && tx.rasp.nrunes > 0) ||
+		p0 < l.origin || p0 > end || (p0 == end && (l.f.LastLineFull || end < tx.rasp.nrunes)) {
 		t.outcenter(l, p0)
 	}
 }
@@ -766,7 +843,7 @@ func (t *Term) hcheck(m int) {
 		// target offset: scrolling and loading text do not move the
 		// cursor on their own.
 		l.click = 0
-		if l.goalpend && tx.lock == 0 && len(tx.origins) == 0 {
+		if l.goalpend && tx.lock == 0 && !hasOriginReq(tx, l) {
 			l.goalpend = false
 			cur := l.selactive()
 			if l.goalat == cur && (l.goalextend || l.p0 == l.p1) {
@@ -789,11 +866,21 @@ func (t *Term) hcheck(m int) {
 		}
 		l.f.P0, l.f.P1, _ = flfp0p1(l)
 	}
-	if tx.lock == 0 && len(tx.origins) == 0 {
+	if tx.lock == 0 {
 		for i := range tx.l {
-			if tx.l[i].centering {
-				t.adjustcenter(&tx.l[i])
-				if tx.lock != 0 || len(tx.origins) != 0 {
+			l := &tx.l[i]
+			if hasOriginReq(tx, l) {
+				continue
+			}
+			if l.jumpCheck {
+				t.checkjump(l)
+				if tx.lock != 0 {
+					break
+				}
+			}
+			if l.centering {
+				t.adjustcenter(l)
+				if tx.lock != 0 {
 					break
 				}
 			}
@@ -825,6 +912,9 @@ func (t *Term) hgrow(m, a, new int, req bool) {
 		b := a - o - tx.rasp.missing(o, a)
 		if a < o {
 			l.origin += new
+			if i == tx.front {
+				tx.reportedOrigin = -1
+			}
 		}
 		if a < l.p0 {
 			l.p0 += new
@@ -918,8 +1008,14 @@ func (t *Term) hcut(m, a, old int) {
 		}
 		if a+old < o {
 			l.origin -= old
+			if i == tx.front {
+				tx.reportedOrigin = -1
+			}
 		} else if a <= o {
 			l.origin = a
+			if i == tx.front && a < o {
+				tx.reportedOrigin = -1
+			}
 		}
 		if a+old < l.p0 {
 			l.p0 -= old

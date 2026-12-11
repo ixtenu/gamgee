@@ -165,6 +165,11 @@ type Text struct {
 	// been answered, in the order made; each Horigin answers the first.
 	origins []originReq
 
+	// reportedOrigin is the front window's scroll origin last known to the
+	// host, or -1 when it needs to be reported before the next jump-capable
+	// message.
+	reportedOrigin int
+
 	// dclick tracks an eager Tdclick sent on button-1 press until its
 	// Hunlockfile arrives.
 	dclick dclickState
@@ -185,6 +190,7 @@ type originReq struct {
 	l      *Flayer
 	scroll bool // made by scrollby, which is waiting for the answer
 	center bool // made by hmoveto; refine l.origin for wrapped lines once loaded
+	stale  bool // superseded by hjumpto; discard the returned origin
 	target int  // file offset being centered, when center is true
 }
 
@@ -359,7 +365,7 @@ func New(cfg Config) *Term {
 	t.cmd.tag = Untagged
 	t.outTs(proto.Tversion, VERSION)
 	t.outstart(proto.Tfeatures)
-	t.outlong(proto.FeatureOptions | proto.FeatureConfig | proto.FeatureLayout)
+	t.outlong(proto.FeatureOptions | proto.FeatureConfig | proto.FeatureLayout | proto.FeatureJumpOrigin)
 	t.outsend()
 	t.startnewfile(proto.Tstartcmdfile, &t.cmd)
 	return t
@@ -369,6 +375,7 @@ func (t *Term) inittext(tx *Text) {
 	tx.tab = t.deftab
 	tx.expand = t.defexp
 	tx.indent = t.defind
+	tx.reportedOrigin = -1
 	for i := range tx.l {
 		tx.l[i].text = tx
 	}
@@ -969,6 +976,7 @@ func (t *Term) scrorigin(l *Flayer, but, p0 int) {
 // remembered until it comes.
 func (t *Term) outorigin(l *Flayer, p, n int) {
 	l.clearcenter()
+	l.clearjump()
 	tx := l.text
 	tx.origins = append(tx.origins, originReq{l: l})
 	t.outTsll(proto.Torigin, tx.tag, p, n)
@@ -979,6 +987,7 @@ func (t *Term) outorigin(l *Flayer, p, n int) {
 // in case long lines above p wrap.
 func (t *Term) outcenter(l *Flayer, p int) {
 	l.clearcenter()
+	l.clearjump()
 	tx := l.text
 	tx.origins = append(tx.origins, originReq{l: l, center: true, target: p})
 	t.outTsll(proto.Torigin, tx.tag, p, centerLine(l))
@@ -990,23 +999,25 @@ func centerLine(l *Flayer) int {
 	return max((l.f.MaxLines+1)/2, 1)
 }
 
-// hasOriginReq reports whether tx has an unanswered origin request for l.
+// hasOriginReq reports whether tx has an active unanswered origin request for l.
 func hasOriginReq(tx *Text, l *Flayer) bool {
 	for _, req := range tx.origins {
-		if req.l == l {
+		if req.l == l && !req.stale {
 			return true
 		}
 	}
 	return false
 }
 
-// clearCenterReqs cancels any in-flight hmoveto centering on tx's windows.
+// clearCenterReqs cancels any in-flight hmoveto centering or hjumpto visibility
+// check on tx's windows.
 func clearCenterReqs(tx *Text) {
 	for i := range tx.origins {
 		tx.origins[i].center = false
 	}
 	for i := range tx.l {
 		tx.l[i].clearcenter()
+		tx.l[i].clearjump()
 	}
 }
 
@@ -1021,6 +1032,7 @@ func clearCenterReqs(tx *Text) {
 // meantime are added up and scrolled when it arrives, so that none are lost.
 func (t *Term) scrollby(l *Flayer, n int) {
 	l.clearcenter()
+	l.clearjump()
 	if l.scrolling {
 		l.scrollpend += n
 		return
@@ -1224,7 +1236,27 @@ func (t *Term) flushtyping(clearesc bool) {
 	t.typeend = -1
 }
 
+// flushOrigins reports the front window's scroll origin for any open file whose
+// settled origin differs from what the host last knew.
+func (t *Term) flushOrigins() {
+	for _, tx := range t.text {
+		if tx == nil || tx == &t.cmd || tx.tag == Untagged || tx.nwin == 0 {
+			continue
+		}
+		l := &tx.l[tx.front]
+		if !l.open || hasOriginReq(tx, l) || l.centering || l.jumpCheck {
+			continue
+		}
+		if tx.reportedOrigin == l.origin {
+			continue
+		}
+		tx.reportedOrigin = l.origin
+		t.outTsl(proto.Tview, tx.tag, l.origin)
+	}
+}
+
 func (t *Term) outcmd() {
+	t.flushOrigins()
 	if t.work != nil {
 		t.outTsll(proto.Tworkfile, t.work.text.tag, t.work.p0, t.work.p1)
 	}

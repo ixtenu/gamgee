@@ -81,12 +81,16 @@ uses a different protocol version, so the protocol cases do not apply.
   (so you can jump back after closing a file with `D`), is not allowed in
   stream-editor mode (`-S`), and is not recorded for undo.  File switches (`B`,
   `b`, `Tworkfile`, `Tstartfile`, `Tstartnewfile`), explicit address jumps, and
-  `Tlook`/`Tsearch` record the previous `(file, dot)` pair (skipping nested
-  `X`/`Y`/`x`/`y` loops and coalescing a file switch immediately followed by a
-  line address on that file into one step); edits shift saved positions and
-  deleting a file or loading a session prunes or clears them.  In the default
-  key table, `A-Left` and `A-Right` are bound to `{ cmd = "j" }` and
-  `{ cmd = "j-" }`.  No recorded case uses `j`.
+  `Tlook`/`Tsearch` record the previous `(file, dot)` pair along with the front
+  window's scroll origin when the terminal supports `FeatureJumpOrigin`
+  (skipping nested `X`/`Y`/`x`/`y` loops and coalescing a file switch
+  immediately followed by a line address on that file into one step); edits
+  shift saved positions and origins, and deleting a file or loading a session
+  prunes or clears them.  In graphical mode, `j` restores the saved scroll
+  origin via `Hjumpto` rather than re-centering, falling back to centering only
+  if the target no longer fits in view.  In the default key table, `A-Left` and
+  `A-Right` are bound to `{ cmd = "j" }` and `{ cmd = "j-" }`.  No recorded case
+  uses `j`.
 - The `P` command, taken from deadpixi's sam, prints the current file's menu
   line (using its displayed name).  Unlike `f`, it takes no arguments; like `f`,
   it takes no address and requires a current file.  No recorded case uses `P`.
@@ -376,14 +380,17 @@ Intentional differences from samterm:
   until the button is released (as Gamgee still does for other pointer
   gestures).
 - When the host moves the view to a position in a file window (`Hmoveto`, as
-  for `:line` opens, line addresses, regular expression searches, `look`, and
-  `j`), Gamgee centers the target line near the middle of the window (clamping
-  at the start of the file, and adjusting by visual rows if long wrapped lines
-  above the target would push it below the middle or off-screen), rather than
-  placing it on the second row as samterm does.  If the target is already
-  comfortably visible—inside the window and away from a small top or bottom
-  margin when more text lies beyond that edge—the scroll position is left
-  unchanged.  The command window still scrolls as in samterm.
+  for `:line` opens, line addresses, regular expression searches, and `look`),
+  Gamgee centers the target line near the middle of the window (clamping at the
+  start of the file, and adjusting by visual rows if long wrapped lines above
+  the target would push it below the middle or off-screen), rather than placing
+  it on the second row as samterm does.  If the target is already comfortably
+  visible—inside the window and away from a small top or bottom margin when more
+  text lies beyond that edge—the scroll position is left unchanged.  Jump
+  history steps (`j`, `j-`) instead use `Hjumpto` to restore the saved scroll
+  origin without re-centering, falling back to centering only if edits,
+  resizing, or font zooming pushed the target out of view.  The command window
+  still scrolls as in samterm.
 - When the host makes current a file that has no window (such as after `B` or
   `b`), the terminal immediately opens a window where a single click would place
   one during a sweep: below the command window, or covering the whole screen if
@@ -450,7 +457,7 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Texportsnarf` | Send the whole snarf buffer.  Answered by `Hsnarf`. |
 | `Hsnarf` n[4], then n bytes | The snarf buffer. |
 | `Timportsnarf` n[4], then n bytes | Replace the snarf buffer.  Answered by `Hsnarflen`. |
-| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`.  Bit 2: handle `Hgetlayout` and `Hsetlayout`. |
+| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`.  Bit 2: handle `Hgetlayout` and `Hsetlayout`.  Bit 3: handle `Hjumpto` and send `Tview`. |
 | `Hoptions` tag[2] tab[2] flags[2] | A file's tab width, and whether it expands tabs (bit 0) and indents (bit 1). |
 | `Hconfig` | The configuration file has been reloaded via `C`; the front end should apply the updated display settings once no pointer gesture is in progress. |
 | `Tcheckdisk` | Check for files that have changed on disk.  The host unlocks the terminal after sending any updates from reloading them. |
@@ -463,6 +470,8 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Hgetlayout` | Ask the terminal for its current display dimensions and open windows (z-order, rectangles, scroll origins, selections, color indices, and focus/work/jump targets).  Answered by `Tlayout`. |
 | `Tlayout` n[4], then n bytes | JSON-encoded window layout sent in response to `Hgetlayout`. |
 | `Hsetlayout` n[4], then n bytes | JSON-encoded window layout and bound file lengths/options; the terminal replaces its open windows, scales rectangles proportionally to its current screen, and requests visible text for each window. |
+| `Tview` tag[2] origin[4] | Report the current scroll origin of the file's front window so the host can record it in the jump history. |
+| `Hjumpto` tag[2] p0[4] origin[4] | Jump to `p0` while restoring `origin` as the front window's scroll position; if `p0` no longer fits in view once loaded, fall back to centering `p0`. |
 
 `Tstartsnarf` and `Tsetsnarf`, which transfer at most 32000 bytes, still work,
 but Gamgee's terminal does not use them.

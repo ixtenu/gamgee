@@ -120,9 +120,10 @@ func (s *Sam) b_cmd(f *File, cp *Cmd) bool {
 	for _, j := range jumps {
 		if j.f == f && !switched {
 			olddot := f.dot.r
+			oldOrigin, oldHasOrigin := f.torigin, f.hasOrigin
 			s.gotoline(j.f, j.line)
 			if f.dot.r != olddot {
-				s.recordjump(f, olddot)
+				s.recordjumpOrigin(f, olddot, oldOrigin, oldHasOrigin)
 			}
 			continue
 		}

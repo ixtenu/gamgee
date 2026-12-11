@@ -165,8 +165,9 @@ describe it in detail.  In brief:
   `B`) makes a file current and that file has no window, Gamgee automatically
   opens one below the command window so subsequent commands apply to it; in sam,
   you must sweep a window for it manually.  Jumping to a line or match (via
-  `:line`, addresses, searches, `look`, or `j`) centers it in the file window
-  when it is not already comfortably in view.
+  `:line`, addresses, searches, or `look`) centers it in the file window when it
+  is not already comfortably in view; `j` instead restores the scroll position
+  where you left off, centering only if the target no longer fits on screen.
 
 Default key bindings:
 
@@ -424,8 +425,11 @@ can immediately follow `=` or `:`.  A leading `~` expands to the home directory.
 syntax—and is bound by default to Alt-Left and Alt-Right.  Switching files (`B`,
 `b`, `open`, `gamgee -B`, or clicking another file window), jumping to an
 address (`42`, `/pattern/`), and `look`/search all record the previous position
-(coalescing a file switch immediately followed by a line address, as `open` and
-`-B` send, into one jump).  Saved positions track subsequent edits in their
+and, in graphical mode, the window's scroll position (coalescing a file switch
+immediately followed by a line address, as `open` and `-B` send, into one jump).
+Jumping back or forward restores the saved scroll position rather than
+re-centering, falling back to centering only if edits, resizing, or zooming
+pushed the target out of view.  Saved positions track subsequent edits in their
 files, and closing a file removes its entries.
 
 **Shell command variables and output.**  Alongside `$samfile` and `$%`, shell

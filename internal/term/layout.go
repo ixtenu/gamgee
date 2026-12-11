@@ -184,6 +184,7 @@ func (t *Term) hsetlayout(data []byte) {
 		l.click = 0
 		l.cleargoal()
 		l.clearcenter()
+		l.clearjump()
 		l.f.Init(t.flrect(l, r), t.m, t.tabwidth(l))
 
 		if tx == &t.cmd {
@@ -239,6 +240,7 @@ func (t *Term) hsetlayout(data []byte) {
 		l.click = 0
 		l.cleargoal()
 		l.clearcenter()
+		l.clearjump()
 		l.f.Init(t.flrect(l, r), t.m, t.tabwidth(l))
 		end := t.cmd.rasp.nrunes
 		l.origin = 0
@@ -248,9 +250,13 @@ func (t *Term) hsetlayout(data []byte) {
 	}
 
 	for m, tx := range t.text {
-		if m > 0 && tx != nil && tx.nwin == 0 {
-			tx.rasp.clear()
-			t.text[m] = nil
+		if m > 0 && tx != nil {
+			if tx.nwin == 0 {
+				tx.rasp.clear()
+				t.text[m] = nil
+			} else if tx.l[tx.front].open {
+				tx.reportedOrigin = tx.l[tx.front].origin
+			}
 		}
 	}
 

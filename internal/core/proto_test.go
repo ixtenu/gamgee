@@ -253,3 +253,151 @@ func TestRcvEOFInRawPayload(t *testing.T) {
 		}
 	})
 }
+
+// TestJumpOriginProtocol checks Tview, Hjumpto, FeatureJumpOrigin gating,
+// origin tracking across edits (including snapping to start of line when a
+// deletion crosses a saved origin), B samefile:line origin preservation, and
+// ignoring Tview for unknown tags.
+func TestJumpOriginProtocol(t *testing.T) {
+	runCase := func(t *testing.T, withFeature bool) []string {
+		t.Helper()
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+
+		var content strings.Builder
+		for i := 1; i <= 20; i++ {
+			content.WriteString("line ")
+			content.WriteByte(byte('0' + i/10))
+			content.WriteByte(byte('0' + i%10))
+			content.WriteByte('\n')
+		}
+		writeFile(t, "a.txt", content.String())
+
+		var got []string
+		synctest.Test(t, func(t *testing.T) {
+			inR, inW := io.Pipe()
+			outR, outW := io.Pipe()
+			term := NewTerm(outR, inW)
+
+			done := make(chan string, 1)
+			go func() {
+				status := Run(Config{Files: []string{"a.txt"}}, inR, outW, io.Discard)
+				outW.Close()
+				inR.Close()
+				done <- status
+			}()
+
+			term.Send(proto.Tversion, uint16(2))
+			if withFeature {
+				term.Send(proto.Tfeatures, uint32(proto.FeatureOptions|proto.FeatureConfig|proto.FeatureLayout|proto.FeatureJumpOrigin))
+			}
+			wait := func() []string {
+				var lines []string
+				for {
+					batch := term.Wait()
+					lines = append(lines, batch...)
+					acked := false
+					for _, l := range batch {
+						if l == "Hack" {
+							term.Send(proto.Tack)
+							acked = true
+						}
+					}
+					if !acked {
+						return lines
+					}
+				}
+			}
+			term.Send(proto.Tstartcmdfile, uint64(CmdFile))
+			wait()
+
+			// Open a.txt (tag 0).  Each "line NN\n" is 8 runes.
+			term.Send(proto.Tstartfile, uint16(0), uint64(0x2000))
+			wait()
+
+			// Report scroll origin at line 5 (offset 32) and jump to line 15
+			// via B a.txt:15.
+			if withFeature {
+				term.Send(proto.Tview, uint16(0), uint32(32))
+				// Unknown tag must be ignored silently without hiccough.
+				term.Send(proto.Tview, uint16(99), uint32(10))
+			}
+			term.Send(proto.Tworkfile, uint16(0), uint32(40), uint32(48)) // line 6
+			term.Cmd("B a.txt:15\n")
+			wait()
+
+			// Insert 4 runes at start of file (leaving dot at #0,#4);
+			// saved origin 32 shifts to 36 and saved dot [40,48] shifts to
+			// [44,52].
+			term.Cmd("0a/xxxx/\n")
+			wait()
+
+			// Report current scroll origin (offset 80) before stepping
+			// back, then step forward to confirm dot (#0,#4) and origin 80
+			// were saved in the forward slot.
+			if withFeature {
+				term.Send(proto.Tview, uint16(0), uint32(80))
+			}
+			term.Cmd("j\n")
+			for _, line := range wait() {
+				if strings.HasPrefix(line, "Hjumpto ") || strings.HasPrefix(line, "Hmoveto ") {
+					got = append(got, "back1: "+line)
+				}
+			}
+
+			term.Cmd("j-\n")
+			for _, line := range wait() {
+				if strings.HasPrefix(line, "Hjumpto ") || strings.HasPrefix(line, "Hmoveto ") {
+					got = append(got, "fwd1: "+line)
+				}
+			}
+
+			// Delete across the saved origin 36 (delete runes [30, 40), which
+			// cuts across the newline before line 5).  Saved origin should snap
+			// back to the start of line 4 (offset 28 = 4 + 3*8).
+			term.Cmd("#30,#40d\n")
+			wait()
+
+			term.Cmd("j\n")
+			for _, line := range wait() {
+				if strings.HasPrefix(line, "Hjumpto ") || strings.HasPrefix(line, "Hmoveto ") {
+					got = append(got, "back2: "+line)
+				}
+			}
+
+			term.Send(proto.Texit)
+			wait()
+			outR.Close()
+			inW.Close()
+			if status := <-done; status != "0" {
+				t.Errorf("host status = %q, want 0", status)
+			}
+		})
+		return got
+	}
+
+	t.Run("withFeature", func(t *testing.T) {
+		got := runCase(t, true)
+		want := []string{
+			"back1: Hjumpto tag=0 p=44 origin=36",
+			"fwd1: Hjumpto tag=0 p=0 origin=80",
+			"back2: Hjumpto tag=0 p=34 origin=28",
+		}
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	})
+
+	t.Run("withoutFeature", func(t *testing.T) {
+		got := runCase(t, false)
+		want := []string{
+			"back1: Hmoveto tag=0 p=44",
+			"fwd1: Hmoveto tag=0 p=0",
+			"back2: Hmoveto tag=0 p=34",
+		}
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	})
+}

@@ -51,13 +51,15 @@ const (
 	Tundo        // tag[2] bits[2]: undo the last paste, then the last cut, if nothing has changed the file since
 	Tcmd         // n[4], then n bytes: run sam commands without inserting them into the command window
 	Tlayout      // n[4], then n bytes: the terminal's current window layout (in answer to Hgetlayout)
+	Tview        // tag[2] origin[4]: the file's front window scroll origin
 )
 
 // Bits of Tfeatures.
 const (
-	FeatureOptions = 1 << iota // send Hoptions
-	FeatureConfig              // send Hconfig
-	FeatureLayout              // understand Hgetlayout and Hsetlayout
+	FeatureOptions    = 1 << iota // send Hoptions
+	FeatureConfig                 // send Hconfig
+	FeatureLayout                 // understand Hgetlayout and Hsetlayout
+	FeatureJumpOrigin             // understand Hjumpto and send Tview
 )
 
 // Bits of Tundo.
@@ -100,6 +102,7 @@ var tname = [...]string{
 	Tundo:         "Tundo",
 	Tcmd:          "Tcmd",
 	Tlayout:       "Tlayout",
+	Tview:         "Tview",
 }
 
 func (t Tmesg) String() string {
@@ -146,6 +149,7 @@ const (
 	Hconfig    // the configuration file has been reloaded
 	Hgetlayout // send me the terminal's current window layout (answered by Tlayout)
 	Hsetlayout // restore the window layout: n[4], then n bytes outside the frame
+	Hjumpto    // tag[2] p0[4] origin[4]: jump to p0, keeping origin if p0 is visible
 )
 
 // Bits of the flags of Hoptions.
@@ -187,6 +191,7 @@ var hname = [...]string{
 	Hconfig:     "Hconfig",
 	Hgetlayout:  "Hgetlayout",
 	Hsetlayout:  "Hsetlayout",
+	Hjumpto:     "Hjumpto",
 }
 
 func (t Hmesg) String() string {
@@ -296,6 +301,8 @@ func (m *Hframe) String() string {
 		return fmt.Sprintf("%s tag=%v p=%v", name, short(d, 0), long(d, 2))
 	case Hgrow, Hcut, Hsetdot:
 		return fmt.Sprintf("%s tag=%v p=%v n=%v", name, short(d, 0), long(d, 2), long(d, 6))
+	case Hjumpto:
+		return fmt.Sprintf("%s tag=%v p=%v origin=%v", name, short(d, 0), long(d, 2), long(d, 6))
 	case Hbindname:
 		return fmt.Sprintf("%s tag=%v", name, short(d, 0)) // omit ptr (terminal-chosen)
 	case Hmovname:

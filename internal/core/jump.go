@@ -4,36 +4,88 @@ import "slices"
 
 // Jump history: a per-session navigation stack for the j command (j / j N to
 // jump back, j- / j-N to jump forward, matching u's signed-count syntax).
-// Positions are recorded as (*File, Range) pairs, kept up to date across edits
-// by raspInsert/raspDelete and pruned when files are closed.
+// Positions are recorded as (*File, Range, origin) entries, kept up to date
+// across edits by raspInsert/raspDelete and pruned when files are closed.
 
 const maxJumps = 100
 
 type jumpPos struct {
-	f *File
-	r Range
+	f         *File
+	r         Range
+	origin    Posn
+	hasOrigin bool
 }
 
-// recordjump records (f, r) as the position left before a navigation jump,
-// discarding any forward history beyond jumpIdx.
-func (s *Sam) recordjump(f *File, r Range) {
-	if s.nest > 0 || s.stream || f == nil || f == s.cmd || f.unread {
-		return
-	}
+func makeJumpPos(f *File, r Range, origin Posn, hasOrigin bool) jumpPos {
 	nc := f.b.nc()
 	r.p1 = min(max(r.p1, 0), nc)
 	r.p2 = min(max(r.p2, r.p1), nc)
+	jp := jumpPos{f: f, r: r}
+	if hasOrigin {
+		jp.origin = min(max(origin, 0), nc)
+		jp.hasOrigin = true
+	}
+	return jp
+}
+
+// recordjump records (f, r) and f's current scroll origin as the position left
+// before a navigation jump, discarding any forward history beyond jumpIdx.
+func (s *Sam) recordjump(f *File, r Range) {
+	if f == nil {
+		return
+	}
+	s.recordjumpOrigin(f, r, f.torigin, f.hasOrigin)
+}
+
+func (s *Sam) recordjumpOrigin(f *File, r Range, origin Posn, hasOrigin bool) {
+	if s.nest > 0 || s.stream || f == nil || f == s.cmd || f.unread {
+		return
+	}
+	jp := makeJumpPos(f, r, origin, hasOrigin)
 	if s.jumpIdx < len(s.jumps) {
 		s.jumps = s.jumps[:s.jumpIdx]
 	}
-	if n := len(s.jumps); n > 0 && s.jumps[n-1].f == f && s.jumps[n-1].r == r {
+	if n := len(s.jumps); n > 0 && s.jumps[n-1].f == jp.f && s.jumps[n-1].r == jp.r {
+		if jp.hasOrigin {
+			s.jumps[n-1].origin = jp.origin
+			s.jumps[n-1].hasOrigin = true
+		}
 		return
 	}
-	s.jumps = append(s.jumps, jumpPos{f: f, r: r})
+	s.jumps = append(s.jumps, jp)
 	if len(s.jumps) > maxJumps {
 		s.jumps = s.jumps[len(s.jumps)-maxJumps:]
 	}
 	s.jumpIdx = len(s.jumps)
+}
+
+func (s *Sam) saveJumpSlot(idx int, f *File) {
+	jp := makeJumpPos(f, f.dot.r, f.torigin, f.hasOrigin)
+	if !jp.hasOrigin {
+		prev := s.jumps[idx]
+		if prev.f == jp.f && prev.r == jp.r && prev.hasOrigin {
+			jp.origin = prev.origin
+			jp.hasOrigin = true
+		}
+	}
+	s.jumps[idx] = jp
+}
+
+func shiftOriginDelete(f *File, origin, p1, p2 Posn) Posn {
+	if p2 < origin {
+		return origin - (p2 - p1)
+	}
+	if p1 < origin {
+		// The deletion crossed origin or removed the rune immediately
+		// before it; clamp to p1 and snap to the start of that line so
+		// restoring the view does not begin mid-line.
+		o := min(p1, f.b.nc())
+		for o > 0 && filereadc(f, o-1) != '\n' {
+			o--
+		}
+		return o
+	}
+	return origin
 }
 
 func (s *Sam) clearjumps() {
@@ -52,6 +104,9 @@ func (s *Sam) jumpInsert(f *File, p1, n Posn) {
 			s.jumps[i].r.p2 += n
 		} else if p1 < s.jumps[i].r.p2 {
 			s.jumps[i].r.p2 += n
+		}
+		if s.jumps[i].hasOrigin && p1 < s.jumps[i].origin {
+			s.jumps[i].origin += n
 		}
 	}
 }
@@ -77,6 +132,9 @@ func (s *Sam) jumpDelete(f *File, p1, p2 Posn) {
 			}
 		}
 		s.jumps[i].r = r
+		if s.jumps[i].hasOrigin {
+			s.jumps[i].origin = shiftOriginDelete(f, s.jumps[i].origin, p1, p2)
+		}
 	}
 }
 
@@ -92,6 +150,9 @@ func (s *Sam) jumpClamp(f *File) {
 		if s.jumps[i].r.p2 > nc {
 			s.jumps[i].r.p2 = nc
 		}
+		if s.jumps[i].hasOrigin && s.jumps[i].origin > nc {
+			s.jumps[i].origin = nc
+		}
 	}
 }
 
@@ -105,7 +166,7 @@ func (s *Sam) jumpDropFile(f *File) {
 	kept := s.jumps[:0]
 	idx := s.jumpIdx
 	for i, jp := range s.jumps {
-		if jp.f == f || (len(kept) > 0 && kept[len(kept)-1] == jp) {
+		if jp.f == f || (len(kept) > 0 && kept[len(kept)-1].f == jp.f && kept[len(kept)-1].r == jp.r) {
 			if i < s.jumpIdx {
 				idx--
 			}
@@ -137,14 +198,14 @@ func (s *Sam) j_cmd(f *File, cp *Cmd) bool {
 		}
 		if s.jumpIdx == len(s.jumps) {
 			if oldf != nil && oldf != s.cmd && !oldf.unread {
-				s.jumps = append(s.jumps, jumpPos{f: oldf, r: oldf.dot.r})
+				s.jumps = append(s.jumps, makeJumpPos(oldf, oldf.dot.r, oldf.torigin, oldf.hasOrigin))
 				if len(s.jumps) > maxJumps+1 {
 					s.jumps = s.jumps[1:]
 					s.jumpIdx--
 				}
 			}
 		} else if oldf != nil && oldf != s.cmd && !oldf.unread {
-			s.jumps[s.jumpIdx] = jumpPos{f: oldf, r: oldf.dot.r}
+			s.saveJumpSlot(s.jumpIdx, oldf)
 		}
 		s.jumpIdx = max(s.jumpIdx-n, 0)
 	} else {
@@ -152,7 +213,7 @@ func (s *Sam) j_cmd(f *File, cp *Cmd) bool {
 			return true
 		}
 		if oldf != nil && oldf != s.cmd && !oldf.unread {
-			s.jumps[s.jumpIdx] = jumpPos{f: oldf, r: oldf.dot.r}
+			s.saveJumpSlot(s.jumpIdx, oldf)
 		}
 		s.jumpIdx = min(s.jumpIdx-n, len(s.jumps)-1)
 	}
@@ -168,7 +229,8 @@ func (s *Sam) j_cmd(f *File, cp *Cmd) bool {
 	nc := target.f.b.nc()
 	r.p1 = min(max(r.p1, 0), nc)
 	r.p2 = min(max(r.p2, r.p1), nc)
-	s.moveto(target.f, r)
+	origin := min(max(target.origin, 0), nc)
+	s.jumpto(target.f, r, origin, target.hasOrigin)
 	target.f.ndot = target.f.dot
 	return true
 }

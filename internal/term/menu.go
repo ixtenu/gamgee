@@ -66,6 +66,7 @@ func (t *Term) menu2hit() {
 		case mSnarf:
 			t.snarf(tx, w, export)
 		case mLook:
+			t.flushOrigins()
 			t.outTsll(proto.Tlook, tx.tag, t.which.p0, t.which.p1)
 			t.setlock()
 		case mOpen:
@@ -178,6 +179,7 @@ func (t *Term) newtext(r image.Rectangle, isnew bool, tag int) *Text {
 	t.flinit(&tx.l[0], r)
 	tx.nwin = 1
 	tx.rasp.init()
+	tx.reportedOrigin = 0
 	if isnew {
 		t.startnewfile(proto.Tstartnewfile, tx)
 	} else {

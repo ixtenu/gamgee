@@ -986,7 +986,9 @@ jumping to an explicit address
 .Pq such as a line number or regular expression ,
 and
 .Ic look
-or pattern search record the previous file and dot
+or pattern search record the previous file, dot, and
+.Pq in graphical mode
+window scroll position
 .Po
 coalescing a file switch immediately followed by an address on that file into
 one entry, and ignoring nested
@@ -997,6 +999,11 @@ and
 .Ic y
 loops
 .Pc .
+In graphical mode,
+.Ic j
+restores the saved scroll position rather than re-centering the target, falling
+back to centering only if edits, resizing, or zooming pushed the target out of
+view.
 Saved positions track subsequent edits, closing a file removes its entries, and
 .Ic L
 clears the history.
@@ -1304,13 +1311,15 @@ Jumping to a line or match in a file window
 .Po
 via
 .Li : Ns Ar line ,
-addresses, regular expression searches,
-.Ic look ,
-or
-.Ic j
+addresses, regular expression searches, or
+.Ic look
 .Pc
 centers the target line in the window when it is not already comfortably in
 view, clamping at the start of the file and adjusting for wrapped lines.
+Stepping through the jump history with
+.Ic j
+instead restores the saved scroll position, centering only if the target no
+longer fits in view.
 .Pp
 By default, clicking button 1 in a non-current window makes it current and
 raises it.

@@ -59,11 +59,13 @@ type File struct {
 	mod      bool // file appears modified in menu
 	rescuing bool // sam exiting; this file unusable
 
-	hiposn Posn    // highest address touched this Mod
-	dot    Address // current position
-	ndot   Address // new current position after update
-	tdot   Range   // what terminal thinks is current range
-	mark   Range   // tagged spot in text
+	hiposn    Posn    // highest address touched this Mod
+	dot       Address // current position
+	ndot      Address // new current position after update
+	tdot      Range   // what terminal thinks is current range
+	torigin   Posn    // front window's scroll origin reported by terminal
+	hasOrigin bool    // torigin is valid for f's front window
+	mark      Range   // tagged spot in text
 
 	rasp    Rasp // map of what terminal's got (rasp.init false if no terminal)
 	tag     int  // for communicating with terminal

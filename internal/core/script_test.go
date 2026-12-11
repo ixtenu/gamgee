@@ -533,6 +533,8 @@ func runProtoLine(t *testing.T, term *ScriptTerm, a string) {
 		term.Send(Ttype, short(), long(), unescape(strings.Join(f[2:], " ")))
 	case "Tversion":
 		term.Send(Tversion, short())
+	case "Tview":
+		term.Send(Tview, short(), long())
 	case "Tworkfile":
 		term.Send(Tworkfile, short(), long(), long())
 	case "Twrite":

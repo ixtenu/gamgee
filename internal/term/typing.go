@@ -804,6 +804,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 
 	case keys.Look:
 		t.flushtyping(false)
+		t.flushOrigins()
 		t.outTsll(proto.Tlook, tx.tag, l.p0, l.p1)
 		t.setlock()
 

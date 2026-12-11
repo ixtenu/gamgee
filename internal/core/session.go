@@ -444,6 +444,7 @@ func (s *Sam) sendSetLayout(sess *session.Session, loaded []*File) {
 	}
 	bound := make(map[*File]bool)
 	frontDot := make(map[*File]Range)
+	frontOrigin := make(map[*File]Posn)
 	for _, w := range sess.Windows {
 		if w.Command {
 			if s.cmd == nil {
@@ -491,8 +492,10 @@ func (s *Sam) sendSetLayout(sess *session.Session, loaded []*File) {
 		}
 		if w.Front {
 			frontDot[f] = r
+			frontOrigin[f] = Posn(origin)
 		} else if _, seen := frontDot[f]; !seen {
 			frontDot[f] = r
+			frontOrigin[f] = Posn(origin)
 		}
 		payload.Windows = append(payload.Windows, proto.WindowLayout{
 			Tag:     f.tag,
@@ -512,6 +515,8 @@ func (s *Sam) sendSetLayout(sess *session.Session, loaded []*File) {
 		f.dot.r = r
 		f.ndot.r = r
 		f.tdot = r
+		f.torigin = frontOrigin[f]
+		f.hasOrigin = s.termfeatures&proto.FeatureJumpOrigin != 0
 	}
 	data, err := json.Marshal(&payload)
 	if err != nil {

@@ -62,6 +62,7 @@ const (
 	Tundo
 	Tcmd
 	Tlayout
+	Tview
 	TMAX
 )
 
@@ -102,6 +103,7 @@ const (
 	Hconfig
 	Hgetlayout
 	Hsetlayout
+	Hjumpto
 	HMAX
 )
 
@@ -259,6 +261,8 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			s.justSwitched = nil
 		}
 		s.current(f)
+		f.torigin = 0
+		f.hasOrigin = s.termfeatures&proto.FeatureJumpOrigin != 0
 		s.outTsv(Hbindname, f.tag, s.invlong())
 		s.telloptions(f)
 		s.outTs(Hcurrent, f.tag)
@@ -390,6 +394,8 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.genstr = slices.Clone(empty)
 		f := s.newfile()
 		f.rasp = Rasp{p: []uint32{}, init: true}
+		f.torigin = 0
+		f.hasOrigin = s.termfeatures&proto.FeatureJumpOrigin != 0
 		s.outTsv(Hbindname, f.tag, v)
 		s.telloptions(f)
 		s.logsetname(f, s.genstr)
@@ -630,6 +636,19 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		}
 		s.layoutdata = cb
 		s.waitlayout = false
+
+	case Tview:
+		tag := s.inshort()
+		origin := s.inposn()
+		for _, f := range s.file {
+			if f.tag == tag {
+				if f != s.cmd && !f.unread {
+					f.torigin = min(max(origin, 0), f.b.nc())
+					f.hasOrigin = true
+				}
+				break
+			}
+		}
 
 	case Tack:
 		s.waitack = false
