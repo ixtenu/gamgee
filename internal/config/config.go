@@ -185,7 +185,7 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 			return fail("shell", err)
 		}
 	}
-	if md.IsDefined("font", "size") && (cfg.Font.Size < 4 || cfg.Font.Size > 200) {
+	if md.IsDefined("font", "size") && !(cfg.Font.Size >= 4 && cfg.Font.Size <= 200) {
 		return fail("font", fmt.Errorf("size %v is not between 4 and 200", cfg.Font.Size))
 	}
 	if md.IsDefined("mouse", "wheel") {

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -234,8 +235,9 @@ func validate(s *Session) error {
 		if s.Screen.Width <= 0 || s.Screen.Height <= 0 {
 			return fmt.Errorf("screen size %dx%d must be positive", s.Screen.Width, s.Screen.Height)
 		}
-		if s.Screen.DpWidth < 0 || s.Screen.DpHeight < 0 {
-			return fmt.Errorf("screen dp size %vx%v must not be negative", s.Screen.DpWidth, s.Screen.DpHeight)
+		if !(s.Screen.DpWidth >= 0) || math.IsInf(s.Screen.DpWidth, 0) ||
+			!(s.Screen.DpHeight >= 0) || math.IsInf(s.Screen.DpHeight, 0) {
+			return fmt.Errorf("screen invalid dp size %vx%v", s.Screen.DpWidth, s.Screen.DpHeight)
 		}
 	}
 	for i, f := range s.Files {
@@ -280,6 +282,9 @@ func validate(s *Session) error {
 		}
 		if w.Origin < 0 {
 			return fmt.Errorf("%s: negative origin %d", what, w.Origin)
+		}
+		if w.Color < 0 {
+			return fmt.Errorf("%s: negative color %d", what, w.Color)
 		}
 		if err := checkRange(what+" dot", w.Dot); err != nil {
 			return err

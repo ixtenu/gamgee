@@ -180,7 +180,7 @@ func (p *Painter) prepare(s *term.Scene) {
 
 func (p *Painter) window(ops *op.Ops, w *term.Window) {
 	th := &p.Theme
-	back, high, bord := th.Back[w.Color%len(th.Back)], th.High, th.Border
+	back, high, bord := th.Back[max(w.Color, 0)%len(th.Back)], th.High, th.Border
 	if w.Command {
 		back, high, bord = th.CmdBack, th.CmdHigh, th.CmdBorder
 	}

@@ -128,6 +128,8 @@ func TestLoadErrors(t *testing.T) {
 		{"norescue relative", `norescue = ["Private"]`, `norescue: "Private" does not start with /, ~/ or **`},
 		{"norescue type", `norescue = "~/Private"`, "config.toml:"},
 		{"font size", "[font]\nsize = 1\n", "size 1 is not between"},
+		{"font size nan", "[font]\nsize = nan\n", "is not between"},
+		{"font size inf", "[font]\nsize = inf\n", "is not between"},
 		{"wheel", "[mouse]\nwheel = 0\n", "wheel = 0 is not between"},
 		{"double_click too small", "[mouse]\ndouble_click = 10\n", "double_click = 10 is not between"},
 		{"double_click too big", "[mouse]\ndouble_click = 9999\n", "double_click = 9999 is not between"},

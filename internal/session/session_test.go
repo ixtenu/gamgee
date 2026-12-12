@@ -194,6 +194,9 @@ func TestReadErrorsAndWarnings(t *testing.T) {
 		{"badwinfile", "version = 1\n[[window]]\nfile = 0\nrect = [0, 0, 10, 10]\n", "out of range"},
 		{"badcmdfile", "version = 1\n[[file]]\nname = \"/a\"\n[[window]]\ncommand = true\nfile = 0\nrect = [0, 0, 10, 10]\n", "command window cannot reference a file"},
 		{"badrect", "version = 1\n[[window]]\ncommand = true\nrect = [10, 0, 5, 10]\n", "invalid rect"},
+		{"badcolor", "version = 1\n[[window]]\ncommand = true\nrect = [0, 0, 10, 10]\ncolor = -1\n", "negative color"},
+		{"baddpnan", "version = 1\n[screen]\nwidth = 100\nheight = 100\ndp_width = nan\n", "invalid dp size"},
+		{"baddpinf", "version = 1\n[screen]\nwidth = 100\nheight = 100\ndp_height = inf\n", "invalid dp size"},
 		{"newlinecwd", "version = 1\ncwd = \"/a\\nb\"\n", "NUL or newline"},
 	}
 	for _, tc := range cases {

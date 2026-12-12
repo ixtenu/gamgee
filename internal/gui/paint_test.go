@@ -225,3 +225,16 @@ func TestPaint(t *testing.T) {
 		t.Errorf("first line is %q after typing, want %q", got, "hello there\n")
 	}
 }
+
+func TestPaintNegativeWindowColor(t *testing.T) {
+	th := DefaultTheme()
+	th.Back = []color.NRGBA{rgb(0xFFFFEA), rgb(0xEAFFEA)}
+	p := Painter{Theme: th, Scale: 1}
+	var ops op.Ops
+	p.Paint(&ops, &term.Scene{
+		Screen: image.Rect(0, 0, 100, 100),
+		Windows: []term.Window{
+			{R: image.Rect(0, 0, 100, 100), Color: -1},
+		},
+	})
+}

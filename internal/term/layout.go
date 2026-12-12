@@ -169,9 +169,9 @@ func (t *Term) hsetlayout(data []byte) {
 		l.open = true
 		l.text = tx
 		if tx != &t.cmd {
-			l.color = w.Color
-			if w.Color > maxColor {
-				maxColor = w.Color
+			l.color = max(w.Color, 0)
+			if l.color > maxColor {
+				maxColor = l.color
 			}
 		}
 		tx.nwin++
