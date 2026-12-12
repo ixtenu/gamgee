@@ -542,3 +542,197 @@ func TestOversizedHostFrames(t *testing.T) {
 		}
 	})
 }
+
+// TestTermWriteLong checks that graphical-mode diagnostic output exceeding
+// STRSIZE (4096 runes) neither overflows the stack before Tstartcmdfile nor
+// panics in loginsert once the command file exists.
+func TestTermWriteLong(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+
+	// 1. After Tstartcmdfile: an error message longer than STRSIZE (such as
+	// reloading a file whose name is close to STRSIZE) must be written to
+	// s.cmd without panicking in loginsert.
+	t.Run("afterCmdFile", func(t *testing.T) {
+		// Fits in STRSIZE as a file name, but error_r wraps it past
+		// STRSIZE when os.Open fails with ENAMETOOLONG.
+		longName := "/" + strings.Repeat("a", STRSIZE-5)
+		synctest.Test(t, func(t *testing.T) {
+			inR, inW := io.Pipe()
+			outR, outW := io.Pipe()
+
+			send := func(typ proto.Tmesg, args ...any) {
+				b := make([]byte, 3)
+				b[0] = byte(typ)
+				for _, x := range args {
+					switch x := x.(type) {
+					case uint16:
+						b = binary.LittleEndian.AppendUint16(b, x)
+					case uint32:
+						b = binary.LittleEndian.AppendUint32(b, x)
+					case uint64:
+						b = binary.LittleEndian.AppendUint64(b, x)
+					}
+				}
+				binary.LittleEndian.PutUint16(b[1:], uint16(len(b)-3))
+				_, _ = inW.Write(b)
+			}
+
+			frames := make(chan *proto.Hframe, 64)
+			go func() {
+				for {
+					m, err := proto.ReadHframe(outR)
+					if err != nil {
+						close(frames)
+						return
+					}
+					frames <- m
+				}
+			}()
+
+			var stderr bytes.Buffer
+			done := make(chan string, 1)
+			go func() {
+				status := Run(Config{Files: []string{longName}}, inR, outW, &stderr)
+				outW.Close()
+				inR.Close()
+				done <- status
+			}()
+
+			readUntilUnlock := func() {
+				t.Helper()
+				for m := range frames {
+					if m.Typ == proto.Hack {
+						send(proto.Tack)
+					}
+					if m.Typ == proto.Hunlock {
+						return
+					}
+				}
+				t.Fatalf("EOF waiting for Hunlock (stderr=%q)", stderr.String())
+			}
+
+			send(proto.Tversion, uint16(2))
+			send(proto.Tstartcmdfile, uint64(CmdFile))
+			readUntilUnlock()
+
+			cmd := "e\n"
+			send(proto.Tcmd, uint32(len(cmd)))
+			_, _ = inW.Write([]byte(cmd))
+			readUntilUnlock()
+
+			send(proto.Texit)
+			for range frames {
+			}
+			outR.Close()
+			inW.Close()
+			if status := <-done; status != "0" {
+				t.Errorf("host status = %q (stderr=%q), want 0", status, stderr.String())
+			}
+		})
+	})
+
+	// 2. Before Tstartcmdfile: startup warnings totaling more than STRSIZE
+	// must be buffered in s.cmdstr and inserted cleanly into s.cmd on
+	// Tstartcmdfile without recursing or panicking, preserving order.
+	t.Run("beforeCmdFile", func(t *testing.T) {
+		warnings := make([]string, 100)
+		var wantBuf strings.Builder
+		for i := range warnings {
+			tag := string([]byte{'0' + byte(i/10), '0' + byte(i%10)})
+			warnings[i] = tag + ":" + strings.Repeat("w", 50)
+			wantBuf.WriteString("?warning: ")
+			wantBuf.WriteString(warnings[i])
+			wantBuf.WriteByte('\n')
+		}
+		want := wantBuf.String()
+		synctest.Test(t, func(t *testing.T) {
+			inR, inW := io.Pipe()
+			outR, outW := io.Pipe()
+
+			send := func(typ proto.Tmesg, args ...any) {
+				b := make([]byte, 3)
+				b[0] = byte(typ)
+				for _, x := range args {
+					switch x := x.(type) {
+					case uint16:
+						b = binary.LittleEndian.AppendUint16(b, x)
+					case uint32:
+						b = binary.LittleEndian.AppendUint32(b, x)
+					case uint64:
+						b = binary.LittleEndian.AppendUint64(b, x)
+					}
+				}
+				binary.LittleEndian.PutUint16(b[1:], uint16(len(b)-3))
+				_, _ = inW.Write(b)
+			}
+
+			frames := make(chan *proto.Hframe, 64)
+			go func() {
+				for {
+					m, err := proto.ReadHframe(outR)
+					if err != nil {
+						close(frames)
+						return
+					}
+					frames <- m
+				}
+			}()
+
+			var stderr bytes.Buffer
+			done := make(chan string, 1)
+			go func() {
+				status := Run(Config{Warnings: warnings}, inR, outW, &stderr)
+				outW.Close()
+				inR.Close()
+				done <- status
+			}()
+
+			send(proto.Tversion, uint16(2))
+			send(proto.Tstartcmdfile, uint64(CmdFile))
+			var cmdTag uint16
+			for m := range frames {
+				if m.Typ == proto.Hbindname {
+					cmdTag = binary.LittleEndian.Uint16(m.Data)
+				}
+				if m.Typ == proto.Hack {
+					send(proto.Tack)
+				}
+				if m.Typ == proto.Hunlock {
+					break
+				}
+			}
+
+			// Read back the entire command window via Trequest and
+			// verify every warning is present and in order.
+			var got strings.Builder
+			for off := 0; off < len(want); {
+				n := min(len(want)-off, TBLOCKSIZE)
+				send(proto.Trequest, cmdTag, uint32(off), uint16(n))
+				for m := range frames {
+					if m.Typ == proto.Hack {
+						send(proto.Tack)
+					}
+					if m.Typ == proto.Hdata {
+						got.Write(m.Data[6:])
+						break
+					}
+				}
+				off += n
+			}
+			if got.String() != want {
+				t.Errorf("cmd window content mismatch: got %d bytes, want %d bytes", got.Len(), len(want))
+			}
+
+			send(proto.Texit)
+			for range frames {
+			}
+			outR.Close()
+			inW.Close()
+			if status := <-done; status != "0" {
+				t.Errorf("host status = %q (stderr=%q), want 0", status, stderr.String())
+			}
+		})
+	})
+}

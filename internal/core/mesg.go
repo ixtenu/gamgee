@@ -201,10 +201,12 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.cmd.rasp = Rasp{p: []uint32{}, init: true}
 		s.telloptions(s.cmd)
 		s.cmd.mod = false
-		if len(s.cmdstr) != 0 {
-			s.loginsert(s.cmd, 0, s.cmdstr)
-			s.cmdstr = slices.Delete(s.cmdstr, 0, int(Posn(len(s.cmdstr))))
+		for len(s.cmdstr) > 0 {
+			n := min(len(s.cmdstr), STRSIZE)
+			s.loginsert(s.cmd, 0, s.cmdstr[:n])
+			s.cmdstr = s.cmdstr[n:]
 		}
+		s.cmdstr = nil
 		s.fileupdate(s.cmd, false, true)
 		if s.deferUnlock {
 			s.deferUnlock = false

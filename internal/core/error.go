@@ -195,11 +195,16 @@ func (s *Sam) termwrite(str string) {
 	if s.downloaded {
 		r := []rune(str)
 		if s.cmd != nil {
-			s.loginsert(s.cmd, s.cmdpt, r)
+			for len(r) > 0 {
+				n := min(len(r), STRSIZE)
+				s.loginsert(s.cmd, s.cmdpt, r[:n])
+				s.cmdptadv += Posn(n)
+				r = r[n:]
+			}
 		} else {
-			s.cmdstr = s.insertString(s.cmdstr, r, Posn(len(s.cmdstr)))
+			s.cmdstr = append(s.cmdstr, r...)
+			s.cmdptadv += Posn(len(r))
 		}
-		s.cmdptadv += Posn(len(r))
 	} else {
 		s.Write(s.err, []byte(str))
 	}
