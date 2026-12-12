@@ -45,7 +45,7 @@ func (s *Sam) telldot(f *File) {
 }
 
 func (s *Sam) tellpat() {
-	s.outTS(Hsetpat, s.lastpat)
+	s.outTS(Hsetpat, truncRunes(s.lastpat, DATASIZE))
 	s.patset = false
 }
 

@@ -807,6 +807,23 @@ func (s *Sam) outS(str []rune) {
 	s.outcopy([]byte(string(str)))
 }
 
+// truncRunes returns the longest prefix of r whose UTF-8 encoding (as produced
+// by string(r)) is at most maxBytes bytes.
+func truncRunes(r []rune, maxBytes int) []rune {
+	n := 0
+	for i, c := range r {
+		w := utf8.RuneLen(c)
+		if w < 0 {
+			w = utf8.RuneLen(utf8.RuneError)
+		}
+		if n+w > maxBytes {
+			return r[:i]
+		}
+		n += w
+	}
+	return r
+}
+
 func (s *Sam) outTsS(typ Hmesg, s1 int, str []rune) {
 	s.outstart(typ)
 	s.outshort(s1)

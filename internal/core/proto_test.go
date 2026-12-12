@@ -401,3 +401,144 @@ func TestJumpOriginProtocol(t *testing.T) {
 		}
 	})
 }
+
+// TestOversizedHostFrames checks that long search patterns (Hsetpat) and long
+// file names (Hmovname) stay within DATASIZE bytes on the wire instead of
+// emitting invalid frames or panicking in outsend.
+func TestOversizedHostFrames(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+
+	// 1500 3-byte runes = 4500 UTF-8 bytes (> 2*DATASIZE, within BLOCKSIZE).
+	longPat := strings.Repeat("世", 1500)
+	longName := strings.Repeat("界", 1500)
+	writeFile(t, "a.txt", longPat+"\n")
+
+	synctest.Test(t, func(t *testing.T) {
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+
+		send := func(typ proto.Tmesg, args ...any) {
+			b := make([]byte, 3)
+			b[0] = byte(typ)
+			for _, x := range args {
+				switch x := x.(type) {
+				case uint16:
+					b = binary.LittleEndian.AppendUint16(b, x)
+				case uint32:
+					b = binary.LittleEndian.AppendUint32(b, x)
+				case uint64:
+					b = binary.LittleEndian.AppendUint64(b, x)
+				default:
+					t.Fatalf("bad type in send: %T", x)
+				}
+			}
+			binary.LittleEndian.PutUint16(b[1:], uint16(len(b)-3))
+			if _, err := inW.Write(b); err != nil {
+				t.Fatalf("write %v: %v", typ, err)
+			}
+		}
+
+		sendCmd := func(cmd string) {
+			send(proto.Tcmd, uint32(len(cmd)))
+			if _, err := inW.Write([]byte(cmd)); err != nil {
+				t.Fatalf("write Tcmd: %v", err)
+			}
+		}
+
+		frames := make(chan *proto.Hframe, 64)
+		go func() {
+			for {
+				m, err := proto.ReadHframe(outR)
+				if err != nil {
+					close(frames)
+					return
+				}
+				frames <- m
+			}
+		}()
+
+		var stderr bytes.Buffer
+		done := make(chan string, 1)
+		go func() {
+			status := Run(Config{Files: []string{"a.txt"}}, inR, outW, &stderr)
+			outW.Close()
+			inR.Close()
+			done <- status
+		}()
+
+		readUntilUnlock := func() []*proto.Hframe {
+			t.Helper()
+			var got []*proto.Hframe
+			for m := range frames {
+				if len(m.Data) > DATASIZE {
+					t.Errorf("frame %v payload %d bytes exceeds DATASIZE (%d)", m.Typ, len(m.Data), DATASIZE)
+				}
+				got = append(got, m)
+				if m.Typ == proto.Hack {
+					send(proto.Tack)
+				}
+				if m.Typ == proto.Hunlock {
+					return got
+				}
+			}
+			t.Fatalf("EOF waiting for Hunlock (stderr=%q)", stderr.String())
+			return nil
+		}
+
+		send(proto.Tversion, uint16(2))
+		send(proto.Tfeatures, uint32(proto.FeatureOptions))
+		send(proto.Tstartcmdfile, uint64(CmdFile))
+		readUntilUnlock()
+		send(proto.Tstartfile, uint16(0), uint64(0x2000))
+		readUntilUnlock()
+
+		// Long search pattern -> Hsetpat.
+		sendCmd("/" + longPat + "/\n")
+		got := readUntilUnlock()
+		sawPat := false
+		for _, m := range got {
+			if m.Typ == proto.Hsetpat {
+				sawPat = true
+				if !utf8.Valid(m.Data) {
+					t.Errorf("Hsetpat payload is not valid UTF-8")
+				}
+			}
+		}
+		if !sawPat {
+			t.Error("expected Hsetpat after search")
+		}
+
+		// Long file name -> Hmovname (both directly and during undo).
+		sendCmd("f " + longName + "\n")
+		got = readUntilUnlock()
+		sawName := false
+		for _, m := range got {
+			if m.Typ == proto.Hmovname {
+				sawName = true
+				if len(m.Data) < 2 || !utf8.Valid(m.Data[2:]) {
+					t.Errorf("Hmovname payload is not valid UTF-8")
+				}
+			}
+		}
+		if !sawName {
+			t.Error("expected Hmovname after f")
+		}
+
+		// Undo and redo the rename while outbuffered is true.
+		sendCmd("u\n")
+		readUntilUnlock()
+		sendCmd("u-\n")
+		readUntilUnlock()
+
+		send(proto.Texit)
+		for range frames {
+		}
+		outR.Close()
+		inW.Close()
+		if status := <-done; status != "0" {
+			t.Errorf("host status = %q (stderr=%q), want 0", status, stderr.String())
+		}
+	})
+}

@@ -151,7 +151,12 @@ func (s *Sam) sortname(f *File) {
 	}
 	s.file = slices.Insert(s.file, i, f)
 	if s.downloaded {
-		s.outTsS(Hmovname, f.tag, name)
+		wire := truncRunes(name, DATASIZE-2)
+		// Hmovname (3+2+bytes) plus Hoptions (3+6) must fit in outdata.
+		if s.outbuffered && s.outmsg+len(string(wire))+14 >= len(s.outdata) {
+			s.raspflush(f)
+		}
+		s.outTsS(Hmovname, f.tag, wire)
 		s.telloptions(f) // a new name may fall under a different .editorconfig
 	}
 }
