@@ -240,3 +240,60 @@ func TestWheelFocusFollowsMouse(t *testing.T) {
 		t.Fatal("stationary button-1 click after wheel did not focus f.txt")
 	}
 }
+
+// TestScrollbarShortWindow checks that middle-clicking the scrollbar of a
+// window shorter than Metrics.MinThumb clamps to the top of the file instead
+// of computing a negative offset that wraps uint32 to EOF.
+func TestScrollbarShortWindow(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	var content strings.Builder
+	for i := 1; i <= 40; i++ {
+		fmt.Fprintf(&content, "line %02d text\n", i)
+	}
+	if err := os.WriteFile("f.txt", []byte(content.String()), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &session{
+		t:      t,
+		size:   image.Pt(40, 8),
+		msec:   1000,
+		future: time.Now(),
+	}
+	s.start([]string{"f.txt"})
+	defer s.stop()
+	// Set MinThumb larger than the file window's scrollbar height.
+	met := term.CellMetrics
+	met.MinThumb = 10
+	s.term.SetMetrics(met)
+	s.term.Command("B f.txt")
+	s.settle()
+
+	fileWin := func() term.Window {
+		t.Helper()
+		for _, w := range s.term.Scene().Windows {
+			if !w.Command {
+				return w
+			}
+		}
+		t.Fatal("no file window")
+		return term.Window{}
+	}
+	w := fileWin()
+	if w.Scroll.Dy() >= met.MinThumb {
+		t.Fatalf("scrollbar height = %d, want < MinThumb (%d)", w.Scroll.Dy(), met.MinThumb)
+	}
+	// Focus f.txt first so button 2 in the scrollbar scrolls it.
+	s.mouse(w.Text.Min, keys.B1)
+	s.mouse(w.Text.Min, 0)
+	top := w.Scroll.Min
+	s.mouse(top, keys.B2)
+	s.mouse(top, 0)
+	s.settle()
+	lines := fileWin().Lines
+	if len(lines) == 0 || string(lines[0].Runes) != "line 01 text\n" {
+		t.Errorf("after button-2 scroll at top of short bar: lines = %+v, want first line %q", lines, "line 01 text\n")
+	}
+}

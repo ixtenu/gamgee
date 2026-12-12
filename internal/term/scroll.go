@@ -83,7 +83,7 @@ func (s *scrollMode) track(t *Term) {
 		p0 := l.origin - l.f.CharOf(image.Pt(sc.Max.X, s.my))
 		s.y = scrpos(sc, p0, p0+l.f.NumChars, s.tot, s.minthm).Min.Y
 	case 2:
-		s.y = min(s.my, sc.Max.Y-s.minthm)
+		s.y = max(min(s.my, sc.Max.Y-s.minthm), sc.Min.Y)
 	case 3:
 		p0 := l.origin + l.f.CharOf(image.Pt(sc.Max.X, s.my))
 		s.y = scrpos(sc, p0, p0+l.f.NumChars, s.tot, s.minthm).Min.Y
