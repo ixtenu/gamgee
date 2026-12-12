@@ -350,6 +350,30 @@ func TestLayoutAndWrapping(t *testing.T) {
 	if string(lay.rendered) != "a       b" || lay.curCol != 8 || lay.endCol != 9 {
 		t.Errorf("tab layout = %q curCol=%d endCol=%d; want \"a       b\" cur=8 end=9", lay.rendered, lay.curCol, lay.endCol)
 	}
+
+	// Caret-escaped control byte at col 9 of a 10-col terminal splits across
+	// rows as '^' at (0, 9) and 'A' at (1, 0), ending at (1, 1).
+	lay = layoutLine("", []rune("012345678\x01"), 9, 10)
+	if string(lay.rendered) != "012345678^A" || lay.curRow != 0 || lay.curCol != 9 || lay.endRow != 1 || lay.endCol != 1 {
+		t.Errorf("ctrl wrap = %q cur=(%d,%d) end=(%d,%d); want \"012345678^A\" cur=(0,9) end=(1,1)",
+			lay.rendered, lay.curRow, lay.curCol, lay.endRow, lay.endCol)
+	}
+
+	// Tab at col 9 of a 10-col terminal emits 7 spaces: 1 at (0, 9) and 6 on
+	// row 1, ending at (1, 6).
+	lay = layoutLine("", []rune("012345678\t"), 9, 10)
+	if string(lay.rendered) != "012345678       " || lay.curRow != 0 || lay.curCol != 9 || lay.endRow != 1 || lay.endCol != 6 {
+		t.Errorf("tab wrap = %q cur=(%d,%d) end=(%d,%d); want 7 spaces cur=(0,9) end=(1,6)",
+			lay.rendered, lay.curRow, lay.curCol, lay.endRow, lay.endCol)
+	}
+
+	// Tab on a narrow 5-col terminal emits 8 spaces across 2 rows (5 + 3),
+	// placing the following 'a' at (1, 3) and ending at (1, 4).
+	lay = layoutLine("", []rune("\ta"), 1, 5)
+	if string(lay.rendered) != "        a" || lay.curRow != 1 || lay.curCol != 3 || lay.endRow != 1 || lay.endCol != 4 {
+		t.Errorf("narrow tab = %q cur=(%d,%d) end=(%d,%d); want 8 spaces + 'a' cur=(1,3) end=(1,4)",
+			lay.rendered, lay.curRow, lay.curCol, lay.endRow, lay.endCol)
+	}
 }
 
 func TestSingleLineRedrawPreservesPrefix(t *testing.T) {

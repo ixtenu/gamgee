@@ -133,46 +133,58 @@ func layoutLine(prefix string, buf []rune, cursor int, cols int) layoutResult {
 	}
 	var dst bytes.Buffer
 	row, col := 0, 0
+	curSet := false
+	curRow, curCol := 0, 0
 
-	advance := func(cluster []rune) {
-		w := clusterWidth(cluster, col)
-		if col == cols || (col > 0 && col+w > cols) {
+	place := func(cl []rune, markCursor bool) {
+		// Tabs and caret-escaped control bytes emit multiple printable
+		// ASCII bytes, which the terminal wraps one column at a time
+		// rather than as a single wide cell.
+		if len(cl) == 1 && (cl[0] == '\t' || cl[0] < 0x20 || cl[0] == 0x7f) {
+			if col == cols {
+				row++
+				col = 0
+			}
+			if markCursor {
+				curRow, curCol = row, col
+			}
+			w := writeCluster(&dst, cl, col)
+			for range w {
+				if col == cols {
+					row++
+					col = 0
+				}
+				col++
+			}
+			return
+		}
+		w := clusterWidth(cl, col)
+		if w > 0 && (col == cols || (col > 0 && col+w > cols)) {
 			row++
 			col = 0
-			w = clusterWidth(cluster, col)
 		}
-		writeCluster(&dst, cluster, col)
-		col += w
+		if markCursor {
+			curRow, curCol = row, col
+		}
+		writeCluster(&dst, cl, col)
+		col = min(col+w, cols)
 	}
 
 	if prefix != "" {
 		pr := []rune(prefix)
 		frame.EachCluster(pr, func(start, end int) bool {
-			advance(pr[start:end])
+			place(pr[start:end], false)
 			return true
 		})
 	}
 
-	curSet := false
-	curRow, curCol := row, col
+	curRow, curCol = row, col
 	frame.EachCluster(buf, func(start, end int) bool {
-		cl := buf[start:end]
-		w := clusterWidth(cl, col)
-		if !curSet && start >= cursor {
+		mark := !curSet && start >= cursor
+		if mark {
 			curSet = true
-			if col == cols || (col > 0 && col+w > cols) {
-				curRow, curCol = row+1, 0
-			} else {
-				curRow, curCol = row, col
-			}
 		}
-		if col == cols || (col > 0 && col+w > cols) {
-			row++
-			col = 0
-			w = clusterWidth(cl, col)
-		}
-		writeCluster(&dst, cl, col)
-		col += w
+		place(buf[start:end], mark)
 		return true
 	})
 	if !curSet {
