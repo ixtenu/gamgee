@@ -211,3 +211,41 @@ func TestKeepReloadNoRescue(t *testing.T) {
 		k.end()
 	})
 }
+
+// TestCheckdiskAfterWriteUndo checks that undoing past the last write leaves
+// the buffer protected from automatic reload (which would otherwise overwrite
+// the undone text with what is on disk).
+func TestCheckdiskAfterWriteUndo(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	writeFile(t, "a.txt", "old\n")
+
+	// Edit to "new\n", write to disk, undo back to "old\n", then run shell
+	// commands that trigger checkdisk.  The buffer differs from disk
+	// (fileisdirty is true even though undo restored f.mod=false), so
+	// checkdisk must not silently reload over "old\n", and an external disk
+	// change must warn rather than overwrite the buffer.
+	in := strings.Join([]string{
+		",c/new\\n/",
+		"w",
+		"u",
+		"!true",
+		"!printf 'external\\n' > a.txt",
+		",p",
+		"q",
+		"q",
+		"",
+	}, "\n")
+	var out, errb bytes.Buffer
+	status := Run(Config{Line: true, Files: []string{"a.txt"}}, strings.NewReader(in), &out, &errb)
+	if status != "0" && status != "" {
+		t.Fatalf("status = %q, stderr = %q", status, errb.String())
+	}
+	if got, want := out.String(), "old\n"; got != want {
+		t.Errorf("buffer after w, u, shell = %q, want %q (stderr=%q)", got, want, errb.String())
+	}
+	if !strings.Contains(errb.String(), "not reloading modified file") {
+		t.Errorf("expected not reloading modified file warning, got stderr %q", errb.String())
+	}
+}

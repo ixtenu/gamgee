@@ -32,7 +32,7 @@ func (s *Sam) checkdisk() {
 		if !ok {
 			continue
 		}
-		if f.mod {
+		if f.mod || fileisdirty(f) {
 			// With unsaved edits the text says nothing about what
 			// is on disk, so only a changed stat shows that the
 			// disk moved on.
