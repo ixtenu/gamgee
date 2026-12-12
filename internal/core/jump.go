@@ -207,7 +207,11 @@ func (s *Sam) j_cmd(f *File, cp *Cmd) bool {
 		} else if oldf != nil && oldf != s.cmd && !oldf.unread {
 			s.saveJumpSlot(s.jumpIdx, oldf)
 		}
-		s.jumpIdx = max(s.jumpIdx-n, 0)
+		if n >= s.jumpIdx {
+			s.jumpIdx = 0
+		} else {
+			s.jumpIdx -= n
+		}
 	} else {
 		if s.jumpIdx >= len(s.jumps)-1 {
 			return true
@@ -215,7 +219,12 @@ func (s *Sam) j_cmd(f *File, cp *Cmd) bool {
 		if oldf != nil && oldf != s.cmd && !oldf.unread {
 			s.saveJumpSlot(s.jumpIdx, oldf)
 		}
-		s.jumpIdx = min(s.jumpIdx-n, len(s.jumps)-1)
+		rem := len(s.jumps) - 1 - s.jumpIdx
+		if n < -rem {
+			s.jumpIdx = len(s.jumps) - 1
+		} else {
+			s.jumpIdx -= n
+		}
 	}
 	target := s.jumps[s.jumpIdx]
 	s.current(target.f)

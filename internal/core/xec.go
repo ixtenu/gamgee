@@ -399,7 +399,7 @@ func (s *Sam) u_cmd(f *File, cp *Cmd) bool {
 			}
 		}
 	} else {
-		for range -n {
+		for ; n < 0; n++ {
 			if !s.undo(false) {
 				break
 			}

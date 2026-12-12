@@ -535,3 +535,35 @@ func TestTidyDotSafety(t *testing.T) {
 		}
 	})
 }
+
+// TestJumpOverflow checks that huge negative counts to j (such as math.MinInt
+// or math.MaxInt from a non-zero index) clamp to the end of the jump list
+// instead of overflowing s.jumpIdx-n into a negative slice index.
+func TestJumpOverflow(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("a.txt", []byte("one\ntwo\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	in := strings.Join([]string{
+		"B a.txt:1",
+		"B a.txt:2",
+		"B a.txt:3",
+		"j2",
+		"j-9223372036854775808",
+		"p",
+		"j1",
+		"j-9223372036854775807",
+		"p",
+		"q",
+		"",
+	}, "\n")
+	var out, errb bytes.Buffer
+	status := Run(Config{Line: true}, strings.NewReader(in), &out, &errb)
+	if status != "0" && status != "" {
+		t.Fatalf("status = %q, stderr = %q", status, errb.String())
+	}
+	if out.String() != "three\nthree\n" {
+		t.Errorf("stdout = %q, want %q", out.String(), "three\nthree\n")
+	}
+}
