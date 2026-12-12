@@ -405,6 +405,12 @@ func (u *ui) shutdown(err error) int {
 	if !finished || err != nil || status != "" && status != "0" {
 		return 1
 	}
+	if status == "0" {
+		for _, w := range u.waits {
+			w.req.Done(w.err)
+		}
+		u.waits = nil
+	}
 	return 0
 }
 

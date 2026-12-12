@@ -1158,6 +1158,47 @@ func TestWindowCloseX11(t *testing.T) {
 		}
 		checkSave(t, home, a, "ONE\n")
 	})
+
+	t.Run("edit", func(t *testing.T) {
+		t.Parallel()
+		display := startXwayland(t, wl).display
+		home := t.TempDir()
+		msg := filepath.Join(home, "msg.txt")
+		writeFile(t, msg, "draft\n")
+		e := startEditor(t, home, onX11(display))
+		e.sync()
+		c := e.start("-E", "msg.txt")
+		e.waitOpen("msg.txt")
+		e.send(",x/draft/c/final/", "w")
+		e.sync()
+		c.running()
+		e.closeWindow(display)
+		if code, out := c.wait(); code != 0 || out != "" {
+			t.Errorf("gamgee -E exited with %d, %q when the window closed cleanly; want 0 and nothing", code, out)
+		}
+		if code := e.wait(); code != 0 {
+			t.Errorf("gamgee exited with status %d, want 0", code)
+		}
+		checkNoSave(t, e)
+
+		// Closing twice with unwritten changes ends with status 1 and
+		// must fail gamgee -E rather than claiming the file was closed.
+		e2 := startEditor(t, home, onX11(display))
+		e2.sync()
+		c2 := e2.start("-E", "msg.txt")
+		e2.waitOpen("msg.txt")
+		e2.send(",x/final/c/unsaved/")
+		e2.sync()
+		e2.closeWindow(display)
+		e2.sync()
+		e2.closeWindow(display)
+		if code, out := c2.wait(); code != 1 || !strings.Contains(out, "ended before") {
+			t.Errorf("gamgee -E exited with %d, %q on dirty double-close; want 1 and why", code, out)
+		}
+		if code := e2.wait(); code != 1 {
+			t.Errorf("gamgee exited with status %d on dirty double-close, want 1", code)
+		}
+	})
 }
 
 // TestWindowIconX11 checks that on X11 the window names itself as the desktop
