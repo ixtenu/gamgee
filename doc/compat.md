@@ -308,6 +308,17 @@ Intentional differences from samterm:
   backward-dragged selection).  Shift-Up and Shift-Down preserve the horizontal
   target offset like Up and Down.  Neither plan9port's nor deadpixi's sam
   supports Shift-arrow selection.
+- Three additional bindable commands (`wordleft`, `wordright`, and `delwordfwd`,
+  unbound by default) move the cursor by words and delete one word forward,
+  using sam's word definition (letters, digits, `_`, and non-ASCII characters)
+  and respecting grapheme cluster boundaries.  `wordleft` moves backward from
+  the selection's start to the start of the previous word and `wordright` moves
+  forward from the selection's end to the end of the next word, both crossing
+  newlines.  `delwordfwd` deletes only the selection when text is selected (as
+  Backspace and Delete do); otherwise it mirrors `delword`, deleting just the
+  newline when directly on one, or skipping non-word characters up to a newline
+  and then deleting one word.  Neither plan9port's nor deadpixi's sam has these
+  commands.
 - Moving the cursor with a key ends the current typing run (which Escape
   selects).  In samterm and deadpixi's sam, Left and Right do not end the run,
   so typing, moving left past where typing began, and pressing Escape produces a

@@ -159,9 +159,9 @@ func (t *Term) typing(l *Flayer) {
 				return
 			}
 			a = l.p0
-		case k.cmd == keys.DelBS || k.cmd == keys.Del:
-			// Unlike sam, which goes on to delete one more
-			// character.
+		case k.cmd == keys.DelBS || k.cmd == keys.Del || k.cmd == keys.DelWordFwd:
+			// Delete only the selection (unlike sam's Backspace and
+			// Delete, which go on to delete one more character).
 			t.kbdq = t.kbdq[1:]
 			t.flushtyping(true)
 			t.cut(tx, tx.front, keep, true)
@@ -537,6 +537,103 @@ func (t *Term) clusterSpan(r *Rasp, idx int) (lo, hi int) {
 	return lo, hi
 }
 
+// clusterIsWord reports whether the grapheme cluster covering [p, end) in r is
+// a word cluster, judged by the cluster's base rune using sam's alnum rule.
+func (t *Term) clusterIsWord(r *Rasp, p, end int) bool {
+	if p >= end {
+		return false
+	}
+	c := t.raspc(r, p)
+	// If p fell inside a multi-rune cluster (for example, from a
+	// rune-offset command address), inspect the cluster's base rune
+	// instead.
+	if c >= 0x80 && p > 0 && t.have(r, p-1) {
+		if base := t.prevcluster(r, end); base < p {
+			c = t.raspc(r, base)
+		}
+	}
+	return alnum(c)
+}
+
+// wordleft moves backward from p in r across any non-word grapheme clusters
+// (including newlines) and then across one word, returning the new position and
+// whether the scan stopped at unloaded text before finding a word.
+func (t *Term) wordleft(r *Rasp, p int) (pos int, hitHole bool) {
+	for p > 0 {
+		if !t.have(r, p-1) {
+			return p, true
+		}
+		prev := t.prevcluster(r, p)
+		if t.clusterIsWord(r, prev, p) {
+			break
+		}
+		p = prev
+	}
+	for p > 0 {
+		if !t.have(r, p-1) {
+			return p, false
+		}
+		prev := t.prevcluster(r, p)
+		if !t.clusterIsWord(r, prev, p) {
+			break
+		}
+		p = prev
+	}
+	return p, false
+}
+
+// wordright moves forward from p in r across any non-word grapheme clusters
+// (including newlines) and then across one word, returning the new position.
+func (t *Term) wordright(r *Rasp, p int) int {
+	for p < r.nrunes && t.have(r, p) {
+		next := t.nextcluster(r, p)
+		if t.clusterIsWord(r, p, next) {
+			break
+		}
+		p = next
+	}
+	for p < r.nrunes && t.have(r, p) {
+		next := t.nextcluster(r, p)
+		if !t.clusterIsWord(r, p, next) {
+			break
+		}
+		p = next
+	}
+	return p
+}
+
+// delwordfwd returns the end of what DelWordFwd deletes after position p in r.
+// It mirrors ctlw: if p is at a newline, it deletes just that newline;
+// otherwise it skips any non-word grapheme clusters up to the next newline
+// (stopping before the newline) and then any following word clusters, stopping
+// at the end of the file or at unloaded text.
+func (t *Term) delwordfwd(r *Rasp, p int) int {
+	if p >= r.nrunes || !t.have(r, p) {
+		return p
+	}
+	if t.raspc(r, p) == '\n' {
+		return p + 1
+	}
+	for p < r.nrunes && t.have(r, p) {
+		if t.raspc(r, p) == '\n' {
+			return p
+		}
+		next := t.nextcluster(r, p)
+		if t.clusterIsWord(r, p, next) {
+			break
+		}
+		p = next
+	}
+	for p < r.nrunes && t.have(r, p) {
+		next := t.nextcluster(r, p)
+		if !t.clusterIsWord(r, p, next) {
+			break
+		}
+		p = next
+	}
+	return p
+}
+
 // autoindent, called after a newline has been typed at a-1, types the white
 // space that begins the line before it.
 func (t *Term) autoindent(l *Flayer, a int) int {
@@ -664,6 +761,27 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		}
 		t.moveto(l, a)
 
+	case keys.WordLeft:
+		t.flushtyping(true)
+		p, hitHole := t.wordleft(r, a)
+		if hitHole {
+			t.flsetselect(l, p, p)
+			if p == l.origin {
+				t.scrollby(l, -1)
+			} else {
+				t.show(l, p-1)
+			}
+			if l.text != &t.cmd {
+				t.outcmd()
+			}
+		} else {
+			t.moveto(l, p)
+		}
+
+	case keys.WordRight:
+		t.flushtyping(true)
+		t.moveto(l, t.wordright(r, l.p1))
+
 	case keys.SelectCharLeft:
 		t.flushtyping(true)
 		anchor, active := l.selanchor(), l.selactive()
@@ -734,7 +852,12 @@ func (t *Term) command(l *Flayer, k keystroke) {
 			}
 		}
 
-	case keys.DelWord, keys.DelBol, keys.DelBS, keys.Del:
+	case keys.DelWord, keys.DelWordFwd, keys.DelBol, keys.DelBS, keys.Del:
+		if k.cmd == keys.DelWordFwd && a != l.p1 {
+			t.flushtyping(true)
+			t.cut(tx, w, keep, true)
+			return
+		}
 		p0, p1 := a, a
 		switch k.cmd {
 		case keys.DelBS:
@@ -745,6 +868,8 @@ func (t *Term) command(l *Flayer, k keystroke) {
 			if a > l.origin {
 				p0 = t.ctlw(r, l.origin, a)
 			}
+		case keys.DelWordFwd:
+			p1 = t.delwordfwd(r, a)
 		case keys.DelBol:
 			if a > l.origin {
 				p0 = t.ctlu(r, l.origin, a)
@@ -753,7 +878,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		l.p0, l.p1 = p0, p1
 		if p0 != p1 {
 			// cut locally if possible
-			if t.typestart >= 0 && t.typestart <= p0 && p1 == t.typeend {
+			if l == t.which && t.typestart >= 0 && t.typestart <= p0 && p1 == t.typeend {
 				t.hcut(tx.tag, p0, p1-p0)
 				// Shrink the typing run before hcheck: deleting
 				// text can pull an unloaded rasp hole into view
@@ -766,7 +891,9 @@ func (t *Term) command(l *Flayer, k keystroke) {
 				t.cut(tx, w, discard, true)
 			}
 		}
-		t.trimtyping(l.p0)
+		if l == t.which {
+			t.trimtyping(l.p0)
+		}
 
 	case keys.Snarf:
 		t.flushtyping(false)

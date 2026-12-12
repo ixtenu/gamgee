@@ -181,6 +181,9 @@ focus_follows_mouse = true
 
 [keys]
 "C-a" = "eol"
+"C-Left" = "wordleft"
+"C-Right" = "wordright"
+"C-Delete" = "delwordfwd"
 "C-S-s" = { send = "X w" }
 "A-x" = { cmd = "u" }
 "C-e" = "unbound"
@@ -248,11 +251,14 @@ command = "unbound"
 		return cfg.Keys.Lookup(k)
 	}
 	for name, want := range map[string]keys.Action{
-		"C-a":   {Command: keys.Eol},
-		"C-S-s": {Command: keys.Send, Arg: "X w"},
-		"A-x":   {Command: keys.Cmd, Arg: "u"},
-		"F5":    {Command: keys.None},
-		"C-u":   {Command: keys.DelBol}, // a default the file leaves alone
+		"C-a":      {Command: keys.Eol},
+		"C-Left":   {Command: keys.WordLeft},
+		"C-Right":  {Command: keys.WordRight},
+		"C-Delete": {Command: keys.DelWordFwd},
+		"C-S-s":    {Command: keys.Send, Arg: "X w"},
+		"A-x":      {Command: keys.Cmd, Arg: "u"},
+		"F5":       {Command: keys.None},
+		"C-u":      {Command: keys.DelBol}, // a default the file leaves alone
 	} {
 		if got, ok := binding(name); !ok || got != want {
 			t.Errorf("%s is bound to %+v, %v; want %+v", name, got, ok, want)

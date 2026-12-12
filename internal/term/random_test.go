@@ -34,6 +34,7 @@ func TestRandomInput(t *testing.T) {
 	alphabet := []rune("abcdefxyz  ,.;:(){}0123\t\n\n")
 	boundKeys := []string{
 		"Up", "Down", "Left", "Right", "S-Up", "S-Down", "S-Left", "S-Right",
+		"C-Left", "C-Right", "C-Delete",
 		"Home", "End", "PageUp", "PageDown",
 		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-h",
 		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab", "C-f",
@@ -42,6 +43,17 @@ func TestRandomInput(t *testing.T) {
 		"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8",
 	}
 	tab := keys.Default()
+	for name, cmd := range map[string]keys.Command{
+		"C-Left":   keys.WordLeft,
+		"C-Right":  keys.WordRight,
+		"C-Delete": keys.DelWordFwd,
+	} {
+		k, err := keys.ParseKey(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tab.Bind(k, keys.Action{Command: cmd})
+	}
 	for name, cmd := range map[string]string{
 		"F1": "u",
 		"F2": "=",

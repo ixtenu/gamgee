@@ -211,7 +211,9 @@ Default key bindings:
 | Control-F | complete the file name before the cursor (see below) |
 | Control-+, Control-=, Control--, Control-0 | increase, decrease, or reset the font size |
 
-Keys and chords can be rebound in the configuration file.
+Keys and chords can be rebound in the configuration file; additional commands
+without default bindings (such as `wordleft`, `wordright`, and `delwordfwd`) are
+listed in [doc/config.example.toml](doc/config.example.toml).
 
 ## What differs from sam
 

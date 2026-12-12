@@ -1,4 +1,4 @@
-.Dd December 11, 2026
+.Dd December 12, 2026
 .Dt GAMGEE 1
 .Os
 .Sh NAME
@@ -1989,14 +1989,18 @@ Bindable command names:
 .Bl -tag -width "selectcharleft, selectcharright" -compact
 .It Cm charleft , charright , lineup , linedown , bol , eol
 Move the cursor.
+.It Cm wordleft , wordright
+Move the cursor backward to the start of the previous word or forward to the end
+of the next word, crossing newlines.
 .It Cm selectcharleft , selectcharright , selectlineup , selectlinedown
 Extend or shrink the selection.
 .It Cm scrollup , scrolldown
 Scroll by one window minus one line.
 .It Cm scrollupline , scrolldownline
 Scroll by one line.
-.It Cm del , delbs , delword , delbol
-Delete forward, backward, previous word, or to start of line.
+.It Cm del , delbs , delword , delwordfwd , delbol
+Delete a grapheme cluster forward or backward, a word backward or forward, or to
+the start of the line.
 .It Cm cut , snarf , paste , exchange
 Snarf buffer and system clipboard operations.
 .It Cm escape

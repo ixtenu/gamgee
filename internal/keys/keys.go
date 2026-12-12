@@ -27,16 +27,19 @@ const (
 	Jump                          // switch between the command window and the last file
 	CharRight
 	CharLeft
+	WordRight
+	WordLeft
 	LineDown
 	LineUp
 	SelectCharRight
 	SelectCharLeft
 	SelectLineDown
 	SelectLineUp
-	DelWord // delete the word before the cursor
-	DelBol  // delete to the beginning of the line
-	DelBS   // delete the character before the cursor
-	Del     // delete the character after the cursor
+	DelWord    // delete the word before the cursor
+	DelWordFwd // delete the word after the cursor
+	DelBol     // delete to the beginning of the line
+	DelBS      // delete the character before the cursor
+	Del        // delete the character after the cursor
 	Snarf
 	Cut
 	Paste
@@ -67,6 +70,8 @@ var commandNames = [numCommands]string{
 	Jump:            "jump",
 	CharRight:       "charright",
 	CharLeft:        "charleft",
+	WordRight:       "wordright",
+	WordLeft:        "wordleft",
 	LineDown:        "linedown",
 	LineUp:          "lineup",
 	SelectCharRight: "selectcharright",
@@ -74,6 +79,7 @@ var commandNames = [numCommands]string{
 	SelectLineDown:  "selectlinedown",
 	SelectLineUp:    "selectlineup",
 	DelWord:         "delword",
+	DelWordFwd:      "delwordfwd",
 	DelBol:          "delbol",
 	DelBS:           "delbs",
 	Del:             "del",
