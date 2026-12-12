@@ -73,6 +73,7 @@ func (t *Term) ClearPreedit() {
 // selection), and inserts text.
 func (t *Term) IMECommit(delBefore, delAfter int, text string) {
 	t.ClearPreedit()
+	text = strings.ReplaceAll(text, "\x00", "")
 	if delBefore > 0 || delAfter > 0 {
 		t.kbdq = append(t.kbdq, keystroke{
 			iscmd:     true,

@@ -49,6 +49,9 @@ func (t *Term) Key(k keys.Key) bool {
 func (t *Term) Type(s string) {
 	t.ClearPreedit()
 	for _, r := range s {
+		if r == 0 {
+			continue
+		}
 		if r == '\r' {
 			r = '\n'
 		}
@@ -1036,6 +1039,48 @@ func (t *Term) show(l *Flayer, a int) {
 	}
 }
 
+// maxTypeBytes is the most UTF-8 text bytes a single Ttype message can carry:
+// DATASIZE minus the 3-byte frame header, 2-byte tag, 4-byte offset, and
+// trailing NUL byte.
+const maxTypeBytes = DATASIZE - hsize - 7
+
+// splitTypeChunks splits r (which ends with '\n') into chunks that each fit in
+// one Ttype message.  No chunk before the last ends in '\n', so the host runs
+// termcommand only once per sendcmd; if a full chunk of newlines forces an
+// earlier boundary, the remaining runes are returned in rest to run after the
+// host unlocks.
+func splitTypeChunks(r []rune) (chunks [][]rune, rest []rune) {
+	for off := 0; off < len(r); {
+		end, n := off, 0
+		for end < len(r) {
+			w := utf8.RuneLen(r[end])
+			if w < 0 {
+				w = utf8.RuneLen(utf8.RuneError)
+			}
+			if n+w > maxTypeBytes {
+				break
+			}
+			n += w
+			end++
+		}
+		if end < len(r) && r[end-1] == '\n' {
+			k := end
+			for k > off && r[k-1] == '\n' {
+				k--
+			}
+			if k > off {
+				end = k
+			} else {
+				chunks = append(chunks, r[off:end])
+				return chunks, r[end:]
+			}
+		}
+		chunks = append(chunks, r[off:end])
+		off = end
+	}
+	return chunks, nil
+}
+
 // sendcmd types text and a newline at the end of the command window and has the
 // host run it.
 func (t *Term) sendcmd(text string) {
@@ -1043,7 +1088,22 @@ func (t *Term) sendcmd(text string) {
 		return
 	}
 	cl := &t.cmd.l[t.cmd.front]
-	r := []rune(text + "\n")
+	r := make([]rune, 0, len(text)+1)
+	for _, c := range text {
+		if c != 0 {
+			r = append(r, c)
+		}
+	}
+	r = append(r, '\n')
+	chunks, rest := splitTypeChunks(r)
+	if len(rest) > 0 {
+		r = r[:len(r)-len(rest)]
+		t.kbdq = append([]keystroke{{
+			iscmd: true,
+			cmd:   keys.Send,
+			arg:   string(rest[:len(rest)-1]),
+		}}, t.kbdq...)
+	}
 	a := t.cmd.rasp.nrunes
 	t.hgrow(t.cmd.tag, a, len(r), false)
 	t.cmd.lock++
@@ -1051,7 +1111,11 @@ func (t *Term) sendcmd(text string) {
 	t.flsetselect(cl, a+len(r), a+len(r))
 	t.setlock()
 	t.outcmd()
-	t.outTslS(proto.Ttype, t.cmd.tag, a, r)
+	off := 0
+	for _, ch := range chunks {
+		t.outTslS(proto.Ttype, t.cmd.tag, a+off, ch)
+		off += len(ch)
+	}
 	t.center(cl, a+len(r))
 }
 

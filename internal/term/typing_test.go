@@ -246,3 +246,100 @@ func TestLocalDeleteUncoveringHole(t *testing.T) {
 			len(data), len(want), string(data[:min(len(data), 80)]))
 	}
 }
+
+// TestLongCommand checks that Command (used by -B/-E, open, and send bindings)
+// splits commands longer than DATASIZE across multiple Ttype messages rather
+// than panicking in outsend, preserves multi-line commands, and stays unlocked
+// even when a command exceeds the host's command-line buffer.
+func TestLongCommand(t *testing.T) {
+	t.Run("multibyte single line exceeding DATASIZE", func(t *testing.T) {
+		s := newTypingSession(t, image.Pt(60, 20), "hello\n")
+		// 1000 runes (within core's BLOCKSIZE=2048), 3000 UTF-8 bytes
+		// (exceeding DATASIZE=2078).
+		payload := strings.Repeat("世", 1000)
+		s.term.Command(",c/" + payload + "/")
+		s.settle()
+		if msg := s.term.CheckInvariants(); msg != "" {
+			t.Fatal(msg)
+		}
+		s.term.Command("w")
+		s.settle()
+		data, err := os.ReadFile("f.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != payload {
+			t.Fatalf("saved file len=%d, want %d", len(data), len(payload))
+		}
+	})
+
+	t.Run("multibyte multi-line command exceeding DATASIZE", func(t *testing.T) {
+		s := newTypingSession(t, image.Pt(60, 20), "old\n")
+		// Put a newline right at the chunk boundary so splitting naively
+		// on bytes would prematurely execute an incomplete c command.
+		line := strings.Repeat("世", 688) + "\n" + strings.Repeat("界", 200) + "\n"
+		s.term.Command(",c\n" + line + ".")
+		s.settle()
+		if msg := s.term.CheckInvariants(); msg != "" {
+			t.Fatal(msg)
+		}
+		s.term.Command("w")
+		s.settle()
+		data, err := os.ReadFile("f.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != line {
+			t.Fatalf("saved file len=%d, want %d", len(data), len(line))
+		}
+	})
+
+	t.Run("oversized ASCII and consecutive newlines stay unlocked", func(t *testing.T) {
+		s := newTypingSession(t, image.Pt(60, 20), "hello\n")
+		// Exceeds both DATASIZE and core's BLOCKSIZE: host reports an
+		// error rather than crashing, and subsequent commands still run.
+		s.term.Command(",c/" + strings.Repeat("a", 3000) + "/")
+		s.settle()
+		s.term.Command(strings.Repeat("\n", 2500))
+		s.settle()
+		if s.term.Busy() {
+			t.Fatal("terminal stayed busy after oversized commands")
+		}
+		s.term.Command(",c/ok\\n/")
+		s.term.Command("w")
+		s.settle()
+		if msg := s.term.CheckInvariants(); msg != "" {
+			t.Fatal(msg)
+		}
+		data, err := os.ReadFile("f.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := string(data), "ok\n"; got != want {
+			t.Fatalf("saved file = %q, want %q", got, want)
+		}
+	})
+}
+
+// TestTypeIgnoresNUL checks that NUL runes in Type, IMECommit, or Command do
+// not truncate the wire-level NUL-terminated Ttype message and desynchronize
+// the terminal and host rasps.
+func TestTypeIgnoresNUL(t *testing.T) {
+	s := newTypingSession(t, image.Pt(60, 20), "end\n")
+	s.term.Type("a\x00b")
+	s.term.IMECommit(0, 0, "c\x00d")
+	s.term.Command("1p\x00")
+	s.settle()
+	if msg := s.term.CheckInvariants(); msg != "" {
+		t.Fatal(msg)
+	}
+	s.term.Command("w")
+	s.settle()
+	data, err := os.ReadFile("f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(data), "abcdend\n"; got != want {
+		t.Fatalf("saved file = %q, want %q", got, want)
+	}
+}
