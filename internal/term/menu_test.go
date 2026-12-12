@@ -256,3 +256,126 @@ func TestShiftedScrollingMenuScrollbar(t *testing.T) {
 	}
 	s.mouse(barBottom, 0)
 }
+
+// TestUnboundWindowInput checks that clicking, typing, or double-clicking in a
+// newly swept window before the host's Hbindname arrives does not panic in
+// whichtext or permanently lock the window.
+func TestUnboundWindowInput(t *testing.T) {
+	t.Run("click and type in new window before Hbindname", func(t *testing.T) {
+		s := newMenuSession(t, image.Pt(400, 300), nil)
+
+		// Open button 3 menu and pick "new" (item 0).
+		s.mouse(image.Pt(200, 150), keys.B3)
+		newAt := s.term.Scene().Menu.Items[0].At
+		s.mouse(newAt, keys.B3)
+		s.mouse(newAt, 0)
+
+		// Sweep the new window without settling host responses yet,
+		// simulating input arriving before Hbindname comes back.
+		s.msec += 10
+		s.term.Mouse(image.Pt(20, 80), keys.B3, 0, s.msec)
+		s.msec += 10
+		s.term.Mouse(image.Pt(380, 280), keys.B3, 0, s.msec)
+		s.msec += 10
+		s.term.Mouse(image.Pt(380, 280), 0, 0, s.msec)
+
+		// Click and type in the still-unbound window.
+		s.msec += 10
+		s.term.Mouse(image.Pt(100, 150), keys.B1, 0, s.msec)
+		s.msec += 10
+		s.term.Mouse(image.Pt(100, 150), 0, 0, s.msec)
+		s.term.Type("hello")
+		s.settle()
+
+		// Once bound, the window must accept typing normally.
+		s.term.Type(" world")
+		s.settle()
+		if s.term.Busy() {
+			t.Fatal("terminal remained busy after binding new window")
+		}
+		var fileText string
+		for _, w := range s.term.Scene().Windows {
+			if !w.Command && len(w.Lines) > 0 {
+				fileText = string(w.Lines[0].Runes)
+			}
+		}
+		if fileText != "hello world" {
+			t.Errorf("new window text = %q, want %q", fileText, "hello world")
+		}
+	})
+
+	t.Run("double click in command window before initial Hbindname", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		lnk := link.New(nil)
+		done := make(chan string, 1)
+		tm := term.New(term.Config{
+			Measurer: &tableMeasurer{def: 8, height: 16, scale: 1},
+			Metrics:  term.PixelMetrics(1),
+			Screen:   image.Rect(0, 0, 400, 300),
+			Send:     lnk.Send,
+		})
+		go func() {
+			status := core.Run(core.Config{}, lnk.Host(), lnk.Host(), os.Stderr)
+			lnk.Done()
+			done <- status
+		}()
+		t.Cleanup(func() {
+			lnk.Close()
+			<-done
+		})
+
+		// Double-click in the command window before receiving any host
+		// bytes (so cmd.tag is still Untagged).
+		pt := image.Pt(40, 20)
+		tm.Mouse(pt, keys.B1, 0, 1000)
+		tm.Mouse(pt, 0, 0, 1010)
+		tm.Mouse(pt, keys.B1, 0, 1050)
+		tm.Mouse(pt, 0, 0, 1060)
+
+		// Now drain host responses and verify typing in cmd works.
+		settle := func() {
+			for {
+				lnk.WaitIdle()
+				data := lnk.Recv()
+				if len(data) == 0 {
+					break
+				}
+				tm.HostData(data)
+			}
+		}
+		settle()
+		tm.Type("ok")
+		settle()
+		if tm.Busy() {
+			t.Fatal("command window permanently locked after early double-click")
+		}
+		if len(tm.Scene().Windows) == 0 || len(tm.Scene().Windows[0].Lines) == 0 ||
+			string(tm.Scene().Windows[0].Lines[0].Runes) != "ok" {
+			t.Fatalf("command window did not accept typing after startup")
+		}
+	})
+}
+
+// TestMenuWriteCommandWindow checks that choosing "write" from the button 3
+// menu and picking the command window does not write a literal "~~sam~~" file
+// to disk.
+func TestMenuWriteCommandWindow(t *testing.T) {
+	s := newMenuSession(t, image.Pt(400, 300), nil)
+
+	// Open button 3 menu and pick "write" (item 4).
+	s.mouse(image.Pt(200, 150), keys.B3)
+	writeAt := s.term.Scene().Menu.Items[4].At
+	s.mouse(writeAt, keys.B3)
+	s.mouse(writeAt, 0)
+
+	// Pick the command window at the top of the screen.
+	cmdPt := s.term.Scene().Windows[0].Text.Min.Add(image.Pt(4, 4))
+	s.mouse(cmdPt, keys.B3)
+	s.mouse(cmdPt, 0)
+
+	if _, err := os.Stat("~~sam~~"); err == nil {
+		t.Fatal("button 3 write on command window created ~~sam~~ on disk")
+	}
+}

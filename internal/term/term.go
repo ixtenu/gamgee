@@ -609,7 +609,11 @@ func (t *Term) handlemouse(moved bool) {
 	case t.buttons&keys.B1 != 0:
 		if nwhich != nil {
 			if nwhich != t.which {
-				t.current(nwhich)
+				if t.bound(nwhich) {
+					t.current(nwhich)
+				}
+			} else if !t.bound(t.which) {
+				// Wait for Hbindname before selecting or scrolling.
 			} else if scr {
 				t.scroll(t.which, 1)
 			} else {
@@ -617,6 +621,9 @@ func (t *Term) handlemouse(moved bool) {
 			}
 		}
 	case t.buttons&keys.B2 != 0 && t.which != nil:
+		if !t.bound(t.which) {
+			break
+		}
 		if scr {
 			t.scroll(t.which, 2)
 		} else {
@@ -624,7 +631,9 @@ func (t *Term) handlemouse(moved bool) {
 		}
 	case t.buttons&keys.B3 != 0:
 		if scr {
-			t.scroll(t.which, 3)
+			if t.bound(t.which) {
+				t.scroll(t.which, 3)
+			}
 		} else {
 			t.menu3hit()
 		}
@@ -1257,7 +1266,7 @@ func (t *Term) flushOrigins() {
 
 func (t *Term) outcmd() {
 	t.flushOrigins()
-	if t.work != nil {
+	if t.work != nil && t.bound(t.work) {
 		t.outTsll(proto.Tworkfile, t.work.text.tag, t.work.p0, t.work.p1)
 	}
 }

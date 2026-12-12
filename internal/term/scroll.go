@@ -234,8 +234,10 @@ func (s *selectMode) mouse(t *Term) {
 	l.cleargoal()
 	tx := l.text
 	if dclick {
-		t.outTsl(proto.Tdclick, tx.tag, l.p0)
-		tx.lock++
+		if t.bound(l) {
+			t.outTsl(proto.Tdclick, tx.tag, l.p0)
+			tx.lock++
+		}
 	} else if tx != &t.cmd {
 		t.outcmd()
 	}

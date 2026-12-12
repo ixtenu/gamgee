@@ -126,7 +126,7 @@ func (t *Term) Busy() bool {
 // the host or the file is busy.
 func (t *Term) typing(l *Flayer) {
 	tx := l.text
-	if t.hostlock != 0 || tx.lock != 0 {
+	if t.hostlock != 0 || tx.lock != 0 || !t.bound(l) {
 		t.kbdblock()
 		return
 	}
@@ -219,7 +219,7 @@ func (t *Term) typing(l *Flayer) {
 	t.kbdq = t.kbdq[1:]
 	if k.target == keys.Mouse {
 		l = t.flwhich(k.pt)
-		if l == nil || l.text.lock != 0 {
+		if l == nil || l.text.lock != 0 || !t.bound(l) {
 			return
 		}
 	}

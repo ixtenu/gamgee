@@ -98,8 +98,11 @@ func (t *Term) menu3hit() {
 		case m == mZerox || m == mResize:
 			if t.hostlock == 0 {
 				t.pick(func(l *Flayer) {
+					if !t.bound(l) {
+						return
+					}
 					t.startsweep(func(r image.Rectangle, ok bool) {
-						if ok && l.open {
+						if ok && l.open && t.bound(l) {
 							t.duplicate(l, r, m == mResize)
 						}
 					})
@@ -109,7 +112,7 @@ func (t *Term) menu3hit() {
 		case m == mClose:
 			if t.hostlock == 0 {
 				t.pick(func(l *Flayer) {
-					if t.hostlock != 0 {
+					if t.hostlock != 0 || !t.bound(l) {
 						return
 					}
 					tx := l.text
@@ -125,6 +128,9 @@ func (t *Term) menu3hit() {
 		case m == mWrite:
 			if t.hostlock == 0 {
 				t.pick(func(l *Flayer) {
+					if t.hostlock != 0 || l.text == &t.cmd || !t.bound(l) {
+						return
+					}
 					t.outTs(proto.Twrite, l.text.tag)
 					t.setlock()
 				})

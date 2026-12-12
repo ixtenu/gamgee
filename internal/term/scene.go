@@ -191,7 +191,7 @@ func (t *Term) Files() []File {
 // Tag returns the host's tag for the current file window, the one that commands
 // apply to, and whether there is one.
 func (t *Term) Tag() (int, bool) {
-	if t.work == nil {
+	if t.work == nil || !t.bound(t.work) {
 		return 0, false
 	}
 	return t.work.text.tag, true
