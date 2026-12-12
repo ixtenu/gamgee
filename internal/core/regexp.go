@@ -201,9 +201,8 @@ func (s *Sam) cant(msg string) {
 }
 
 func (s *Sam) pushand(f, l *Inst) {
-	if s.andp >= NSTACK {
-		// unreachable
-		s.cant("operand stack overflow")
+	if s.andp >= len(s.andstack) {
+		s.andstack = append(s.andstack, Node{})
 	}
 	s.andstack[s.andp].first = f
 	s.andstack[s.andp].last = l
@@ -211,9 +210,9 @@ func (s *Sam) pushand(f, l *Inst) {
 }
 
 func (s *Sam) pushator(t int) {
-	if s.atorp >= NSTACK {
-		// unreachable
-		s.cant("operator stack overflow")
+	if s.atorp >= len(s.atorstack) {
+		s.atorstack = append(s.atorstack, 0)
+		s.subidstack = append(s.subidstack, 0)
 	}
 	s.atorstack[s.atorp] = t
 	s.atorp++

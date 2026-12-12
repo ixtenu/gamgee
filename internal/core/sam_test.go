@@ -388,3 +388,37 @@ func TestShellWait(t *testing.T) {
 		t.Errorf("after failed shells: calls=%d active=%d, want 8 and 0", calls, active)
 	}
 }
+
+// TestRegexpDeepNesting checks that deeply nested parenthesized regular
+// expressions do not panic with operator or operand stack overflow.
+func TestRegexpDeepNesting(t *testing.T) {
+	t.Chdir(t.TempDir())
+	// 25 nested parens overflows the original NSTACK=20 operator stack.
+	deepOps := strings.Repeat("(", 25) + "abc" + strings.Repeat(")", 25)
+	// 25 nested "a(..." overflows the original NSTACK=20 operand stack.
+	deepAnds := strings.Repeat("a(", 25) + "b" + strings.Repeat(")", 25)
+	// Exceeding NPROG must report an error, not panic.
+	huge := strings.Repeat("(", 600) + "a" + strings.Repeat(")", 600)
+
+	text := strings.Repeat("a", 25) + "b abc\n"
+	in := "a\n" + text + ".\n" +
+		"/" + deepOps + "/p\n" +
+		"/" + deepAnds + "/p\n" +
+		"/" + huge + "/\n" +
+		"q\n"
+	var out, errb bytes.Buffer
+	status := Run(Config{Line: true}, strings.NewReader(in), &out, &errb)
+	if status != "0" && status != "" {
+		t.Fatalf("status = %q, stderr = %q", status, errb.String())
+	}
+	if strings.Contains(errb.String(), "panic:") {
+		t.Fatalf("unexpected panic in stderr: %q", errb.String())
+	}
+	wantOut := "abc" + strings.Repeat("a", 25) + "b"
+	if out.String() != wantOut {
+		t.Errorf("stdout = %q, want %q (stderr=%q)", out.String(), wantOut, errb.String())
+	}
+	if !strings.Contains(errb.String(), "?string too long") {
+		t.Errorf("expected ?string too long for huge regexp, got stderr %q", errb.String())
+	}
+}
