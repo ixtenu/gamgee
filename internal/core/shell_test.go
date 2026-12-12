@@ -130,3 +130,80 @@ func TestCheckErrsByteCap(t *testing.T) {
 		t.Errorf("exact byte cap: len=%d, want %d; suffix=%q", len(got2), len(exact), got2[max(0, len(got2)-40):])
 	}
 }
+
+// TestShellWriteBrokenPipe checks that piping a large file into a > command
+// that exits before reading all of stdin (such as head -n 1) does not fail with
+// a broken-pipe I/O error or drop the command's output in graphical mode.
+func TestShellWriteBrokenPipe(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+
+	// Exceed a typical 64 KiB pipe buffer so writeio hits EPIPE once
+	// head -n 1 exits.
+	body := "first line\n" + strings.Repeat("0123456789abcdef0123456789abcdef\n", 8192)
+	if err := os.WriteFile(filepath.Join(dir, "big.txt"), []byte(body), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	// Line-editor mode.
+	var out, errb bytes.Buffer
+	status := Run(Config{Line: true, Files: []string{"big.txt"}},
+		strings.NewReader(",>head -n 1\nq\n"), &out, &errb)
+	if status != "0" {
+		t.Fatalf("line mode status = %q, stderr = %q", status, errb.String())
+	}
+	if out.String() != "first line\n" {
+		t.Errorf("line mode stdout = %q, want %q", out.String(), "first line\n")
+	}
+	if strings.Contains(errb.String(), "broken pipe") || strings.Contains(errb.String(), "I/O error") {
+		t.Errorf("line mode unexpected error on stderr: %q", errb.String())
+	}
+
+	// Graphical (downloaded) mode: checkerrs must still show head's output
+	// in the command window instead of unwinding through syserror.
+	t.Setenv("USER", "gamgee-test-bpipe")
+	var gout, gerr bytes.Buffer
+	s := newSam(strings.NewReader(""), &gout, &gerr)
+	t.Cleanup(func() { os.Remove(s.samerr()) })
+	s.downloaded = true
+	s.cmd = s.newfile()
+	s.cmd.unread = false
+	f := s.newfile()
+	f.unread = false
+	s.bufinsert(&f.b, 0, []rune(body))
+	s.addr = Address{r: Range{0, f.b.nc()}, f: f}
+	s.seq = 1
+
+	completed := s.protect(func() {
+		s.shell(f, '>', []rune("head -n 1"), 0)
+	})
+	if !completed {
+		s.fileupdate(s.cmd, false, false)
+		t.Fatalf("downloaded > unwound via hiccough; cmd=%q", string(s.cmd.b.c))
+	}
+	s.fileupdate(s.cmd, false, false)
+	if got := string(s.cmd.b.c); got != "first line\n!\n" {
+		t.Errorf("downloaded cmd output = %q, want %q", got, "first line\n!\n")
+	}
+	if s.bpipeok {
+		t.Errorf("s.bpipeok left true after > command")
+	}
+
+	// Failed | shell start on large input and out-of-order < inside {} must
+	// unwind cleanly without blocking or leaving dirty state.
+	out.Reset()
+	errb.Reset()
+	status = Run(Config{Line: true, Shell: filepath.Join(dir, "no-such-shell"), Files: []string{"big.txt"}},
+		strings.NewReader(",|cat\nq\n"), &out, &errb)
+	if status != "0" || !strings.Contains(errb.String(), "can't fork") {
+		t.Errorf("failed | start: status=%q stderr=%q", status, errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	status = Run(Config{Line: true, Files: []string{"big.txt"}},
+		strings.NewReader("{\n10d\n1<echo hi\n}\nq\n"), &out, &errb)
+	if status != "0" || !strings.Contains(errb.String(), "changes not in sequence") {
+		t.Errorf("out-of-order <: status=%q stderr=%q", status, errb.String())
+	}
+}

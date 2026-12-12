@@ -146,6 +146,13 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			errf, _ = os.Create(os.DevNull)
 		}
 	}
+	closeErrf := func() {
+		if errf != nil {
+			errf.Close()
+			errf = nil
+		}
+	}
+	defer closeErrf()
 
 	if typ == '|' {
 		s.snarf(f, s.addr.r.p1, s.addr.r.p2, &s.plan9buf, true)
@@ -192,12 +199,25 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			c.Stdout = s.out
 			c.Stderr = s.err
 		}
-		stdin, _ := c.StdinPipe()
+		stdin, err := c.StdinPipe()
+		if err != nil {
+			s.error(Efork)
+		}
 		if err := c.Start(); err != nil {
 			// untested: fork/exec of /bin/sh does not fail in tests
 			s.error(Efork)
 		}
 		defer s.killonstop(c, stdin)()
+		waited := false
+		defer func() {
+			s.bpipeok = false
+			stdin.Close()
+			s.ioW = nil
+			if !waited {
+				_ = c.Process.Kill()
+				_ = c.Wait()
+			}
+		}()
 		s.ioW = stdin
 		s.ioC = nil
 		s.bpipeok = true
@@ -206,6 +226,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		stdin.Close()
 		s.ioW = nil
 		_ = c.Wait()
+		waited = true
 		retcode = exitcode(c)
 
 	case '<', '|':
@@ -218,10 +239,18 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		} else {
 			c.Stderr = &cstderr
 		}
-		stdout, _ := c.StdoutPipe()
+		stdout, err := c.StdoutPipe()
+		if err != nil {
+			s.error(Efork)
+		}
 		closers := []io.Closer{stdout}
+		var stdin io.WriteCloser
+		var pipedData []byte
 		if typ == '|' {
-			stdin, _ := c.StdinPipe()
+			stdin, err = c.StdinPipe()
+			if err != nil {
+				s.error(Efork)
+			}
 			closers = append(closers, stdin)
 			// Snapshot the piped text now, on this goroutine: C
 			// forks a separate process to feed the pipe, but a Go
@@ -231,17 +260,30 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			// goroutine touching no Sam state.
 			var piped bytes.Buffer
 			s.pipeplan9buf(&piped)
-			data := piped.Bytes()
-			go func() {
-				stdin.Write(data)
-				stdin.Close()
-			}()
+			pipedData = piped.Bytes()
 		}
 		if err := c.Start(); err != nil {
 			// untested: fork/exec of /bin/sh does not fail in tests
 			s.error(Efork)
 		}
 		defer s.killonstop(c, closers...)()
+		waited := false
+		defer func() {
+			s.ioR = nil
+			if !waited {
+				_ = c.Process.Kill()
+				for _, cl := range closers {
+					cl.Close()
+				}
+				_ = c.Wait()
+			}
+		}()
+		if stdin != nil {
+			go func() {
+				stdin.Write(pipedData)
+				stdin.Close()
+			}()
+		}
 		if s.downloaded && s.addr.r.p1 != s.addr.r.p2 {
 			s.outTl(Hsnarflen, s.addr.r.p2-s.addr.r.p1)
 		}
@@ -254,15 +296,14 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		f.ndot.r.p1 = s.addr.r.p2
 		s.ioR = nil
 		_ = c.Wait()
+		waited = true
 		if !s.downloaded {
 			s.err.Write(cstderr.Bytes())
 		}
 		retcode = exitcode(c)
 	}
 
-	if errf != nil {
-		errf.Close()
-	}
+	closeErrf()
 	if typ == '|' || typ == '<' {
 		if retcode != 0 {
 			s.warn(Wbadstatus)

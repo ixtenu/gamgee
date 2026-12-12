@@ -180,10 +180,11 @@ func (s *Sam) writeio(f *File, skip []Range, crlf bool) Posn {
 		if crlf {
 			c = bytes.ReplaceAll(c, []byte("\n"), []byte("\r\n"))
 		}
-		// Note: C checked s.Write return value, but the only way it can
-		// return short is if there is already a different I/O error
-		// being handled, and if so things are already hosed.
-		s.Write(s.ioW, c)
+		// Write returns short without unwinding only on an expected
+		// broken pipe (s.bpipeok) when a > command exits early.
+		if s.Write(s.ioW, c) != len(c) {
+			break
+		}
 		p += n
 		written += n
 	}
