@@ -74,7 +74,13 @@ func (s *Sam) cmdexec(f *File, cp *Cmd) bool {
 	case '{':
 		var a Address
 		if cp.addr != nil {
-			a = s.address(cp.addr, f.dot, 0)
+			if f != nil {
+				a = s.address(cp.addr, f.dot, 0)
+			} else { // a "
+				var none Address
+				a = s.address(cp.addr, none, 0)
+			}
+			s.current(a.f)
 		} else {
 			a = f.dot
 		}

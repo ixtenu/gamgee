@@ -659,8 +659,7 @@ func (s *Sam) parsecmd(nest int) *Cmd {
 				cmd.ccmd = newcmd()
 				cmd.ccmd.cmdc = ct.defcmd
 			} else if cmd.ccmd = s.parsecmd(nest); cmd.ccmd == nil {
-				// unreachable
-				s.panic("defcmd")
+				s.error(Enewline)
 			}
 		} else if ct.text {
 			cmd.ctext = s.collecttext()

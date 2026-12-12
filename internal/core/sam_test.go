@@ -422,3 +422,51 @@ func TestRegexpDeepNesting(t *testing.T) {
 		t.Errorf("expected ?string too long for huge regexp, got stderr %q", errb.String())
 	}
 }
+
+// TestParseDefcmdNoPanic checks that a command with a default subcommand
+// (x, y, g, v, X, Y) immediately before '}' inside a brace block reports a
+// syntax error rather than panicking with "defcmd".
+func TestParseDefcmdNoPanic(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, cmd := range []string{
+		"{ x/a/ }\n",
+		"{ y/a/ }\n",
+		"{ g/a/ }\n",
+		"{ v/a/ }\n",
+		"{ X }\n",
+		"{ Y/a/ }\n",
+	} {
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true}, strings.NewReader("a\nabc\n.\n"+cmd+"q\n"), &out, &errb)
+		if status != "0" && status != "" {
+			t.Errorf("%q: status = %q, stderr = %q", cmd, status, errb.String())
+		}
+		if strings.Contains(errb.String(), "panic:") {
+			t.Errorf("%q panicked: %q", cmd, errb.String())
+		}
+		if !strings.Contains(errb.String(), "?") {
+			t.Errorf("%q: expected syntax error in stderr, got %q", cmd, errb.String())
+		}
+	}
+}
+
+// TestBraceAddressNoCurrentFile checks that a file-addressed brace group works
+// when there is no current file instead of dereferencing a nil *File.
+func TestBraceAddressNoCurrentFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("a.txt", []byte("alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("b.txt", []byte("beta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	in := "B a.txt b.txt\nD b.txt\n\"a.txt\"{\n,p\n}\nq\n"
+	var out, errb bytes.Buffer
+	status := Run(Config{Line: true}, strings.NewReader(in), &out, &errb)
+	if status != "0" && status != "" {
+		t.Fatalf("status = %q, stderr = %q", status, errb.String())
+	}
+	if got, want := out.String(), "alpha\n"; got != want {
+		t.Errorf("stdout = %q, want %q (stderr=%q)", got, want, errb.String())
+	}
+}
