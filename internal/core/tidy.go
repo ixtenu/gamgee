@@ -98,9 +98,13 @@ func (t *tidy) move(p Posn) Posn {
 func (s *Sam) tidydone() {
 	for _, t := range s.tidies {
 		f := t.f
-		f.dot.r = Range{t.move(t.dot.p1), t.move(t.dot.p2)}
+		if f.deleted || s.whichmenu(f) < 0 {
+			continue
+		}
+		nc := f.b.nc()
+		f.dot.r = Range{min(t.move(t.dot.p1), nc), min(t.move(t.dot.p2), nc)}
 		f.ndot = f.dot
-		f.mark = Range{t.move(t.mark.p1), t.move(t.mark.p2)}
+		f.mark = Range{min(t.move(t.mark.p1), nc), min(t.move(t.mark.p2), nc)}
 		if f.rasp.init {
 			s.telldot(f)
 		}

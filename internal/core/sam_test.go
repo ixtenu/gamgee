@@ -470,3 +470,68 @@ func TestBraceAddressNoCurrentFile(t *testing.T) {
 		t.Errorf("stdout = %q, want %q (stderr=%q)", got, want, errb.String())
 	}
 }
+
+// TestTidyDotSafety checks that tidy's pending dot/mark adjustments are cleared
+// on error and stay in bounds when another command edits or closes the file in
+// the same brace group.
+func TestTidyDotSafety(t *testing.T) {
+	t.Run("cleared on hiccough", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		if err := os.WriteFile("a.txt", []byte("hello   \n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		in := strings.Join([]string{
+			"B a.txt",
+			"o trim",
+			",",
+			"{",
+			"w",
+			"d", // fails with ?changes not in sequence after w logged trim
+			"}",
+			",d",
+			"=",
+			"d",
+			"q",
+			"",
+		}, "\n")
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true}, strings.NewReader(in), &out, &errb)
+		if status != "0" && status != "" {
+			t.Fatalf("status = %q, stderr = %q", status, errb.String())
+		}
+		if strings.Contains(errb.String(), "panic:") {
+			t.Fatalf("unexpected panic in stderr: %q", errb.String())
+		}
+		if !strings.Contains(errb.String(), "1; #0\n") {
+			t.Fatalf("dot corrupted after failed tidy: stderr = %q", errb.String())
+		}
+	})
+
+	t.Run("clamped when later edit shrinks file", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		if err := os.WriteFile("a.txt", []byte("hello   \nworld\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		in := strings.Join([]string{
+			"B a.txt",
+			"o trim",
+			",",
+			"{",
+			"w",
+			"2d", // valid sequence after line 1 trim, shrinks buffer below tidy's moved dot
+			"}",
+			"=",
+			"d",
+			"q",
+			"",
+		}, "\n")
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true}, strings.NewReader(in), &out, &errb)
+		if status != "0" && status != "" {
+			t.Fatalf("status = %q, stderr = %q", status, errb.String())
+		}
+		if strings.Contains(errb.String(), "panic:") {
+			t.Fatalf("unexpected panic in stderr: %q", errb.String())
+		}
+	})
+}

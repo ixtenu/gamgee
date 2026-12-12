@@ -316,6 +316,7 @@ func (s *Sam) hiccough(msg string) {
 	s.resetcmd()
 	s.resetxec()
 	s.resetsys()
+	s.tidies = nil
 	if s.ioC != nil {
 		// untested
 		s.ioC.Close()
