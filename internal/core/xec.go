@@ -12,6 +12,7 @@ import (
 func (s *Sam) resetxec() {
 	s.glooping = 0
 	s.nest = 0
+	s.inbrace = 0
 }
 
 func (s *Sam) cmdexec(f *File, cp *Cmd) bool {
@@ -84,10 +85,12 @@ func (s *Sam) cmdexec(f *File, cp *Cmd) bool {
 		} else {
 			a = f.dot
 		}
+		s.inbrace++
 		for cp = cp.ccmd; cp != nil; cp = cp.next {
 			a.f.dot = a
 			s.cmdexec(a.f, cp)
 		}
+		s.inbrace--
 	default:
 		return cmdtab[i].fn(s, f, cp)
 	}

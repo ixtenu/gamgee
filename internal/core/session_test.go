@@ -287,3 +287,42 @@ func TestSessionStreamModeRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionLoadNestedRejected(t *testing.T) {
+	dir, _ := saveDir(t)
+	writeFile(t, "a.txt", "abcdef\n")
+	sessPath := filepath.Join(dir, "s.toml")
+	runLine(t, Config{Files: []string{"a.txt"}}, "S "+sessPath+"\nq\n")
+
+	cases := []struct {
+		name string
+		cmds string
+	}{
+		{
+			name: "brace group",
+			cmds: ",{\nL " + sessPath + "\n0a/x/\na/y/\n}\nq\n",
+		},
+		{
+			name: "x loop",
+			cmds: ",x/./ L " + sessPath + "\nq\n",
+		},
+		{
+			name: "X loop",
+			cmds: "X L " + sessPath + "\nq\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, stderr, status := runLine(t, Config{Files: []string{"a.txt"}}, tc.cmds)
+			if status != "0" {
+				t.Fatalf("status = %q, stderr = %q", status, stderr)
+			}
+			if strings.Contains(stderr, "panic:") {
+				t.Fatalf("unexpected panic: %q", stderr)
+			}
+			if !strings.Contains(stderr, "not allowed") {
+				t.Errorf("expected error for nested L, got stderr %q", stderr)
+			}
+		})
+	}
+}

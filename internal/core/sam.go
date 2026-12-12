@@ -142,6 +142,7 @@ type Sam struct {
 	// executor (xec.c)
 	glooping int
 	nest     int
+	inbrace  int
 
 	// shell (shell.c)
 	errfile  string

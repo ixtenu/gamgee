@@ -64,6 +64,9 @@ func (s *Sam) L_cmd(f *File, cp *Cmd) bool {
 	if s.stream {
 		s.hiccough("?L is not allowed in stream mode")
 	}
+	if s.nest > 0 || s.inbrace > 0 {
+		s.hiccough("?L is not allowed inside a loop or brace group")
+	}
 	path, _ := s.sessionPath(cp.ctext)
 	sess, warnings, err := session.Read(path)
 	if err != nil {
