@@ -561,7 +561,7 @@ directly to keys or mouse chords via `{ cmd = "..." }` in `config.toml`:
 
 ```toml
 [keys]
-"A-r" = { cmd = '!rg --vimgrep -F -- "$samword"' }
+"A-r" = { cmd = '![ -n "$samword" ] && rg --vimgrep -F -- "$samword"' }
 "A-b" = { cmd = '!git log -L "$samline,$samline:$samfile" -n 1' }
 "A-m" = { cmd = '!man "$samword" | col -bx' }
 ```
