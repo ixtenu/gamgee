@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +35,11 @@ type Config struct {
 	// NoRescue are patterns naming files that are never saved if gamgee
 	// ends with them changed, as rescue.Excluded matches them.
 	NoRescue []string
+
+	// RescueMaxSize is the maximum size, in bytes, of a file that defaults
+	// to rescue when opened; 0 disables the limit, and nil means the
+	// built-in default (core.DefaultRescueMaxSize).
+	RescueMaxSize *int64
 
 	// Font is the font for text.  An empty family or a zero size means the
 	// built-in default.
@@ -74,11 +80,12 @@ type Colors struct {
 
 // file is the configuration file as written.
 type file struct {
-	Shell    string         `toml:"shell"`
-	NoRescue []string       `toml:"norescue"`
-	Options  core.OptionSet `toml:"options"`
-	Font     Font           `toml:"font"`
-	Colors   struct {
+	Shell         string         `toml:"shell"`
+	NoRescue      []string       `toml:"norescue"`
+	RescueMaxSize any            `toml:"rescue_max_size"` // byte count or size string
+	Options       core.OptionSet `toml:"options"`
+	Font          Font           `toml:"font"`
+	Colors        struct {
 		Foreground string `toml:"foreground"`
 		Background any    `toml:"background"` // a color or a list of them
 		Border     string `toml:"border"`
@@ -111,30 +118,37 @@ func Path() (string, error) {
 
 // Rescue reads what the configuration file at path says about saving unwritten
 // changes, for when the file cannot be used as a whole: its norescue patterns,
-// and its rescue option, which is nil if not set.  A mistake elsewhere in the
-// file does not matter.  known is false if what the file says about them cannot
-// be read: if the file cannot be read, if it cannot be parsed and has "rescue"
-// in it anywhere, or if either setting is wrong.
-func Rescue(path string) (patterns []string, option *bool, known bool) {
+// its rescue option (nil if not set), and its rescue_max_size limit (nil if not
+// set or invalid).  A mistake elsewhere in the file does not matter.  known is
+// false if what the file says about which files must never be saved cannot be
+// read: if the file cannot be read, if it cannot be parsed and has "rescue" in
+// it anywhere, or if norescue or options.rescue is wrong.
+func Rescue(path string) (patterns []string, option *bool, maxSize *int64, known bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	var f struct {
-		NoRescue []string `toml:"norescue"`
-		Options  struct {
+		NoRescue      []string `toml:"norescue"`
+		RescueMaxSize any      `toml:"rescue_max_size"`
+		Options       struct {
 			Rescue *bool `toml:"rescue"`
 		} `toml:"options"`
 	}
 	if _, err := toml.Decode(string(data), &f); err != nil {
-		return nil, nil, !strings.Contains(string(data), "rescue")
+		return nil, nil, nil, !strings.Contains(string(data), "rescue")
 	}
 	for _, p := range f.NoRescue {
 		if rescue.CheckPattern(p) != nil {
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 	}
-	return f.NoRescue, f.Options.Rescue, true
+	if f.RescueMaxSize != nil {
+		if n, err := parseSize(f.RescueMaxSize); err == nil {
+			maxSize = &n
+		}
+	}
+	return f.NoRescue, f.Options.Rescue, maxSize, true
 }
 
 // Load reads the configuration file at path.
@@ -175,6 +189,13 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 		if err := rescue.CheckPattern(p); err != nil {
 			return fail("norescue", err)
 		}
+	}
+	if f.RescueMaxSize != nil {
+		n, err := parseSize(f.RescueMaxSize)
+		if err != nil {
+			return fail("rescue_max_size", err)
+		}
+		cfg.RescueMaxSize = &n
 	}
 	if md.IsDefined("shell") {
 		shell, err := exec.LookPath(cfg.Shell)
@@ -344,4 +365,97 @@ func parseColor(s string) (color.NRGBA, error) {
 		return color.NRGBA{R: c.R, G: c.G, B: c.B, A: 0xFF}, nil
 	}
 	return color.NRGBA{}, fmt.Errorf("unknown colour %q", s)
+}
+
+// parseSize interprets a byte size given as a non-negative integer (bytes) or a
+// string such as "10M", "10MiB", "10MB", "500K", or "0".  Single-letter units
+// (K, M, G, T) and IEC units (KiB, MiB, GiB, TiB, or Ki, Mi, Gi, Ti) use powers
+// of 1024; SI units (KB, MB, GB, TB) use powers of 1000.  Units are
+// case-insensitive, and optional space may separate the number and unit.
+func parseSize(v any) (int64, error) {
+	switch v := v.(type) {
+	case int64:
+		if v < 0 {
+			return 0, fmt.Errorf("size %d cannot be negative", v)
+		}
+		return v, nil
+	case string:
+		return parseSizeString(v)
+	default:
+		return 0, fmt.Errorf("%v is not a size (want a byte count or a string such as \"10MiB\")", v)
+	}
+}
+
+func parseSizeString(raw string) (int64, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, fmt.Errorf("bad size %q", raw)
+	}
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i == 0 {
+		return 0, fmt.Errorf("bad size %q", raw)
+	}
+	intPart := s[:i]
+	fracPart := ""
+	if i < len(s) && s[i] == '.' {
+		i++
+		fstart := i
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		if i == fstart {
+			return 0, fmt.Errorf("bad size %q", raw)
+		}
+		fracPart = s[fstart:i]
+	}
+	unit := strings.ToLower(strings.TrimSpace(s[i:]))
+	var mult uint64
+	switch unit {
+	case "", "b":
+		mult = 1
+	case "k", "ki", "kib":
+		mult = 1 << 10
+	case "m", "mi", "mib":
+		mult = 1 << 20
+	case "g", "gi", "gib":
+		mult = 1 << 30
+	case "t", "ti", "tib":
+		mult = 1 << 40
+	case "kb":
+		mult = 1_000
+	case "mb":
+		mult = 1_000_000
+	case "gb":
+		mult = 1_000_000_000
+	case "tb":
+		mult = 1_000_000_000_000
+	default:
+		return 0, fmt.Errorf("bad size %q", raw)
+	}
+	if fracPart != "" && mult == 1 {
+		return 0, fmt.Errorf("bad size %q", raw)
+	}
+	whole, err := strconv.ParseUint(intPart, 10, 64)
+	if err != nil || whole > uint64(math.MaxInt64)/mult {
+		return 0, fmt.Errorf("size %q overflows", raw)
+	}
+	total := whole * mult
+	if fracPart != "" {
+		f, err := strconv.ParseFloat("0."+fracPart, 64)
+		if err != nil {
+			return 0, fmt.Errorf("bad size %q", raw)
+		}
+		extra := uint64(math.Round(f * float64(mult)))
+		if total > uint64(math.MaxInt64)-extra {
+			return 0, fmt.Errorf("size %q overflows", raw)
+		}
+		total += extra
+		if total == 0 && strings.ContainsAny(fracPart, "123456789") {
+			return 0, fmt.Errorf("size %q is less than 1 byte", raw)
+		}
+	}
+	return int64(total), nil
 }

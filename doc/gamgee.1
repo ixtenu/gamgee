@@ -1,4 +1,4 @@
-.Dd December 12, 2026
+.Dd December 19, 2026
 .Dt GAMGEE 1
 .Os
 .Sh NAME
@@ -959,7 +959,9 @@ and re-read
 files for open files, applying updated fonts, colors, key bindings, mouse
 settings, shell,
 .Cm norescue
-patterns, and default options immediately while preserving
+patterns,
+.Cm rescue_max_size ,
+and default options immediately while preserving
 .Fl o ,
 .Fl a ,
 and explicit
@@ -1136,7 +1138,7 @@ Save the file's unwritten changes in the state directory for automatic
 restoration by the next
 .Nm
 session
-.Pq default Cm rescue ; see Sx "Unwritten changes" .
+.Pq default Cm rescue , No or Cm norescue No when larger than Cm rescue_max_size No on open; see Sx "Unwritten changes" .
 .El
 .Pp
 A file's options are resolved from lowest to highest precedence:
@@ -1148,7 +1150,12 @@ the
 .Fl o
 and
 .Fl a
-flags, line endings detected when reading the file, applicable
+flags, properties detected when reading the file
+.Po
+line endings and whether its size exceeds
+.Cm rescue_max_size
+.Pc ,
+applicable
 .Pa .editorconfig
 files, and settings made with
 .Ic o .
@@ -1753,6 +1760,21 @@ so that periodic live saves never write their text to disk.
 A session whose default option is
 .Cm norescue
 also leaves earlier sessions' saves untouched.
+.Pp
+Files larger than
+.Cm rescue_max_size
+.Pq default 10 MiB
+when opened also default to
+.Cm norescue
+and emit a warning in the command window, avoiding large copies and save stalls
+when editing huge files.
+Whether the threshold applies is decided when the file is opened and does not
+change as subsequent edits grow or shrink the buffer; running
+.Ic o Cm rescue
+still enables rescue saving for that file.
+Setting
+.Cm rescue_max_size = 0
+disables the size limit.
 .Ss Sessions
 The
 .Ic S Op Ar file
@@ -1864,6 +1886,34 @@ Each pattern matches against a file's full path and every ancestor directory,
 following symbolic links, so naming a directory covers everything inside it.
 Default:
 .Li [] .
+.It Cm rescue_max_size = Ar size
+Maximum size of a file that gets
+.Cm rescue
+enabled by default when opened.
+Files larger than this default to
+.Cm norescue
+with a warning when opened, though
+.Ic o Cm rescue
+can still enable saving for them.
+Accepts a non-negative integer in bytes or a string with unit suffix
+.Li B ,
+.Li K / Li KiB ,
+.Li M / Li MiB ,
+.Li G / Li GiB ,
+.Li T / Li TiB
+.Pq powers of 1024 ,
+or
+.Li KB ,
+.Li MB ,
+.Li GB ,
+.Li TB
+.Pq powers of 1000 ,
+case-insensitively.
+Setting
+.Li 0
+disables the limit.
+Default:
+.Qq 10MiB .
 .It Cm [options]
 Default file options:
 .Cm tab

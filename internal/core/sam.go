@@ -39,6 +39,7 @@ type Sam struct {
 	shellprog    string                     // program that runs shell commands
 	savedir      string                     // where rescue saves files; "" for sam.save
 	norescue     []string                   // patterns naming files never saved (rescue.Excluded)
+	rescuemax    int64                      // max byte size of a file rescued by default; 0 for no limit
 	keeper       *rescue.Keeper             // saves files as one goes; nil if not (keep.go)
 	keepidle     time.Duration              // how long the terminal must be quiet before saving
 	keepin       deadliner                  // s.in, which can stop waiting for the terminal

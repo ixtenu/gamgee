@@ -358,11 +358,13 @@ func (s *Sam) readFileInto(f *File, name []rune) error {
 	}
 	f.unread = false
 	f.found = ends.found()
+	f.opensize = int64(len(data))
 	f.cleanseq = f.seq
 	f.closeok = true
 	s.state(f, Clean)
 	s.warnraw(raw)
 	s.warneol(f, name, &ends)
+	s.warnoversized(f, name, f.found, f.opensize)
 	if di, ok := statfd(fd); ok {
 		f.setdisk(di)
 		s.checkqid(f)
@@ -385,10 +387,13 @@ func (s *Sam) restoreSessionClean(f *File, name []rune) {
 // file changed on disk since the session was saved.
 func (s *Sam) restoreSessionDirty(f *File, name []rune, sf session.File) {
 	var text []rune
+	var rawSize int64
 	if sf.TextBase64 != "" {
 		raw, _ := base64.StdEncoding.DecodeString(sf.TextBase64)
+		rawSize = int64(len(raw))
 		text, _, _ = decode(nil, raw, true)
 	} else if sf.Text != nil {
+		rawSize = int64(len(*sf.Text))
 		text, _, _ = decode(nil, []byte(*sf.Text), true)
 	}
 
@@ -402,6 +407,8 @@ func (s *Sam) restoreSessionDirty(f *File, name []rune, sf session.File) {
 			v := *sf.FoundCRLF
 			f.found.CRLF = &v
 		}
+		f.opensize = rawSize
+		s.warnoversized(f, name, f.found, f.opensize)
 	}
 
 	old := f.b.c

@@ -64,9 +64,9 @@ func bufclose(b *Buffer) { b.c, b.ver = nil, 0 }
 
 // bufload reads all of r, converts it to runes (with ends, if not nil,
 // converting line endings), inserts the result at q0, and returns the number of
-// runes inserted (C bufload).  Bytes that are not text become raw runes, which
-// are counted in *raw.
-func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, raw *int, ends *lineends) Posn {
+// runes inserted and bytes read (C bufload).  Bytes that are not text become
+// raw runes, which are counted in *raw.
+func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, raw *int, ends *lineends) (Posn, int64) {
 	if q0 > b.nc() {
 		// unreachable
 		s.panic("internal error: bufload")
@@ -82,5 +82,5 @@ func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, raw *int, ends *lineends)
 		runes = ends.all(runes)
 	}
 	s.bufinsert(b, q0, runes)
-	return Posn(len(runes))
+	return Posn(len(runes)), int64(len(data))
 }

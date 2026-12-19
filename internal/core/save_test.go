@@ -7,6 +7,7 @@ package core
 import (
 	"bytes"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -526,4 +527,223 @@ func TestRestoreTwice(t *testing.T) {
 	if stdout != "first\nsecond\n" || !strings.Contains(stderr, "?warning: duplicate file name `a'") {
 		t.Errorf("stdout, stderr = %q, %q", stdout, stderr)
 	}
+}
+
+func TestFormatSize(t *testing.T) {
+	for _, tc := range []struct {
+		n    int64
+		want string
+	}{
+		{1, "1 byte"},
+		{42, "42 bytes"},
+		{1000, "1 KB"},
+		{1024, "1 KiB"},
+		{1025, "1025 bytes"},
+		{1500, "1.5 KB"},
+		{1536, "1.5 KiB"},
+		{512 << 10, "512 KiB"},
+		{1_000_000, "1 MB"},
+		{1 << 20, "1 MiB"},
+		{1_500_000, "1.5 MB"},
+		{1_600_000, "1.6 MB"},
+		{1536 << 10, "1.5 MiB"},
+		{10 << 20, "10 MiB"},
+		{10_000_000, "10 MB"},
+		{1 << 30, "1 GiB"},
+		{1_000_000_000, "1 GB"},
+		{1 << 40, "1 TiB"},
+		{1_000_000_000_000, "1 TB"},
+		{math.MaxInt64, "9223372036854775807 bytes"},
+	} {
+		if got := formatSize(tc.n); got != tc.want {
+			t.Errorf("formatSize(%d) = %q, want %q", tc.n, got, tc.want)
+		}
+	}
+}
+
+// TestSaveRescueMaxSize checks that files larger than RescueMaxSize when opened
+// default to norescue with a warning, that o rescue overrides it, that edits
+// growing or shrinking a file do not flip its rescue state, that e/u updates
+// and restores the open-time size, and that 0 disables the limit.
+func TestSaveRescueMaxSize(t *testing.T) {
+	t.Run("threshold and override", func(t *testing.T) {
+		dir, base := saveDir(t)
+		limit := int64(10)
+		writeFile(t, "exact", "123456789\n")      // 10 bytes: at limit
+		writeFile(t, "big", "1234567890\n")       // 11 bytes: over limit
+		writeFile(t, "override", "12345678901\n") // 12 bytes: over limit, then o rescue
+
+		var stderr bytes.Buffer
+		cmds := strings.Join([]string{
+			"b exact",
+			"o",
+			"$a/extra text beyond limit\\n/", // grows well past 10 bytes; stays rescue
+			"o",
+			"b big",
+			"o",
+			",c/x\\n/", // shrinks below 10 bytes; stays norescue
+			"o",
+			"b override",
+			"o",
+			"o rescue",
+			"o",
+			"$a/edit\\n/",
+			"",
+		}, "\n")
+		s := newSam(strings.NewReader(cmds), io.Discard, &stderr)
+		s.run(Config{
+			Line:          true,
+			Files:         []string{"exact", "big", "override"},
+			SaveDir:       base,
+			RescueMaxSize: &limit,
+		})
+		want := " -. big\n" +
+			"?warning: `big' exceeds the 10 bytes rescue size limit; rescue disabled (use `o rescue' to enable)\n" +
+			" -. exact\n" +
+			"tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n" +
+			"tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n" +
+			" -. big\n" +
+			"tab=8 noexpand noindent notrim nofinalnl reload nocrlf norescue\n" +
+			"tab=8 noexpand noindent notrim nofinalnl reload nocrlf norescue\n" +
+			" -. override\n" +
+			"?warning: `override' exceeds the 10 bytes rescue size limit; rescue disabled (use `o rescue' to enable)\n" +
+			"tab=8 noexpand noindent notrim nofinalnl reload nocrlf norescue\n" +
+			"tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n" +
+			"?changed files\n"
+		if got := stderr.String(); got != want {
+			t.Errorf("stderr =\n%q\nwant:\n%q", got, want)
+		}
+		stderr.Reset()
+		s.rescue()
+		wantSave := "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/20261202-143005-4711\n" +
+			"gamgee: unwritten changes to 1 file not saved (norescue)\n"
+		if got := stderr.String(); got != wantSave {
+			t.Errorf("rescue stderr = %q, want %q", got, wantSave)
+		}
+		checkSave(t, base,
+			[]string{filepath.Join(dir, "exact"), filepath.Join(dir, "override")},
+			[]string{"123456789\nextra text beyond limit\n", "12345678901\nedit\n"},
+		)
+	})
+
+	t.Run("zero disables limit", func(t *testing.T) {
+		dir, base := saveDir(t)
+		zero := int64(0)
+		writeFile(t, "big", strings.Repeat("a", 100)+"\n")
+		var stderr bytes.Buffer
+		s := newSam(strings.NewReader("o\n$a/b/\n"), io.Discard, &stderr)
+		s.run(Config{Line: true, Files: []string{"big"}, SaveDir: base, RescueMaxSize: &zero})
+		if strings.Contains(stderr.String(), "rescue size limit") {
+			t.Errorf("unexpected size warning: %q", stderr.String())
+		}
+		if !strings.Contains(stderr.String(), " rescue\n") {
+			t.Errorf("stderr = %q, want rescue enabled", stderr.String())
+		}
+		s.rescue()
+		checkSave(t, base, []string{filepath.Join(dir, "big")}, []string{strings.Repeat("a", 100) + "\nb"})
+	})
+
+	t.Run("e and undo restore open size", func(t *testing.T) {
+		_, base := saveDir(t)
+		limit := int64(10)
+		writeFile(t, "small", "hi\n")
+		writeFile(t, "big", "0123456789abcdef\n")
+		var stderr bytes.Buffer
+		cmds := "o\ne big\no\nu\no\n"
+		s := newSam(strings.NewReader(cmds), io.Discard, &stderr)
+		s.run(Config{Line: true, Files: []string{"small"}, SaveDir: base, RescueMaxSize: &limit})
+		want := " -. small\n" +
+			"tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n" +
+			"?warning: `big' exceeds the 10 bytes rescue size limit; rescue disabled (use `o rescue' to enable)\n" +
+			" -. big\n" +
+			"tab=8 noexpand noindent notrim nofinalnl reload nocrlf norescue\n" +
+			"tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n" +
+			"?changed files\n"
+		if got := stderr.String(); got != want {
+			t.Errorf("stderr =\n%q\nwant:\n%q", got, want)
+		}
+	})
+
+	t.Run("silent when rescue already off", func(t *testing.T) {
+		_, base := saveDir(t)
+		limit := int64(10)
+		off := false
+		if err := os.Mkdir("Private", 0700); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, "Private/big", "0123456789abcdef\n")
+		writeFile(t, "pub", "0123456789abcdef\n")
+
+		// Covered by norescue pattern: no size warning, and o rescue warns about pattern.
+		var stderr bytes.Buffer
+		s := newSam(strings.NewReader("o\no rescue\n"), io.Discard, &stderr)
+		s.run(Config{Line: true, Files: []string{"Private/big"}, SaveDir: base, NoRescue: []string{"~/Private"}, RescueMaxSize: &limit})
+		if strings.Contains(stderr.String(), "rescue size limit") {
+			t.Errorf("pattern-excluded file emitted size warning: %q", stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "norescue in the configuration file covers this file") {
+			t.Errorf("stderr = %q, want pattern warning on o rescue", stderr.String())
+		}
+
+		// Session default norescue: no size warning.
+		stderr.Reset()
+		s = newSam(strings.NewReader("o\n"), io.Discard, &stderr)
+		s.run(Config{Line: true, Files: []string{"pub"}, SaveDir: base, Options: OptionSet{Rescue: &off}, RescueMaxSize: &limit})
+		if strings.Contains(stderr.String(), "rescue size limit") {
+			t.Errorf("default-norescue session emitted size warning: %q", stderr.String())
+		}
+
+		// Stream mode: no size warning.
+		stderr.Reset()
+		var stdout bytes.Buffer
+		Run(Config{Stream: true, Scripts: []ScriptSource{{Value: ""}}, Files: []string{"pub"}, RescueMaxSize: &limit}, strings.NewReader(""), &stdout, &stderr)
+		if stderr.Len() != 0 {
+			t.Errorf("stream mode stderr = %q, want empty", stderr.String())
+		}
+	})
+
+	t.Run("checkdisk reload preserves norescue", func(t *testing.T) {
+		_, base := saveDir(t)
+		limit := int64(10)
+		writeFile(t, "big", "0123456789abcdef\n")
+		var stderr bytes.Buffer
+		cmds := "o\n!printf 'short\\n' >big\no\n"
+		s := newSam(strings.NewReader(cmds), io.Discard, &stderr)
+		s.run(Config{Line: true, Files: []string{"big"}, SaveDir: base, RescueMaxSize: &limit})
+		if count := strings.Count(stderr.String(), "rescue size limit"); count != 1 {
+			t.Errorf("size warning count = %d, want 1; stderr:\n%s", count, stderr.String())
+		}
+		if !strings.HasSuffix(stderr.String(), "tab=8 noexpand noindent notrim nofinalnl reload nocrlf norescue\n") {
+			t.Errorf("after reload, expected norescue to persist; stderr:\n%s", stderr.String())
+		}
+	})
+
+	t.Run("session save and restore", func(t *testing.T) {
+		dir, base := saveDir(t)
+		limit := int64(10)
+		writeFile(t, "big", "0123456789abcdef\n")
+		writeFile(t, "forced", "0123456789abcdef\n")
+		sessPath := filepath.Join(dir, "sess.toml")
+
+		var stderr bytes.Buffer
+		cmds := "b big\nb forced\no rescue\nS sess.toml\nq\n"
+		Run(Config{Line: true, Files: []string{"big", "forced"}, SaveDir: base, RescueMaxSize: &limit}, strings.NewReader(cmds), io.Discard, &stderr)
+
+		stderr.Reset()
+		cmds2 := "b big\no\nb forced\no\nq\n"
+		Run(Config{Line: true, Load: sessPath, SaveDir: base, RescueMaxSize: &limit}, strings.NewReader(cmds2), io.Discard, &stderr)
+		got := stderr.String()
+		if !strings.Contains(got, "`big' exceeds the 10 bytes rescue size limit") {
+			t.Errorf("restored big did not warn: %q", got)
+		}
+		if strings.Contains(got, "`forced' exceeds") {
+			t.Errorf("restored forced with o rescue unexpectedly warned: %q", got)
+		}
+		if !strings.Contains(got, " -. big\ntab=8 noexpand noindent notrim nofinalnl reload nocrlf norescue\n") {
+			t.Errorf("restored big should have norescue: %q", got)
+		}
+		if !strings.Contains(got, " -. forced\ntab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") {
+			t.Errorf("restored forced should have rescue: %q", got)
+		}
+	})
 }

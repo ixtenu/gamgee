@@ -259,9 +259,12 @@ uses a different protocol version, so the protocol cases do not apply.
   rescue save as well.  Under `-R` (where the host serves a standalone sam
   terminal), it still writes `sam.save`, as expected by the recorded cases
   `rescuesave`, `rescuenameless`, `eofrescue`, and `panicrescue`.  In either
-  mode, any file with `norescue` set (directly or via a `norescue` pattern in
-  the configuration file) is omitted, and a session whose default option is
-  `norescue` leaves prior saves unopened.
+  mode, any file with `norescue` set (directly, via a `norescue` pattern in the
+  configuration file, or by exceeding `rescue_max_size`, 10 MiB by default, when
+  opened) is omitted, and a session whose default option is `norescue` leaves
+  prior saves unopened.  Files exceeding `rescue_max_size` when opened emit a
+  warning in the command window; `o rescue` can still enable saving for them,
+  and setting `rescue_max_size = 0` disables the limit.
 - In GUI mode, the host also saves modified files periodically while running—two
   seconds after the terminal last sent input, or twenty seconds after the first
   unsaved change—so an abrupt kill loses only the most recent edits.  This live

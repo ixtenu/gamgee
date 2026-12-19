@@ -85,7 +85,7 @@ func (s *Sam) restoresaves() {
 // restorefile opens one file of a save again.
 func (s *Sam) restorefile(save *rescue.Save, sf rescue.File) {
 	path := save.TextPath(sf)
-	text, _, err := readrunes(path)
+	text, _, size, err := readrunes(path)
 	if err != nil {
 		s.dprint("?warning: can't read `%s': %s\n", s.tilde(path), s.oserr(err))
 		return
@@ -122,7 +122,9 @@ func (s *Sam) restorefile(save *rescue.Save, sf rescue.File) {
 	}
 	if f.unread {
 		f.unread = false
+		f.opensize = size
 		f.cleanseq = f.seq
+		s.warnoversized(f, name, f.found, size)
 	}
 
 	// Then change it to what was saved, as one change, with dot on the part

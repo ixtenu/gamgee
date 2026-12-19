@@ -271,10 +271,11 @@ func (s configSource) reload() (*config.Config, []string, error) {
 
 func hostConfig(f *config.Config, warnings []string) core.HostConfig {
 	return core.HostConfig{
-		Shell:    f.Shell,
-		Options:  f.Options,
-		NoRescue: f.NoRescue,
-		Warnings: warnings,
+		Shell:         f.Shell,
+		Options:       f.Options,
+		NoRescue:      f.NoRescue,
+		RescueMaxSize: f.RescueMaxSize,
+		Warnings:      warnings,
 	}
 }
 
@@ -309,15 +310,15 @@ func loadConfig(path string, cfg *core.Config) (*config.Config, configSource, er
 			return none, src, nil
 		}
 		// Not knowing which files must never be saved, save none.
-		patterns, option, known := config.Rescue(path)
+		patterns, option, maxSize, known := config.Rescue(path)
 		switch {
 		case !known:
 			off := false
 			cfg.Options.Rescue = &off
 			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("%v; the file is not used", err),
 				"as it may name files never to save, unwritten changes are not saved this session")
-		case len(patterns) != 0 || option != nil:
-			cfg.NoRescue, cfg.Options.Rescue = patterns, option
+		case len(patterns) != 0 || option != nil || maxSize != nil:
+			cfg.NoRescue, cfg.Options.Rescue, cfg.RescueMaxSize = patterns, option, maxSize
 			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("%v; only its rescue settings are used", err))
 		default:
 			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("%v; the file is not used", err))
@@ -327,6 +328,7 @@ func loadConfig(path string, cfg *core.Config) (*config.Config, configSource, er
 	cfg.Warnings = append(cfg.Warnings, warnings...)
 	cfg.Options = file.Options
 	cfg.NoRescue = file.NoRescue
+	cfg.RescueMaxSize = file.RescueMaxSize
 	cfg.Shell = file.Shell
 	return file, src, nil
 }

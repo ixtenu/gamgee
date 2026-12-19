@@ -1900,3 +1900,54 @@ func TestWindowWheelClickX11(t *testing.T) {
 	}
 	checkNoSave(t, e)
 }
+
+// TestWindowRescueMaxSize checks that rescue_max_size in config.toml skips
+// oversized files during rescue saves while still saving smaller files and
+// oversized files where the user ran o rescue.
+func TestWindowRescueMaxSize(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "config", "gamgee", "config.toml"), "rescue_max_size = \"10B\"\n")
+	small := filepath.Join(home, "small.txt")
+	big := filepath.Join(home, "big.txt")
+	forced := filepath.Join(home, "forced.txt")
+	writeFile(t, small, "tiny\n")
+	writeFile(t, big, "0123456789abcdef\n")
+	writeFile(t, forced, "0123456789abcdef\n")
+
+	e := startEditor(t, home, onWayland(wl), "small.txt", "big.txt", "forced.txt")
+	e.send(
+		"b small.txt", "$a/more\\n/",
+		"b big.txt", "$a/edit\\n/",
+		"b forced.txt", "o rescue", "$a/keep\\n/",
+	)
+	e.sync()
+	e.cmd.Process.Signal(syscall.SIGTERM)
+	if code := e.wait(); code != 1 {
+		t.Errorf("gamgee exited with status %d on SIGTERM, want 1", code)
+	}
+	out := e.output.String()
+	if !strings.Contains(out, "gamgee: unwritten changes to 1 file not saved (norescue)\n") {
+		t.Errorf("gamgee wrote %q; want 1 file not saved (norescue)", out)
+	}
+	saved, _ := saves(t, home)
+	if len(saved) != 1 {
+		t.Fatalf("%d saves, want 1: %q", len(saved), saved)
+	}
+	s, err := rescue.Read(saved[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]string, len(s.Files))
+	for _, f := range s.Files {
+		got[f.Name] = readFile(t, s.TextPath(f))
+	}
+	want := map[string]string{
+		small:  "tiny\nmore\n",
+		forced: "0123456789abcdef\nkeep\n",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("saved files = %q, want %q", got, want)
+	}
+}

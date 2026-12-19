@@ -100,8 +100,9 @@ func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 	p := s.addr.r.p2
 
 	raw := 0
+	var nbytes int64
 	if f.unread {
-		nt = s.fileload(f, 0, s.ioR, &raw, ends)
+		nt, nbytes = s.fileload(f, 0, s.ioR, &raw, ends)
 		if toterm {
 			s.raspload(f)
 		}
@@ -121,6 +122,7 @@ func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 			if n <= 0 {
 				break
 			}
+			nbytes += int64(n)
 			n += b
 			// Convert as many complete runes as possible, keeping a
 			// partial rune for the next read.
@@ -144,8 +146,10 @@ func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 		s.warnraw(raw)
 	}
 	if setdate && ends != nil {
-		s.logfound(f, ends.found())
+		found := ends.found()
+		s.logfound(f, found, nbytes)
 		s.warneol(f, s.genstr, ends)
+		s.warnoversized(f, s.genstr, found, nbytes)
 	}
 	if setdate {
 		if di, ok := statfd(s.ioR); ok {

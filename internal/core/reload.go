@@ -47,7 +47,7 @@ func (s *Sam) checkdisk() {
 		}
 		// A clean file's text is what was on disk, so comparing it with
 		// what is there now settles whether anything really changed.
-		text, raw, err := readrunes(name)
+		text, raw, _, err := readrunes(name)
 		if err != nil {
 			continue
 		}
@@ -131,7 +131,7 @@ func (s *Sam) reload(f *File, text []rune, raw int, ends *lineends, di diskInfo)
 		s.loginsert(f, oldn-suf, text[p:p+n])
 		p += n
 	}
-	s.logfound(f, ends.found())
+	s.logfound(f, ends.found(), f.opensize)
 
 	// The text now matches the disk, so the file is clean.  But undoing the
 	// reload must leave it marked modified, since the old text is no longer
@@ -147,13 +147,13 @@ func (s *Sam) reload(f *File, text []rune, raw int, ends *lineends, di diskInfo)
 }
 
 // readrunes reads the named file as readio does, with each byte that is not
-// text as a raw rune, and returns the text and the number of raw runes.  Line
-// endings are left as they are.
-func readrunes(name string) (text []rune, raw int, err error) {
+// text as a raw rune, and returns the text, the number of raw runes, and the
+// byte size read.  Line endings are left as they are.
+func readrunes(name string) (text []rune, raw int, size int64, err error) {
 	data, err := os.ReadFile(name)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	text, _, raw = decode(make([]rune, 0, len(data)), data, true)
-	return text, raw, nil
+	return text, raw, int64(len(data)), nil
 }

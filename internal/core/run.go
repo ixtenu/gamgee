@@ -83,6 +83,11 @@ type Config struct {
 	// their rescue option says, as rescue.Excluded matches them.
 	NoRescue []string
 
+	// RescueMaxSize is the maximum size, in bytes, of a file that has
+	// rescue enabled by default when opened.  Nil uses DefaultRescueMaxSize
+	// (10 MiB); zero disables the limit.
+	RescueMaxSize *int64
+
 	// SaveIdle, if not 0, has the host also save the files with unwritten
 	// changes in SaveDir as it goes, so that they survive the process being
 	// killed outright: once the terminal has sent nothing for that long
@@ -122,10 +127,11 @@ type Config struct {
 // HostConfig is the subset of the configuration file that the host uses,
 // returned by Config.ReloadConfig when the C command runs.
 type HostConfig struct {
-	Shell    string    // empty resets to DefaultShell
-	Options  OptionSet // overrides built-in defaults, under -o and -a
-	NoRescue []string
-	Warnings []string
+	Shell         string    // empty resets to DefaultShell
+	Options       OptionSet // overrides built-in defaults, under -o and -a
+	NoRescue      []string
+	RescueMaxSize *int64 // nil resets to DefaultRescueMaxSize; 0 disables the limit
+	Warnings      []string
 }
 
 // RegisterFlags adds the session flags to fs, so that the command and the test
@@ -188,6 +194,7 @@ func newSam(in io.Reader, out, err io.Writer) *Sam {
 
 		defaults:  defaultOptions,
 		shellprog: DefaultShell,
+		rescuemax: DefaultRescueMaxSize,
 	}
 	s.inbr = bufio.NewReader(in)
 	s.line = make([]rune, BLOCKSIZE)
@@ -245,6 +252,9 @@ func (s *Sam) run(cfg Config) (status string) {
 	if !cfg.Stream {
 		s.savedir = cfg.SaveDir
 		s.norescue = cfg.NoRescue
+		if cfg.RescueMaxSize != nil {
+			s.rescuemax = max(*cfg.RescueMaxSize, 0)
+		}
 		s.stop = cfg.Stop
 		s.shellwait = cfg.ShellWait
 		if d, ok := s.in.(deadliner); ok && cfg.SaveIdle > 0 && s.savedir != "" && !cfg.Line {

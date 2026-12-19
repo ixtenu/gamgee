@@ -12,6 +12,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
 )
 
@@ -28,6 +29,7 @@ func TestLoad(t *testing.T) {
 	cfg, warnings, err := Load(write(t, `
 shell = "/bin/sh"
 norescue = ["~/Private", "/dev/shm"]
+rescue_max_size = "25MiB"
 
 [options]
 tab = 4
@@ -43,6 +45,9 @@ reload = false
 	}
 	if !slices.Equal(cfg.NoRescue, []string{"~/Private", "/dev/shm"}) {
 		t.Errorf("NoRescue = %q, want ~/Private and /dev/shm", cfg.NoRescue)
+	}
+	if cfg.RescueMaxSize == nil || *cfg.RescueMaxSize != 25<<20 {
+		t.Errorf("RescueMaxSize = %v, want %d", cfg.RescueMaxSize, 25<<20)
 	}
 	if cfg.Shell != "/bin/sh" {
 		t.Errorf("Shell = %q, want /bin/sh", cfg.Shell)
@@ -70,8 +75,51 @@ func TestLoadEmpty(t *testing.T) {
 	if err != nil || len(warnings) != 0 {
 		t.Fatalf("Load = %v, %q; want no error or warnings", err, warnings)
 	}
-	if cfg.Shell != "" || cfg.Options.Tab != nil || cfg.DoubleClick != 0 || cfg.FocusFollowsMouse {
+	if cfg.Shell != "" || cfg.Options.Tab != nil || cfg.RescueMaxSize != nil || cfg.DoubleClick != 0 || cfg.FocusFollowsMouse {
 		t.Errorf("empty file set something: %+v", cfg)
+	}
+}
+
+func TestLoadRescueMaxSize(t *testing.T) {
+	cases := []struct {
+		text string
+		want int64
+	}{
+		{`rescue_max_size = 0`, 0},
+		{`rescue_max_size = 4096`, 4096},
+		{`rescue_max_size = 10_485_760`, 10 << 20},
+		{`rescue_max_size = "0"`, 0},
+		{`rescue_max_size = "0M"`, 0},
+		{`rescue_max_size = "0.0MiB"`, 0},
+		{`rescue_max_size = "100"`, 100},
+		{`rescue_max_size = "100B"`, 100},
+		{`rescue_max_size = "500K"`, 500 << 10},
+		{`rescue_max_size = "500kib"`, 500 << 10},
+		{`rescue_max_size = "500 Ki"`, 500 << 10},
+		{`rescue_max_size = "500KB"`, 500_000},
+		{`rescue_max_size = "10M"`, 10 << 20},
+		{`rescue_max_size = "10 MiB"`, 10 << 20},
+		{`rescue_max_size = "10MB"`, 10_000_000},
+		{`rescue_max_size = "1.5M"`, 1536 << 10},
+		{`rescue_max_size = "0.5K"`, 512},
+		{`rescue_max_size = "1G"`, 1 << 30},
+		{`rescue_max_size = "2GB"`, 2_000_000_000},
+		{`rescue_max_size = "1TiB"`, 1 << 40},
+		{`rescue_max_size = "1TB"`, 1_000_000_000_000},
+	}
+	for _, tc := range cases {
+		t.Run(tc.text, func(t *testing.T) {
+			cfg, warnings, err := Load(write(t, tc.text+"\n"))
+			if err != nil {
+				t.Fatalf("Load(%s): %v", tc.text, err)
+			}
+			if len(warnings) != 0 {
+				t.Errorf("warnings = %q, want none", warnings)
+			}
+			if cfg.RescueMaxSize == nil || *cfg.RescueMaxSize != tc.want {
+				t.Errorf("RescueMaxSize = %v, want %d", cfg.RescueMaxSize, tc.want)
+			}
+		})
 	}
 }
 
@@ -127,6 +175,19 @@ func TestLoadErrors(t *testing.T) {
 		{"empty shell", `shell = ""`, "shell:"},
 		{"norescue relative", `norescue = ["Private"]`, `norescue: "Private" does not start with /, ~/ or **`},
 		{"norescue type", `norescue = "~/Private"`, "config.toml:"},
+		{"rescue_max_size negative", `rescue_max_size = -1`, "rescue_max_size: size -1 cannot be negative"},
+		{"rescue_max_size empty", `rescue_max_size = ""`, `rescue_max_size: bad size ""`},
+		{"rescue_max_size negative string", `rescue_max_size = "-10M"`, `rescue_max_size: bad size "-10M"`},
+		{"rescue_max_size unit", `rescue_max_size = "10PB"`, `rescue_max_size: bad size "10PB"`},
+		{"rescue_max_size frac bytes", `rescue_max_size = "1.5B"`, `rescue_max_size: bad size "1.5B"`},
+		{"rescue_max_size frac plain", `rescue_max_size = "1.5"`, `rescue_max_size: bad size "1.5"`},
+		{"rescue_max_size trailing dot", `rescue_max_size = "10.M"`, `rescue_max_size: bad size "10.M"`},
+		{"rescue_max_size leading dot", `rescue_max_size = ".5M"`, `rescue_max_size: bad size ".5M"`},
+		{"rescue_max_size sub-byte", `rescue_max_size = "0.0001K"`, `rescue_max_size: size "0.0001K" is less than 1 byte`},
+		{"rescue_max_size overflow", `rescue_max_size = "99999999T"`, `rescue_max_size: size "99999999T" overflows`},
+		{"rescue_max_size type bool", `rescue_max_size = false`, "rescue_max_size: false is not a size"},
+		{"rescue_max_size type float", `rescue_max_size = 1.5`, "rescue_max_size: 1.5 is not a size"},
+		{"rescue_max_size type table", `rescue_max_size = { size = 10 }`, "rescue_max_size:"},
 		{"font size", "[font]\nsize = 1\n", "size 1 is not between"},
 		{"font size nan", "[font]\nsize = nan\n", "is not between"},
 		{"font size inf", "[font]\nsize = inf\n", "is not between"},
@@ -312,29 +373,36 @@ func TestLoadMissing(t *testing.T) {
 // unwritten changes.
 func TestRescue(t *testing.T) {
 	off := false
+	size50M := int64(50 << 20)
 	for _, c := range []struct {
 		name, text string
 		patterns   []string
 		option     *bool
+		maxSize    *int64
 		known      bool
 	}{
-		{"mistake elsewhere", "norescue = [\"~/Private\"]\n[options]\ntab = 99\nrescue = false\n[colors]\nforeground = \"octarine\"\n",
-			[]string{"~/Private"}, &off, true},
-		{"wrong type elsewhere", "norescue = [\"~/Private\"]\n[options]\ntab = \"wide\"\n", []string{"~/Private"}, nil, true},
-		{"nothing about rescue", "[options]\ntab = 99\n", nil, nil, true},
-		{"syntax, no rescue", "[options\ntab = 4\n", nil, nil, true},
-		{"syntax, rescue", "[options]\nrescue = false\n[colors\n", nil, nil, false},
-		{"syntax, norescue", "norescue = [\"~/Private\"\n", nil, nil, false},
-		{"syntax, rescue in a comment", "# norescue is for later\n[options\n", nil, nil, false},
-		{"norescue type", "norescue = \"~/Private\"\n", nil, nil, false},
-		{"rescue type", "[options]\nrescue = \"no\"\n", nil, nil, false},
-		{"bad pattern", "norescue = [\"~/Private\", \"Secret\"]\n", nil, nil, false},
+		{"mistake elsewhere", "norescue = [\"~/Private\"]\nrescue_max_size = \"50M\"\n[options]\ntab = 99\nrescue = false\n[colors]\nforeground = \"octarine\"\n",
+			[]string{"~/Private"}, &off, &size50M, true},
+		{"wrong type elsewhere", "norescue = [\"~/Private\"]\n[options]\ntab = \"wide\"\n", []string{"~/Private"}, nil, nil, true},
+		{"invalid rescue_max_size", "norescue = [\"~/Private\"]\nrescue_max_size = \"bogus\"\n", []string{"~/Private"}, nil, nil, true},
+		{"only invalid rescue_max_size", "rescue_max_size = -1\n", nil, nil, nil, true},
+		{"nothing about rescue", "[options]\ntab = 99\n", nil, nil, nil, true},
+		{"syntax, no rescue", "[options\ntab = 4\n", nil, nil, nil, true},
+		{"syntax, rescue", "[options]\nrescue = false\n[colors\n", nil, nil, nil, false},
+		{"syntax, norescue", "norescue = [\"~/Private\"\n", nil, nil, nil, false},
+		{"syntax, rescue in a comment", "# norescue is for later\n[options\n", nil, nil, nil, false},
+		{"norescue type", "norescue = \"~/Private\"\n", nil, nil, nil, false},
+		{"rescue type", "[options]\nrescue = \"no\"\n", nil, nil, nil, false},
+		{"bad pattern", "norescue = [\"~/Private\", \"Secret\"]\n", nil, nil, nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			patterns, option, known := Rescue(write(t, c.text))
-			if !slices.Equal(patterns, c.patterns) || (option == nil) != (c.option == nil) ||
-				option != nil && *option != *c.option || known != c.known {
-				t.Errorf("Rescue = %q, %v, %v; want %q, %v, %v", patterns, option, known, c.patterns, c.option, c.known)
+			patterns, option, maxSize, known := Rescue(write(t, c.text))
+			if !slices.Equal(patterns, c.patterns) ||
+				(option == nil) != (c.option == nil) || option != nil && *option != *c.option ||
+				(maxSize == nil) != (c.maxSize == nil) || maxSize != nil && *maxSize != *c.maxSize ||
+				known != c.known {
+				t.Errorf("Rescue = %q, %v, %v, %v; want %q, %v, %v, %v",
+					patterns, option, maxSize, known, c.patterns, c.option, c.maxSize, c.known)
 			}
 		})
 	}
@@ -347,7 +415,7 @@ func TestRescue(t *testing.T) {
 	if _, err := os.ReadFile(path); err == nil {
 		t.Skip("the file can be read without permission; running as root?")
 	}
-	if _, _, known := Rescue(path); known {
+	if _, _, _, known := Rescue(path); known {
 		t.Errorf("Rescue of a file that cannot be read: known")
 	}
 }
@@ -377,7 +445,9 @@ func TestExampleFile(t *testing.T) {
 	if cfg.Shell != "/bin/sh" || o.Tab == nil || *o.Tab != 8 ||
 		o.Expand == nil || *o.Expand || o.Indent == nil || *o.Indent ||
 		o.Trim == nil || *o.Trim || o.Reload == nil || !*o.Reload ||
-		o.CRLF == nil || *o.CRLF || o.Rescue == nil || !*o.Rescue || len(cfg.NoRescue) != 0 || cfg.WheelLines != 3 || cfg.DoubleClick != 500 || cfg.FocusFollowsMouse {
+		o.CRLF == nil || *o.CRLF || o.Rescue == nil || !*o.Rescue || len(cfg.NoRescue) != 0 ||
+		cfg.RescueMaxSize == nil || *cfg.RescueMaxSize != core.DefaultRescueMaxSize ||
+		cfg.WheelLines != 3 || cfg.DoubleClick != 500 || cfg.FocusFollowsMouse {
 		t.Errorf("example file does not show the defaults: %+v", cfg)
 	}
 

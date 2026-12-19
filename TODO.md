@@ -47,12 +47,6 @@ explanation of why they belong there.
 
 ## Later
 
-- **Add a configurable maximum file size for rescue saves.**  Periodic and
-  shutdown saves write each modified file in full to the state directory;
-  skipping files above a user-configurable size limit would avoid large copies
-  and synchronous save stalls when editing huge files.  Skipping a modified file
-  should warn the user once in the command window so rescue protection is not
-  dropped silently.  Small.
 - **Wayland close requests are tested only manually.**  Under KDE Plasma,
   closing the window behaves like `q`.  Headless weston provides no way to
   trigger a close request; the Wayland close event reaches the same handler as

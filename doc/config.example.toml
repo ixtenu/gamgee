@@ -23,6 +23,16 @@ shell = "/bin/sh"
 norescue = []
 # norescue = ["~/Private", "/dev/shm", "/media/*/vault"]
 
+# Maximum size of a file that gets rescue enabled by default when opened, to
+# avoid large copies and save stalls when editing huge files.  Files larger than
+# this default to norescue with a warning when opened, regardless of subsequent
+# edits, though `o rescue` can still enable saving for that file.  Accepts a
+# non-negative integer in bytes or a string with B, K/KiB, M/MiB, G/GiB, T/TiB
+# (powers of 1024), or KB, MB, GB, TB (powers of 1000).  Set to 0 to disable the
+# limit.
+rescue_max_size = "10MiB"
+# rescue_max_size = 0
+
 # Default editing options for every file.  These are the same options that the o
 # command sets for one file and the -o flag sets for one session.  In turn, -o,
 # a file's .editorconfig, and the o command override them.

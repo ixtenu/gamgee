@@ -41,12 +41,13 @@ type File struct {
 	initline    Posn     // line to select when first loaded, if hasinitline is set
 	hasinitline bool
 
-	opts   OptionSet // options set explicitly with the o command
-	ec     OptionSet // options from .editorconfig for ecpath
-	ecpath string    // absolute path that ec was looked up for
-	found  OptionSet // options the text showed when last read from disk: crlf
-	nr     bool      // the configuration file says never to save the file at nrpath
-	nrpath string    // absolute name that nr was worked out for
+	opts     OptionSet // options set explicitly with the o command
+	ec       OptionSet // options from .editorconfig for ecpath
+	ecpath   string    // absolute path that ec was looked up for
+	found    OptionSet // options the text showed when last read from disk: crlf
+	opensize int64     // byte size of the file when opened (decides rescue default)
+	nr       bool      // the configuration file says never to save the file at nrpath
+	nrpath   string    // absolute name that nr was worked out for
 
 	diskseen   time.Time // when disk was recorded
 	diskwarned diskInfo  // disk version last warned about, to warn only once
@@ -107,13 +108,14 @@ func (f *File) setdisk(di diskInfo) {
 // consumed LIFO instead.  Behavior (sequence grouping, replay chunking) is
 // preserved.
 type Undo struct {
-	typ   int  // Delete, Insert, Filename, Dot, Mark, Found
-	mod   bool // modify bit at time of change
-	seq   int  // sequence number
-	p0    Posn
-	n     Posn      // # runes in buf, or count for Delete/Dot/Mark
-	buf   []rune    // payload for Insert / Filename
-	found OptionSet // payload for Found
+	typ      int  // Delete, Insert, Filename, Dot, Mark, Found
+	mod      bool // modify bit at time of change
+	seq      int  // sequence number
+	p0       Posn
+	n        Posn      // # runes in buf, or count for Delete/Dot/Mark
+	buf      []rune    // payload for Insert / Filename
+	found    OptionSet // payload for Found
+	opensize int64     // payload for Found
 }
 
 // Merge batches adjacent log changes.
@@ -320,22 +322,25 @@ func (s *Sam) logsetname(f *File, str []rune) {
 	}
 }
 
-// logfound records found as the options that f's text showed when it was read
+// logfound records found and opensize as what f's file showed when it was read
 // from disk.  As with a new name, the change is pending until the command's
 // changes to f are applied, and goes with them: an error discards it, and
-// undoing them restores the options found before, so that the text is written
-// with the line endings it was read with.  When nothing else in f is changing
-// there is no change to go with, and found is set at once.
-func (s *Sam) logfound(f *File, found OptionSet) {
+// undoing them restores what was found before, so that the text is written
+// with the line endings it was read with and keeps its previous open size.
+// When nothing else in f is changing there is no change to go with, and they
+// are set at once.
+func (s *Sam) logfound(f *File, found OptionSet, opensize int64) {
 	if f.unread || f.seq < s.seq {
 		f.found = found
+		f.opensize = opensize
 		return
 	}
 	f.epsilon = append(f.epsilon, Undo{
-		typ:   Found,
-		mod:   true,
-		seq:   f.seq,
-		found: found,
+		typ:      Found,
+		mod:      true,
+		seq:      f.seq,
+		found:    found,
+		opensize: opensize,
 	})
 }
 
@@ -401,10 +406,11 @@ func (s *Sam) fileunsetname(f *File, delta *[]Undo) {
 func (s *Sam) fileunsetfound(f *File, delta *[]Undo) {
 	// undo a change to the options found by restoring the old ones
 	*delta = append(*delta, Undo{
-		typ:   Found,
-		mod:   f.mod,
-		seq:   f.seq,
-		found: f.found,
+		typ:      Found,
+		mod:      f.mod,
+		seq:      f.seq,
+		found:    f.found,
+		opensize: f.opensize,
 	})
 }
 
@@ -428,7 +434,7 @@ func (s *Sam) fileunsetmark(f *File, delta *[]Undo, mark Range) {
 	})
 }
 
-func (s *Sam) fileload(f *File, p0 Posn, r io.Reader, raw *int, ends *lineends) Posn {
+func (s *Sam) fileload(f *File, p0 Posn, r io.Reader, raw *int, ends *lineends) (Posn, int64) {
 	if f.seq > 0 {
 		// unreachable
 		s.panic("undo in file.load unimplemented")
@@ -583,6 +589,7 @@ func (s *Sam) fileundo(f *File, isundo, canredo, flag bool) (q0p, q1p Posn) {
 			}
 			f.mod = u.mod
 			f.found = u.found
+			f.opensize = u.opensize
 
 		case Dot:
 			f.seq = u.seq

@@ -157,10 +157,17 @@ func (s *Sam) c_cmd(f *File, cp *Cmd) bool {
 // re-reads .editorconfig files for open files.  Like o and cd, it is not
 // recorded for undo.
 func (s *Sam) C_cmd(f *File, cp *Cmd) bool {
+	var wasRescued map[*File]bool
 	if s.reloadConfig != nil {
 		hc, err := s.reloadConfig()
 		if err != nil {
 			s.hiccough("?" + err.Error())
+		}
+		wasRescued = make(map[*File]bool, len(s.file))
+		for _, g := range s.file {
+			if g != s.cmd && !g.unread {
+				wasRescued[g] = s.options(g).Rescue
+			}
 		}
 		for _, w := range hc.Warnings {
 			s.dprint("?warning: %s\n", w)
@@ -172,6 +179,11 @@ func (s *Sam) C_cmd(f *File, cp *Cmd) bool {
 		}
 		if !s.stream {
 			s.norescue = hc.NoRescue
+			if hc.RescueMaxSize != nil {
+				s.rescuemax = max(*hc.RescueMaxSize, 0)
+			} else {
+				s.rescuemax = DefaultRescueMaxSize
+			}
 		}
 		o := defaultOptions
 		hc.Options.apply(&o)
@@ -184,6 +196,9 @@ func (s *Sam) C_cmd(f *File, cp *Cmd) bool {
 		g.nrpath = ""
 		g.nr = false
 		s.telloptions(g)
+		if wasRescued[g] {
+			s.warnoversized(g, g.name, g.found, g.opensize)
+		}
 	}
 	if s.reloadConfig != nil && s.downloaded && s.termfeatures&proto.FeatureConfig != 0 {
 		s.outT0(Hconfig)

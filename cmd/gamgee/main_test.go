@@ -69,6 +69,8 @@ func TestStartsGUI(t *testing.T) {
 
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "config", "gamgee", "config.toml"), `
+rescue_max_size = "20M"
+
 [options]
 indent = true
 
@@ -95,6 +97,9 @@ focus_follows_mouse = true
 	}
 	if got.core.Options.Indent == nil || !*got.core.Options.Indent {
 		t.Errorf("the file's options did not arrive: %+v", got.core.Options)
+	}
+	if got.core.RescueMaxSize == nil || *got.core.RescueMaxSize != 20<<20 {
+		t.Errorf("RescueMaxSize = %v, want %d", got.core.RescueMaxSize, 20<<20)
 	}
 	// Unwritten changes are saved in the state directory, as the window
 	// goes as well as at the end, and the window opens again what was saved
@@ -123,6 +128,9 @@ focus_follows_mouse = true
 	code, _, stderr = gamgee(t, t.TempDir(), "")
 	if code != 0 || stderr != "" || started != 2 {
 		t.Fatalf("gamgee = %d, %q, started %d times", code, stderr, started)
+	}
+	if got.core.RescueMaxSize != nil {
+		t.Errorf("default RescueMaxSize = %v, want nil", got.core.RescueMaxSize)
 	}
 	if got.file.DoubleClick != 0 {
 		t.Errorf("default DoubleClick = %d, want 0", got.file.DoubleClick)
@@ -563,6 +571,26 @@ func TestConfigProblems(t *testing.T) {
 		}
 	}
 
+	// Valid rescue_max_size is preserved when another setting is broken,
+	// while an invalid rescue_max_size alone falls back to defaults without
+	// disabling rescue for all files.
+	writeFile(t, filepath.Join(dir, "big"), "0123456789abcdef\n")
+	writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), "rescue_max_size = \"10B\"\n[options]\ntab = 99\n")
+	code, _, stderr = gamgee(t, dir, "o\n", "-d", "big")
+	if code != 0 ||
+		!strings.Contains(stderr, "; only its rescue settings are used\n") ||
+		!strings.Contains(stderr, "`big' exceeds the 10 bytes rescue size limit") ||
+		!strings.HasSuffix(stderr, "tab=8 noexpand noindent notrim nofinalnl reload nocrlf norescue\n") {
+		t.Errorf("broken config with valid rescue_max_size: %d, %q", code, stderr)
+	}
+	writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), "rescue_max_size = \"bogus\"\n")
+	code, _, stderr = gamgee(t, dir, "o\n", "-d", "big")
+	if code != 0 ||
+		!strings.Contains(stderr, "; the file is not used\n") ||
+		!strings.HasSuffix(stderr, "tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") {
+		t.Errorf("invalid rescue_max_size alone: %d, %q", code, stderr)
+	}
+
 	// Unknown keys are reported and the rest of the file is used.
 	writeFile(t, filepath.Join(dir, "config/gamgee/config.toml"), "colour = 1\n[options]\ntab = 3\n")
 	code, _, stderr = gamgee(t, dir, "o\n", "-d")
@@ -676,6 +704,40 @@ func TestConfigReload(t *testing.T) {
 		!strings.Contains(stderr, "?"+"open "+custom+":") ||
 		!strings.HasSuffix(stderr, "tab=2 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") {
 		t.Errorf("-config after cd and delete: code = %d, stderr = %q", code, stderr)
+	}
+
+	// Reloading rescue_max_size with C updates already-open files based on
+	// their open-time size, warning once when lowering the limit disables
+	// rescue, and resetting to the 10 MiB default when the default config
+	// is removed.
+	dir4 := t.TempDir()
+	writeFile(t, filepath.Join(dir4, "note.txt"), "hello world!\n") // 13 bytes
+	cfgPath4 := filepath.Join(dir4, "config/gamgee/config.toml")
+	script4 := strings.Join([]string{
+		"o",
+		"!mkdir -p '" + filepath.Dir(cfgPath4) + "' && printf 'rescue_max_size = \"10B\"\\n' >'" + cfgPath4 + "'",
+		"C",
+		"o",
+		"C", // reloading again at the same limit must not re-warn
+		"!printf 'rescue_max_size = 0\\n' >'" + cfgPath4 + "'",
+		"C",
+		"o",
+		"!rm '" + cfgPath4 + "'",
+		"C",
+		"o",
+		"q",
+		"",
+	}, "\n")
+	code, _, stderr = gamgee(t, dir4, script4, "-d", "note.txt")
+	if code != 0 {
+		t.Fatalf("reload rescue_max_size: code = %d, stderr = %q", code, stderr)
+	}
+	if count := strings.Count(stderr, "`note.txt' exceeds the 10 bytes rescue size limit"); count != 1 {
+		t.Errorf("size warning count = %d, want 1;\nstderr:\n%s", count, stderr)
+	}
+	if !strings.Contains(stderr, "tab=8 noexpand noindent notrim nofinalnl reload nocrlf norescue\n") ||
+		!strings.HasSuffix(stderr, "tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") {
+		t.Errorf("reload rescue_max_size stderr:\n%s", stderr)
 	}
 }
 

@@ -71,7 +71,12 @@ const keepName = "20261202-143005-4711"
 // directory, and waits until it has started.
 func startKeep(t *testing.T, base string, files ...string) *keepSession {
 	t.Helper()
-	k := &keepSession{t: t, base: base, done: make(chan struct{})}
+	return startKeepConfig(t, Config{Files: files, SaveDir: base, SaveIdle: 2 * time.Second})
+}
+
+func startKeepConfig(t *testing.T, cfg Config) *keepSession {
+	t.Helper()
+	k := &keepSession{t: t, base: cfg.SaveDir, done: make(chan struct{})}
 	wake := make(chan struct{}, 1)
 	l := link.New(func() {
 		select {
@@ -81,7 +86,7 @@ func startKeep(t *testing.T, base string, files ...string) *keepSession {
 	})
 	go func() {
 		defer close(k.done)
-		k.status = Run(Config{Files: files, SaveDir: base, SaveIdle: 2 * time.Second}, l.Host(), l.Host(), &k.stderr)
+		k.status = Run(cfg, l.Host(), l.Host(), &k.stderr)
 		l.Done()
 	}()
 	k.term = NewTerm(&termEnd{l: l, wake: wake}, &termEnd{l: l, wake: wake})
@@ -353,4 +358,59 @@ func TestKeepRestored(t *testing.T) {
 	}); !slices.Equal(got, []string{keepName}) {
 		t.Errorf("saved holds %q, want the session's save", got)
 	}
+}
+
+// TestKeepRescueMaxSize checks that periodic saves skip files exceeding
+// RescueMaxSize when opened, include them once o rescue is run, and drop
+// previously-saved files if C lowers RescueMaxSize below their open size.
+func TestKeepRescueMaxSize(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "small", "tiny\n")
+	writeFile(t, "big", "0123456789abcdef\n")
+	small, big := filepath.Join(dir, "small"), filepath.Join(dir, "big")
+
+	limit := int64(10)
+	reloadLimit := int64(2)
+	synctest.Test(t, func(t *testing.T) {
+		k := startKeepConfig(t, Config{
+			Files:         []string{"small", "big"},
+			SaveDir:       base,
+			SaveIdle:      2 * time.Second,
+			RescueMaxSize: &limit,
+			ReloadConfig: func() (HostConfig, error) {
+				v := reloadLimit
+				return HostConfig{RescueMaxSize: &v}, nil
+			},
+		})
+
+		k.cmd("b small")
+		k.cmd("$a/more\\n/")
+		k.cmd("b big")
+		k.cmd("$a/edit\\n/")
+		k.sleep(2 * time.Second)
+		k.want("big skipped by RescueMaxSize", map[string]string{small: "tiny\nmore\n in 1"})
+
+		// Explicit o rescue enables periodic saving for big.
+		k.cmd("o rescue")
+		k.sleep(2 * time.Second)
+		k.want("big included after o rescue", map[string]string{
+			small: "tiny\nmore\n in 1",
+			big:   "0123456789abcdef\nedit\n in 2",
+		})
+
+		// Lowering RescueMaxSize via C drops small (opened at 5 bytes > 2)
+		// while preserving big (explicit o rescue).
+		k.cmd("C")
+		k.sleep(2 * time.Second)
+		k.want("small dropped after C lowered limit", map[string]string{
+			big: "0123456789abcdef\nedit\n in 2",
+		})
+
+		k.end()
+		if want := "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/" + keepName + "\n" +
+			"gamgee: unwritten changes to 1 file not saved (norescue)\n"; k.stderr.String() != want {
+			t.Errorf("stderr = %q, want %q", k.stderr.String(), want)
+		}
+	})
+	checkSave(t, base, []string{big}, []string{"0123456789abcdef\nedit\n"})
 }

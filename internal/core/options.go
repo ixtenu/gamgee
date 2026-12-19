@@ -18,8 +18,9 @@ import (
 //
 // Each file's options are worked out in layers, later layers overriding earlier
 // ones: built-in defaults, the configuration file, the command line, what the
-// file's text showed when it was read (its line endings), the file's
-// .editorconfig, and finally whatever the o command has set for that file.
+// file showed when it was read (its line endings and whether its size exceeded
+// the rescue size limit), the file's .editorconfig, and finally whatever the o
+// command has set for that file.
 type Options struct {
 	Tab     int  // width of a tab stop, in columns
 	Expand  bool // tabs insert spaces, and backspace deletes leading spaces to a tab stop
@@ -33,6 +34,11 @@ type Options struct {
 
 // MaxTab is the widest tab stop that can be set.
 const MaxTab = 32
+
+// DefaultRescueMaxSize is the default maximum size, in bytes, of a file that
+// has rescue enabled when opened (10 MiB).  Files larger than this default to
+// norescue unless overridden with the o command.  Zero disables the limit.
+const DefaultRescueMaxSize int64 = 10 << 20
 
 var defaultOptions = Options{Tab: 8, Reload: true, Rescue: true}
 
@@ -172,14 +178,18 @@ func (e optionError) Error() string { return string(e) }
 
 // options returns the options in effect for f.
 func (s *Sam) options(f *File) Options {
-	return s.optionsnamed(f, f.name, f.found)
+	return s.optionsnamed(f, f.name, f.found, f.opensize)
 }
 
 // optionsnamed returns the options that would be in effect for f if it had the
-// given name, which decides the .editorconfig files that apply, and its text
-// had shown the options found when read.
-func (s *Sam) optionsnamed(f *File, name []rune, found OptionSet) Options {
+// given name, which decides the .editorconfig files that apply, its text had
+// shown the options found when read, and it had the given byte size when
+// opened.
+func (s *Sam) optionsnamed(f *File, name []rune, found OptionSet, opensize int64) Options {
 	o := s.defaults
+	if s.oversized(opensize) {
+		o.Rescue = false
+	}
 	found.apply(&o)
 	s.editorconfig(f, name).apply(&o)
 	f.opts.apply(&o)
@@ -187,6 +197,65 @@ func (s *Sam) optionsnamed(f *File, name []rune, found OptionSet) Options {
 		o.Rescue = false // whatever o says
 	}
 	return o
+}
+
+// oversized reports whether a file of the given byte size exceeds the
+// configured rescue size limit.
+func (s *Sam) oversized(size int64) bool {
+	return s.rescuemax > 0 && size > s.rescuemax
+}
+
+// warnoversized warns when opening a file of the given byte size disabled
+// rescue because of the configured rescue size limit.  It stays silent when
+// rescue would already be off (stream mode, session default, norescue pattern,
+// non-UTF-8 cwd, or explicit o norescue) or remains on via o rescue.
+func (s *Sam) warnoversized(f *File, name []rune, found OptionSet, size int64) {
+	if !s.oversized(size) {
+		return
+	}
+	if !s.optionsnamed(f, name, found, 0).Rescue || s.optionsnamed(f, name, found, size).Rescue {
+		return
+	}
+	limit := formatSize(s.rescuemax)
+	if len(name) == 0 {
+		s.dprint("?warning: nameless file exceeds the %s rescue size limit; rescue disabled (use `o rescue' to enable)\n", limit)
+		return
+	}
+	s.dprint("?warning: `%s' exceeds the %s rescue size limit; rescue disabled (use `o rescue' to enable)\n", s.tilde(string(name)), limit)
+}
+
+// formatSize formats a positive byte count using the largest exact IEC or SI
+// unit (whole or to one decimal place), falling back to exact bytes.
+func formatSize(n int64) string {
+	units := []struct {
+		size int64
+		name string
+	}{
+		{1 << 40, "TiB"},
+		{1_000_000_000_000, "TB"},
+		{1 << 30, "GiB"},
+		{1_000_000_000, "GB"},
+		{1 << 20, "MiB"},
+		{1_000_000, "MB"},
+		{1 << 10, "KiB"},
+		{1_000, "KB"},
+	}
+	for _, u := range units {
+		if n < u.size {
+			continue
+		}
+		q, r := n/u.size, n%u.size
+		if r == 0 {
+			return fmt.Sprintf("%d %s", q, u.name)
+		}
+		if (r*10)%u.size == 0 {
+			return fmt.Sprintf("%d.%d %s", q, (r*10)/u.size, u.name)
+		}
+	}
+	if n == 1 {
+		return "1 byte"
+	}
+	return fmt.Sprintf("%d bytes", n)
 }
 
 // unrescuable reports whether a file with the given name cannot be saved for

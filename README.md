@@ -228,7 +228,7 @@ listed in [doc/config.example.toml](doc/config.example.toml).
 | `finalnl` / `nofinalnl` | writing the file ends its last line with a newline | `nofinalnl` |
 | `reload` / `noreload` | reload the file when it changes on disk | `reload` |
 | `crlf` / `nocrlf` | writing the file ends its lines in CR LF | detected from the file, or `nocrlf` |
-| `rescue` / `norescue` | save the file's unwritten changes for the next Gamgee session (see below) | `rescue` |
+| `rescue` / `norescue` | save the file's unwritten changes for the next Gamgee session (see below) | `rescue` (or `norescue` above `rescue_max_size`) |
 
 The `o` command prints the current file's options when given no arguments, or
 sets the specified options:
@@ -239,15 +239,16 @@ sets the specified options:
 
 A file's options are determined in order from lowest to highest precedence:
 built-in defaults, the `[options]` table in the configuration file, the `-o` and
-`-a` flags, the line endings detected when the file was read, applicable
-`.editorconfig` files (`indent_style`, `indent_size`, `tab_width`,
-`trim_trailing_whitespace`, `insert_final_newline`, and `end_of_line`), and
-settings made with the `o` command.  Above all of these, a matching `norescue`
-pattern in the configuration file always forces `norescue` (see below).  Option
-changes take effect in the file's windows immediately.  In `.editorconfig`, both
-`indent_size` and `tab_width` set `tab`; when both are given, `indent_size` is
-used if `indent_style = space`, and `tab_width` is used otherwise.  `charset`
-and `end_of_line = cr` are ignored, and `insert_final_newline = false` sets
+`-a` flags, what was detected when the file was read (line endings, and
+`norescue` when the file exceeds `rescue_max_size`), applicable `.editorconfig`
+files (`indent_style`, `indent_size`, `tab_width`, `trim_trailing_whitespace`,
+`insert_final_newline`, and `end_of_line`), and settings made with the `o`
+command.  Above all of these, a matching `norescue` pattern in the configuration
+file always forces `norescue` (see below).  Option changes take effect in the
+file's windows immediately.  In `.editorconfig`, both `indent_size` and
+`tab_width` set `tab`; when both are given, `indent_size` is used if
+`indent_style = space`, and `tab_width` is used otherwise.  `charset` and
+`end_of_line = cr` are ignored, and `insert_final_newline = false` sets
 `nofinalnl`, leaving the end of the file as it is rather than stripping an
 existing newline.
 
@@ -390,6 +391,14 @@ pattern is matched against the file's full path and every ancestor directory, so
 naming a directory covers everything inside it; symbolic links are followed in
 both the file path and the pattern.
 
+To avoid large copies and save stalls when editing huge files, files larger than
+`rescue_max_size` (10 MiB by default) when opened also default to `norescue`,
+with a warning in the command window.  Whether the limit applies is decided when
+the file is opened rather than changing as edits grow or shrink it, and
+`o rescue` can still enable rescue saving for that file.  Set `rescue_max_size`
+in `config.toml` (accepting byte integers or strings such as `"50MiB"`, `"50M"`,
+or `"100MB"`, with `0` disabling the limit).
+
 **Sessions.**  The `S [file]` command saves the current editing session to a
 TOML file—`$XDG_STATE_HOME/gamgee/session.toml`
 (`~/.local/state/gamgee/session.toml`) by default—and `L [file]` (or
@@ -517,19 +526,19 @@ which includes all the available settings with their default values, or see
 for the author's personal configuration file.  Configuration warnings and errors
 are reported in the command window at startup.  If the default configuration
 file contains an error, Gamgee falls back to the built-in defaults while
-preserving any valid rescue settings (`norescue`, and `rescue` in `[options]`).
-If those settings cannot be read—for example, if the file fails to parse and
-contains the word `rescue`—Gamgee saves nothing for that session and leaves
-earlier saves unopened.  If a file specified via `-config` has an error, Gamgee
-refuses to start.
+preserving any valid rescue settings (`norescue`, `rescue_max_size`, and
+`rescue` in `[options]`).  If those settings cannot be read—for example, if the
+file fails to parse and contains the word `rescue`—Gamgee saves nothing for that
+session and leaves earlier saves unopened.  If a file specified via `-config`
+has an error, Gamgee refuses to start.
 
 Running the `C` command reloads the configuration file and re-reads
 `.editorconfig` files for open buffers, applying changes to fonts, colors, key
-bindings, mouse settings, the shell, `norescue`, and default options immediately
-while preserving `-o`/`-a` flags and explicit `o` settings.  If the file has an
-error (or a `-config` file is missing), `C` reports the error and leaves the
-active configuration unchanged; if the default configuration file does not
-exist, `C` resets to built-in defaults.
+bindings, mouse settings, the shell, `norescue`, `rescue_max_size`, and default
+options immediately while preserving `-o`/`-a` flags and explicit `o` settings.
+If the file has an error (or a `-config` file is missing), `C` reports the error
+and leaves the active configuration unchanged; if the default configuration file
+does not exist, `C` resets to built-in defaults.
 
 **Flags.**
 
