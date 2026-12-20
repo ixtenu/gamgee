@@ -44,8 +44,8 @@ Wayland compositor.
 Expect rough edges.  See [TODO.md](TODO.md) and
 [doc/limitations.md](doc/limitations.md).
 
-Linux is the primary platform, and FreeBSD has also been tried; in theory, other
-Unix platforms might also work.
+Linux is the primary platform, and FreeBSD and OpenBSD have also been tried; in
+theory, other Unix platforms might also work.
 
 ## Dependencies
 
@@ -104,12 +104,39 @@ are Linux-only).
 
     pkg install desktop-file-utils
 
+### OpenBSD
+
+Install the build dependencies with `pkg_add` (as root, or with `doas`).  The C
+compiler (`cc`), `pkg-config`, FreeType, X11, and Mesa/EGL are provided by the
+base system and Xenocara (`comp`, `xbase`, and `xshare` file sets), and Gio does
+not use Wayland or Vulkan on OpenBSD.
+
+    pkg_add go libxkbcommon
+
+Install `gmake` as well if building or installing with the [Makefile](Makefile),
+which requires GNU make (`go build ./cmd/gamgee` does not).  Desktop entry
+validation is skipped without `desktop-file-utils`, and emoji tests are skipped
+without a system emoji font such as `noto-emoji` (the compositor window tests
+are Linux-only).
+
+    pkg_add desktop-file-utils noto-emoji
+
+When running under software rendering without a hardware DRM driver (such as in
+a virtual machine), Mesa's EGL X11 backend fails to attach shared memory against
+OpenBSD's privilege-separated Xorg (`MESA: error: Failed to attach to x11 shm`),
+leaving Gamgee's window unpainted.  Adding the following to `/etc/X11/xorg.conf`
+and restarting Xorg works around this:
+
+    Section "Extensions"
+        Option "MIT-SHM" "Disable"
+    EndSection
+
 ### Comparing with sam
 
 Installing plan9port's sam (also provided by shell.nix) allows comparing its
 behavior to Gamgee.  On Arch Linux, run `sudo pacman -S --needed plan9port`; on
-FreeBSD, run `pkg install plan9port`.  Neither Ubuntu nor Debian packages
-plan9port, but it can be built from
+FreeBSD, run `pkg install plan9port`; on OpenBSD, run `pkg_add plan9port`.
+Neither Ubuntu nor Debian packages plan9port, but it can be built from
 [source](https://github.com/9fans/plan9port).
 
 ## Building and running
