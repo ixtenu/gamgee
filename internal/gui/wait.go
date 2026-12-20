@@ -4,7 +4,6 @@ package gui
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -39,7 +38,7 @@ func (u *ui) wait(req *remote.Request) {
 	u.term.Then(func(files []term.File) {
 		// The host's directory, since the host is in this process.  It
 		// is waiting for the terminal, so it is not changing it.
-		dir, _ := os.Getwd()
+		dir, _ := core.Getwd()
 		w.found = true
 		w.tags, w.err = findFiles(files, dir, req.Wait)
 	})

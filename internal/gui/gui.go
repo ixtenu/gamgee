@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"os/signal"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -168,11 +169,14 @@ type ui struct {
 	launchMu     sync.Mutex
 	launchFailed []error
 
-	x11          bool    // the window system is X11 rather than Wayland
-	wheel        float32 // lines of scrolling not yet passed on
-	wheelNotch   float32 // wheel notches for non-scrolling chords not yet passed on
-	notch        float32 // what Wayland reports for one notch of the wheel, once known
-	suppressText bool    // the key just handled also arrives as text; drop it
+	x11           bool              // the window system is X11 rather than Wayland
+	darwin        bool              // running on macOS
+	textBeforeKey bool              // macOS delivers EditEvent before key.Event
+	renderer      *fallbackRenderer // non-nil on macOS when Metal/hardware GL is unavailable
+	wheel         float32           // lines of scrolling not yet passed on
+	wheelNotch    float32           // wheel notches for non-scrolling chords not yet passed on
+	notch         float32           // what Wayland reports for one notch of the wheel, once known
+	suppressText  bool              // the key just handled also arrives as text; drop it
 
 	// Clipboard requests from the terminal, carried out at the end of the
 	// frame, when Gio will take commands.
@@ -213,13 +217,26 @@ func run(o Options) int {
 	// program was run by, which a link or a test changes.  Gio reads it
 	// only when it makes the window.
 	app.ID = desktop.ID
-	u := &ui{o: o, w: new(app.Window), systemFonts: true, stop: make(chan struct{}), hostDone: make(chan struct{})}
+	u := &ui{
+		o:             o,
+		w:             new(app.Window),
+		systemFonts:   true,
+		darwin:        runtime.GOOS == "darwin",
+		textBeforeKey: runtime.GOOS == "darwin",
+		renderer:      newFallbackRenderer(),
+		stop:          make(chan struct{}),
+		hostDone:      make(chan struct{}),
+	}
 	winW, winH := unit.Dp(900), unit.Dp(700)
 	if o.WindowSize[0] > 0 && o.WindowSize[1] > 0 {
 		winW = unit.Dp(min(max(o.WindowSize[0], 200), 10000))
 		winH = unit.Dp(min(max(o.WindowSize[1], 150), 10000))
 	}
-	u.w.Option(app.Title("gamgee"), app.Size(winW, winH))
+	opts := []app.Option{app.Title("gamgee"), app.Size(winW, winH)}
+	if u.renderer != nil {
+		opts = append(opts, app.CustomRenderer(true))
+	}
+	u.w.Option(opts...)
 	u.kick = make(chan struct{}, 1)
 	go u.kicker()
 	u.link = link.New(u.wake)
@@ -232,6 +249,12 @@ func run(o Options) int {
 		os.Setenv(remote.EnvSocket, srv.Path)
 	}
 	go u.signals()
+	defer installTerminateHandler(func() {
+		u.stopHost()
+		if u.remote != nil {
+			u.remote.Close()
+		}
+	})()
 	u.shaper = NewShaper(u.systemFonts, gofont.Collection())
 	u.initFont(nil)
 	u.paint.Theme = DefaultTheme()
@@ -250,10 +273,46 @@ func run(o Options) int {
 		}
 	}()
 
+	windowClosed := newWindowClosedChan()
+	var events chan event.Event
+	var next chan struct{}
+	if windowClosed != nil {
+		events = make(chan event.Event)
+		next = make(chan struct{})
+		go func() {
+			for {
+				e := u.w.Event()
+				events <- e
+				if _, ok := e.(app.DestroyEvent); ok {
+					return
+				}
+				<-next
+			}
+		}()
+	}
+
 	var ops op.Ops
 	for {
-		switch e := u.w.Event().(type) {
+		var e event.Event
+		if windowClosed != nil {
+			select {
+			case <-windowClosed:
+				u.renderer.release(u.w)
+				return u.shutdown(nil)
+			default:
+			}
+			select {
+			case e = <-events:
+			case <-windowClosed:
+				u.renderer.release(u.w)
+				return u.shutdown(nil)
+			}
+		} else {
+			e = u.w.Event()
+		}
+		switch e := e.(type) {
 		case app.DestroyEvent:
+			u.renderer.release(u.w)
 			if e.Err != nil {
 				fmt.Fprintf(os.Stderr, "gamgee: %v\n", e.Err)
 			}
@@ -271,8 +330,19 @@ func run(o Options) int {
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			u.frame(gtx)
+			select {
+			case <-windowClosed:
+				u.renderer.release(u.w)
+				return u.shutdown(nil)
+			default:
+			}
+			u.renderer.draw(u.w, gtx.Ops, e.Size)
 			e.Frame(gtx.Ops)
 		default:
+			onPlatformViewEvent(u.w, e)
+			if u.renderer != nil && u.renderer.viewEvent(u.w, e) {
+				break
+			}
 			if x11, ok := isX11(e); ok {
 				u.x11 = x11
 				setIcon(e)
@@ -283,6 +353,20 @@ func run(o Options) int {
 			// and other programs must be served all the same.
 			if u.term != nil {
 				u.serve()
+			}
+		}
+		if next != nil {
+			select {
+			case <-windowClosed:
+				u.renderer.release(u.w)
+				return u.shutdown(nil)
+			default:
+			}
+			select {
+			case next <- struct{}{}:
+			case <-windowClosed:
+				u.renderer.release(u.w)
+				return u.shutdown(nil)
 			}
 		}
 	}
@@ -882,9 +966,10 @@ func (u *ui) input(gtx layout.Context) {
 			u.ime.flush(u.term)
 			u.pointer(e)
 		case key.Event:
-			u.ime.flush(u.term)
 			if e.State == key.Press {
 				u.key(e)
+			} else {
+				u.ime.flush(u.term)
 			}
 		case key.EditEvent:
 			u.ime.edit(e, u.suppressText)
@@ -965,11 +1050,12 @@ func (u *ui) pointer(e pointer.Event) {
 		if dy < 0 {
 			btn = keys.B4
 		}
+		discrete := isDiscreteScroll(e.Time)
 		var n int
 		if u.term.WheelScrolls(mods, b, btn) {
-			n = u.wheelLines(dy)
+			n = u.wheelLines(dy, discrete)
 		} else {
-			n = u.wheelNotches(dy)
+			n = u.wheelNotches(dy, discrete)
 		}
 		// The terminal knows the wheel as two buttons, pressed once for
 		// each line or notch.
@@ -995,7 +1081,7 @@ func (u *ui) pointer(e pointer.Event) {
 // and a wheel and a touch pad want different treatment: a notch of a wheel
 // should scroll the same few lines everywhere, while a touch pad should move
 // the text as far as the fingers moved.
-func (u *ui) wheelLines(dy float32) int {
+func (u *ui) wheelLines(dy float32, discrete bool) int {
 	perNotch := float32(u.o.WheelLines)
 	if perNotch <= 0 {
 		perNotch = defaultWheelLines
@@ -1005,11 +1091,20 @@ func (u *ui) wheelLines(dy float32) int {
 		mag = -mag
 	}
 	switch {
+	case discrete:
+		// A discrete mouse wheel notch on macOS, where AppKit reports
+		// velocity-scaled fractional line deltas that Gio multiplies by
+		// 10 * scale.
+		if dy > 0 {
+			u.wheel += perNotch
+		} else {
+			u.wheel -= perNotch
+		}
 	case u.x11:
 		// X11 has only wheel "buttons".  Gio reports ten units when one
 		// goes down and ten more when it comes up: twenty to the notch.
 		u.wheel += dy / 20 * perNotch
-	case mag >= 100 && float32(int(mag/50))*50 == mag:
+	case !u.darwin && mag >= 100 && float32(int(mag/50))*50 == mag:
 		// On Wayland a notch arrives as a round number that depends on
 		// the compositor: 100 from some and 150 from others.  The
 		// smallest seen is taken to be one notch.
@@ -1030,17 +1125,23 @@ func (u *ui) wheelLines(dy float32) int {
 // discrete wheel notches: positive for down.  It is used when a wheel chord
 // runs a command other than line scrolling (such as ZoomIn or ScrollUp), so one
 // physical notch triggers one action regardless of WheelLines.
-func (u *ui) wheelNotches(dy float32) int {
+func (u *ui) wheelNotches(dy float32, discrete bool) int {
 	mag := dy
 	if mag < 0 {
 		mag = -mag
 	}
 	switch {
+	case discrete:
+		if dy > 0 {
+			u.wheelNotch += 1
+		} else {
+			u.wheelNotch -= 1
+		}
 	case u.x11:
 		// X11 reports ten units on press and ten on release: twenty to
 		// the notch.
 		u.wheelNotch += dy / 20
-	case mag >= 100 && float32(int(mag/50))*50 == mag:
+	case !u.darwin && mag >= 100 && float32(int(mag/50))*50 == mag:
 		if u.notch == 0 || mag < u.notch {
 			u.notch = mag
 		}
@@ -1092,26 +1193,56 @@ var keyNames = map[key.Name]string{
 	key.NameF12:            "F12",
 }
 
-func (u *ui) key(e key.Event) {
-	u.suppressText = false
+func resolveKey(e key.Event) (k keys.Key, named, ok bool) {
+	if e.Modifiers&(key.ModSuper|key.ModCommand) != 0 {
+		return keys.Key{}, false, false
+	}
 	name, named := keyNames[e.Name]
 	if !named {
 		name = strings.ToUpper(string(e.Name))
 		if len([]rune(name)) != 1 {
-			return // a modifier on its own, or a key with no use here
+			return keys.Key{}, false, false // a modifier on its own, or a key with no use here
 		}
 	}
-	k := keys.Key{Mods: gioMods(e.Modifiers), Name: name}
-	bound := u.term.Key(k)
-	if !bound && k.Mods&keys.Shift != 0 && !named && !unicode.IsLetter([]rune(name)[0]) {
+	return keys.Key{Mods: gioMods(e.Modifiers), Name: name}, named, true
+}
+
+func (u *ui) key(e key.Event) {
+	u.suppressText = false
+	k, named, ok := resolveKey(e)
+	if !ok {
+		u.ime.flush(u.term)
+		return
+	}
+	bound := u.term.KeyBound(k)
+	if !bound && k.Mods&keys.Shift != 0 && !named && !unicode.IsLetter([]rune(k.Name)[0]) {
 		// A shifted character already says so in its name: Shift and /
 		// is "?".  Let a binding name it without the modifier.
-		k.Mods &^= keys.Shift
-		bound = u.term.Key(k)
+		alt := k
+		alt.Mods &^= keys.Shift
+		if u.term.KeyBound(alt) {
+			k = alt
+			bound = true
+		}
 	}
-	// A key that types a character sends that as text as well.  If it ran a
-	// command instead, the text must not follow.
-	types := e.Modifiers&(key.ModCtrl|key.ModAlt|key.ModSuper|key.ModCommand) == 0 &&
+	// On macOS, Gio calls interpretKeyEvents (emitting EditEvent) before
+	// key.Event; Option+key and printable keys produce text ahead of their
+	// key press.  Discard that pending batch if this key is bound, and
+	// flush it otherwise so unbound typing and dead keys still work.
+	typesBefore := e.Modifiers&(key.ModCtrl|key.ModSuper|key.ModCommand) == 0 &&
 		(!named || e.Name == key.NameSpace)
-	u.suppressText = bound && types
+	if u.textBeforeKey && bound && typesBefore && u.ime.batch.active {
+		u.ime.discard()
+	} else {
+		u.ime.flush(u.term)
+	}
+	if !bound {
+		return
+	}
+	u.term.Key(k)
+	// On X11 and Wayland, a key that types a character sends that as text
+	// after key.Event.  If it ran a command instead, drop the text.
+	typesAfter := e.Modifiers&(key.ModCtrl|key.ModAlt|key.ModSuper|key.ModCommand) == 0 &&
+		(!named || e.Name == key.NameSpace)
+	u.suppressText = !u.textBeforeKey && typesAfter
 }

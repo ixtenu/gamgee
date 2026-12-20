@@ -421,6 +421,7 @@ func TestRescue(t *testing.T) {
 }
 
 func TestPath(t *testing.T) {
+	t.Setenv("HOME", "/home/u")
 	t.Setenv("XDG_CONFIG_HOME", "/somewhere")
 	path, err := Path()
 	if err != nil {
@@ -428,6 +429,17 @@ func TestPath(t *testing.T) {
 	}
 	if want := "/somewhere/gamgee/config.toml"; path != want {
 		t.Errorf("Path = %q, want %q", path, want)
+	}
+	// A relative or unset $XDG_CONFIG_HOME falls back to ~/.config.
+	for _, v := range []string{"relative", ""} {
+		t.Setenv("XDG_CONFIG_HOME", v)
+		path, err = Path()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "/home/u/.config/gamgee/config.toml"; path != want {
+			t.Errorf("Path with XDG_CONFIG_HOME=%q = %q, want %q", v, path, want)
+		}
 	}
 }
 

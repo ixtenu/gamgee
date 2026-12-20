@@ -190,7 +190,9 @@ func TestFontEmojiSystemFonts(t *testing.T) {
 		{"zwj eye bubble minqual 1", "👁\u200D🗨️", true},
 		{"zwj eye bubble minqual 2", "👁️\u200D🗨", true},
 		{"zwj eye bubble uq", "👁\u200D🗨", true},
-		{"dual skin tone handshake", "🫱🏻‍🫲🏿", true},
+		// Apple Color Emoji composites dual-skin-tone handshakes from
+		// two overlaid hand glyphs rather than a single ligature.
+		{"dual skin tone handshake", "🫱🏻‍🫲🏿", false},
 	}
 	for _, tt := range sequences {
 		t.Run(tt.name, func(t *testing.T) {
@@ -202,7 +204,7 @@ func TestFontEmojiSystemFonts(t *testing.T) {
 				t.Errorf("%q advance = %d, want > 0", tt.cluster, g.advance)
 			}
 			if tt.singleGID && len(g.gs) != 1 {
-				t.Errorf("%q shaped to %d glyphs, want 1", tt.cluster, len(g.gs))
+				t.Errorf("%q shaped to %d glyphs (%+v), want 1", tt.cluster, len(g.gs), g.gs)
 			}
 		})
 	}

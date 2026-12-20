@@ -1,8 +1,10 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -13,6 +15,9 @@ func TestCompletename(t *testing.T) {
 		"new\nline", "bad\xffname",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o666); err != nil {
+			if name == "bad\xffname" && errors.Is(err, syscall.EILSEQ) {
+				continue
+			}
 			t.Fatal(err)
 		}
 	}

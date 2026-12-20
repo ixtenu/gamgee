@@ -13,12 +13,12 @@ simple.  [doc/compat.md](compat.md) lists intentional differences from sam, and
   On Wayland with an IME such as fcitx5 active, the IME handles Compose and dead
   keys over `text-input-v3` instead.  Fixing the remaining paths would require
   forking or patching Gio, which is out of scope.
-- **Insert, F13 and above, the Super key, and non-ASCII keys cannot be bound**
-  in `config.toml` because Gio does not report them usefully, and patching Gio
-  is out of scope.  Bindings that insert literal characters cannot be configured
-  in `config.toml` either; `Return`, `Control-J`, and `Control-Tab` are built
-  in, and adding syntax for arbitrary literal characters is not worth the extra
-  configuration complexity.
+- **Insert, F13 and above, the Super/Command key, and non-ASCII keys cannot be
+  bound** in `config.toml` because Gio does not report them usefully, and
+  patching Gio is out of scope.  Bindings that insert literal characters cannot
+  be configured in `config.toml` either; `Return`, `Control-J`, and
+  `Control-Tab` are built in, and adding syntax for arbitrary literal characters
+  is not worth the extra configuration complexity.
 - **The X11/Wayland primary selection** (select to copy, middle-click to paste
   between applications) is not supported; only the system clipboard is
   synchronized.  Gio exposes only the clipboard, middle-click (button 2) already
@@ -55,11 +55,19 @@ simple.  [doc/compat.md](compat.md) lists intentional differences from sam, and
   little gain.
 - **On Wayland, the window has an icon only when the desktop entry is
   installed.**  The compositor looks up the icon via the desktop entry matching
-  the window's `app_id` (on X11, Gamgee sets `_NET_WM_ICON` directly).  Because
-  Gamgee is normally installed, implementing the staging `xdg-toplevel-icon-v1`
-  protocol directly—which would need generated Wayland bindings, a separate
-  event queue, and shared-memory buffers, and is not supported by all
-  compositors—is not worth the complexity just for uninstalled runs.
+  the window's `app_id` (on X11, Gamgee sets `_NET_WM_ICON` directly, and on
+  macOS it sets the Dock icon directly).  Because Gamgee is normally installed,
+  implementing the staging `xdg-toplevel-icon-v1` protocol directly—which would
+  need generated Wayland bindings, a separate event queue, and shared-memory
+  buffers, and is not supported by all compositors—is not worth the complexity
+  just for uninstalled runs.
+- **On macOS, Command-Q exits immediately rather than warning about unwritten
+  changes.**  Gio binds Command-Q directly to `[NSApp terminate:]` without a
+  confirmation delegate; Gamgee catches the termination notification and writes
+  a rescue save before exiting, just as on `SIGTERM`, while the window's close
+  button warns on the first click as usual.  Adding a confirmation prompt to
+  Command-Q would require patching Gio's application delegate, which is out of
+  scope.
 - **Scrolling up through unloaded text counts logical file lines rather than
   wrapped display rows**, so wrapped lines scroll farther there than in
   already-loaded text.  (Scrollbar button 1 always counts logical lines too.)

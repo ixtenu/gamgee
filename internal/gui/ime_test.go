@@ -414,3 +414,119 @@ func TestPointerMoveFocusFollowsMouse(t *testing.T) {
 		}
 	}
 }
+
+// TestDarwinTextBeforeKey checks macOS event ordering, where Gio calls
+// interpretKeyEvents (emitting EditEvent/CompositionEvent) before key.Event:
+// bound Option+key, dead-key, and printable-key bindings must suppress the
+// preceding text without dropping unbound Option text or normal typing before
+// command keys, and ModCommand must not trigger unmodified bindings.
+func TestDarwinTextBeforeKey(t *testing.T) {
+	u, s, r := newIMETestUI(t, "hello\n")
+	u.textBeforeKey = true
+
+	kt := keys.Default()
+	bind := func(spec string, cmd keys.Command) {
+		k, err := keys.ParseKey(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kt.Bind(k, keys.Action{Command: cmd})
+	}
+	bind("A-r", keys.Eol)
+	bind("A-e", keys.Bol)
+	bind("Space", keys.CharRight)
+	u.term.SetKeys(kt)
+
+	// Bound Option+r: AppKit emits EditEvent("®") before key.Event(Alt+R).
+	// It must run Eol without inserting "®".
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 0, End: 0}, Text: "®"},
+		key.CompositionEvent{Start: -1, End: -1},
+		key.SelectionEvent{Start: 1, End: 1},
+		key.Event{Name: "R", Modifiers: key.ModAlt, State: key.Press},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	if st := u.term.IMEState(); st.Text != "hello\n" || st.Sel0 != 5 || st.Sel1 != 5 {
+		t.Fatalf("after bound Option+r: got %+v, want text=%q sel=5", st, "hello\n")
+	}
+
+	// Bound dead key Option+e: AppKit emits EditEvent("´") + CompositionEvent
+	// before key.Event(Alt+E).  It must discard preedit, run Bol, and leave
+	// cancelPending set so sync cancels AppKit's marked text and swallows
+	// Gio's resulting CompositionEvent(-1, -1).
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 5, End: 5}, Text: "´"},
+		key.CompositionEvent{Start: 5, End: 6},
+		key.SelectionEvent{Start: 6, End: 6},
+		key.Event{Name: "E", Modifiers: key.ModAlt, State: key.Press},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	if st := u.term.IMEState(); st.Composing || st.Text != "hello\n" || st.Sel0 != 0 || st.Sel1 != 0 {
+		t.Fatalf("after bound dead-key Option+e: got %+v, want text=%q sel=0 not composing", st, "hello\n")
+	}
+	if !u.ime.cancelPending || u.ime.cancelling != (key.Range{Start: 5, End: 6}) {
+		t.Fatalf("after bound dead-key Option+e: expected cancelPending={5,6}, got pending=%v range=%+v", u.ime.cancelPending, u.ime.cancelling)
+	}
+	r.Queue(key.CompositionEvent{Start: -1, End: -1})
+	runIMETestFrame(u, r)
+	if u.ime.cancelPending || u.ime.gioComposing {
+		t.Fatalf("after CompositionEvent(-1,-1) cancel echo: cancelPending=%v gioComposing=%v", u.ime.cancelPending, u.ime.gioComposing)
+	}
+
+	// Bound printable key Space: EditEvent(" ") before key.Event(Space)
+	// must run CharRight without inserting a space.
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 0, End: 0}, Text: " "},
+		key.CompositionEvent{Start: -1, End: -1},
+		key.SelectionEvent{Start: 1, End: 1},
+		key.Event{Name: key.NameSpace, State: key.Press},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	if st := u.term.IMEState(); st.Text != "hello\n" || st.Sel0 != 1 || st.Sel1 != 1 {
+		t.Fatalf("after bound Space: got %+v, want text=%q sel=1", st, "hello\n")
+	}
+
+	// Unbound Option+3: EditEvent("£") before key.Event(Alt+3) must insert "£".
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 1, End: 1}, Text: "£"},
+		key.CompositionEvent{Start: -1, End: -1},
+		key.SelectionEvent{Start: 2, End: 2},
+		key.Event{Name: "3", Modifiers: key.ModAlt, State: key.Press},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	if st := u.term.IMEState(); st.Text != "h£ello\n" || st.Sel0 != 2 || st.Sel1 != 2 {
+		t.Fatalf("after unbound Option+3: got %+v, want text=%q sel=2", st, "h£ello\n")
+	}
+
+	// Fast typing 'x' followed by Backspace in one frame must commit 'x'
+	// and then delete it rather than deleting '£'.
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 2, End: 2}, Text: "x"},
+		key.CompositionEvent{Start: -1, End: -1},
+		key.SelectionEvent{Start: 3, End: 3},
+		key.Event{Name: "X", State: key.Press},
+		key.Event{Name: key.NameDeleteBackward, State: key.Press},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	if st := u.term.IMEState(); st.Text != "h£ello\n" || st.Sel0 != 2 || st.Sel1 != 2 {
+		t.Fatalf("after 'x'+Backspace: got %+v, want text=%q sel=2", st, "h£ello\n")
+	}
+
+	// ModCommand must not trigger unmodified bindings such as Backspace,
+	// Return, or Space.
+	r.Queue(
+		key.Event{Name: key.NameDeleteBackward, Modifiers: key.ModCommand, State: key.Press},
+		key.Event{Name: key.NameReturn, Modifiers: key.ModCommand, State: key.Press},
+		key.Event{Name: key.NameSpace, Modifiers: key.ModCommand, State: key.Press},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	if st := u.term.IMEState(); st.Text != "h£ello\n" || st.Sel0 != 2 || st.Sel1 != 2 {
+		t.Fatalf("after ModCommand keys: got %+v, want unchanged", st)
+	}
+}

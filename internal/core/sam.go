@@ -758,7 +758,7 @@ func (s *Sam) errorBadName(name string) {
 }
 
 func (s *Sam) getcurwd() {
-	buf, _ := os.Getwd()
+	buf, _ := Getwd()
 	if !utf8.ValidString(buf) {
 		if !s.badwd && !s.stream {
 			s.dprint("?warning: working directory %q is not valid UTF-8; unwritten changes to relative files will not be saved\n", buf)

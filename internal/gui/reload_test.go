@@ -141,8 +141,8 @@ func TestReloadDisplayConfig(t *testing.T) {
 		t.Errorf("file window did not show >= 2 lines after font reload")
 	}
 	u.x11 = true
-	if got := u.wheelLines(20); got != 7 {
-		t.Errorf("wheelLines(20) on X11 = %d, want 7", got)
+	if got := u.wheelLines(20, false); got != 7 {
+		t.Errorf("wheelLines(20, false) on X11 = %d, want 7", got)
 	}
 	if u.o.DoubleClick != 1000 {
 		t.Errorf("DoubleClick = %d, want 1000", u.o.DoubleClick)
@@ -202,8 +202,8 @@ func TestReloadDisplayConfig(t *testing.T) {
 	if u.term.Key(f8) {
 		t.Errorf("F8 remained bound after resetting to default keys")
 	}
-	if got := u.wheelLines(20); got != defaultWheelLines {
-		t.Errorf("wheelLines(20) after reset = %d, want %d", got, defaultWheelLines)
+	if got := u.wheelLines(20, false); got != defaultWheelLines {
+		t.Errorf("wheelLines(20, false) after reset = %d, want %d", got, defaultWheelLines)
 	}
 	if u.o.DoubleClick != 0 {
 		t.Errorf("DoubleClick after reset = %d, want 0", u.o.DoubleClick)

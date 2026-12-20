@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -475,15 +476,16 @@ func TestStreamShellAndRescue(t *testing.T) {
 	// A non-UTF-8 working directory does not emit the rescue warning in
 	// stream mode.
 	badDir := filepath.Join(dir, "caf\xe9")
-	if err := os.Mkdir(badDir, 0o777); err != nil {
+	if err := os.Mkdir(badDir, 0o777); err == nil {
+		t.Chdir(badDir)
+		status, out, errb = runStreamTest(t, Config{
+			Scripts: []ScriptSource{{Value: "s/a/A/"}},
+		}, "a\n")
+		if status != "0" || out != "A\n" || errb != "" {
+			t.Errorf("non-UTF-8 cwd in stream: got %q, %q, %q", status, out, errb)
+		}
+	} else if !errors.Is(err, syscall.EILSEQ) {
 		t.Fatal(err)
-	}
-	t.Chdir(badDir)
-	status, out, errb = runStreamTest(t, Config{
-		Scripts: []ScriptSource{{Value: "s/a/A/"}},
-	}, "a\n")
-	if status != "0" || out != "A\n" || errb != "" {
-		t.Errorf("non-UTF-8 cwd in stream: got %q, %q, %q", status, out, errb)
 	}
 }
 

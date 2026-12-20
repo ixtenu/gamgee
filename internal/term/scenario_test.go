@@ -98,6 +98,9 @@ func TestScenario(t *testing.T) {
 			}
 			ar := testar.Open(t, path)
 			dir := t.TempDir()
+			if real, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = real
+			}
 			for _, f := range ar.Files {
 				if f.Name == "script" || f.Name == "want" {
 					continue

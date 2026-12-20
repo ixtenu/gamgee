@@ -12,6 +12,16 @@ import (
 	"syscall"
 )
 
+// Getwd returns the physical path of the current working directory, bypassing
+// $PWD.  Using the physical path consistently keeps cd from mixing a logical
+// initial $PWD with a physical path after os.Chdir invalidates $PWD.
+func Getwd() (string, error) {
+	if dir, err := syscall.Getwd(); err == nil {
+		return dir, nil
+	}
+	return os.Getwd()
+}
+
 func statfile(name string) (di diskInfo, ok bool) {
 	fi, err := os.Stat(name)
 	if err != nil {

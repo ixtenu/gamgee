@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -221,12 +222,16 @@ func TestRemoteOpen(t *testing.T) {
 	// A non-UTF-8 working directory also makes -B and -E fail, because the
 	// absolute path sent to the running editor is not valid UTF-8.
 	badDir := filepath.Join(dir, "caf\xe9")
-	writeFile(t, filepath.Join(badDir, "ok.txt"), "hi\n")
-	for _, flag := range []string{"-B", "-E"} {
-		code, _, stderr := gamgee(t, badDir, "", flag, "ok.txt")
-		if code != 1 || !strings.Contains(stderr, "not valid UTF-8") {
-			t.Errorf("gamgee %s ok.txt in non-UTF-8 cwd = %d, %q; want 1 and UTF-8 complaint", flag, code, stderr)
+	if err := os.MkdirAll(badDir, 0o777); err == nil {
+		writeFile(t, filepath.Join(badDir, "ok.txt"), "hi\n")
+		for _, flag := range []string{"-B", "-E"} {
+			code, _, stderr := gamgee(t, badDir, "", flag, "ok.txt")
+			if code != 1 || !strings.Contains(stderr, "not valid UTF-8") {
+				t.Errorf("gamgee %s ok.txt in non-UTF-8 cwd = %d, %q; want 1 and UTF-8 complaint", flag, code, stderr)
+			}
 		}
+	} else if !errors.Is(err, syscall.EILSEQ) {
+		t.Fatal(err)
 	}
 }
 

@@ -44,8 +44,8 @@ Wayland compositor.
 Expect rough edges.  See [TODO.md](TODO.md) and
 [doc/limitations.md](doc/limitations.md).
 
-Linux is the primary platform, and FreeBSD and OpenBSD have also been tried; in
-theory, other Unix platforms might also work.
+Linux is the primary platform, and FreeBSD, OpenBSD, and macOS have also been
+tried; in theory, other Unix platforms might also work.
 
 ## Dependencies
 
@@ -131,6 +131,23 @@ and restarting Xorg works around this:
         Option "MIT-SHM" "Disable"
     EndSection
 
+### macOS
+
+Install the Xcode Command Line Tools (`xcode-select --install`), then install
+Go, `pkg-config`, and FreeType with [MacPorts](https://www.macports.org/) or
+[Homebrew](https://brew.sh/).  Gio uses Apple's system frameworks directly, so
+no X11 or Wayland libraries are needed.
+
+    sudo port install go pkgconfig freetype
+
+With Homebrew:
+
+    brew install go pkgconf freetype
+
+The compositor window tests are Linux-only, and off-screen rendering tests are
+skipped when no Metal device is available (such as in a virtual machine, where
+Gamgee falls back to Apple's software OpenGL renderer).
+
 ### Comparing with sam
 
 Installing plan9port's sam (also provided by shell.nix) allows comparing its
@@ -179,7 +196,7 @@ installs the files into a staging directory, as when building a package.
 inside the nix shell and then run `make install` outside it.
 
 On Wayland, the window's icon comes from the desktop entry, so an uninstalled
-`gamgee` has no icon.  On X11, the window sets its own icon.
+`gamgee` has no icon.  On X11 and macOS, the window sets its own icon.
 
 ## Using the graphical interface
 
@@ -381,7 +398,8 @@ intervening changes closes Gamgee anyway, but unlike a second `q` (which
 discards unwritten changes), the close button saves them as described below.  If
 Gamgee is busy, the close request waits until it finishes; pressing the close
 button again before then closes the window immediately and terminates any
-running shell command.
+running shell command.  On macOS, Command-Q exits immediately and saves
+unwritten changes (as a termination signal does) rather than warning first.
 
 **Unwritten changes.**  If Gamgee exits while files have unwritten
 changes—because the close button was pressed twice, a signal terminated it (its

@@ -120,6 +120,9 @@ func runScripts(t *testing.T, glob string, imported bool) {
 		}
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
+			if real, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = real
+			}
 			if imported && replacedCases[name] {
 				if _, err := os.Stat(filepath.Join("testdata/g", name+".txtar")); err != nil {
 					t.Errorf("replaced case: %v", err)

@@ -1491,7 +1491,8 @@ UTF-8 text files open in
 .Nm
 and jump to any specified line; directories, binary files, and URLs open in the
 desktop's default application via
-.Xr xdg-open 1 .
+.Xr xdg-open 1
+.Pq or Xr open 1 No on macOS .
 Errors are reported in the command window.
 .It Ic / Ns Ar regexp
 .Pq File windows only, once a search pattern exists .
@@ -1683,6 +1684,9 @@ and saves unwritten changes
 .Pq unlike a second Ic q , No which discards them .
 If the editor is busy, the close request waits until it finishes; a second
 close request closes immediately and terminates any running shell command.
+On macOS, Command\-Q exits immediately and saves unwritten changes
+.Pq as termination signals do
+rather than warning first.
 .Ss Unwritten changes
 In graphical mode, if
 .Nm
@@ -2177,7 +2181,8 @@ Searched when
 in
 .Pa config.toml
 is a bare command name, and used to find
-.Xr xdg-open 1 .
+.Xr xdg-open 1
+.Pq or Xr open 1 No on macOS .
 .It Ev TERM
 When set to
 .Qq dumb ,
@@ -2390,6 +2395,7 @@ read as a single line containing literal CR characters.
 The
 .Li Insert ,
 .Li Super ,
+.Li Command ,
 .Li F13
 and higher, and non-ASCII keys cannot be bound in
 .Pa config.toml .

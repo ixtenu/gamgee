@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -290,7 +289,7 @@ func (s *Sam) editorconfig(f *File, name []rune) OptionSet {
 	}
 	path := string(name)
 	if !filepath.IsAbs(path) {
-		wd, err := os.Getwd()
+		wd, err := Getwd()
 		if err != nil {
 			return OptionSet{}
 		}

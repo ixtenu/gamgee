@@ -2,10 +2,12 @@ package core
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,7 +22,12 @@ func TestBadNameStartup(t *testing.T) {
 	t.Setenv("HOME", dir)
 	bad := "caf\xe9.txt"
 	mangled := "caf\ufffd.txt"
-	writeFile(t, bad, "latin1 name\n")
+	// On UTF-8-enforcing filesystems (such as macOS APFS) creating bad on
+	// disk fails with EILSEQ; the rest of the test still checks that
+	// Gamgee rejects the startup argument cleanly.
+	if err := os.WriteFile(bad, []byte("latin1 name\n"), 0o644); err != nil && !errors.Is(err, syscall.EILSEQ) {
+		t.Fatal(err)
+	}
 	writeFile(t, "good.txt", "ok\n")
 	writeFile(t, "lit\ufffd.txt", "replacement\n")
 
@@ -60,26 +67,29 @@ func TestBadNameReadflist(t *testing.T) {
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	writeFile(t, "a_good.txt", "alpha\n")
-	writeFile(t, "b_bad\xe9.txt", "bad\n")
 	writeFile(t, "z_good.txt", "zeta\n")
 
 	// B <ls opens valid files before and after a non-UTF-8 file, warns
 	// about the bad one, and does not emit the buffer-text raw-byte
 	// warning.
 	var out, errb bytes.Buffer
-	Run(Config{Line: true}, strings.NewReader("B <ls\nn\n"), &out, &errb)
-	stderr := errb.String()
-	if !strings.Contains(stderr, "?warning: skipping file whose name is not valid UTF-8: \"b_bad\\xe9.txt\"\n") {
-		t.Errorf("B <ls: stderr = %q, want bad-name warning", stderr)
-	}
-	if strings.Contains(stderr, "not UTF-8 text") {
-		t.Errorf("B <ls: unexpected raw-text warning in stderr = %q", stderr)
-	}
-	if strings.Contains(stderr, "b_bad\ufffd.txt") {
-		t.Errorf("B <ls: opened mangled name in stderr = %q", stderr)
-	}
-	if !strings.Contains(stderr, "a_good.txt") || !strings.Contains(stderr, "z_good.txt") {
-		t.Errorf("B <ls: did not open valid files; stderr = %q", stderr)
+	if err := os.WriteFile("b_bad\xe9.txt", []byte("bad\n"), 0o644); err == nil {
+		Run(Config{Line: true}, strings.NewReader("B <ls\nn\n"), &out, &errb)
+		stderr := errb.String()
+		if !strings.Contains(stderr, "?warning: skipping file whose name is not valid UTF-8: \"b_bad\\xe9.txt\"\n") {
+			t.Errorf("B <ls: stderr = %q, want bad-name warning", stderr)
+		}
+		if strings.Contains(stderr, "not UTF-8 text") {
+			t.Errorf("B <ls: unexpected raw-text warning in stderr = %q", stderr)
+		}
+		if strings.Contains(stderr, "b_bad\ufffd.txt") {
+			t.Errorf("B <ls: opened mangled name in stderr = %q", stderr)
+		}
+		if !strings.Contains(stderr, "a_good.txt") || !strings.Contains(stderr, "z_good.txt") {
+			t.Errorf("B <ls: did not open valid files; stderr = %q", stderr)
+		}
+	} else if !errors.Is(err, syscall.EILSEQ) {
+		t.Fatal(err)
 	}
 
 	// B <cmd whose only output is non-UTF-8 leaves the current file intact
@@ -251,7 +261,7 @@ func TestBadNameTcmd(t *testing.T) {
 func TestBadNameHome(t *testing.T) {
 	dir := t.TempDir()
 	badHome := filepath.Join(dir, "home\xe9")
-	if err := os.Mkdir(badHome, 0o777); err != nil {
+	if err := os.Mkdir(badHome, 0o777); err != nil && !errors.Is(err, syscall.EILSEQ) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
@@ -276,8 +286,14 @@ func TestBadNameHome(t *testing.T) {
 // refused while relative files are open and allowed once they are closed.
 func TestBadCWD(t *testing.T) {
 	outer := t.TempDir()
+	if real, err := filepath.EvalSymlinks(outer); err == nil {
+		outer = real
+	}
 	badDir := filepath.Join(outer, "caf\xe9")
 	if err := os.Mkdir(badDir, 0o777); err != nil {
+		if errors.Is(err, syscall.EILSEQ) {
+			t.Skip("filesystem rejects non-UTF-8 names")
+		}
 		t.Fatal(err)
 	}
 	base := filepath.Join(outer, "state")
@@ -376,6 +392,9 @@ func TestCdIntoBadCWD(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(badDir, 0o777); err != nil {
+		if errors.Is(err, syscall.EILSEQ) {
+			t.Skip("filesystem rejects non-UTF-8 names")
+		}
 		t.Fatal(err)
 	}
 	link := filepath.Join(goodDir, "link")

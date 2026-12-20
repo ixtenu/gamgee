@@ -106,14 +106,16 @@ type file struct {
 }
 
 // Path returns the default location of the configuration file:
-// gamgee/config.toml under the user's configuration directory, which is
-// $XDG_CONFIG_HOME or ~/.config on Unix.
+// $XDG_CONFIG_HOME/gamgee/config.toml, or ~/.config/gamgee/config.toml.
 func Path() (string, error) {
-	dir, err := os.UserConfigDir()
+	if dir := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, "gamgee", "config.toml"), nil
+	}
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "gamgee", "config.toml"), nil
+	return filepath.Join(home, ".config", "gamgee", "config.toml"), nil
 }
 
 // Rescue reads what the configuration file at path says about saving unwritten

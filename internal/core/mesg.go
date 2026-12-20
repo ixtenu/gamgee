@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -668,7 +667,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			// absolute here.
 			wdir = name
 		} else {
-			cwd, _ := os.Getwd()
+			cwd, _ := Getwd()
 			wdir = cleanname(cwd + "/" + name)
 		}
 		if i := strings.LastIndexByte(wdir, '/'); i >= 0 {

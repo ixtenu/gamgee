@@ -57,9 +57,9 @@ explanation of why they belong there.
   `internal/desktop/mkicon.go`.  Replacing it requires supplying a real
   `gamgee.svg` and sized `gamgee-N.png` files, then removing `mkicon.go` and its
   `go:generate` directive.  Small once artwork is available.
-- **Windows and macOS are not supported.**  The host's file I/O targets Unix
-  (`internal/core/io_unix.go`), and the GUI code has only been run on Linux
-  under Wayland and X11.  Large.
+- **Windows is not supported.**  The host's file I/O targets Unix
+  (`internal/core/io_unix.go`), and the GUI code has not been ported to Windows.
+  Large.
 - **A text-mode front end.**  `internal/cells` already renders the display to a
   character grid for tests; a text-mode front end would also need input handling
   and wide-character support.  Large.

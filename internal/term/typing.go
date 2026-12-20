@@ -28,6 +28,12 @@ type keystroke struct {
 	delSel    bool         // delete the current selection (for empty IME commit)
 }
 
+// KeyBound reports whether k has a binding.
+func (t *Term) KeyBound(k keys.Key) bool {
+	_, ok := t.keys.Lookup(k)
+	return ok
+}
+
 // Key reports a key press.  It returns false if the key has no binding, in
 // which case the front end should let the key type its character.
 func (t *Term) Key(k keys.Key) bool {

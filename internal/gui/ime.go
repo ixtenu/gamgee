@@ -89,6 +89,20 @@ func (m *imeState) begin() {
 	}
 }
 
+// discard drops the pending IME event batch without altering Gio's tracked
+// editor state, forcing sync to re-send the terminal's true state (and cancel
+// any composition Gio just started for a dead key).  On macOS, Gio emits
+// EditEvent (from interpretKeyEvents) before the matching key.Event, so a
+// bound Option or printable key discards the text that interpretKeyEvents just
+// produced.
+func (m *imeState) discard() {
+	if !m.batch.active {
+		return
+	}
+	m.sent = false
+	m.batch = imeBatch{}
+}
+
 func (m *imeState) edit(e key.EditEvent, suppress bool) {
 	r := normRange(e.Range)
 	runes := []rune(e.Text)

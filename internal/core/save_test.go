@@ -24,6 +24,9 @@ import (
 func saveDir(t *testing.T) (dir, base string) {
 	t.Helper()
 	dir = t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_STATE_HOME", "")

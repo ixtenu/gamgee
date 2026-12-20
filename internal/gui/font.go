@@ -286,6 +286,14 @@ func (f *Font) shape(families []string, runes []rune) (gs []shapedGlyph, advance
 			if sg.GlyphID == 0 {
 				notdefs++
 			}
+			kind := classifyGlyph(out.Face, sg.GlyphID)
+			// HarfBuzz replaces default-ignorables (such as VS16)
+			// with a zero-advance space glyph when the font defines
+			// a space (as Apple Color Emoji does); drop them so
+			// shaped output holds only visible or spacing glyphs.
+			if kind == glyphEmpty && sg.Advance == 0 && sg.GlyphID != 0 {
+				continue
+			}
 			var bounds fixed.Rectangle26_6
 			bounds.Min.X = sg.XBearing
 			bounds.Min.Y = -sg.YBearing
@@ -297,7 +305,7 @@ func (f *Font) shape(families []string, runes []rune) (gs []shapedGlyph, advance
 				x:      advance,
 				offset: fixed.Point26_6{X: sg.XOffset, Y: sg.YOffset},
 				bounds: bounds,
-				kind:   classifyGlyph(out.Face, sg.GlyphID),
+				kind:   kind,
 			})
 			advance += sg.Advance
 		}

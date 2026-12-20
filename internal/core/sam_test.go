@@ -343,6 +343,41 @@ func TestCd(t *testing.T) {
 	Run(Config{Line: true, Files: []string{"input"}}, strings.NewReader("cd\n,p\n"), &out, &errb)
 }
 
+// TestCdThroughSymlink checks that starting inside a symlinked directory (with
+// $PWD set to the symlink path) still shortens open file names consistently
+// after cd.
+func TestCdThroughSymlink(t *testing.T) {
+	root := t.TempDir()
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	realDir := filepath.Join(root, "real")
+	subDir := filepath.Join(realDir, "sub")
+	linkDir := filepath.Join(root, "link")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realDir, "top.txt"), []byte("top\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, "inner.txt"), []byte("inner\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(linkDir)
+	t.Setenv("HOME", root)
+	var out, errb bytes.Buffer
+	cmds := "cd sub\nb inner.txt\nf\ncd ..\nb top.txt\nf\n"
+	Run(Config{Line: true, Files: []string{"top.txt", "sub/inner.txt"}}, strings.NewReader(cmds), &out, &errb)
+	stderr := errb.String()
+	if !strings.Contains(stderr, " -. inner.txt\n") || !strings.HasSuffix(stderr, " -. top.txt\n") {
+		t.Errorf("cd through symlink failed to shorten names; stderr:\n%s", stderr)
+	}
+}
+
 // TestShellWait checks that Config.ShellWait wraps every shell command (!, <,
 // >, |, and B <), passes its environment variables to the child, and calls done
 // even when starting the shell fails.
