@@ -229,3 +229,71 @@ func TestDir(t *testing.T) {
 		t.Errorf("Dir = %q, want /home/u/.local/state/gamgee", dir)
 	}
 }
+
+func TestPending(t *testing.T) {
+	base := t.TempDir()
+	if got := Pending(base); len(got) != 0 {
+		t.Fatalf("empty dir: Pending = %q, want empty", got)
+	}
+
+	// Completed save in saved/.
+	s1, err := Write(base, when.Add(time.Minute), 2, []Buffer{{Text: []byte("saved\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Abandoned .part save and fresh .part save in saved/.
+	sOld, err := Write(base, when.Add(-time.Minute), 1, []Buffer{{Text: []byte("old part\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sOldPart := filepath.Join(base, "saved", ".20261202-142905-1.part")
+	if err := os.Rename(sOld, sOldPart); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(filepath.Join(sOldPart, "index"), old, old)
+
+	sFresh, err := Write(base, when.Add(2*time.Minute), 3, []Buffer{{Text: []byte("fresh part\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sFreshPart := filepath.Join(base, "saved", ".20261202-143205-3.part")
+	if err := os.Rename(sFresh, sFreshPart); err != nil {
+		t.Fatal(err)
+	}
+
+	// Live locked save in running/ (must be skipped).
+	live := NewKeeper(base, 4)
+	if err := live.Update(when.Add(3*time.Minute), []Buffer{{Text: []byte("live\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	defer live.Discard()
+
+	// Abandoned unlocked save in running/ (must be reported).
+	dead := NewKeeper(base, 5)
+	if err := dead.Update(when, []Buffer{{Text: []byte("dead\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	deadDir := filepath.Join(base, "running", "20261202-143005-5")
+	dead.Close()
+
+	// Hidden running/ directory (must be skipped).
+	if err := os.MkdirAll(filepath.Join(base, "running", ".20261202-142800-6.gone"), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	got := Pending(base)
+	want := []string{sOldPart, deadDir, s1}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Pending = %q, want %q", got, want)
+	}
+
+	// Pending must be read-only: calling it again returns the same list and
+	// nothing was moved to restored/.
+	if got2 := Pending(base); !slices.Equal(got2, want) {
+		t.Errorf("second Pending = %q, want %q", got2, want)
+	}
+	if entries, err := os.ReadDir(filepath.Join(base, "restored")); err == nil && len(entries) != 0 {
+		t.Errorf("Pending unexpectedly moved saves to restored/: %v", entries)
+	}
+}

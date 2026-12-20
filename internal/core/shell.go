@@ -174,6 +174,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 	s.diskcheck = true
 
 	var retcode int
+	var stopped, interrupted bool
 	var cstderr bytes.Buffer
 	switch typ {
 	case '!':
@@ -185,9 +186,9 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			c.Stderr = s.err
 		}
 		if c.Start() == nil {
-			done := s.killonstop(c)
+			finish := s.watchshell(c)
 			_ = c.Wait()
-			done()
+			stopped, interrupted = finish()
 		}
 		retcode = exitcode(c)
 
@@ -207,7 +208,15 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			// untested: fork/exec of /bin/sh does not fail in tests
 			s.error(Efork)
 		}
-		defer s.killonstop(c, stdin)()
+		finish := s.watchshell(c, stdin)
+		finished := false
+		endWatch := func() {
+			if !finished {
+				finished = true
+				stopped, interrupted = finish()
+			}
+		}
+		defer endWatch()
 		waited := false
 		defer func() {
 			s.bpipeok = false
@@ -227,23 +236,34 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		s.ioW = nil
 		_ = c.Wait()
 		waited = true
+		endWatch()
 		retcode = exitcode(c)
 
 	case '<', '|':
 		// Downloaded mode routes stderr to the error file (a separate
-		// fd, no race with the readio below).  Otherwise capture it and
-		// flush to s.err after Wait, so it can't interleave with
-		// readio's own s.err writes.
+		// fd, no race with the readio below).  Otherwise read it via a
+		// pipe we can close on stop or interrupt and flush to s.err
+		// after Wait, so it can't interleave with readio's own s.err
+		// writes or hold Wait open if a grandchild keeps stderr open.
+		var stderrPipe io.ReadCloser
+		var stderrDone chan struct{}
 		if s.downloaded {
 			c.Stderr = errf
 		} else {
-			c.Stderr = &cstderr
+			var err error
+			stderrPipe, err = c.StderrPipe()
+			if err != nil {
+				s.error(Efork)
+			}
 		}
 		stdout, err := c.StdoutPipe()
 		if err != nil {
 			s.error(Efork)
 		}
 		closers := []io.Closer{stdout}
+		if stderrPipe != nil {
+			closers = append(closers, stderrPipe)
+		}
 		var stdin io.WriteCloser
 		var pipedData []byte
 		if typ == '|' {
@@ -266,7 +286,22 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			// untested: fork/exec of /bin/sh does not fail in tests
 			s.error(Efork)
 		}
-		defer s.killonstop(c, closers...)()
+		if stderrPipe != nil {
+			stderrDone = make(chan struct{})
+			go func() {
+				_, _ = io.Copy(&cstderr, stderrPipe)
+				close(stderrDone)
+			}()
+		}
+		finish := s.watchshell(c, closers...)
+		finished := false
+		endWatch := func() {
+			if !finished {
+				finished = true
+				stopped, interrupted = finish()
+			}
+		}
+		defer endWatch()
 		waited := false
 		defer func() {
 			s.ioR = nil
@@ -274,6 +309,9 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 				_ = c.Process.Kill()
 				for _, cl := range closers {
 					cl.Close()
+				}
+				if stderrDone != nil {
+					<-stderrDone
 				}
 				_ = c.Wait()
 			}
@@ -295,15 +333,26 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		f.ndot.r.p2 = s.addr.r.p2 + s.readio(f, false, false, nil)
 		f.ndot.r.p1 = s.addr.r.p2
 		s.ioR = nil
+		if stderrDone != nil {
+			<-stderrDone
+		}
 		_ = c.Wait()
 		waited = true
-		if !s.downloaded {
+		endWatch()
+		if !s.downloaded && !stopped && !interrupted {
 			s.err.Write(cstderr.Bytes())
 		}
 		retcode = exitcode(c)
 	}
 
 	closeErrf()
+	if stopped || s.stopped() {
+		s.rescue()
+		s.exits("stop")
+	}
+	if interrupted || s.interrupted() || (s.intr != nil && killedBySIGINT(c)) {
+		s.error(Eintr)
+	}
 	if typ == '|' || typ == '<' {
 		if retcode != 0 {
 			s.warn(Wbadstatus)
@@ -405,26 +454,42 @@ func (s *Sam) pipeplan9buf(w io.Writer) {
 	}
 }
 
-// killonstop kills c, which has been started, if the terminal goes away before
-// it finishes, and closes the host's ends of the pipes to it, which a process
-// that c started may still hold: the host can then come to the end of its input
-// and save the files.  It returns a function to call once c has finished.
-func (s *Sam) killonstop(c *exec.Cmd, pipes ...io.Closer) (finished func()) {
-	if s.stop == nil {
-		return func() {}
+// watchshell kills c, which has been started, if the session stops or the user
+// interrupts the command before it finishes, and closes the host's ends of the
+// pipes to it, which a process that c started may still hold.  The returned
+// function stops the watcher, waits for it to exit, and reports whether stop or
+// interrupt fired.
+func (s *Sam) watchshell(c *exec.Cmd, pipes ...io.Closer) func() (stopped, interrupted bool) {
+	if s.stop == nil && s.intr == nil {
+		return func() (bool, bool) { return false, false }
 	}
 	done := make(chan struct{})
+	wait := make(chan struct{})
+	var stopped, interrupted bool
 	go func() {
+		defer close(wait)
 		select {
 		case <-s.stop:
-			c.Process.Kill()
-			for _, p := range pipes {
-				p.Close()
-			}
+			stopped = true
+			killcmd(c, pipes)
+		case <-s.intr:
+			interrupted = true
+			killcmd(c, pipes)
 		case <-done:
 		}
 	}()
-	return func() { close(done) }
+	return func() (bool, bool) {
+		close(done)
+		<-wait
+		return stopped, interrupted
+	}
+}
+
+func killcmd(c *exec.Cmd, pipes []io.Closer) {
+	_ = c.Process.Kill()
+	for _, p := range pipes {
+		_ = p.Close()
+	}
 }
 
 func exitcode(c *exec.Cmd) int {

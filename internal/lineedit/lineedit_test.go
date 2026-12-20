@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -417,10 +418,11 @@ type mockTTY struct {
 	suspended int
 }
 
-func (m *mockTTY) enterRaw() error { return nil }
-func (m *mockTTY) leaveRaw()       {}
-func (m *mockTTY) width() int      { return m.w }
-func (m *mockTTY) close() error    { return nil }
+func (m *mockTTY) enterRaw() error              { return nil }
+func (m *mockTTY) leaveRaw()                    {}
+func (m *mockTTY) width() int                   { return m.w }
+func (m *mockTTY) setStop(stop <-chan struct{}) {}
+func (m *mockTTY) close() error                 { return nil }
 func (m *mockTTY) suspend(before func()) (bool, error) {
 	if before != nil {
 		before()
@@ -498,4 +500,52 @@ func TestResizeEscapeTimeoutAndSuspend(t *testing.T) {
 	if tty.suspended != 1 {
 		t.Errorf("suspended = %d, want 1", tty.suspended)
 	}
+}
+
+func TestIdleCallbackAndStopped(t *testing.T) {
+	t.Run("idle_timeout_and_pending_skip", func(t *testing.T) {
+		var out bytes.Buffer
+		tty := &mockTTY{
+			w: 80,
+			events: []error{
+				errTimeout, // first wait expires -> idle(true)
+				nil,        // read "ab\r" as one chunk; pending bytes must not invoke idle
+			},
+		}
+		r := &chunkReader{chunks: []string{"ab\r"}}
+		ed := &Editor{in: r, out: &out, tty: tty, cols: 80}
+		var calls []bool
+		ed.SetIdle(func(timedOut bool) time.Duration {
+			calls = append(calls, timedOut)
+			if timedOut {
+				return -1
+			}
+			return 100 * time.Millisecond
+		})
+		line, err := ed.ReadLine(true)
+		if err != nil || line != "ab" {
+			t.Fatalf("ReadLine = (%q, %v), want (\"ab\", nil)", line, err)
+		}
+		want := []bool{false, true}
+		if !slices.Equal(calls, want) {
+			t.Errorf("idle calls = %v, want %v", calls, want)
+		}
+	})
+
+	t.Run("stopped_with_text_writes_crlf", func(t *testing.T) {
+		var out bytes.Buffer
+		tty := &mockTTY{
+			w:      80,
+			events: []error{nil, ErrStopped},
+		}
+		r := &chunkReader{chunks: []string{"hi"}}
+		ed := &Editor{in: r, out: &out, tty: tty, cols: 80}
+		_, err := ed.ReadLine(true)
+		if !errors.Is(err, ErrStopped) {
+			t.Fatalf("err = %v, want ErrStopped", err)
+		}
+		if !strings.HasSuffix(out.String(), "\r\n") {
+			t.Errorf("output %q does not end with \\r\\n", out.String())
+		}
+	})
 }

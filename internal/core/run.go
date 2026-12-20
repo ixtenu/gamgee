@@ -14,17 +14,32 @@ import (
 	"github.com/ixtenu/gamgee/internal/session"
 )
 
-// ErrInterrupt is returned by a LineReader when the user cancels input (for
-// example, with Control-C).
+// ErrInterrupt is returned by a LineReader (or input reader) when the user
+// cancels input (for example, with Control-C).
 var ErrInterrupt = errors.New("interrupt")
+
+// ErrStopped is returned by a LineReader (or input reader) when the session is
+// stopping due to a termination signal or lost controlling terminal.
+var ErrStopped = errors.New("stopped")
 
 // LineReader provides interactive line editing for line-editor mode (-d).
 // ReadLine returns the next input line without a trailing newline, io.EOF at
-// end of input, or ErrInterrupt when the user cancels input.  When history is
-// false (such as while collecting multi-line a, c, or i text), the line should
-// not be recorded in command history.
+// end of input, ErrInterrupt when the user cancels input, or ErrStopped when
+// the session is terminating.  When history is false (such as while collecting
+// multi-line a, c, or i text), the line should not be recorded in command
+// history.
 type LineReader interface {
 	ReadLine(history bool) (string, error)
+}
+
+// IdleLineReader is an optional interface implemented by a LineReader that can
+// invoke an idle callback while waiting for interactive input.  timedOut is
+// true when the previous wait expired without input; the callback returns how
+// long to wait before being called again, or a negative duration to wait
+// indefinitely.
+type IdleLineReader interface {
+	LineReader
+	SetIdle(func(timedOut bool) time.Duration)
 }
 
 // Config describes one editing session.
@@ -90,21 +105,32 @@ type Config struct {
 
 	// SaveIdle, if not 0, has the host also save the files with unwritten
 	// changes in SaveDir as it goes, so that they survive the process being
-	// killed outright: once the terminal has sent nothing for that long
-	// since a change, or ten times that after the first change not yet
-	// saved if the terminal is never quiet for long enough.  It needs a
-	// terminal whose input has a SetReadDeadline method, as a net.Conn has,
-	// and is not done in line-editor mode.
+	// killed outright: once input has been quiet for that long since a
+	// change, or ten times that after the first change not yet saved if
+	// input is never quiet for long enough.  In terminal mode it needs an
+	// input with a SetReadDeadline method, as a net.Conn has; in
+	// line-editor mode it needs a LineReader implementing IdleLineReader.
 	SaveIdle time.Duration
 
 	// Restore opens again, at the start of the session, the files saved in
 	// SaveDir by sessions that ended with changes unwritten.
 	Restore bool
 
-	// Stop, if not nil, is closed when the terminal has gone.  A shell
-	// command still running then is killed, so that the host comes to the
-	// end of its input and saves the files.
+	// NotifySaves, when true and Restore is false, prints a startup notice
+	// if unclaimed saves exist in SaveDir (without claiming them), provided
+	// the session's default rescue option is enabled.
+	NotifySaves bool
+
+	// Stop, if not nil, is closed when the terminal has gone or a
+	// termination signal arrives.  Any running shell command is killed, and
+	// the host saves unwritten changes and exits.
 	Stop <-chan struct{}
+
+	// Interrupt, if not nil, receives a signal when the user interrupts a
+	// running command (for example, via SIGINT in interactive line-editor
+	// mode).  Any running shell command is killed and the current command
+	// aborts with ?interrupt, rolling back uncommitted changes.
+	Interrupt <-chan struct{}
 
 	// ShellWait, if not nil, is called just before the host starts a shell
 	// command.  It returns extra environment variables (as "KEY=VALUE") for
@@ -256,11 +282,21 @@ func (s *Sam) run(cfg Config) (status string) {
 			s.rescuemax = max(*cfg.RescueMaxSize, 0)
 		}
 		s.stop = cfg.Stop
+		s.intr = cfg.Interrupt
 		s.shellwait = cfg.ShellWait
-		if d, ok := s.in.(deadliner); ok && cfg.SaveIdle > 0 && s.savedir != "" && !cfg.Line {
-			s.keeper = rescue.NewKeeper(s.savedir, rescuePid())
-			s.keepin = d
-			s.keepidle = cfg.SaveIdle
+		if cfg.SaveIdle > 0 && s.savedir != "" {
+			if !cfg.Line {
+				if d, ok := s.in.(deadliner); ok {
+					s.keeper = rescue.NewKeeper(s.savedir, rescuePid())
+					s.keepin = d
+					s.keepidle = cfg.SaveIdle
+				}
+			} else if ilr, ok := s.liner.(IdleLineReader); ok {
+				s.keeper = rescue.NewKeeper(s.savedir, rescuePid())
+				s.keepidle = cfg.SaveIdle
+				ilr.SetIdle(s.keepstep)
+				defer ilr.SetIdle(nil)
+			}
 		}
 	}
 	files := cfg.Files
@@ -358,8 +394,12 @@ func (s *Sam) run(cfg Config) (status string) {
 	// A session that saves nothing unless told to opens no saves either:
 	// one started to edit a secret, by gpgedit say, should neither take the
 	// files of other sessions nor throw their changes away when it ends.
-	if cfg.Restore && s.savedir != "" && s.defaults.Rescue {
-		s.restoresaves()
+	if s.savedir != "" && s.defaults.Rescue {
+		if cfg.Restore {
+			s.restoresaves()
+		} else if cfg.NotifySaves {
+			s.notifysaves()
+		}
 	}
 
 	for {

@@ -414,3 +414,238 @@ func TestKeepRescueMaxSize(t *testing.T) {
 	})
 	checkSave(t, base, []string{big}, []string{"0123456789abcdef\nedit\n"})
 }
+
+type idleLineEvent struct {
+	key  bool // simulated keystroke activity without submitting a line
+	line string
+	err  error
+}
+
+// syncIdleLineReader simulates an interactive IdleLineReader inside a synctest
+// bubble, letting tests interleave keystrokes, commands, and clock advances.
+type syncIdleLineReader struct {
+	events   chan idleLineEvent
+	waiting  chan struct{}
+	idle     func(bool) time.Duration
+	inRead   bool
+	onReturn func()
+}
+
+func (r *syncIdleLineReader) SetIdle(fn func(bool) time.Duration) {
+	r.idle = fn
+}
+
+func (r *syncIdleLineReader) ReadLine(history bool) (string, error) {
+	r.inRead = true
+	defer func() {
+		r.inRead = false
+		if r.onReturn != nil {
+			r.onReturn()
+		}
+	}()
+	timedOut := false
+	for {
+		var d time.Duration = -1
+		if r.idle != nil {
+			d = r.idle(timedOut)
+		}
+		timedOut = false
+		select {
+		case r.waiting <- struct{}{}:
+		default:
+		}
+		if d < 0 {
+			ev := <-r.events
+			if ev.key {
+				continue
+			}
+			return ev.line, ev.err
+		}
+		timer := time.NewTimer(d)
+		select {
+		case ev := <-r.events:
+			timer.Stop()
+			if ev.key {
+				continue
+			}
+			return ev.line, ev.err
+		case <-timer.C:
+			timedOut = true
+		}
+	}
+}
+
+func runningTexts(t *testing.T, base string) map[string]string {
+	t.Helper()
+	dir := filepath.Join(base, "running", keepName)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return nil
+	}
+	s, err := rescue.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := make(map[string]string)
+	for _, f := range s.Files {
+		m[f.Name] = readFile(t, s.TextPath(f))
+	}
+	return m
+}
+
+// TestKeepLineReader checks periodic saving in interactive line-editor mode:
+// idle saves fire after SaveIdle, continuous keystrokes still save at
+// keepMax*SaveIdle, clean quit discards the running save, ErrStopped finishes
+// it into saved/, and save failures defer their warning until ReadLine returns.
+func TestKeepLineReader(t *testing.T) {
+	t.Run("idle_busy_and_stop", func(t *testing.T) {
+		dir, base := saveDir(t)
+		writeFile(t, "a", "alpha\nbeta\n")
+		a := filepath.Join(dir, "a")
+		synctest.Test(t, func(t *testing.T) {
+			lr := &syncIdleLineReader{
+				events:  make(chan idleLineEvent, 1),
+				waiting: make(chan struct{}, 1),
+			}
+			var stderr bytes.Buffer
+			done := make(chan string, 1)
+			go func() {
+				done <- Run(Config{
+					Line:       true,
+					LineReader: lr,
+					Files:      []string{"a"},
+					SaveDir:    base,
+					SaveIdle:   2 * time.Second,
+				}, strings.NewReader(""), io.Discard, &stderr)
+			}()
+			synctest.Wait()
+
+			// Edit a: do not save at 1s, then save at 2s.
+			lr.events <- idleLineEvent{line: "1d"}
+			synctest.Wait()
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if got := runningTexts(t, base); got != nil {
+				t.Fatalf("saved too early: %q", got)
+			}
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if got := runningTexts(t, base); !sameTexts(got, map[string]string{a: "beta\n"}) {
+				t.Fatalf("after 2s idle: %q", got)
+			}
+
+			// Edit again and keep pressing keys every second;
+			// must still save at 20s.
+			lr.events <- idleLineEvent{line: "$a/gamma\\n/"}
+			synctest.Wait()
+			start := time.Now()
+			for time.Since(start) < 19*time.Second {
+				time.Sleep(time.Second)
+				synctest.Wait()
+				lr.events <- idleLineEvent{key: true}
+				synctest.Wait()
+			}
+			if got := runningTexts(t, base); !sameTexts(got, map[string]string{a: "beta\n"}) {
+				t.Fatalf("before 20s busy cap: %q", got)
+			}
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if got := runningTexts(t, base); !sameTexts(got, map[string]string{a: "beta\ngamma\n"}) {
+				t.Fatalf("at 20s busy cap: %q", got)
+			}
+
+			// Stopping moves the running save into saved/.
+			lr.events <- idleLineEvent{err: ErrStopped}
+			status := <-done
+			if status != "stop" {
+				t.Errorf("status = %q, want \"stop\"", status)
+			}
+			if got := runningTexts(t, base); got != nil {
+				t.Errorf("running save left behind: %q", got)
+			}
+		})
+		checkSave(t, base, []string{a}, []string{"beta\ngamma\n"})
+	})
+
+	t.Run("clean_quit_discards", func(t *testing.T) {
+		_, base := saveDir(t)
+		writeFile(t, "a", "alpha\n")
+		synctest.Test(t, func(t *testing.T) {
+			lr := &syncIdleLineReader{
+				events:  make(chan idleLineEvent, 1),
+				waiting: make(chan struct{}, 1),
+			}
+			done := make(chan string, 1)
+			go func() {
+				done <- Run(Config{
+					Line:       true,
+					LineReader: lr,
+					Files:      []string{"a"},
+					SaveDir:    base,
+					SaveIdle:   2 * time.Second,
+				}, strings.NewReader(""), io.Discard, io.Discard)
+			}()
+			synctest.Wait()
+			lr.events <- idleLineEvent{line: "$a/x\\n/"}
+			synctest.Wait()
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			if runningTexts(t, base) == nil {
+				t.Fatal("expected running save before quit")
+			}
+			lr.events <- idleLineEvent{line: "q"}
+			synctest.Wait()
+			lr.events <- idleLineEvent{line: "q"}
+			if status := <-done; status != "0" {
+				t.Errorf("status = %q, want \"0\"", status)
+			}
+		})
+		for _, d := range []string{"running", "saved"} {
+			if left, err := os.ReadDir(filepath.Join(base, d)); err == nil && len(left) != 0 {
+				t.Errorf("%s holds %v", d, left)
+			}
+		}
+	})
+
+	t.Run("deferred_warning_on_failure", func(t *testing.T) {
+		dir, _ := saveDir(t)
+		writeFile(t, "a", "alpha\n")
+		// Block running/ creation by placing a regular file at SaveDir.
+		badBase := filepath.Join(dir, "not-a-dir")
+		writeFile(t, badBase, "blocker")
+		synctest.Test(t, func(t *testing.T) {
+			lr := &syncIdleLineReader{
+				events:  make(chan idleLineEvent, 1),
+				waiting: make(chan struct{}, 1),
+			}
+			var stderr bytes.Buffer
+			done := make(chan string, 1)
+			go func() {
+				done <- Run(Config{
+					Line:       true,
+					LineReader: lr,
+					Files:      []string{"a"},
+					SaveDir:    badBase,
+					SaveIdle:   2 * time.Second,
+				}, strings.NewReader(""), io.Discard, &stderr)
+			}()
+			synctest.Wait()
+			lr.events <- idleLineEvent{line: "$a/x\\n/"}
+			synctest.Wait()
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			// While ReadLine is active, no warning is written.
+			if strings.Contains(stderr.String(), "saving unwritten changes") {
+				t.Fatalf("warning printed while ReadLine was active: %q", stderr.String())
+			}
+			// Submitting a command returns from ReadLine and
+			// flushes the deferred warning.
+			lr.events <- idleLineEvent{line: "q"}
+			synctest.Wait()
+			if !strings.Contains(stderr.String(), "?warning: saving unwritten changes:") {
+				t.Errorf("stderr = %q, want deferred warning after ReadLine", stderr.String())
+			}
+			lr.events <- idleLineEvent{line: "q"}
+			<-done
+		})
+	})
+}

@@ -272,6 +272,75 @@ func Claim(base string) ([]string, error) {
 	return c.dirs, errors.Join(c.errs...)
 }
 
+// Pending returns the directories of unclaimed saves under base (in saved and
+// abandoned saves in running) that hold at least one file, oldest first,
+// without claiming or modifying them.  Live saves whose locks are still held
+// are skipped.
+func Pending(base string) []string {
+	var dirs []string
+	saved := filepath.Join(base, "saved")
+	if entries, err := os.ReadDir(saved); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			path := filepath.Join(saved, name)
+			if strings.HasPrefix(name, ".") {
+				if !strings.HasSuffix(name, ".part") || !left(path) {
+					continue
+				}
+			}
+			if s, err := Read(path); err == nil && len(s.Files) > 0 {
+				dirs = append(dirs, path)
+			}
+		}
+	}
+	running := filepath.Join(base, "running")
+	if entries, err := os.ReadDir(running); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			if strings.HasPrefix(name, ".") {
+				continue
+			}
+			path := filepath.Join(running, name)
+			if !probeUnlocked(path) {
+				continue
+			}
+			if s, err := Read(path); err == nil && len(s.Files) > 0 {
+				dirs = append(dirs, path)
+			}
+		}
+	}
+	slices.SortFunc(dirs, func(a, b string) int {
+		return strings.Compare(pendingSortKey(a), pendingSortKey(b))
+	})
+	return dirs
+}
+
+func pendingSortKey(dir string) string {
+	name := filepath.Base(dir)
+	if strings.HasPrefix(name, ".") {
+		name = strings.TrimSuffix(name[1:], ".part")
+	}
+	return name
+}
+
+func probeUnlocked(dir string) bool {
+	f, err := os.Open(filepath.Join(dir, lockName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return left(dir)
+	}
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return probeLock(f) == nil
+}
+
 type claim struct {
 	restored string
 	dirs     []string

@@ -188,14 +188,23 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return startGUI(guiConfig{core: cfg, file: file, reload: cfgSrc.reload, logInput: *logInput, commands: startCommands, quietCommands: startQuiet, windowSize: windowSize}, stderr)
 	}
 
+	var finishLine func() os.Signal
 	if cfg.Line {
-		if ed := openLineEditor(stdin, stdout, stderr); ed != nil {
-			defer ed.Close()
-			cfg.LineReader = ed
-		}
+		var cleanup func()
+		stdin, cleanup, finishLine = setupInteractiveLine(&cfg, stdin, stdout, stderr)
+		defer cleanup()
 	}
 
-	if status := core.Run(cfg, stdin, stdout, stderr); status != "0" && status != "" {
+	status := core.Run(cfg, stdin, stdout, stderr)
+	var stopSig os.Signal
+	if finishLine != nil {
+		stopSig = finishLine()
+	}
+	if stopSig != nil {
+		fmt.Fprintf(stderr, "gamgee: %v\n", stopSig)
+		return 1
+	}
+	if status != "0" && status != "" {
 		return 1
 	}
 	return 0
@@ -207,10 +216,18 @@ type lineReaderAdapter struct {
 
 func (a *lineReaderAdapter) ReadLine(history bool) (string, error) {
 	line, err := a.ed.ReadLine(history)
-	if errors.Is(err, lineedit.ErrInterrupt) {
+	switch {
+	case errors.Is(err, lineedit.ErrInterrupt):
 		return "", core.ErrInterrupt
+	case errors.Is(err, lineedit.ErrStopped):
+		return "", core.ErrStopped
+	default:
+		return line, err
 	}
-	return line, err
+}
+
+func (a *lineReaderAdapter) SetIdle(fn func(timedOut bool) time.Duration) {
+	a.ed.SetIdle(fn)
 }
 
 func (a *lineReaderAdapter) Close() error {

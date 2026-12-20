@@ -750,3 +750,212 @@ func TestSaveRescueMaxSize(t *testing.T) {
 		}
 	})
 }
+
+func TestNotifySaves(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "a", "one\n")
+
+	// Empty state dir: no notice.
+	var errb bytes.Buffer
+	Run(Config{Line: true, Files: []string{"a"}, SaveDir: base, NotifySaves: true}, strings.NewReader("q\n"), io.Discard, &errb)
+	if errb.String() != " -. a\n" {
+		t.Fatalf("empty savedir stderr = %q, want only file line", errb.String())
+	}
+
+	// Live locked running/ save must not be reported.
+	live := rescue.NewKeeper(base, 99)
+	if err := live.Update(rescueTime(), []rescue.Buffer{{Name: filepath.Join(dir, "a"), Text: []byte("live\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	defer live.Discard()
+	errb.Reset()
+	Run(Config{Line: true, Files: []string{"a"}, SaveDir: base, NotifySaves: true}, strings.NewReader("q\n"), io.Discard, &errb)
+	if errb.String() != " -. a\n" {
+		t.Fatalf("live lock stderr = %q, want no notice", errb.String())
+	}
+
+	// One completed save: reports its exact path and leaves it unclaimed.
+	if _, err := rescue.Write(base, rescueTime(), 1, []rescue.Buffer{{Name: filepath.Join(dir, "a"), Text: []byte("ONE\n")}}); err != nil {
+		t.Fatal(err)
+	}
+	errb.Reset()
+	Run(Config{Line: true, Files: []string{"a"}, SaveDir: base, NotifySaves: true}, strings.NewReader("q\n"), io.Discard, &errb)
+	wantOne := "gamgee: unwritten changes from an earlier session in ~/.local/state/gamgee/saved/20261202-143005-1\n -. a\n"
+	if errb.String() != wantOne {
+		t.Errorf("one save stderr = %q, want %q", errb.String(), wantOne)
+	}
+	if len(rescue.Pending(base)) != 1 {
+		t.Errorf("NotifySaves claimed the save")
+	}
+
+	// With default norescue, no notice is printed.
+	off := false
+	errb.Reset()
+	Run(Config{Line: true, Files: []string{"a"}, SaveDir: base, NotifySaves: true, Options: OptionSet{Rescue: &off}}, strings.NewReader("q\n"), io.Discard, &errb)
+	if errb.String() != " -. a\n" {
+		t.Errorf("norescue stderr = %q, want no notice", errb.String())
+	}
+
+	// Second unclaimed save (abandoned running/): reports count + SaveDir.
+	dead := rescue.NewKeeper(base, 2)
+	if err := dead.Update(rescueTime().Add(time.Minute), []rescue.Buffer{{Name: filepath.Join(dir, "a"), Text: []byte("TWO\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	dead.Close()
+	errb.Reset()
+	Run(Config{Line: true, Files: []string{"a"}, SaveDir: base, NotifySaves: true}, strings.NewReader("q\n"), io.Discard, &errb)
+	wantTwo := "gamgee: unwritten changes from 2 earlier sessions in ~/.local/state/gamgee\n -. a\n"
+	if errb.String() != wantTwo {
+		t.Errorf("two saves stderr = %q, want %q", errb.String(), wantTwo)
+	}
+
+	// With Restore: true, saves are restored rather than merely notified.
+	errb.Reset()
+	Run(Config{Line: true, Files: []string{"a"}, SaveDir: base, Restore: true, NotifySaves: true}, strings.NewReader("q\nq\n"), io.Discard, &errb)
+	if strings.Contains(errb.String(), "earlier session") || !strings.Contains(errb.String(), "changes not written when gamgee stopped") {
+		t.Errorf("Restore+NotifySaves stderr = %q", errb.String())
+	}
+}
+
+func TestStopLineMode(t *testing.T) {
+	t.Run("mid_multiline_append", func(t *testing.T) {
+		dir, base := saveDir(t)
+		writeFile(t, "a", "one\n")
+		lr := &stubLineReader{
+			lines: []stubLine{
+				{text: "$a/two\\n/"},
+				{text: "a"},
+				{text: "unfinished"},
+				{err: ErrStopped},
+			},
+		}
+		var errb bytes.Buffer
+		status := Run(Config{Line: true, LineReader: lr, Files: []string{"a"}, SaveDir: base}, strings.NewReader(""), io.Discard, &errb)
+		if status != "stop" {
+			t.Fatalf("status = %q, stderr = %q", status, errb.String())
+		}
+		// Only the committed edit is rescued; the unfinished append is
+		// not applied.
+		checkSave(t, base, []string{filepath.Join(dir, "a")}, []string{"one\ntwo\n"})
+	})
+
+	t.Run("during_pipe_shell", func(t *testing.T) {
+		dir, base := saveDir(t)
+		writeFile(t, "a", "orig\n")
+		stop := make(chan struct{})
+		time.AfterFunc(200*time.Millisecond, func() { close(stop) })
+		var errb bytes.Buffer
+		start := time.Now()
+		status := Run(Config{Line: true, Files: []string{"a"}, SaveDir: base, Stop: stop},
+			strings.NewReader("$a/edit\\n/\n,|sh -c 'echo partial; sleep 20'\n"), io.Discard, &errb)
+		if d := time.Since(start); d > 10*time.Second {
+			t.Fatalf("pipe command waited too long: %v", d)
+		}
+		if status != "stop" {
+			t.Fatalf("status = %q, stderr = %q", status, errb.String())
+		}
+		// Pre-pipe buffer is rescued without partial stdout.
+		checkSave(t, base, []string{filepath.Join(dir, "a")}, []string{"orig\nedit\n"})
+	})
+}
+
+type intrOnceReader struct {
+	parts []string
+	intr  int // return ErrInterrupt before this part index
+	idx   int
+	sent  bool
+}
+
+func (r *intrOnceReader) Read(p []byte) (int, error) {
+	if r.idx == r.intr && !r.sent {
+		r.sent = true
+		return 0, ErrInterrupt
+	}
+	if r.idx >= len(r.parts) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.parts[r.idx])
+	r.parts[r.idx] = r.parts[r.idx][n:]
+	if len(r.parts[r.idx]) == 0 {
+		r.idx++
+	}
+	return n, nil
+}
+
+func TestInterruptLineMode(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cmd  string
+	}{
+		{"bang", "!sleep 20"},
+		{"gt", ",>sleep 20"},
+		{"lt", ",<sh -c 'echo partial; sleep 20'"},
+		{"pipe", ",|sh -c 'echo partial; sleep 20'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			saveDir(t)
+			writeFile(t, "input", "alpha\n")
+			intr := make(chan struct{}, 1)
+			time.AfterFunc(200*time.Millisecond, func() {
+				intr <- struct{}{}
+			})
+			var out, errb bytes.Buffer
+			start := time.Now()
+			status := Run(Config{Line: true, Files: []string{"input"}, Interrupt: intr},
+				strings.NewReader(tc.cmd+"\n,p\nq\n"), &out, &errb)
+			if d := time.Since(start); d > 10*time.Second {
+				t.Fatalf("command waited too long: %v", d)
+			}
+			if status != "0" {
+				t.Fatalf("status = %q, stderr = %q", status, errb.String())
+			}
+			if !strings.Contains(errb.String(), "?interrupt\n") {
+				t.Errorf("stderr = %q, want ?interrupt", errb.String())
+			}
+			if out.String() != "alpha\n" {
+				t.Errorf("stdout = %q, want original buffer \"alpha\\n\"", out.String())
+			}
+		})
+	}
+
+	t.Run("brace_group_rolls_back", func(t *testing.T) {
+		saveDir(t)
+		writeFile(t, "input", "alpha\nbeta\n")
+		intr := make(chan struct{}, 1)
+		time.AfterFunc(200*time.Millisecond, func() {
+			intr <- struct{}{}
+		})
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true, Files: []string{"input"}, Interrupt: intr},
+			strings.NewReader("{\n1d\n!sleep 20\n!echo never\n}\n,p\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status = %q, stderr = %q", status, errb.String())
+		}
+		if !strings.Contains(errb.String(), "?interrupt\n") {
+			t.Errorf("stderr = %q, want ?interrupt", errb.String())
+		}
+		if out.String() != "alpha\nbeta\n" {
+			t.Errorf("stdout = %q, want rolled-back \"alpha\\nbeta\\n\"", out.String())
+		}
+	})
+
+	t.Run("reader_interrupt_continues", func(t *testing.T) {
+		saveDir(t)
+		writeFile(t, "input", "alpha\n")
+		r := &intrOnceReader{
+			parts: []string{"a\naborted\n", ",p\nq\n"},
+			intr:  1,
+		}
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true, Files: []string{"input"}}, r, &out, &errb)
+		if status != "0" {
+			t.Fatalf("status = %q, stderr = %q", status, errb.String())
+		}
+		if !strings.Contains(errb.String(), "?interrupt\n") {
+			t.Errorf("stderr = %q, want ?interrupt", errb.String())
+		}
+		if out.String() != "alpha\n" {
+			t.Errorf("stdout = %q, want \"alpha\\n\"", out.String())
+		}
+	})
+}

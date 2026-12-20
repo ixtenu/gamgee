@@ -16,6 +16,13 @@ func (s *Sam) resetxec() {
 }
 
 func (s *Sam) cmdexec(f *File, cp *Cmd) bool {
+	if s.stopped() {
+		s.rescue()
+		s.exits("stop")
+	}
+	if s.interrupted() {
+		s.error(Eintr)
+	}
 	if f != nil && f.unread {
 		s.load(f)
 	}
@@ -514,6 +521,13 @@ func (s *Sam) display(f *File) bool {
 	}
 	crlf := s.stream && s.options(f).CRLF
 	for p1 < p2 {
+		if s.stopped() {
+			s.rescue()
+			s.exits("stop")
+		}
+		if s.interrupted() {
+			s.error(Eintr)
+		}
 		np := min(p2-p1, BLOCKSIZE-1)
 		s.bufread(&f.b, p1, s.genbuf[:np])
 		if s.downloaded {

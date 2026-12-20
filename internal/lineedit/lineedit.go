@@ -24,6 +24,10 @@ import (
 // Control-C.
 var ErrInterrupt = errors.New("interrupt")
 
+// ErrStopped is returned by ReadLine when the stop channel passed to SetStop
+// is closed or the terminal hangs up.
+var ErrStopped = errors.New("stopped")
+
 const (
 	defaultCols = 80
 	maxHistory  = 1000
@@ -43,15 +47,17 @@ type ttyBackend interface {
 	width() int
 	poll(timeout time.Duration) error
 	suspend(before func()) (bool, error)
+	setStop(stop <-chan struct{})
 	close() error
 }
 
 // Editor reads interactive lines with emacs/readline keybindings and
 // session-only in-memory history.
 type Editor struct {
-	in  io.Reader
-	out io.Writer
-	tty ttyBackend
+	in   io.Reader
+	out  io.Writer
+	tty  ttyBackend
+	idle func(timedOut bool) time.Duration
 
 	cols       int
 	history    []string
@@ -110,6 +116,24 @@ func (e *Editor) Close() error {
 		return e.tty.close()
 	}
 	return nil
+}
+
+// SetStop configures a channel whose closure interrupts ReadLine and returns
+// ErrStopped after restoring cooked mode.  When a non-nil stop channel is set,
+// the caller owns termination signals (SIGHUP, SIGTERM, and SIGINT) and the
+// editor watches only SIGWINCH and stop.
+func (e *Editor) SetStop(stop <-chan struct{}) {
+	if e.tty != nil {
+		e.tty.setStop(stop)
+	}
+}
+
+// SetIdle configures a callback invoked while ReadLine waits for terminal
+// input.  timedOut is true when the previous wait expired without input.  The
+// callback returns how long to wait before being called again, or a negative
+// duration to wait indefinitely.
+func (e *Editor) SetIdle(fn func(timedOut bool) time.Duration) {
+	e.idle = fn
 }
 
 // ReadLine reads one interactively edited line (without a trailing newline).
@@ -254,6 +278,9 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 	for {
 		ev, err := e.readKey()
 		if err != nil {
+			if errors.Is(err, ErrStopped) && (len(buf) > 0 || searching) {
+				e.finishLine("\r\n")
+			}
 			return "", err
 		}
 
@@ -328,7 +355,9 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 					redrawCurrent()
 					continue
 				case 'Z':
-					e.suspendAndRedraw(redrawCurrent)
+					if err := e.suspendAndRedraw(redrawCurrent); err != nil {
+						return "", err
+					}
 					continue
 				}
 			}
@@ -541,6 +570,9 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 				for {
 					lev, err := e.readLiteral()
 					if err != nil {
+						if errors.Is(err, ErrStopped) && len(buf) > 0 {
+							e.finishLine("\r\n")
+						}
 						return "", err
 					}
 					if lev.kind == keyResize {
@@ -567,7 +599,9 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 				e.finishLine("^C\r\n")
 				return "", ErrInterrupt
 			case 'Z':
-				e.suspendAndRedraw(redrawCurrent)
+				if err := e.suspendAndRedraw(redrawCurrent); err != nil {
+					return "", err
+				}
 				continue
 			}
 		}
@@ -579,21 +613,28 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 	}
 }
 
-func (e *Editor) suspendAndRedraw(redraw func()) {
+func (e *Editor) suspendAndRedraw(redraw func()) error {
 	if e.tty == nil {
-		return
+		return nil
 	}
 	suspended, err := e.tty.suspend(func() {
 		e.finishLine("\r\n")
 	})
-	if err != nil || !suspended {
-		return
+	if err != nil {
+		if errors.Is(err, ErrStopped) {
+			return err
+		}
+		return nil
+	}
+	if !suspended {
+		return nil
 	}
 	if w := e.tty.width(); w > 0 {
 		e.cols = w
 	}
 	e.resetDisplay()
 	redraw()
+	return nil
 }
 
 func (e *Editor) addHistory(line string) {

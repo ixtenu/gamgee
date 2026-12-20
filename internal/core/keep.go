@@ -1,9 +1,9 @@
 package core
 
-// Saving as one goes: while the terminal is quiet, the host saves the files
-// with unwritten changes in the save directory (rescue.Keeper), so that little
-// is lost if the process is killed outright, with no chance to save at the end.
-// Only the window does this; see Config.SaveIdle.
+// Saving as one goes: while input is quiet, the host saves the files with
+// unwritten changes in the save directory (rescue.Keeper), so that little is
+// lost if the process is killed outright, with no chance to save at the end.
+// See Config.SaveIdle.
 
 import (
 	"errors"
@@ -25,28 +25,42 @@ type deadliner interface {
 // first change not yet saved, for the terminal to be quiet.
 const keepMax = 10
 
-// keepwait is called when the host is about to wait for the terminal.  If the
-// files to save are not those saved last, it waits only until the terminal has
-// been quiet for long enough, and saves them.  It reports whether it saved; if
-// not, there is input to read, or the input has ended.
-func (s *Sam) keepwait() bool {
-	if s.keeper == nil || s.rescuing != 0 || s.rcvn > 0 {
-		return false
+// keepdeadline checks whether the files to save differ from those saved last
+// and, if so, returns them along with when the next save is due.  If nothing
+// needs saving, due is false.
+func (s *Sam) keepdeadline() (files []*File, bufs []rescue.Buffer, deadline time.Time, due bool) {
+	if s.keeper == nil || s.rescuing != 0 {
+		return nil, nil, time.Time{}, false
 	}
-	files, bufs, _ := s.savelist()
+	files, bufs, _ = s.savelist()
 	if sameSave(bufs, s.kept) {
 		s.keepsince = time.Time{}
-		return false
+		return nil, nil, time.Time{}, false
 	}
 	now := time.Now()
 	if s.keepsince.IsZero() {
 		s.keepsince = now
 	}
-	deadline := now.Add(s.keepidle)
+	deadline = now.Add(s.keepidle)
 	if latest := s.keepsince.Add(keepMax * s.keepidle); latest.Before(deadline) {
 		deadline = latest
 	}
-	if deadline.After(now) {
+	return files, bufs, deadline, true
+}
+
+// keepwait is called when the host is about to wait for the terminal.  If the
+// files to save are not those saved last, it waits only until the terminal has
+// been quiet for long enough, and saves them.  It reports whether it saved; if
+// not, there is input to read, or the input has ended.
+func (s *Sam) keepwait() bool {
+	if s.rcvn > 0 {
+		return false
+	}
+	files, bufs, deadline, due := s.keepdeadline()
+	if !due {
+		return false
+	}
+	if deadline.After(time.Now()) {
 		if s.keepin.SetReadDeadline(deadline) != nil {
 			return false
 		}
@@ -60,23 +74,54 @@ func (s *Sam) keepwait() bool {
 			return false // the end of the input, which rcv will find
 		}
 	}
-	s.keep(files, bufs)
+	s.keep(files, bufs, false)
 	return true
+}
+
+// keepstep drives periodic saving from an interactive LineReader's idle poll.
+// timedOut reports whether the previous poll wait expired without input.  It
+// returns how long to wait before being called again, or -1 if nothing needs
+// saving.
+func (s *Sam) keepstep(timedOut bool) time.Duration {
+	files, bufs, deadline, due := s.keepdeadline()
+	if !due {
+		return -1
+	}
+	rem := time.Until(deadline)
+	if timedOut || rem <= 0 {
+		s.keep(files, bufs, true)
+		return -1
+	}
+	return rem
 }
 
 // keep saves files as one goes.  bufs are what savelist gave for them.  What it
 // saves is recorded whether it works or not, so that a save that fails is tried
 // again only once something has changed; the first failure after a success is
-// reported.
-func (s *Sam) keep(files []*File, bufs []rescue.Buffer) {
+// reported (deferred in s.keepwarn when deferWarn is true so output does not
+// disturb a raw-mode LineReader).
+func (s *Sam) keep(files []*File, bufs []rescue.Buffer, deferWarn bool) {
 	s.kept = slices.Clone(bufs)
 	s.keepsince = time.Time{}
 	s.addtexts(files, bufs)
 	err := s.keeper.Update(rescueTime(), bufs)
 	if err != nil && !s.keepfailed {
-		s.dprint("?warning: saving unwritten changes: %v\n", err)
+		msg := fmt.Sprintf("?warning: saving unwritten changes: %v\n", err)
+		if deferWarn {
+			s.keepwarn = msg
+		} else {
+			s.dprint("%s", msg)
+		}
 	}
 	s.keepfailed = err != nil
+}
+
+func (s *Sam) flushkeepwarn() {
+	if s.keepwarn != "" {
+		w := s.keepwarn
+		s.keepwarn = ""
+		s.dprint("%s", w)
+	}
 }
 
 // keepend stops saving as one goes, as the session ends with the given status.

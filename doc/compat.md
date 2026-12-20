@@ -235,8 +235,17 @@ uses a different protocol version, so the protocol cases do not apply.
   output), and cooked mode is restored before each command runs and on suspend
   or termination.  While editing a line, `C-c` cancels the line without exiting
   at top level, or aborts an in-progress multi-line `a`/`c`/`i` or `{ ... }`
-  command with `?interrupt`.  Piped or redirected input and `TERM=dumb` keep
-  plain byte-stream input, so all recorded `-d` cases are unaffected.
+  command with `?interrupt`.  In any interactive `-d` session (including
+  `TERM=dumb`), `SIGINT` interrupts a running shell command or loop with
+  `?interrupt` and rolls back uncommitted changes without exiting; `SIGHUP`,
+  `SIGTERM`, or losing the controlling terminal kills any running shell command,
+  saves unwritten changes under `$XDG_STATE_HOME/gamgee`, and exits with
+  status 1; a broken pipe on standard output or error is reported rather than
+  terminating the editor; and startup prints a one-line notice if unclaimed
+  saves exist (unless `norescue` is the default), without claiming them.  Piped
+  or redirected input keeps plain byte-stream input without signal rescue,
+  periodic saving, or startup notices, so all recorded `-d` cases are
+  unaffected.
 - Stream-editor mode (`-S`, `-e`, `-f`, and `-n`) is built into `gamgee` instead
   of shipping a separate `ssam` shell script.  Input files (or standard input)
   are concatenated directly into a single nameless in-memory buffer with no
@@ -265,12 +274,14 @@ uses a different protocol version, so the protocol cases do not apply.
   prior saves unopened.  Files exceeding `rescue_max_size` when opened emit a
   warning in the command window; `o rescue` can still enable saving for them,
   and setting `rescue_max_size = 0` disables the limit.
-- In GUI mode, the host also saves modified files periodically while running—two
-  seconds after the terminal last sent input, or twenty seconds after the first
+- In GUI mode and interactive line-editor mode (when built-in line editing is
+  active), the host also saves modified files periodically while running—two
+  seconds after input was last received, or twenty seconds after the first
   unsaved change—so an abrupt kill loses only the most recent edits.  This live
   save is stored under `running` in the state directory and locked while the
-  editor runs; the next session restores it once the lock is released.  sam
-  saves only on exit.  Line-editor mode and `-R` do not perform periodic saves.
+  editor runs; the next graphical session restores it once the lock is released
+  (and interactive `-d` notes its presence at startup).  sam saves only on exit.
+  Non-interactive `-d`, `TERM=dumb`, and `-R` do not perform periodic saves.
 
 ## Other differences from plan9port's C sam
 
@@ -466,9 +477,12 @@ Intentional differences from samterm:
   for it; a second close request while waiting closes the window immediately,
   and the host saves what it can.  By contrast, closing samterm's window
   immediately ends the session as a lost terminal and saves to `sam.save`.
-- `SIGHUP`, `SIGINT`, and `SIGTERM` end the session the same way, killing any
-  running shell command so the host can save unwritten changes.  sam saves on
-  `SIGHUP` and ignores `SIGINT`.  A broken pipe on standard error is ignored.
+- In graphical mode, `SIGHUP`, `SIGINT`, and `SIGTERM` end the session the same
+  way, killing any running shell command so the host can save unwritten changes.
+  In interactive `-d` mode, `SIGHUP` and `SIGTERM` (as well as terminal hangup)
+  save and exit the same way, while `SIGINT` interrupts the current command
+  without exiting.  sam saves on `SIGHUP` and ignores `SIGINT` in terminal mode.
+  A broken pipe on standard error is ignored.
 
 Not yet implemented:
 

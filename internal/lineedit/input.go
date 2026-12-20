@@ -88,7 +88,13 @@ func (e *Editor) readByte(timeout time.Duration) (byte, error) {
 		return b, nil
 	}
 	if err == nil {
+		if e.tty != nil {
+			return 0, ErrStopped
+		}
 		return 0, io.EOF
+	}
+	if e.tty != nil && errors.Is(err, io.EOF) {
+		return 0, ErrStopped
 	}
 	return 0, err
 }
@@ -105,9 +111,19 @@ func (e *Editor) unreadBytes(b []byte) {
 
 // readKey decodes the next keystroke, escape sequence, or UTF-8 rune from input.
 func (e *Editor) readKey() (keyEvent, error) {
+	timedOut := false
 	for {
-		b, err := e.readByte(-1)
+		timeout := time.Duration(-1)
+		if e.tty != nil && e.idle != nil && len(e.pending) == 0 {
+			timeout = e.idle(timedOut)
+		}
+		timedOut = false
+		b, err := e.readByte(timeout)
 		if err != nil {
+			if errors.Is(err, errTimeout) {
+				timedOut = true
+				continue
+			}
 			if errors.Is(err, errResize) {
 				return keyEvent{kind: keyResize}, nil
 			}
@@ -282,6 +298,9 @@ func (e *Editor) readEscape() (keyEvent, error) {
 		// start of an Alt-prefixed CSI such as ESC ESC [ D).
 		b2, err := e.readByte(escTimeout)
 		if err != nil {
+			if errors.Is(err, ErrStopped) {
+				return keyEvent{}, err
+			}
 			return keyEvent{kind: keyEscape}, nil
 		}
 		if b2 == '[' {
@@ -309,6 +328,9 @@ func (e *Editor) readEscape() (keyEvent, error) {
 func (e *Editor) readSS3() (keyEvent, error) {
 	b, err := e.readByte(escTimeout)
 	if err != nil {
+		if errors.Is(err, ErrStopped) {
+			return keyEvent{}, err
+		}
 		return keyEvent{kind: keyNone}, nil
 	}
 	switch b {
@@ -339,6 +361,9 @@ func (e *Editor) readCSI() (keyEvent, error) {
 	for range 32 {
 		b, err := e.readByte(escTimeout)
 		if err != nil {
+			if errors.Is(err, ErrStopped) {
+				return keyEvent{}, err
+			}
 			return keyEvent{kind: keyNone}, nil
 		}
 		if b >= 0x40 && b <= 0x7e {

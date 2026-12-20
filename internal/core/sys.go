@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"io"
+	"os"
 	"syscall"
 )
 
@@ -22,12 +23,13 @@ func (s *Sam) syserror(a string, e error) {
 // Write writes p to w, mirroring sam.c's Write(): a short write (or error) is
 // routed through syserror("write"), which on the first failure unwinds via
 // s.error_s like C's error_s(Eio) longjmp.  When s.bpipeok is set (writing to a
-// > shell command), EPIPE is not an error: the child exited early and Write
-// returns the short count so writeio stops feeding it.
+// > shell command), EPIPE and os.ErrClosed (when stop or interrupt closed the
+// pipe) are not errors: Write returns the short count so writeio stops feeding
+// it.
 func (s *Sam) Write(w io.Writer, p []byte) int {
 	m, err := w.Write(p)
 	if m != len(p) {
-		if s.bpipeok && errors.Is(err, syscall.EPIPE) {
+		if s.bpipeok && (errors.Is(err, syscall.EPIPE) || errors.Is(err, os.ErrClosed)) {
 			return m
 		}
 		s.syserror("write", err)

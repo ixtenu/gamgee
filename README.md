@@ -425,6 +425,14 @@ typed in the terminal but not yet sent to the host (at most part of a line) is
 not included.  When Gamgee exits cleanly with no unwritten changes, or when you
 run `q` twice to discard them, it deletes the `running` save.
 
+Interactive line-editor mode (`-d` attached to a terminal) also saves unwritten
+changes on `SIGHUP`, `SIGTERM`, or terminal hangup, performs the same periodic
+live saves while interactive line editing is active, and prints a startup notice
+if unclaimed saves exist in the state directory (leaving them unclaimed for a
+graphical session or manual recovery, unless `norescue` is the default).
+Non-interactive piped or redirected `-d` runs skip signal rescue and periodic
+saving so aborted scripts do not pollute the state directory.
+
 A file with the `norescue` option is never saved to the state directory: if
 Gamgee exits while it has unwritten changes, those changes are lost, and Gamgee
 reports only how many such files there were, without printing their names.  This
@@ -560,10 +568,17 @@ to clear the screen, and Tab to insert a literal tab.  Session-only in-memory
 history is navigated with Up/Down, Control-P/N, Alt-</Alt->, and Control-R/S
 incremental search (multi-line `a`/`c`/`i` text is editable but omitted from
 history).  Control-C cancels the current line without exiting (or aborts an
-in-progress multi-line `a`/`c`/`i` or `{ ... }` command with `?interrupt`),
-Control-D signals end-of-file on an empty line, and bracketed paste is
-supported.  The terminal is restored to cooked mode before each command runs and
-whenever Gamgee suspends or exits; piped and redirected input works unchanged.
+in-progress multi-line `a`/`c`/`i` or `{ ... }` command, or a running shell
+command or loop, with `?interrupt`, rolling back uncommitted changes), Control-D
+signals end-of-file on an empty line, and bracketed paste is supported.  The
+terminal is restored to cooked mode before each command runs and whenever Gamgee
+suspends or exits.  In interactive `-d` sessions, `SIGHUP`, `SIGTERM`, or losing
+the controlling terminal kills any running shell command, saves unwritten
+changes under `$XDG_STATE_HOME/gamgee`, and exits with status 1; periodic live
+saves run while idle (when interactive line editing is active); and startup
+prints a notice if unclaimed rescue saves exist (unless `norescue` is the
+default).  Piped and redirected input works unchanged without signal rescue or
+periodic saving.
 
 **Stream-editor mode.**  `gamgee -S script [file ...]` edits the named files (or
 standard input, if none are given; `-` reads standard input) in memory and writes

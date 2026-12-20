@@ -201,3 +201,134 @@ func TestTTYSignalRestoresCookedMode(t *testing.T) {
 		t.Errorf("after SIGTERM Lflag = %#x, want restored %#x", after.Lflag, orig.Lflag)
 	}
 }
+
+func TestPTYSetStopAndIdleAndHangup(t *testing.T) {
+	t.Run("stop_restores_cooked", func(t *testing.T) {
+		master, slave := openPTY(t, 80, 24)
+		orig, err := getTermios(int(slave.Fd()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		go io.Copy(io.Discard, master)
+
+		ed := New(slave, slave)
+		defer ed.Close()
+		stop := make(chan struct{})
+		ed.SetStop(stop)
+
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := ed.ReadLine(true)
+			errCh <- err
+		}()
+
+		// Wait for raw mode.
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			cur, err := getTermios(int(slave.Fd()))
+			if err == nil && cur.Lflag&(unix.ICANON|unix.ECHO) == 0 {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if _, err := master.Write([]byte("abc")); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+		close(stop)
+
+		select {
+		case err := <-errCh:
+			if !errors.Is(err, ErrStopped) {
+				t.Fatalf("ReadLine err = %v, want ErrStopped", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("ReadLine did not wake on stop")
+		}
+		after, err := getTermios(int(slave.Fd()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.Lflag != orig.Lflag {
+			t.Errorf("after stop Lflag = %#x, want restored %#x", after.Lflag, orig.Lflag)
+		}
+	})
+
+	t.Run("idle_fires_on_timeout", func(t *testing.T) {
+		master, slave := openPTY(t, 80, 24)
+		go io.Copy(io.Discard, master)
+
+		ed := New(slave, slave)
+		defer ed.Close()
+		fired := make(chan struct{}, 1)
+		saved := false
+		ed.SetIdle(func(timedOut bool) time.Duration {
+			if saved {
+				return -1
+			}
+			if timedOut {
+				saved = true
+				select {
+				case fired <- struct{}{}:
+				default:
+				}
+				return -1
+			}
+			return 40 * time.Millisecond
+		})
+
+		done := make(chan string, 1)
+		go func() {
+			line, err := ed.ReadLine(true)
+			if err != nil {
+				done <- "ERR:" + err.Error()
+				return
+			}
+			done <- line
+		}()
+
+		select {
+		case <-fired:
+		case <-time.After(2 * time.Second):
+			t.Fatal("idle callback did not fire")
+		}
+		if _, err := master.Write([]byte("ok\r")); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-done; got != "ok" {
+			t.Errorf("ReadLine = %q, want \"ok\"", got)
+		}
+	})
+
+	t.Run("pty_master_close_returns_stopped", func(t *testing.T) {
+		master, slave := openPTY(t, 80, 24)
+		ed := New(slave, slave)
+		defer ed.Close()
+		stop := make(chan struct{})
+		ed.SetStop(stop)
+
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := ed.ReadLine(true)
+			errCh <- err
+		}()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			cur, err := getTermios(int(slave.Fd()))
+			if err == nil && cur.Lflag&(unix.ICANON|unix.ECHO) == 0 {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		master.Close()
+
+		select {
+		case err := <-errCh:
+			if !errors.Is(err, ErrStopped) {
+				t.Fatalf("after master close err = %v, want ErrStopped", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("ReadLine did not exit after PTY master close")
+		}
+	})
+}

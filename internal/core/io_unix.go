@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"syscall"
 )
 
@@ -71,4 +72,13 @@ func (s *Sam) oserr(err error) string {
 		return pe.Err.Error()
 	}
 	return err.Error()
+}
+
+// killedBySIGINT reports whether c was terminated by SIGINT.
+func killedBySIGINT(c *exec.Cmd) bool {
+	if c.ProcessState == nil {
+		return false
+	}
+	ws, ok := c.ProcessState.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled() && ws.Signal() == syscall.SIGINT
 }

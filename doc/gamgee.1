@@ -1295,6 +1295,37 @@ and
 can be edited with the same keys, but is not recorded in command history.
 Bracketed paste is supported, inserting pasted text without triggering editing
 bindings.
+.Pp
+In any interactive
+.Fl d
+session
+.Pq when standard input is a terminal, including Ev TERM Ns Li =dumb ,
+.Dv SIGINT
+.Pq Control\-C while a command is running, or while waiting at the prompt under Ev TERM Ns Li =dumb
+kills any running shell command, rolls back uncommitted changes, prints
+.Li ?interrupt ,
+and returns to the command loop without exiting.
+Receiving
+.Dv SIGHUP ,
+.Dv SIGTERM ,
+or losing the controlling terminal kills any running shell command, restores
+cooked mode, saves unwritten changes under
+.Pa $XDG_STATE_HOME/gamgee/saved/ ,
+and exits with status 1.
+When interactive line editing is active, periodic live saves are also written
+under
+.Pa running/
+while idle, just as in graphical mode.
+At startup, interactive
+.Fl d
+prints a one-line notice to standard error if unclaimed saves exist in the state
+directory
+.Pq unless Cm norescue No is the session default ,
+leaving them unclaimed for a graphical session or manual recovery.
+Non-interactive piped or redirected
+.Fl d
+invocations do not intercept signals, write periodic saves, or print startup
+save notices.
 .Ss Stream-editor mode
 Stream-editor mode
 .Pq enabled by Fl S , Fl e , Fl f , No or Fl n
@@ -1688,15 +1719,21 @@ On macOS, Command\-Q exits immediately and saves unwritten changes
 .Pq as termination signals do
 rather than warning first.
 .Ss Unwritten changes
-In graphical mode, if
+If
 .Nm
-exits while files have unwritten changes\(emfrom clicking the close button
-twice, receiving
+exits while files have unwritten changes\(emin graphical mode from clicking the
+close button twice, receiving
 .Dv SIGHUP ,
 .Dv SIGINT ,
 or
 .Dv SIGTERM ,
-losing the display connection, or encountering an internal error\(emit saves
+losing the display connection, or encountering an internal error; or in
+interactive line-editor mode
+.Pq Fl d No on a terminal
+from receiving
+.Dv SIGHUP ,
+.Dv SIGTERM ,
+losing the controlling terminal, or encountering an internal error\(emit saves
 every modified non-empty file in full under
 .Pa $XDG_STATE_HOME/gamgee/saved/
 .Pq default Pa ~/.local/state/gamgee/saved/
@@ -1706,8 +1743,10 @@ their full paths.
 .Pp
 To protect against abrupt termination such as
 .Dv SIGKILL ,
-out-of-memory kills, or power loss, graphical mode also writes live saves of
-modified files under
+out-of-memory kills, or power loss, graphical mode and interactive line-editor
+mode
+.Pq when built-in line editing is active
+also write live saves of modified files under
 .Pa running/
 in the same state directory: two seconds after editing pauses, or every twenty
 seconds during continuous editing.
@@ -1739,6 +1778,9 @@ writes a restored file back to disk
 twice discards it, and
 .Ic u
 reverts to the current on-disk contents.
+Interactive line-editor mode does not claim pending saves automatically, but
+prints a one-line notice at startup pointing to the save directory so they can
+be inspected directly or restored in graphical mode.
 .Pp
 Files with the
 .Cm norescue
@@ -2404,8 +2446,10 @@ X11, input methods work only via IBus.
 .Pp
 In line-editor mode
 .Pq Fl d ,
-periodic live saves are disabled and termination signals exit without saving
-unwritten changes.
+non-interactive piped or redirected runs do not intercept termination signals or
+write periodic live saves, and interactive sessions with
+.Ev TERM Ns Li =dumb
+do not write periodic live saves.
 .Sh SEE ALSO
 .Xr ed 1 ,
 .Xr grep 1 ,

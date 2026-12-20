@@ -46,8 +46,10 @@ type Sam struct {
 	kept         []rescue.Buffer            // what the last save as one goes was asked to hold, without the texts
 	keepsince    time.Time                  // when a change not yet saved was first seen; zero if none
 	keepfailed   bool                       // the last save as one goes failed
+	keepwarn     string                     // periodic-save warning deferred while LineReader is in raw mode
 	bufver       uint64                     // the last Buffer.ver given out
-	stop         <-chan struct{}            // closed when the terminal has gone
+	stop         <-chan struct{}            // closed when the terminal has gone or a fatal signal arrived
+	intr         <-chan struct{}            // signaled when the user interrupts a running command (SIGINT)
 	shellwait    func() ([]string, func())  // called around each shell command
 	diskcheck    bool                       // a shell command ran: look for files changed on disk
 	termfeatures uint32                     // the protocol additions the terminal understands
@@ -184,6 +186,43 @@ type samExit struct{ status string }
 
 func (s *Sam) exits(status string) {
 	panic(samExit{status})
+}
+
+func (s *Sam) stopped() bool {
+	if s.stop == nil {
+		return false
+	}
+	select {
+	case <-s.stop:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Sam) interrupted() bool {
+	if s.intr == nil {
+		return false
+	}
+	select {
+	case <-s.intr:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Sam) drainintr() {
+	if s.intr == nil {
+		return
+	}
+	for {
+		select {
+		case <-s.intr:
+		default:
+			return
+		}
+	}
 }
 
 // rescue saves every unsaved, dirty, non-empty file, then marks the files

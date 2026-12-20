@@ -4,21 +4,27 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/ixtenu/gamgee/internal/rescue"
 )
 
 func openTestPTY(t *testing.T, cols, rows uint16) (master, slave *os.File) {
 	t.Helper()
-	mfd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
+	mfd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if err != nil {
 		t.Fatalf("open /dev/ptmx: %v", err)
 	}
@@ -229,4 +235,540 @@ func TestLineModeRedirectedStdoutAndDumbTerm(t *testing.T) {
 			t.Errorf("openLineEditor with TERM=dumb returned non-nil")
 		}
 	})
+}
+
+const (
+	lineHelperEnv     = "GAMGEE_LINE_HELPER"
+	lineHelperArgsEnv = "GAMGEE_LINE_ARGS"
+	lineHelperIdleEnv = "GAMGEE_LINE_SAVE_IDLE"
+)
+
+// TestLineModeHelper runs gamgee's run() inside a subprocess with a controlling
+// PTY so signal, hangup, and periodic-save tests can exercise real OS behavior.
+func TestLineModeHelper(t *testing.T) {
+	if os.Getenv(lineHelperEnv) == "" {
+		return
+	}
+	var args []string
+	if raw := os.Getenv(lineHelperArgsEnv); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &args); err != nil {
+			fmt.Fprintf(os.Stderr, "bad helper args: %v\n", err)
+			os.Exit(2)
+		}
+	}
+	if d := os.Getenv(lineHelperIdleEnv); d != "" {
+		dur, err := time.ParseDuration(d)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "bad helper idle: %v\n", err)
+			os.Exit(2)
+		}
+		lineSaveIdle = dur
+	}
+	os.Exit(run(args, os.Stdin, os.Stdout, os.Stderr))
+}
+
+type ptyProc struct {
+	t       *testing.T
+	cmd     *exec.Cmd
+	master  *os.File
+	slave   *os.File
+	orig    *unix.Termios
+	out     syncBuf
+	done    chan struct{}
+	exitErr error
+}
+
+func startLineSubprocess(t *testing.T, dir, term string, idle time.Duration, args ...string) *ptyProc {
+	t.Helper()
+	master, slave := openTestPTY(t, 80, 24)
+	orig, err := unix.IoctlGetTermios(int(slave.Fd()), unix.TCGETS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawArgs, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestLineModeHelper$")
+	cmd.Dir = dir
+	env := []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + dir,
+		"XDG_CONFIG_HOME=" + filepath.Join(dir, "config"),
+		"XDG_STATE_HOME=",
+		"TERM=" + term,
+		lineHelperEnv + "=1",
+		lineHelperArgsEnv + "=" + string(rawArgs),
+	}
+	if idle > 0 {
+		env = append(env, lineHelperIdleEnv+"="+idle.String())
+	}
+	cmd.Env = env
+	cmd.Stdin = slave
+	cmd.Stdout = slave
+	cmd.Stderr = slave
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Setsid:  true,
+		Setctty: true,
+		Ctty:    0,
+	}
+	p := &ptyProc{
+		t:      t,
+		cmd:    cmd,
+		master: master,
+		slave:  slave,
+		orig:   orig,
+		done:   make(chan struct{}),
+	}
+	go func() {
+		buf := make([]byte, 1024)
+		for {
+			n, err := master.Read(buf)
+			if n > 0 {
+				_, _ = p.out.Write(buf[:n])
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		p.exitErr = cmd.Wait()
+		close(p.done)
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-p.done:
+		default:
+			_ = cmd.Process.Kill()
+			<-p.done
+		}
+	})
+	return p
+}
+
+func (p *ptyProc) send(s string) {
+	p.t.Helper()
+	if _, err := p.master.Write([]byte(s)); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *ptyProc) waitRaw() {
+	p.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		cur, err := unix.IoctlGetTermios(int(p.slave.Fd()), unix.TCGETS)
+		if err == nil && cur.Lflag&(unix.ICANON|unix.ECHO) == 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	p.t.Fatalf("timed out waiting for raw mode; output:\n%q", p.out.String())
+}
+
+func (p *ptyProc) waitExit() int {
+	p.t.Helper()
+	select {
+	case <-p.done:
+		if p.exitErr == nil {
+			return 0
+		}
+		var ee *exec.ExitError
+		if errors.As(p.exitErr, &ee) {
+			return ee.ExitCode()
+		}
+		p.t.Fatalf("unexpected wait error: %v", p.exitErr)
+		return -1
+	case <-time.After(10 * time.Second):
+		p.t.Fatalf("timed out waiting for subprocess exit; output:\n%q", p.out.String())
+		return -1
+	}
+}
+
+func (p *ptyProc) checkCooked() {
+	p.t.Helper()
+	after, err := unix.IoctlGetTermios(int(p.slave.Fd()), unix.TCGETS)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if after.Lflag != p.orig.Lflag {
+		p.t.Errorf("after exit Lflag = %#x, want restored %#x", after.Lflag, p.orig.Lflag)
+	}
+}
+
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for file %s", path)
+}
+
+func readSingleSavedFile(t *testing.T, base, wantName string) string {
+	t.Helper()
+	dirs := rescue.Pending(base)
+	if len(dirs) != 1 {
+		t.Fatalf("Pending(%s) = %q, want 1 save", base, dirs)
+	}
+	s, err := rescue.Read(dirs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Files) != 1 || s.Files[0].Name != wantName {
+		t.Fatalf("saved files = %+v, want [%s]", s.Files, wantName)
+	}
+	data, err := os.ReadFile(s.TextPath(s.Files[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestLineModeSignals(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sig  syscall.Signal
+	}{
+		{"sigterm_idle", syscall.SIGTERM},
+		{"sighup_idle", syscall.SIGHUP},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if real, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = real
+			}
+			fPath := filepath.Join(dir, "notes.txt")
+			writeFile(t, fPath, "hello\n")
+			base := filepath.Join(dir, ".local", "state", "gamgee")
+
+			p := startLineSubprocess(t, dir, "xterm-256color", 0, "-d", "notes.txt")
+			waitForContains(t, &p.out, " -. notes.txt")
+			p.waitRaw()
+			p.send("$a/unsaved\\n/\r")
+			waitForContains(t, &p.out, "$a/unsaved\\n/")
+			p.send("=\r")
+			waitForContains(t, &p.out, "2; #6,#14")
+			p.waitRaw()
+
+			if err := p.cmd.Process.Signal(tc.sig); err != nil {
+				t.Fatal(err)
+			}
+			if code := p.waitExit(); code != 1 {
+				t.Fatalf("exit code = %d, want 1; output:\n%q", code, p.out.String())
+			}
+			p.checkCooked()
+			out := p.out.String()
+			if !strings.Contains(out, "gamgee: unwritten changes saved in ") || !strings.Contains(out, "gamgee: "+tc.sig.String()) {
+				t.Errorf("output = %q, want save path and signal notice", out)
+			}
+			if got := readSingleSavedFile(t, base, fPath); got != "hello\nunsaved\n" {
+				t.Errorf("saved text = %q, want %q", got, "hello\nunsaved\n")
+			}
+		})
+	}
+
+	t.Run("pty_hangup_saves", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		fPath := filepath.Join(dir, "notes.txt")
+		writeFile(t, fPath, "hello\n")
+		base := filepath.Join(dir, ".local", "state", "gamgee")
+
+		p := startLineSubprocess(t, dir, "xterm-256color", 0, "-d", "notes.txt")
+		waitForContains(t, &p.out, " -. notes.txt")
+		p.waitRaw()
+		p.send("$a/hup\\n/\r=\r")
+		waitForContains(t, &p.out, "2; #6,#10")
+		p.waitRaw()
+
+		// Closing master disconnects the PTY (SIGHUP + POLLHUP).
+		p.master.Close()
+		if code := p.waitExit(); code == 0 {
+			t.Fatalf("exit code = 0 after PTY hangup, want non-zero")
+		}
+		if got := readSingleSavedFile(t, base, fPath); got != "hello\nhup\n" {
+			t.Errorf("saved text = %q, want %q", got, "hello\nhup\n")
+		}
+	})
+
+	t.Run("sigterm_during_pipe_rescues_pre_pipe", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		fPath := filepath.Join(dir, "notes.txt")
+		writeFile(t, fPath, "hello\n")
+		base := filepath.Join(dir, ".local", "state", "gamgee")
+		ready := filepath.Join(dir, "ready")
+
+		p := startLineSubprocess(t, dir, "xterm-256color", 0, "-d", "notes.txt")
+		waitForContains(t, &p.out, " -. notes.txt")
+		p.waitRaw()
+		p.send("$a/keep\\n/\r")
+		p.send(",|sh -c 'echo half; touch ready; sleep 30'\r")
+		waitForFile(t, ready)
+
+		start := time.Now()
+		if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		if code := p.waitExit(); code != 1 {
+			t.Fatalf("exit code = %d, want 1; output:\n%q", code, p.out.String())
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Fatalf("SIGTERM waited too long: %v", d)
+		}
+		p.checkCooked()
+		if got := readSingleSavedFile(t, base, fPath); got != "hello\nkeep\n" {
+			t.Errorf("saved text = %q, want pre-pipe %q", got, "hello\nkeep\n")
+		}
+	})
+
+	t.Run("ctrl_c_interrupts_shell_and_continues", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		fPath := filepath.Join(dir, "notes.txt")
+		writeFile(t, fPath, "hello\n")
+		ready1 := filepath.Join(dir, "ready1")
+		ready2 := filepath.Join(dir, "ready2")
+
+		p := startLineSubprocess(t, dir, "xterm-256color", 0, "-d", "notes.txt")
+		waitForContains(t, &p.out, " -. notes.txt")
+		p.waitRaw()
+		p.send("$a/keep\\n/\r")
+		p.send("!sh -c 'touch ready1; sleep 30'\r")
+		waitForFile(t, ready1)
+
+		// Send Control-C over the controlling PTY (real kernel SIGINT).
+		p.send("\x03")
+		waitForContains(t, &p.out, "?interrupt")
+		p.waitRaw()
+
+		// Interrupting a pipe command must roll back partial output
+		// and keep editing.
+		p.send(",|sh -c 'echo half; touch ready2; sleep 30'\r")
+		waitForFile(t, ready2)
+		p.send("\x03")
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if strings.Count(p.out.String(), "?interrupt") >= 2 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if strings.Count(p.out.String(), "?interrupt") < 2 {
+			t.Fatalf("did not get second ?interrupt; output:\n%q", p.out.String())
+		}
+		p.waitRaw()
+
+		p.send("w\rq\r")
+		if code := p.waitExit(); code != 0 {
+			t.Fatalf("exit code = %d, want 0; output:\n%q", code, p.out.String())
+		}
+		data, err := os.ReadFile(fPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != "hello\nkeep\n" {
+			t.Errorf("file = %q, want %q", string(data), "hello\nkeep\n")
+		}
+	})
+
+	t.Run("term_dumb_sigterm_and_ctrl_c", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		fPath := filepath.Join(dir, "notes.txt")
+		writeFile(t, fPath, "hello\n")
+		base := filepath.Join(dir, ".local", "state", "gamgee")
+		ready := filepath.Join(dir, "ready")
+
+		p := startLineSubprocess(t, dir, "dumb", 0, "-d", "notes.txt")
+		waitForContains(t, &p.out, " -. notes.txt")
+
+		// Ctrl-C at prompt interrupts cleanly without exiting.
+		p.send("a\nabort\n")
+		waitForContains(t, &p.out, "abort")
+		p.send("\x03")
+		waitForContains(t, &p.out, "?interrupt")
+
+		// Ctrl-C during a shell command interrupts without exiting.
+		p.send("!sh -c 'touch ready; sleep 30'\n")
+		waitForFile(t, ready)
+		p.send("\x03")
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if strings.Count(p.out.String(), "?interrupt") >= 2 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if strings.Count(p.out.String(), "?interrupt") < 2 {
+			t.Fatalf("TERM=dumb did not get second ?interrupt; output:\n%q", p.out.String())
+		}
+
+		// Edit and send SIGTERM: must rescue and exit 1.
+		p.send("$a/dumb\\n/\n=\n")
+		waitForContains(t, &p.out, "2; #6,#11")
+		if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		if code := p.waitExit(); code != 1 {
+			t.Fatalf("exit code = %d, want 1; output:\n%q", code, p.out.String())
+		}
+		if got := readSingleSavedFile(t, base, fPath); got != "hello\ndumb\n" {
+			t.Errorf("saved text = %q, want %q", got, "hello\ndumb\n")
+		}
+	})
+}
+
+func TestLineModePeriodicSave(t *testing.T) {
+	waitRunning := func(t *testing.T, base string) string {
+		t.Helper()
+		runDir := filepath.Join(base, "running")
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			entries, err := os.ReadDir(runDir)
+			if err == nil {
+				for _, e := range entries {
+					if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+						dir := filepath.Join(runDir, e.Name())
+						if s, err := rescue.Read(dir); err == nil && len(s.Files) > 0 {
+							return dir
+						}
+					}
+				}
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for periodic running save in %s", runDir)
+		return ""
+	}
+
+	t.Run("sigkill_preserves_running_save", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		fPath := filepath.Join(dir, "notes.txt")
+		writeFile(t, fPath, "hello\n")
+		base := filepath.Join(dir, ".local", "state", "gamgee")
+
+		p := startLineSubprocess(t, dir, "xterm-256color", 80*time.Millisecond, "-d", "notes.txt")
+		waitForContains(t, &p.out, " -. notes.txt")
+		p.waitRaw()
+		p.send("$a/periodic\\n/\r")
+		waitRunning(t, base)
+
+		if err := p.cmd.Process.Signal(syscall.SIGKILL); err != nil {
+			t.Fatal(err)
+		}
+		_ = p.waitExit()
+		if got := readSingleSavedFile(t, base, fPath); got != "hello\nperiodic\n" {
+			t.Errorf("running save text = %q, want %q", got, "hello\nperiodic\n")
+		}
+	})
+
+	t.Run("clean_quit_discards_running_save", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		fPath := filepath.Join(dir, "notes.txt")
+		writeFile(t, fPath, "hello\n")
+		base := filepath.Join(dir, ".local", "state", "gamgee")
+
+		p := startLineSubprocess(t, dir, "xterm-256color", 80*time.Millisecond, "-d", "notes.txt")
+		waitForContains(t, &p.out, " -. notes.txt")
+		p.waitRaw()
+		p.send("$a/discard\\n/\r")
+		waitRunning(t, base)
+
+		p.send("q\rq\r")
+		if code := p.waitExit(); code != 0 {
+			t.Fatalf("exit code = %d, want 0; output:\n%q", code, p.out.String())
+		}
+		if pending := rescue.Pending(base); len(pending) != 0 {
+			t.Errorf("Pending after clean quit = %q, want empty", pending)
+		}
+	})
+}
+
+func TestLineModeStartupNotice(t *testing.T) {
+	dir := t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	fPath := filepath.Join(dir, "notes.txt")
+	writeFile(t, fPath, "hello\n")
+	base := filepath.Join(dir, ".local", "state", "gamgee")
+
+	when := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	if _, err := rescue.Write(base, when, 101, []rescue.Buffer{{Name: fPath, Text: []byte("saved1\n")}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// One unclaimed save: interactive PTY prints its exact directory and
+	// leaves it unclaimed.
+	p1 := startLineSubprocess(t, dir, "xterm-256color", 0, "-d", "notes.txt")
+	waitForContains(t, &p1.out, "gamgee: unwritten changes from an earlier session in ~/.local/state/gamgee/saved/20261219-100000-101")
+	p1.waitRaw()
+	p1.send("q\r")
+	if code := p1.waitExit(); code != 0 {
+		t.Fatalf("p1 exit = %d", code)
+	}
+	if len(rescue.Pending(base)) != 1 {
+		t.Fatalf("startup notice claimed the save")
+	}
+
+	// Non-interactive (piped) stdin must not print the startup notice.
+	code, _, stderr := gamgee(t, dir, "q\n", "-d", "notes.txt")
+	if code != 0 || strings.Contains(stderr, "earlier session") {
+		t.Errorf("piped -d: code=%d stderr=%q, want no notice", code, stderr)
+	}
+
+	// Interactive with -o norescue must not print the startup notice.
+	pNo := startLineSubprocess(t, dir, "xterm-256color", 0, "-d", "-o", "norescue", "notes.txt")
+	waitForContains(t, &pNo.out, " -. notes.txt")
+	pNo.waitRaw()
+	pNo.send("q\r")
+	if code := pNo.waitExit(); code != 0 {
+		t.Fatalf("pNo exit = %d", code)
+	}
+	if strings.Contains(pNo.out.String(), "earlier session") {
+		t.Errorf("-o norescue printed startup notice: %q", pNo.out.String())
+	}
+
+	// Second unclaimed save (abandoned running/): prints count and state
+	// directory.
+	k := rescue.NewKeeper(base, 102)
+	if err := k.Update(when.Add(time.Minute), []rescue.Buffer{{Name: fPath, Text: []byte("saved2\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	k.Close()
+
+	p2 := startLineSubprocess(t, dir, "xterm-256color", 0, "-d", "notes.txt")
+	waitForContains(t, &p2.out, "gamgee: unwritten changes from 2 earlier sessions in ~/.local/state/gamgee")
+	p2.waitRaw()
+	p2.send("q\r")
+	if code := p2.waitExit(); code != 0 {
+		t.Fatalf("p2 exit = %d", code)
+	}
 }

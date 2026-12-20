@@ -36,11 +36,6 @@ explanation of why they belong there.
   terminal).  Shell commands do not cause this delay because Gamgee kills them
   along with the pipes to any child processes.  Long-running loops and searches
   could periodically check a cancellation flag and stop early.  Medium.
-- **In line-editor mode (`-d`), signals terminate Gamgee without saving**, and
-  periodic saving is disabled.  Only the graphical front end handles termination
-  signals, and only its host uses a read deadline to wake up and save while
-  idle.  Line-editor mode is mostly used in repeatable scripts, so this is lower
-  priority.  Small for signal handling.
 - **Rendering performance has not been measured.**  Every frame repaints the
   entire window.  Optimization is needed only if profiling shows it is slow.
   Small to measure.

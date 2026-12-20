@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -115,6 +116,7 @@ func (s *Sam) resetcmd() {
 	}
 	s.cmdq = nil
 	s.justSwitched = nil
+	s.drainintr()
 }
 
 func (s *Sam) inputc() rune {
@@ -173,6 +175,15 @@ Again:
 	}
 	r, err := s.readinrune()
 	if err != nil {
+		if errors.Is(err, ErrInterrupt) {
+			s.inbr.Reset(s.in)
+			s.inpendn = 0
+			s.error(Eintr)
+		}
+		if errors.Is(err, ErrStopped) || s.stopped() {
+			s.rescue()
+			s.exits("stop")
+		}
 		return -1
 	}
 	if r == 0 {
@@ -269,14 +280,28 @@ func (s *Sam) readeditedline() int {
 	for {
 		line, err := s.liner.ReadLine(!s.intext)
 		if err != nil {
+			if errors.Is(err, ErrStopped) || s.stopped() {
+				s.rescue()
+				s.exits("stop")
+			}
+			s.flushkeepwarn()
 			if errors.Is(err, ErrInterrupt) {
 				if s.intext || s.parsenest > 0 {
 					s.error(Eintr)
 				}
 				continue
 			}
+			if !errors.Is(err, io.EOF) {
+				// An unexpected terminal I/O error (such as EIO
+				// when the controlling terminal disappears)
+				// saves unwritten changes instead of acting
+				// like Control-D.
+				s.rescue()
+				s.exits("eof")
+			}
 			return -1
 		}
+		s.flushkeepwarn()
 		i := s.linep
 		push := func(r rune) {
 			if i == len(s.line)-1 {
@@ -423,21 +448,40 @@ func (s *Sam) runcmd(text []rune) {
 
 func (s *Sam) cmdloop() {
 	for {
+		if s.stopped() {
+			s.rescue()
+			s.exits("stop")
+		}
 		if !s.downloaded && s.curfile != nil && s.curfile.unread {
 			s.load(s.curfile)
 		}
 		cmdp := s.parsecmd(0)
 		if cmdp == nil {
+			if s.stopped() {
+				s.rescue()
+				s.exits("stop")
+			}
 			if s.downloaded && s.cmdin == nil {
 				s.rescue()
 				s.exits("eof")
 			}
 			break
 		}
+		if s.stopped() {
+			s.rescue()
+			s.exits("stop")
+		}
+		if !s.downloaded && s.cmdin == nil {
+			s.drainintr()
+		}
 		ocurfile := s.curfile
 		loaded := s.curfile != nil && !s.curfile.unread
 		if !s.cmdexec(s.curfile, cmdp) {
 			break
+		}
+		if s.stopped() {
+			s.rescue()
+			s.exits("stop")
 		}
 		s.cmdupdate()
 		s.update()

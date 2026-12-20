@@ -39,6 +39,7 @@ type unixTTY struct {
 	sigCh    chan os.Signal
 	stopSig  chan struct{}
 	sigDone  chan struct{}
+	stop     <-chan struct{}
 	resized  atomic.Bool
 	fatalSig atomic.Int32
 }
@@ -96,7 +97,26 @@ func (t *unixTTY) width() int {
 	return int(ws.Col)
 }
 
+func (t *unixTTY) setStop(stop <-chan struct{}) {
+	t.stop = stop
+}
+
+func (t *unixTTY) stopped() bool {
+	if t.stop == nil {
+		return false
+	}
+	select {
+	case <-t.stop:
+		return true
+	default:
+		return false
+	}
+}
+
 func (t *unixTTY) enterRaw() error {
+	if t.stopped() {
+		return ErrStopped
+	}
 	orig, err := getTermios(t.inFd)
 	if err != nil {
 		return err
@@ -125,7 +145,11 @@ func (t *unixTTY) enterRaw() error {
 	t.sigCh = make(chan os.Signal, 8)
 	t.stopSig = make(chan struct{})
 	t.sigDone = make(chan struct{})
-	signal.Notify(t.sigCh, unix.SIGWINCH, unix.SIGTERM, unix.SIGHUP, unix.SIGINT)
+	if t.stop != nil {
+		signal.Notify(t.sigCh, unix.SIGWINCH)
+	} else {
+		signal.Notify(t.sigCh, unix.SIGWINCH, unix.SIGTERM, unix.SIGHUP, unix.SIGINT)
+	}
 	go t.watchSignals()
 	return nil
 }
@@ -160,6 +184,9 @@ func (t *unixTTY) watchSignals() {
 				t.fatalSig.CompareAndSwap(0, int32(s))
 			}
 			_, _ = unix.Write(t.pipeW, b[:])
+		case <-t.stop:
+			_, _ = unix.Write(t.pipeW, b[:])
+			return
 		case <-t.stopSig:
 			return
 		}
@@ -219,13 +246,19 @@ func (t *unixTTY) poll(timeout time.Duration) error {
 		if n == 0 {
 			return errTimeout
 		}
-		if fds[0].Revents != 0 {
+		if fds[0].Revents&unix.POLLIN != 0 {
 			return nil
+		}
+		if fds[0].Revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) != 0 {
+			return ErrStopped
 		}
 	}
 }
 
 func (t *unixTTY) checkSignals() error {
+	if t.stopped() {
+		return ErrStopped
+	}
 	if s := t.fatalSig.Swap(0); s != 0 {
 		sig := syscall.Signal(s)
 		t.leaveRaw()

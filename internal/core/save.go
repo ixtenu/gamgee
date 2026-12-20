@@ -56,6 +56,20 @@ func (s *Sam) rescuefault() {
 	s.rescue()
 }
 
+// notifysaves prints a one-line notice at startup if unclaimed saves exist in
+// s.savedir, without claiming or modifying them.
+func (s *Sam) notifysaves() {
+	dirs := rescue.Pending(s.savedir)
+	switch len(dirs) {
+	case 0:
+		return
+	case 1:
+		s.dprint("gamgee: unwritten changes from an earlier session in %s\n", s.tilde(dirs[0]))
+	default:
+		s.dprint("gamgee: unwritten changes from %d earlier sessions in %s\n", len(dirs), s.tilde(s.savedir))
+	}
+}
+
 // restoresaves opens again the files that sessions which ended with changes
 // unwritten saved in the save directory.  Each file has the text that was
 // saved, as a change to what is on disk now, so that w puts it back and u shows
