@@ -44,8 +44,8 @@ Wayland compositor.
 Expect rough edges.  See [TODO.md](TODO.md) and
 [doc/limitations.md](doc/limitations.md).
 
-Linux is the only platform that has been tried so far; in theory, other Unix
-platforms might also work.
+Linux is the primary platform, and FreeBSD has also been tried; in theory, other
+Unix platforms might also work.
 
 ## Dependencies
 
@@ -89,11 +89,27 @@ packages.
 
     sudo pacman -S --needed weston xorg-xwayland desktop-file-utils
 
+### FreeBSD
+
+Install the build dependencies with `pkg` (as root, or with `doas`/`sudo`).  A C
+compiler (`cc`) is included in the base system.
+
+    pkg install go pkgconf freetype2 wayland libX11 libxcb libxkbcommon \
+        libXcursor libXfixes libglvnd vulkan-headers vulkan-loader
+
+Install `gmake` as well if building or installing with the [Makefile](Makefile),
+which requires GNU make (`go build ./cmd/gamgee` does not).  Desktop entry
+validation is skipped without `desktop-file-utils` (the compositor window tests
+are Linux-only).
+
+    pkg install desktop-file-utils
+
 ### Comparing with sam
 
 Installing plan9port's sam (also provided by shell.nix) allows comparing its
-behavior to Gamgee.  On Arch Linux, run `sudo pacman -S --needed plan9port`.
-Neither Ubuntu nor Debian packages plan9port, but it can be built from
+behavior to Gamgee.  On Arch Linux, run `sudo pacman -S --needed plan9port`; on
+FreeBSD, run `pkg install plan9port`.  Neither Ubuntu nor Debian packages
+plan9port, but it can be built from
 [source](https://github.com/9fans/plan9port).
 
 ## Building and running
