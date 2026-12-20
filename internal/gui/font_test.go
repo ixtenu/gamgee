@@ -144,6 +144,9 @@ func TestFontClustersNoSystemFonts(t *testing.T) {
 }
 
 func TestFontEmojiSystemFonts(t *testing.T) {
+	if !systemFontCatalog(gofont.Collection()).has(fontscan.Emoji) {
+		t.Skip("no system emoji font installed")
+	}
 	shaper := NewShaper(true, gofont.Collection())
 	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
 
@@ -157,9 +160,6 @@ func TestFontEmojiSystemFonts(t *testing.T) {
 			}
 		}
 		return false
-	}
-	if hasNotdef(f.lookup([]rune("😀"))) {
-		t.Skip("no system emoji font installed")
 	}
 
 	sequences := []struct {
@@ -227,6 +227,9 @@ func TestFontEmojiSystemFonts(t *testing.T) {
 }
 
 func TestPaintEmoji(t *testing.T) {
+	if !systemFontCatalog(gofont.Collection()).has(fontscan.Emoji) {
+		t.Skip("no system emoji font installed")
+	}
 	size := image.Pt(640, 320)
 	win, err := headless.NewWindow(size.X, size.Y)
 	if err != nil {
@@ -236,9 +239,6 @@ func TestPaintEmoji(t *testing.T) {
 
 	shaper := NewShaper(true, gofont.Collection())
 	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
-	if g := f.lookup([]rune("😀")); len(g.gs) == 0 || g.gs[0].gid == 0 {
-		t.Skip("no system emoji font installed")
-	}
 
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -457,6 +457,91 @@ func TestResolveFontSystemFonts(t *testing.T) {
 		if fam, warn := resolveFontFamily(spec, cat); fam != spec || warn != "" {
 			t.Errorf("%q: got (%q, %q), want (%q, \"\")", spec, fam, warn, spec)
 		}
+	}
+}
+
+type runeRangeCmap [][2]rune
+
+func (c runeRangeCmap) Lookup(r rune) (gotextfont.GID, bool) {
+	for _, rg := range c {
+		if r >= rg[0] && r <= rg[1] {
+			return 1, true
+		}
+	}
+	return 0, false
+}
+
+func (c runeRangeCmap) Iter() gotextfont.CmapIter {
+	return &runeRangeIter{ranges: c, cur: -1}
+}
+
+type runeRangeIter struct {
+	ranges [][2]rune
+	idx    int
+	cur    rune
+}
+
+func (it *runeRangeIter) Next() bool {
+	if it.idx >= len(it.ranges) {
+		return false
+	}
+	if it.cur < 0 {
+		it.cur = it.ranges[it.idx][0]
+		return true
+	}
+	if it.cur < it.ranges[it.idx][1] {
+		it.cur++
+		return true
+	}
+	it.idx++
+	if it.idx >= len(it.ranges) {
+		return false
+	}
+	it.cur = it.ranges[it.idx][0]
+	return true
+}
+
+func (it *runeRangeIter) Char() (rune, gotextfont.GID) {
+	return it.cur, 1
+}
+
+func TestMatchGenericEmoji(t *testing.T) {
+	fm := fontscan.NewFontMap(discardLogger{})
+	regular := gotextfont.Aspect{
+		Style:   gotextfont.StyleNormal,
+		Weight:  gotextfont.WeightNormal,
+		Stretch: gotextfont.StretchNormal,
+	}
+	sentinel := gofont.Regular()[0]
+	fm.AddFace(sentinel.Face.Face(), sentinelLocation, gotextfont.Description{
+		Family: sentinelFamily,
+		Aspect: regular,
+	})
+
+	// A text font like DejaVu Sans that covers '😀' (and differs from
+	// sansSerif) must not satisfy the generic "emoji" family.
+	dejavu := &gotextfont.Face{Font: &gotextfont.Font{
+		Cmap: runeRangeCmap{{'M', 'M'}, {'😀', '😀'}},
+	}}
+	fm.AddFace(dejavu, fontscan.Location{File: "DejaVuSans.ttf"}, gotextfont.Description{
+		Family: "DejaVu Sans",
+		Aspect: regular,
+	})
+	if matchGenericFamily(fm, "liberationsans", fontscan.Emoji) {
+		t.Errorf("matchGenericFamily(emoji) = true with only DejaVu Sans covering '😀', want false")
+	}
+
+	// A font covering fontconfig's emoji orthography (und-zsye) satisfies
+	// the generic "emoji" family.
+	emoji := &gotextfont.Face{Font: &gotextfont.Font{
+		Cmap: runeRangeCmap{{0x2300, 0x2BFF}, {0x1F000, 0x1F6FF}},
+	}}
+	fm.AddFace(emoji, fontscan.Location{File: "TestEmoji.ttf"}, gotextfont.Description{
+		Family: "Test Emoji",
+		Aspect: regular,
+	})
+	if !matchGenericFamily(fm, "liberationsans", fontscan.Emoji) {
+		t.Errorf("matchGenericFamily(emoji) = false with und-zsye emoji font, want true")
 	}
 }
 

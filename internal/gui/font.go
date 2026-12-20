@@ -26,6 +26,7 @@ import (
 	gotextfont "github.com/go-text/typesetting/font"
 	gotextot "github.com/go-text/typesetting/font/opentype"
 	"github.com/go-text/typesetting/fontscan"
+	"github.com/go-text/typesetting/language"
 	"github.com/go-text/typesetting/shaping"
 	"golang.org/x/image/math/fixed"
 	_ "golang.org/x/image/tiff"
@@ -748,16 +749,12 @@ func matchGenericFamily(fm *fontscan.FontMap, sansSerif, generic string) bool {
 		fam, _ := fm.FontMetadata(face.Font)
 		return fam != sansSerif
 	case fontscan.Emoji:
+		// Check fontconfig's emoji orthography (und-zsye) rather than a
+		// single rune such as '😀', which non-emoji text fonts like
+		// DejaVu Sans also cover.
 		fm.SetQuery(fontscan.Query{Families: []string{fontscan.Emoji}})
-		face := fm.ResolveFace('😀')
-		if face == nil || fm.FontLocation(face.Font) == sentinelLocation {
-			return false
-		}
-		if _, ok := face.Font.NominalGlyph('😀'); !ok {
-			return false
-		}
-		fam, _ := fm.FontMetadata(face.Font)
-		return fam != sansSerif
+		face := fm.ResolveFaceForLang(language.LangUnd_Zsye)
+		return face != nil && fm.FontLocation(face.Font) != sentinelLocation
 	default:
 		return false
 	}
