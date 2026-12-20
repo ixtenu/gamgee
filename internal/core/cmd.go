@@ -181,8 +181,7 @@ Again:
 			s.error(Eintr)
 		}
 		if errors.Is(err, ErrStopped) || s.stopped() {
-			s.rescue()
-			s.exits("stop")
+			s.abortstop()
 		}
 		return -1
 	}
@@ -281,8 +280,7 @@ func (s *Sam) readeditedline() int {
 		line, err := s.liner.ReadLine(!s.intext)
 		if err != nil {
 			if errors.Is(err, ErrStopped) || s.stopped() {
-				s.rescue()
-				s.exits("stop")
+				s.abortstop()
 			}
 			s.flushkeepwarn()
 			if errors.Is(err, ErrInterrupt) {
@@ -296,8 +294,7 @@ func (s *Sam) readeditedline() int {
 				// when the controlling terminal disappears)
 				// saves unwritten changes instead of acting
 				// like Control-D.
-				s.rescue()
-				s.exits("eof")
+				s.abortstopStatus("eof")
 			}
 			return -1
 		}
@@ -449,8 +446,7 @@ func (s *Sam) runcmd(text []rune) {
 func (s *Sam) cmdloop() {
 	for {
 		if s.stopped() {
-			s.rescue()
-			s.exits("stop")
+			s.abortstop()
 		}
 		if !s.downloaded && s.curfile != nil && s.curfile.unread {
 			s.load(s.curfile)
@@ -458,18 +454,15 @@ func (s *Sam) cmdloop() {
 		cmdp := s.parsecmd(0)
 		if cmdp == nil {
 			if s.stopped() {
-				s.rescue()
-				s.exits("stop")
+				s.abortstop()
 			}
 			if s.downloaded && s.cmdin == nil {
-				s.rescue()
-				s.exits("eof")
+				s.abortstopStatus("eof")
 			}
 			break
 		}
 		if s.stopped() {
-			s.rescue()
-			s.exits("stop")
+			s.abortstop()
 		}
 		if !s.downloaded && s.cmdin == nil {
 			s.drainintr()
@@ -480,8 +473,7 @@ func (s *Sam) cmdloop() {
 			break
 		}
 		if s.stopped() {
-			s.rescue()
-			s.exits("stop")
+			s.abortstop()
 		}
 		s.cmdupdate()
 		s.update()

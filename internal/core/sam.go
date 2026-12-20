@@ -50,6 +50,12 @@ type Sam struct {
 	bufver       uint64                     // the last Buffer.ver given out
 	stop         <-chan struct{}            // closed when the terminal has gone or a fatal signal arrived
 	intr         <-chan struct{}            // signaled when the user interrupts a running command (SIGINT)
+	stopchecks   uint32                     // throttles stop/interrupt checks in hot loops
+	undoing      *undoGuard                 // active fileundo, for linear rollback on stop or interrupt
+	inupdate     bool                       // inside update() or undo(), tracking completed files in updated
+	updated      []*undoGuard               // files already committed in the current update() or undo() pass
+	prevQuitok   bool                       // quitok before the current update() or undo() pass
+	prevLoadok   bool                       // loadok before the current update() or undo() pass
 	shellwait    func() ([]string, func())  // called around each shell command
 	diskcheck    bool                       // a shell command ran: look for files changed on disk
 	termfeatures uint32                     // the protocol additions the terminal understands
@@ -221,6 +227,122 @@ func (s *Sam) drainintr() {
 		case <-s.intr:
 		default:
 			return
+		}
+	}
+}
+
+// checkstop aborts immediately when a stop or interrupt signal has arrived.
+func (s *Sam) checkstop() {
+	if s.rescuing != 0 {
+		return
+	}
+	if s.stopped() {
+		s.abortstop()
+	}
+	if s.interrupted() {
+		s.error(Eintr)
+	}
+}
+
+// pollstop checks for stop or interrupt periodically so hot inner loops (such
+// as regexp matching) do not pay a channel select on every character.  The
+// counter lives on Sam so millions of short matches still trigger a check.
+func (s *Sam) pollstop() {
+	s.pollstopN(1)
+}
+
+// pollstopN advances the polling counter by work units (e.g., active NFA
+// threads) and checks for stop or interrupt whenever it crosses a 4096-unit
+// boundary, keeping worst-case latency to a few milliseconds without slowing
+// fast literal scans.
+func (s *Sam) pollstopN(work uint32) {
+	if s.stop == nil && s.intr == nil {
+		return
+	}
+	prev := s.stopchecks
+	s.stopchecks += work
+	if s.stopchecks>>12 != prev>>12 {
+		s.checkstop()
+	}
+}
+
+func (s *Sam) abortstop() {
+	s.abortstopStatus("stop")
+}
+
+// abortstopStatus rolls back any uncommitted or half-applied edits, rescues
+// unwritten changes, and exits the host with status.
+func (s *Sam) abortstopStatus(status string) {
+	if s.rescuing != 0 {
+		s.exits(status)
+	}
+	if s.ioC != nil {
+		_ = s.ioC.Close()
+		s.ioR, s.ioW, s.ioC = nil, nil, nil
+	}
+	s.rollbackPending()
+	s.rescue()
+	s.exits(status)
+}
+
+// rollbackPending reverts any in-progress fileundo, any files already updated
+// in the current update/undo pass, and any uncommitted edits logged for the
+// current command so rescue saves a consistent pre-command snapshot without
+// spuriously saving clean files.
+func (s *Sam) rollbackPending() {
+	if g := s.undoing; g != nil {
+		s.undoing = nil
+		g.rollback(s, false)
+	}
+	if len(s.updated) > 0 {
+		updated := s.updated
+		s.updated = nil
+		for i := len(updated) - 1; i >= 0; i-- {
+			updated[i].rollback(s, false)
+		}
+	}
+	s.merge = Merge{}
+	s.tidies = nil
+	for _, f := range s.file {
+		if f == s.cmd {
+			continue
+		}
+		if f.seq == s.seq {
+			f.epsilon = f.epsilon[:0]
+			f.seq = f.prevseq
+			f.cleanseq = f.prevcleanseq
+			f.disk = f.prevdisk
+			f.mod = f.prevmod
+		}
+	}
+}
+
+// rollbackInterruptedUndo reverts an in-progress fileundo (and any files
+// already committed in the same update/undo pass) before hiccough unwinds on
+// SIGINT in interactive line-editor mode.
+func (s *Sam) rollbackInterruptedUndo() {
+	if g := s.undoing; g != nil {
+		s.undoing = nil
+		g.rollback(s, true)
+	}
+	if len(s.updated) > 0 {
+		updated := s.updated
+		s.updated = nil
+		for i := len(updated) - 1; i >= 0; i-- {
+			updated[i].rollback(s, true)
+		}
+	}
+	if s.inupdate {
+		s.quitok = s.prevQuitok
+		s.loadok = s.prevLoadok
+	}
+	for _, f := range s.file {
+		if f == s.cmd {
+			continue
+		}
+		if f.seq == s.seq {
+			f.cleanseq = f.prevcleanseq
+			f.disk = f.prevdisk
 		}
 	}
 }
@@ -515,6 +637,16 @@ func (s *Sam) delete(f *File) {
 func (s *Sam) update() {
 	s.settempfile()
 	anymod := false
+	prevInUpdate, prevUpdated := s.inupdate, s.updated
+	prevQuitok, prevLoadok := s.prevQuitok, s.prevLoadok
+	s.inupdate = true
+	s.updated = nil
+	s.prevQuitok, s.prevLoadok = s.quitok, s.loadok
+	defer func() {
+		s.inupdate = prevInUpdate
+		s.updated = prevUpdated
+		s.prevQuitok, s.prevLoadok = prevQuitok, prevLoadok
+	}()
 	for _, f := range s.tempfile {
 		if f == s.cmd { // cmd gets done in main()
 			continue
@@ -754,6 +886,16 @@ func (s *Sam) undo(isundo bool) bool {
 		return false
 	}
 	s.settempfile()
+	prevInUpdate, prevUpdated := s.inupdate, s.updated
+	prevQuitok, prevLoadok := s.prevQuitok, s.prevLoadok
+	s.inupdate = true
+	s.updated = nil
+	s.prevQuitok, s.prevLoadok = s.quitok, s.loadok
+	defer func() {
+		s.inupdate = prevInUpdate
+		s.updated = prevUpdated
+		s.prevQuitok, s.prevLoadok = prevQuitok, prevLoadok
+	}()
 	for _, f := range s.tempfile {
 		if f != s.cmd && s.undoseq(f, isundo) == max {
 			s.undostep(f, isundo)
@@ -1159,6 +1301,7 @@ func (s *Sam) closefiles(f *File, str []rune) {
 
 func (s *Sam) copy(f *File, addr2 Address) {
 	for p := s.addr.r.p1; p < s.addr.r.p2; {
+		s.checkstop()
 		ni := min(s.addr.r.p2-p, BLOCKSIZE)
 		s.bufread(&f.b, p, s.genbuf[:ni])
 		s.loginsert(addr2.f, addr2.r.p2, s.genbuf[:ni])

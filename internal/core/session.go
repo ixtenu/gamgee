@@ -120,9 +120,11 @@ func (s *Sam) requestLayout() *proto.Layout {
 	}()
 	s.outT0(Hgetlayout)
 	for s.waitlayout {
+		if s.stopped() {
+			s.abortstop()
+		}
 		if s.rcv() == 0 {
-			s.rescue()
-			s.exits("eof")
+			s.abortstopStatus("eof")
 		}
 	}
 	var layout proto.Layout
@@ -283,6 +285,9 @@ func (s *Sam) loadSession(sess *session.Session, warnings []string, startup bool
 	loaded := make([]*File, len(sess.Files))
 	anyDirty := false
 	for i, sf := range sess.Files {
+		if s.stopped() {
+			s.abortstop()
+		}
 		f := s.newfile()
 		if sf.Options != nil {
 			f.opts = sessionToOptions(*sf.Options)

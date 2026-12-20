@@ -23,6 +23,9 @@ const racyWindow = 2 * time.Second
 func (s *Sam) checkdisk() {
 	var reloaded []reloaded
 	for _, f := range slices.Clone(s.file) {
+		if s.stopped() {
+			s.abortstop()
+		}
 		if f == s.cmd || f.unread || f.rescuing || f.deleted ||
 			len(f.name) == 0 || !f.disk.known() || !s.options(f).Reload {
 			continue

@@ -236,9 +236,9 @@ uses a different protocol version, so the protocol cases do not apply.
   or termination.  While editing a line, `C-c` cancels the line without exiting
   at top level, or aborts an in-progress multi-line `a`/`c`/`i` or `{ ... }`
   command with `?interrupt`.  In any interactive `-d` session (including
-  `TERM=dumb`), `SIGINT` interrupts a running shell command or loop with
+  `TERM=dumb`), `SIGINT` interrupts a running command, search, or loop with
   `?interrupt` and rolls back uncommitted changes without exiting; `SIGHUP`,
-  `SIGTERM`, or losing the controlling terminal kills any running shell command,
+  `SIGTERM`, or losing the controlling terminal cancels any running command,
   saves unwritten changes under `$XDG_STATE_HOME/gamgee`, and exits with
   status 1; a broken pipe on standard output or error is reported rather than
   terminating the editor; and startup prints a one-line notice if unclaimed
@@ -478,11 +478,12 @@ Intentional differences from samterm:
   and the host saves what it can.  By contrast, closing samterm's window
   immediately ends the session as a lost terminal and saves to `sam.save`.
 - In graphical mode, `SIGHUP`, `SIGINT`, and `SIGTERM` end the session the same
-  way, killing any running shell command so the host can save unwritten changes.
-  In interactive `-d` mode, `SIGHUP` and `SIGTERM` (as well as terminal hangup)
-  save and exit the same way, while `SIGINT` interrupts the current command
-  without exiting.  sam saves on `SIGHUP` and ignores `SIGINT` in terminal mode.
-  A broken pipe on standard error is ignored.
+  way, canceling any running command (including shell commands, searches, and
+  loops) so the host can save unwritten changes.  In interactive `-d` mode,
+  `SIGHUP` and `SIGTERM` (as well as terminal hangup) save and exit the same
+  way, while `SIGINT` interrupts the current command without exiting.  sam saves
+  on `SIGHUP` and ignores `SIGINT` in terminal mode.  A broken pipe on standard
+  error is ignored.
 
 Not yet implemented:
 

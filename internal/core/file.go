@@ -73,10 +73,12 @@ type File struct {
 	closeok bool // ok to close file?
 	deleted bool // delete at completion of command
 
-	prevdot  Range // state before start of change
-	prevmark Range
-	prevseq  int
-	prevmod  bool
+	prevdot      Range // state before start of change
+	prevmark     Range
+	prevseq      int
+	prevcleanseq int
+	prevdisk     diskInfo
+	prevmod      bool
 }
 
 // A diskInfo identifies one version of a file on disk.
@@ -442,6 +444,147 @@ func (s *Sam) fileload(f *File, p0 Posn, r io.Reader, raw *int, ends *lineends) 
 	return s.bufload(&f.b, p0, r, raw, ends)
 }
 
+// undoGuard records an in-progress (or just-finished, within an update/undo
+// pass) fileundo so abortstop, an EOF in outflush, or an interactive interrupt
+// can restore the file's buffer and metadata in a single linear pass instead
+// of leaving a half-applied buffer or spending O(edits * len(f.b)) rolling it
+// back.
+type undoGuard struct {
+	f            *File
+	isundo       bool // true for u (f.delta -> f.epsilon); false for fileupdate/redo
+	fromUpdate   bool // true when called from fileupdate
+	invStart     int  // len of inverse log (*epsilon) when fileundo began
+	deltaStart   int  // len(f.delta) before fileupdate pushed Dot/Mark
+	origDeltaLen int  // len(*delta) when fileundo began
+	origVer      uint64
+	origSeq      int
+	origMod      bool
+	origCloseok  bool
+	origCleanseq int
+	origDisk     diskInfo
+	origName     []rune
+	nameChanged  bool
+	origFound    OptionSet
+	origOpensize int64
+	origDot      Range
+	origMark     Range
+	hasJumps     bool
+	origJumps    []jumpPos
+	origJumpIdx  int
+}
+
+// rollback restores g.f to its state before fileundo began.  When keep is true
+// (an interactive interrupt that returns to the command loop), the undo/redo
+// slices, menu order, and jump history are also restored.
+func (g *undoGuard) rollback(s *Sam, keep bool) {
+	f := g.f
+	var delta, epsilon *[]Undo
+	if g.isundo {
+		delta = &f.delta
+		epsilon = &f.epsilon
+	} else {
+		delta = &f.epsilon
+		epsilon = &f.delta
+	}
+	f.b.c = rollbackUndoBuffer(f.b.c, (*epsilon)[g.invStart:], g.isundo)
+	f.b.ver = g.origVer
+	f.seq = g.origSeq
+	f.mod = g.origMod
+	f.closeok = g.origCloseok
+	f.cleanseq = g.origCleanseq
+	f.disk = g.origDisk
+	f.found = g.origFound
+	f.opensize = g.origOpensize
+	f.dot.r = g.origDot
+	f.ndot.r = g.origDot
+	f.mark = g.origMark
+	if g.nameChanged {
+		f.name = g.origName
+		if keep {
+			s.sortname(f)
+		}
+	}
+	if keep {
+		if g.fromUpdate {
+			f.delta = f.delta[:g.deltaStart]
+			f.epsilon = f.epsilon[:0]
+		} else {
+			*epsilon = (*epsilon)[:g.invStart]
+			*delta = (*delta)[:g.origDeltaLen]
+		}
+		if g.hasJumps {
+			s.jumps = g.origJumps
+			s.jumpIdx = g.origJumpIdx
+		}
+	} else if g.fromUpdate {
+		f.epsilon = f.epsilon[:0]
+	}
+}
+
+// rollbackUndoBuffer reverses the Insert/Delete records in inv against cur in
+// one linear pass.  When isundo is false (fileupdate or redo, popping high p0
+// to low p0), inv is in descending p0 order and lower-p0 edits have shifted
+// higher-p0 positions in cur, so scanning backwards with a cumulative shift
+// restores the pre-call buffer.  When isundo is true (u, popping low p0 to
+// high p0), inv is in ascending p0 order and already in cur's coordinates, so
+// scanning forwards with no shift restores the pre-call buffer.
+func rollbackUndoBuffer(cur []rune, inv []Undo, isundo bool) []rune {
+	var deltaLen Posn
+	hasText := false
+	for i := range inv {
+		switch inv[i].typ {
+		case Insert:
+			deltaLen += inv[i].n
+			hasText = true
+		case Delete:
+			deltaLen -= inv[i].n
+			hasText = true
+		}
+	}
+	if !hasText {
+		return cur
+	}
+
+	out := make([]rune, 0, max(Posn(len(cur))+deltaLen, 0))
+	var pos Posn
+	if !isundo {
+		var shift Posn
+		for i := len(inv) - 1; i >= 0; i-- {
+			u := &inv[i]
+			switch u.typ {
+			case Delete:
+				p := u.p0 + shift
+				out = append(out, cur[pos:p]...)
+				pos = p + u.n
+				shift += u.n
+			case Insert:
+				p := u.p0 + shift
+				out = append(out, cur[pos:p]...)
+				out = append(out, u.buf[:u.n]...)
+				pos = p
+				shift -= u.n
+			}
+		}
+	} else {
+		for i := range inv {
+			u := &inv[i]
+			switch u.typ {
+			case Delete:
+				p := u.p0
+				out = append(out, cur[pos:p]...)
+				pos = p + u.n
+			case Insert:
+				p := u.p0
+				out = append(out, cur[pos:p]...)
+				out = append(out, u.buf[:u.n]...)
+				pos = p
+			}
+		}
+	}
+	out = append(out, cur[pos:]...)
+	return out
+}
+
 func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {
 	if f.rescuing {
 		// unreachable: rescue() is always followed by exits(), so no
@@ -459,6 +602,7 @@ func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {
 	//
 	// If the change is undone, the correct state is saved from f in the
 	// fileun... routines.
+	deltaStart := len(f.delta)
 	mod := f.mod
 	f.mod = f.prevmod
 	if f == s.cmd {
@@ -468,7 +612,7 @@ func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {
 		s.fileunsetmark(f, &f.delta, f.prevmark)
 	}
 	f.dot = f.ndot
-	s.fileundo(f, false, !notrans, toterm)
+	s.fileundo1(f, false, !notrans, toterm, true, deltaStart)
 	f.mod = mod
 
 	if len(f.delta) == 0 {
@@ -504,6 +648,10 @@ func (s *Sam) undoseq(f *File, isundo bool) int {
 }
 
 func (s *Sam) fileundo(f *File, isundo, canredo, flag bool) (q0p, q1p Posn) {
+	return s.fileundo1(f, isundo, canredo, flag, false, 0)
+}
+
+func (s *Sam) fileundo1(f *File, isundo, canredo, flag, fromUpdate bool, deltaStart int) (q0p, q1p Posn) {
 	var delta, epsilon *[]Undo
 	var stop int
 
@@ -519,8 +667,63 @@ func (s *Sam) fileundo(f *File, isundo, canredo, flag bool) (q0p, q1p Posn) {
 		stop = 0 // don't know yet
 	}
 
+	var guard *undoGuard
+	completed := false
+	if canredo && len(*delta) > 0 && f != s.cmd && f != s.flist && (s.stop != nil || s.intr != nil || s.downloaded) {
+		guard = &undoGuard{
+			f:            f,
+			isundo:       isundo,
+			fromUpdate:   fromUpdate,
+			invStart:     len(*epsilon),
+			deltaStart:   deltaStart,
+			origDeltaLen: len(*delta),
+			origVer:      f.b.ver,
+			origCloseok:  f.closeok,
+			origFound:    f.found,
+			origOpensize: f.opensize,
+		}
+		if fromUpdate {
+			guard.origSeq = f.prevseq
+			guard.origMod = f.prevmod
+			guard.origCleanseq = f.prevcleanseq
+			guard.origDisk = f.prevdisk
+			guard.origDot = f.prevdot
+			guard.origMark = f.prevmark
+		} else {
+			guard.origSeq = f.seq
+			guard.origMod = f.mod
+			guard.origCleanseq = f.cleanseq
+			guard.origDisk = f.disk
+			guard.origDot = f.dot.r
+			guard.origMark = f.mark
+		}
+		if s.intr != nil {
+			guard.hasJumps = true
+			guard.origJumps = slices.Clone(s.jumps)
+			guard.origJumpIdx = s.jumpIdx
+		}
+		s.undoing = guard
+		defer func() {
+			if s.undoing == guard {
+				s.undoing = nil
+				if completed && s.inupdate {
+					s.updated = append(s.updated, guard)
+				}
+			}
+		}()
+	}
+
 	s.raspstart(f)
 	for len(*delta) > 0 {
+		if guard != nil {
+			if s.stopped() {
+				s.abortstop()
+			}
+			if !s.downloaded && s.interrupted() {
+				s.rollbackInterruptedUndo()
+				s.error(Eintr)
+			}
+		}
 		// rasp and buffer are in sync; sync with wire if needed
 		if s.needoutflush() {
 			s.raspflush(f)
@@ -530,6 +733,7 @@ func (s *Sam) fileundo(f *File, isundo, canredo, flag bool) (q0p, q1p Posn) {
 			if u.seq < stop {
 				f.seq = u.seq
 				s.raspdone(f, flag)
+				completed = true
 				return
 			}
 		} else {
@@ -538,6 +742,7 @@ func (s *Sam) fileundo(f *File, isundo, canredo, flag bool) (q0p, q1p Posn) {
 			}
 			if u.seq > stop {
 				s.raspdone(f, flag)
+				completed = true
 				return
 			}
 		}
@@ -573,6 +778,10 @@ func (s *Sam) fileundo(f *File, isundo, canredo, flag bool) (q0p, q1p Posn) {
 			q1p = u.p0 + u.n
 
 		case Filename:
+			if guard != nil && !guard.nameChanged {
+				guard.origName = slices.Clone(f.name)
+				guard.nameChanged = true
+			}
 			f.seq = u.seq
 			if canredo {
 				s.fileunsetname(f, epsilon)
@@ -618,6 +827,7 @@ func (s *Sam) fileundo(f *File, isundo, canredo, flag bool) (q0p, q1p Posn) {
 		f.seq = 0
 	}
 	s.raspdone(f, flag)
+	completed = true
 	return
 }
 
@@ -643,6 +853,8 @@ func (s *Sam) filemark(f *File) {
 		f.prevdot = f.dot.r
 		f.prevmark = f.mark
 		f.prevseq = f.seq
+		f.prevcleanseq = f.cleanseq
+		f.prevdisk = f.disk
 		f.prevmod = f.mod
 	}
 

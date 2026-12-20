@@ -637,6 +637,61 @@ func TestLineModeSignals(t *testing.T) {
 			t.Errorf("saved text = %q, want %q", got, "hello\ndumb\n")
 		}
 	})
+
+	t.Run("busy_non_shell_ctrl_c_and_sigterm", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		bigText := strings.Repeat(strings.Repeat("a", 60)+"\n", 25000)
+		pat := strings.Repeat("(a|b)*", 14) + "z"
+		fPath := filepath.Join(dir, "big.txt")
+		writeFile(t, fPath, bigText)
+		base := filepath.Join(dir, ".local", "state", "gamgee")
+		ready1 := filepath.Join(dir, "ready1")
+		ready2 := filepath.Join(dir, "ready2")
+
+		p := startLineSubprocess(t, dir, "xterm-256color", 0, "-d", "big.txt")
+		waitForContains(t, &p.out, " -. big.txt")
+		p.waitRaw()
+		p.send("$a/keep\\n/\r")
+
+		// Ctrl-C during a slow regex search must interrupt promptly
+		// without exiting.
+		p.send("{\r!touch ready1\r/" + pat + "/\r}\r")
+		waitForFile(t, ready1)
+		time.Sleep(50 * time.Millisecond)
+		start := time.Now()
+		p.send("\x03")
+		waitForContains(t, &p.out, "?interrupt")
+		if d := time.Since(start); d > 5*time.Second {
+			t.Fatalf("Ctrl-C during slow search waited too long: %v", d)
+		}
+		if strings.Contains(p.out.String(), "?search") {
+			t.Fatalf("search finished before Ctrl-C arrived; output:\n%q", p.out.String())
+		}
+		p.waitRaw()
+
+		// SIGTERM during a large non-shell edit must stop promptly,
+		// rescue the exact pre-command buffer, and exit 1.
+		p.send("{\r!touch ready2\r,x/^/i/X/\r}\r")
+		waitForFile(t, ready2)
+		time.Sleep(50 * time.Millisecond)
+		start = time.Now()
+		if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		if code := p.waitExit(); code != 1 {
+			t.Fatalf("exit code = %d, want 1; output:\n%q", code, p.out.String())
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Fatalf("SIGTERM during busy edit waited too long: %v", d)
+		}
+		p.checkCooked()
+		if got := readSingleSavedFile(t, base, fPath); got != bigText+"keep\n" {
+			t.Errorf("saved text len = %d, want pre-command len %d", len(got), len(bigText+"keep\n"))
+		}
+	})
 }
 
 func TestLineModePeriodicSave(t *testing.T) {

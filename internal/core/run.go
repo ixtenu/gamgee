@@ -122,14 +122,17 @@ type Config struct {
 	NotifySaves bool
 
 	// Stop, if not nil, is closed when the terminal has gone or a
-	// termination signal arrives.  Any running shell command is killed, and
-	// the host saves unwritten changes and exits.
+	// termination signal arrives.  Any running command (including shell
+	// commands, searches, loops, and buffer updates) is canceled,
+	// uncommitted edits are rolled back, and the host saves unwritten
+	// changes and exits.
 	Stop <-chan struct{}
 
 	// Interrupt, if not nil, receives a signal when the user interrupts a
 	// running command (for example, via SIGINT in interactive line-editor
-	// mode).  Any running shell command is killed and the current command
-	// aborts with ?interrupt, rolling back uncommitted changes.
+	// mode).  Any running command (including shell commands, searches,
+	// loops, and buffer updates) aborts with ?interrupt, rolling back
+	// uncommitted changes.
 	Interrupt <-chan struct{}
 
 	// ShellWait, if not nil, is called just before the host starts a shell

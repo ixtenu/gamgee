@@ -118,6 +118,7 @@ func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 			nt += Posn(len(runes))
 		}
 		for {
+			s.checkstop()
 			n, _ := s.ioR.Read(buf[b:])
 			if n <= 0 {
 				break

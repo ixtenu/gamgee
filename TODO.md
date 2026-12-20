@@ -16,16 +16,6 @@ explanation of why they belong there.
 
 ## When convenient
 
-- **Forced shutdown waits thirty seconds when the host is busy with a non-shell
-  operation** (such as a long `x` loop or search).  If the close button is
-  pressed a second time before the host responds to the first, or a termination
-  signal arrives, Gamgee waits up to `stopTimeout` (in `internal/gui/gui.go`)
-  and then exits without performing a shutdown save.  The next session restores
-  the last periodic `running` save, which reflects the state before the host
-  became busy (since periodic saves happen only while waiting for input from the
-  terminal).  Shell commands do not cause this delay because Gamgee kills them
-  along with the pipes to any child processes.  Long-running loops and searches
-  could periodically check a cancellation flag and stop early.  Medium.
 - **Rendering performance has not been measured.**  Every frame repaints the
   entire window.  Optimization is needed only if profiling shows it is slow.
   Small to measure.

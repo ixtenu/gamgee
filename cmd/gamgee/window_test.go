@@ -962,6 +962,100 @@ func TestWindowSignals(t *testing.T) {
 	}
 }
 
+// TestWindowBusyShutdown checks that forced shutdown—via SIGTERM or pressing
+// the close button twice while the host is busy with a long non-shell
+// operation (a slow regex search or a large multi-edit commit)—stops promptly
+// instead of waiting out stopTimeout, performs a clean shutdown save of
+// pre-command unwritten changes, and does not spuriously save clean files.
+func TestWindowBusyShutdown(t *testing.T) {
+	wl := waylandSocket(t)
+	bigText := strings.Repeat(strings.Repeat("a", 60)+"\n", 25000) // ~1.5 MB, < 10 MiB rescue limit
+	pat := strings.Repeat("(a|b)*", 14) + "z"
+
+	t.Run("sigterm_during_search", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		big := filepath.Join(home, "big.txt")
+		clean := filepath.Join(home, "clean.txt")
+		writeFile(t, big, bigText)
+		writeFile(t, clean, "untouched\n")
+
+		e := startEditor(t, home, onWayland(wl), "big.txt", "clean.txt")
+		e.send("$a/MARK\\n/")
+		e.sync()
+
+		started := filepath.Join(home, "started")
+		finished := filepath.Join(home, "finished")
+		e.send("{", "!touch "+started, "/"+pat+"/", "}", "!touch "+finished)
+		e.waitFor("busy search to start", func() bool {
+			_, err := os.Stat(started)
+			return err == nil
+		})
+		time.Sleep(100 * time.Millisecond)
+
+		start := time.Now()
+		e.cmd.Process.Signal(syscall.SIGTERM)
+		if code := e.wait(); code != 1 {
+			t.Errorf("gamgee exited with status %d on SIGTERM, want 1", code)
+		}
+		if d := time.Since(start); d > 10*time.Second {
+			t.Errorf("SIGTERM during slow search waited too long: %v", d)
+		}
+		if _, err := os.Stat(finished); err == nil {
+			t.Errorf("search finished before SIGTERM arrived")
+		}
+		out := e.output.String()
+		if strings.Contains(out, "gave up waiting") {
+			t.Errorf("gamgee gave up waiting: %q", out)
+		}
+		if !strings.Contains(out, "unwritten changes saved in") {
+			t.Errorf("gamgee output %q; want shutdown save message", out)
+		}
+		checkSave(t, home, big, bigText+"MARK\n")
+	})
+
+	t.Run("double_close_during_busy_edit", func(t *testing.T) {
+		t.Parallel()
+		p := startWaylandProxy(t, wl)
+		home := t.TempDir()
+		big := filepath.Join(home, "big.txt")
+		clean := filepath.Join(home, "clean.txt")
+		writeFile(t, big, bigText)
+		writeFile(t, clean, "untouched\n")
+
+		e := startEditor(t, home, onWayland(p.socket), "big.txt", "clean.txt")
+		e.send("$a/MARK\\n/")
+		e.sync()
+
+		started := filepath.Join(home, "started")
+		e.send("{", "!touch "+started, ",x/^/i/X/", "}")
+		e.waitFor("busy edit to start", func() bool {
+			_, err := os.Stat(started)
+			return err == nil
+		})
+		time.Sleep(100 * time.Millisecond)
+
+		start := time.Now()
+		p.closeWindow(e)
+		time.Sleep(100 * time.Millisecond)
+		p.closeWindow(e)
+		if code := e.wait(); code != 1 {
+			t.Errorf("gamgee exited with status %d on double close while busy, want 1", code)
+		}
+		if d := time.Since(start); d > 10*time.Second {
+			t.Errorf("double close while busy waited too long: %v", d)
+		}
+		out := e.output.String()
+		if strings.Contains(out, "gave up waiting") {
+			t.Errorf("gamgee gave up waiting: %q", out)
+		}
+		if !strings.Contains(out, "unwritten changes saved in") {
+			t.Errorf("gamgee output %q; want shutdown save message", out)
+		}
+		checkSave(t, home, big, bigText+"MARK\n")
+	})
+}
+
 // TestWindowKill checks that an editor killed outright, with no chance to save,
 // has saved the files with unwritten changes as it went, without the file that
 // a norescue pattern names, and that the next editor started opens them again;

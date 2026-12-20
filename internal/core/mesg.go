@@ -365,6 +365,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		}
 		p0 := s.inposn()
 		for l := Posn(0); l < s.snarfbuf.nc(); {
+			s.checkstop()
 			m := min(s.snarfbuf.nc()-l, BLOCKSIZE)
 			s.bufread(&s.snarfbuf, l, s.genbuf[:m])
 			s.loginsert(f, p0, s.genbuf[:m])
@@ -742,6 +743,7 @@ func (s *Sam) snarf(f *File, p1, p2 Posn, buf *Buffer, emptyok bool) {
 		p2 = f.b.nc()
 	}
 	for l := p1; l < p2; {
+		s.checkstop()
 		i := min(p2-l, BLOCKSIZE)
 		s.bufread(&f.b, l, s.genbuf[:i])
 		s.bufinsert(buf, buf.nc(), s.genbuf[:i])
@@ -933,10 +935,12 @@ func (s *Sam) outflush() {
 	s.outT0(Hack)
 	s.waitack = true
 	for s.waitack {
+		if s.stopped() {
+			s.abortstop()
+		}
 		if s.rcv() == 0 {
 			// untested
-			s.rescue()
-			s.exits("eof")
+			s.abortstopStatus("eof")
 		}
 	}
 	s.outmsg = 0

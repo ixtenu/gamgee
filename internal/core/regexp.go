@@ -478,6 +478,7 @@ func (s *Sam) execute(f *File, startp, eof Posn) bool {
 	s.sel.p[0].p1 = -1
 	// execute machine once for each character
 	for ; ; p++ {
+		s.pollstopN(uint32(1 + nnl))
 	doloop:
 		c := filereadc(f, p)
 		if p >= eof || c < 0 {
@@ -614,6 +615,7 @@ func (s *Sam) bexecute(f *File, startp Posn) bool {
 	s.sel.p[0].p1 = -1
 	// execute machine once for each character, including terminal NUL
 	for ; ; p-- {
+		s.pollstopN(uint32(1 + nnl))
 	doloop:
 		c := filereadc(f, p-1)
 		if c == -1 {

@@ -1302,13 +1302,14 @@ session
 .Pq when standard input is a terminal, including Ev TERM Ns Li =dumb ,
 .Dv SIGINT
 .Pq Control\-C while a command is running, or while waiting at the prompt under Ev TERM Ns Li =dumb
-kills any running shell command, rolls back uncommitted changes, prints
+cancels any running command (including shell commands, searches, and loops),
+rolls back uncommitted changes, prints
 .Li ?interrupt ,
 and returns to the command loop without exiting.
 Receiving
 .Dv SIGHUP ,
 .Dv SIGTERM ,
-or losing the controlling terminal kills any running shell command, restores
+or losing the controlling terminal cancels any running command, restores
 cooked mode, saves unwritten changes under
 .Pa $XDG_STATE_HOME/gamgee/saved/ ,
 and exits with status 1.
@@ -1714,7 +1715,8 @@ Clicking the close button a second time with no intervening changes closes
 and saves unwritten changes
 .Pq unlike a second Ic q , No which discards them .
 If the editor is busy, the close request waits until it finishes; a second
-close request closes immediately and terminates any running shell command.
+close request closes immediately, cancels the running command, and saves
+unwritten changes.
 On macOS, Command\-Q exits immediately and saves unwritten changes
 .Pq as termination signals do
 rather than warning first.

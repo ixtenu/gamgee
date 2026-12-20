@@ -347,8 +347,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 
 	closeErrf()
 	if stopped || s.stopped() {
-		s.rescue()
-		s.exits("stop")
+		s.abortstop()
 	}
 	if interrupted || s.interrupted() || (s.intr != nil && killedBySIGINT(c)) {
 		s.error(Eintr)
@@ -446,6 +445,7 @@ func trimPartialUTF8(b []byte) int {
 func (s *Sam) pipeplan9buf(w io.Writer) {
 	var c []byte
 	for l := Posn(0); l < s.plan9buf.nc(); {
+		s.checkstop()
 		m := min(s.plan9buf.nc()-l, BLOCKSIZE-1)
 		s.bufread(&s.plan9buf, l, s.genbuf[:m])
 		c = encode(c[:0], s.genbuf[:m])

@@ -6,8 +6,10 @@ package core
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +17,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/ixtenu/gamgee/internal/link"
+	"github.com/ixtenu/gamgee/internal/proto"
 	"github.com/ixtenu/gamgee/internal/rescue"
 	"github.com/ixtenu/gamgee/internal/testar"
 )
@@ -959,3 +963,820 @@ func TestInterruptLineMode(t *testing.T) {
 		}
 	})
 }
+
+// slowPattern builds a regex with many active Thompson NFA threads per
+// character and no literal startchar in either forward or backward direction
+// (and no '?' so it works as both /.../ and ?...?), so searching a large
+// buffer of "a"s takes seconds unless canceled.
+func slowPattern() string {
+	half := strings.Repeat("(a|b)*", 12)
+	return half + "z" + half
+}
+
+// signalAfterLineReader feeds commands from lines and calls onLine after
+// returning the given index, so tests can trigger Stop or Interrupt once a
+// busy command has begun without racing setup commands.
+type hookLineReader struct {
+	lines  []string
+	idx    int
+	onIdx  int
+	onHook func()
+}
+
+func (r *hookLineReader) ReadLine(bool) (string, error) {
+	if r.idx >= len(r.lines) {
+		return "", io.EOF
+	}
+	line := r.lines[r.idx]
+	if r.idx == r.onIdx && r.onHook != nil {
+		r.onHook()
+	}
+	r.idx++
+	return line, nil
+}
+
+func TestStopBusyNonShell(t *testing.T) {
+	// Make a buffer large enough that a slow NFA search, global substitute,
+	// or unmerged fileupdate takes several seconds if uncanceled.
+	bigText := strings.Repeat(strings.Repeat("a", 60)+"\n", 25000) // ~1.5 MB, 25k lines
+	pat := slowPattern()
+
+	for _, tc := range []struct {
+		name string
+		cmd  string
+	}{
+		{"forward_search", "/" + pat + "/"},
+		{"backward_search", "?" + pat + "?"},
+		{"sparse_x_loop", ",x/" + pat + "/p"},
+		{"global_substitute", ",s/" + pat + "/X/g"},
+		{"short_match_substitute", ",s/a/b/g"},
+		{"fileundo_commit", ",x/^/i/X/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, base := saveDir(t)
+			writeFile(t, "big", bigText)
+			writeFile(t, "clean", "untouched\n")
+
+			stop := make(chan struct{})
+			lr := &hookLineReader{
+				lines: []string{
+					"$a/MARK\\n/",
+					tc.cmd,
+				},
+				onIdx: 1,
+				onHook: func() {
+					time.AfterFunc(40*time.Millisecond, func() { close(stop) })
+				},
+			}
+			var errb bytes.Buffer
+			start := time.Now()
+			status := Run(Config{
+				Line:       true,
+				LineReader: lr,
+				Files:      []string{"big", "clean"},
+				SaveDir:    base,
+				Stop:       stop,
+			}, strings.NewReader(""), io.Discard, &errb)
+			if d := time.Since(start); d > 5*time.Second {
+				t.Fatalf("stop waited too long: %v", d)
+			}
+			if status != "stop" {
+				t.Fatalf("status = %q, stderr = %q", status, errb.String())
+			}
+			// Only the dirty file is saved, with its exact
+			// pre-command text (never half-applied).
+			checkSave(t, base, []string{filepath.Join(dir, "big")}, []string{bigText + "MARK\n"})
+		})
+	}
+
+	t.Run("clean_file_not_rescued_on_aborted_edit", func(t *testing.T) {
+		_, base := saveDir(t)
+		writeFile(t, "clean", bigText)
+		stop := make(chan struct{})
+		lr := &hookLineReader{
+			lines: []string{",x/^/i/X/"},
+			onIdx: 0,
+			onHook: func() {
+				time.AfterFunc(30*time.Millisecond, func() { close(stop) })
+			},
+		}
+		var errb bytes.Buffer
+		status := Run(Config{
+			Line:       true,
+			LineReader: lr,
+			Files:      []string{"clean"},
+			SaveDir:    base,
+			Stop:       stop,
+		}, strings.NewReader(""), io.Discard, &errb)
+		if status != "stop" {
+			t.Fatalf("status = %q, stderr = %q", status, errb.String())
+		}
+		if dirs := rescue.Pending(base); len(dirs) != 0 {
+			t.Errorf("clean file was spuriously rescued in %v", dirs)
+		}
+	})
+
+	t.Run("clean_file_not_rescued_on_aborted_pipe", func(t *testing.T) {
+		_, base := saveDir(t)
+		writeFile(t, "clean", "original\n")
+		stop := make(chan struct{})
+		time.AfterFunc(150*time.Millisecond, func() { close(stop) })
+		var errb bytes.Buffer
+		status := Run(Config{
+			Line:    true,
+			Files:   []string{"clean"},
+			SaveDir: base,
+			Stop:    stop,
+		}, strings.NewReader(",|sh -c 'sleep 20'\n"), io.Discard, &errb)
+		if status != "stop" {
+			t.Fatalf("status = %q, stderr = %q", status, errb.String())
+		}
+		if dirs := rescue.Pending(base); len(dirs) != 0 {
+			t.Errorf("clean file was spuriously rescued after aborted pipe in %v", dirs)
+		}
+	})
+}
+
+func TestInterruptBusyNonShell(t *testing.T) {
+	bigText := strings.Repeat(strings.Repeat("a", 60)+"\n", 25000)
+	pat := slowPattern()
+
+	for _, tc := range []struct {
+		name string
+		cmd  string
+	}{
+		{"forward_search", "/" + pat + "/"},
+		{"backward_search", "?" + pat + "?"},
+		{"sparse_x_loop", ",x/" + pat + "/p"},
+		{"short_match_substitute", ",s/a/b/g"},
+		{"fileundo_commit", ",x/^/i/X/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			saveDir(t)
+			writeFile(t, "big", bigText)
+
+			intr := make(chan struct{}, 1)
+			lr := &hookLineReader{
+				lines: []string{
+					"$a/MARK\\n/",
+					tc.cmd,
+					"$-1p",
+					"u",
+					"$-1p",
+					"q",
+				},
+				onIdx: 1,
+				onHook: func() {
+					time.AfterFunc(40*time.Millisecond, func() {
+						select {
+						case intr <- struct{}{}:
+						default:
+						}
+					})
+				},
+			}
+			var out, errb bytes.Buffer
+			start := time.Now()
+			status := Run(Config{
+				Line:       true,
+				LineReader: lr,
+				Files:      []string{"big"},
+				Interrupt:  intr,
+			}, strings.NewReader(""), &out, &errb)
+			if d := time.Since(start); d > 5*time.Second {
+				t.Fatalf("interrupt waited too long: %v", d)
+			}
+			if status != "0" {
+				t.Fatalf("status = %q, stderr = %q", status, errb.String())
+			}
+			if !strings.Contains(errb.String(), "?interrupt\n") {
+				t.Errorf("stderr = %q, want ?interrupt", errb.String())
+			}
+			// After interrupt, the committed MARK edit is still
+			// intact and u cleanly reverts it to the original last
+			// line.
+			wantOut := "MARK\n" + strings.Repeat("a", 60) + "\n"
+			if out.String() != wantOut {
+				t.Errorf("stdout = %q, want %q", out.String(), wantOut)
+			}
+		})
+	}
+}
+
+// TestStopMidFileundoOutflushEOF verifies that losing the terminal link during
+// outflush() in the middle of fileundo rolls back the half-applied buffer and
+// rescues the exact pre-command text.
+func TestStopMidFileundoOutflushEOF(t *testing.T) {
+	dir, base := saveDir(t)
+	// Enough 60-char lines that ,x/^/i/X/ creates hundreds of unmerged
+	// Hgrow/Hgrowdata messages and forces multiple outflush() calls.
+	orig := strings.Repeat(strings.Repeat("a", 60)+"\n", 400)
+	writeFile(t, "a", orig)
+
+	l := link.New(nil)
+	stop := make(chan struct{})
+	var errb bytes.Buffer
+	hostDone := make(chan string, 1)
+	go func() {
+		hostDone <- Run(Config{
+			Files:   []string{"a"},
+			SaveDir: base,
+			Stop:    stop,
+		}, l.Host(), l.Host(), &errb)
+		l.Done()
+	}()
+
+	// Minimal protocol helpers on the terminal end of the link.
+	sendMsg := func(typ proto.Tmesg, payload []byte) {
+		var hdr [3]byte
+		hdr[0] = byte(typ)
+		binary.LittleEndian.PutUint16(hdr[1:], uint16(len(payload)))
+		l.Send(append(hdr[:], payload...))
+	}
+	sendShort := func(typ proto.Tmesg, v uint16) {
+		var p [2]byte
+		binary.LittleEndian.PutUint16(p[:], v)
+		sendMsg(typ, p[:])
+	}
+	var recvBuf []byte
+	nextMsg := func() (proto.Hmesg, []byte) {
+		for {
+			for len(recvBuf) < 3 {
+				if p := l.Recv(); len(p) > 0 {
+					recvBuf = append(recvBuf, p...)
+					continue
+				}
+				time.Sleep(time.Millisecond)
+			}
+			n := int(binary.LittleEndian.Uint16(recvBuf[1:3]))
+			for len(recvBuf) < 3+n {
+				if p := l.Recv(); len(p) > 0 {
+					recvBuf = append(recvBuf, p...)
+					continue
+				}
+				time.Sleep(time.Millisecond)
+			}
+			typ := proto.Hmesg(recvBuf[0])
+			pay := append([]byte(nil), recvBuf[3:3+n]...)
+			recvBuf = recvBuf[3+n:]
+			return typ, pay
+		}
+	}
+
+	// Startup handshake: Tversion, Tstartcmdfile, then bind file "a"
+	// (tag 0) with Tstartfile so its rasp is active.
+	sendShort(proto.Tversion, VERSION)
+	var v0 [8]byte
+	sendMsg(proto.Tstartcmdfile, v0[:])
+	var fileTag uint16
+	gotFileTag := false
+	for {
+		typ, pay := nextMsg()
+		if typ == proto.Hnewname && !gotFileTag {
+			fileTag = binary.LittleEndian.Uint16(pay[:2])
+			gotFileTag = true
+		}
+		if typ == proto.Hack {
+			sendMsg(proto.Tack, nil)
+		}
+		if typ == proto.Hunlock {
+			break
+		}
+	}
+
+	var sf [10]byte
+	binary.LittleEndian.PutUint16(sf[0:2], fileTag)
+	binary.LittleEndian.PutUint64(sf[2:10], 1)
+	sendMsg(proto.Tstartfile, sf[:])
+	for {
+		typ, _ := nextMsg()
+		if typ == proto.Hack {
+			sendMsg(proto.Tack, nil)
+		}
+		if typ == proto.Hunlock {
+			break
+		}
+	}
+
+	// Make a committed edit so the file is dirty with known pre-command
+	// text.
+	sendCmd := func(cmd string) {
+		var p [4]byte
+		binary.LittleEndian.PutUint32(p[:], uint32(len(cmd)))
+		sendMsg(proto.Tcmd, p[:])
+		l.Send([]byte(cmd))
+	}
+	sendCmd("$a/MARK\\n/\n")
+	for {
+		typ, _ := nextMsg()
+		if typ == proto.Hack {
+			sendMsg(proto.Tack, nil)
+		}
+		if typ == proto.Hunlock {
+			break
+		}
+	}
+
+	// Now send the multi-edit command; close the link on the very first
+	// Hack from inside fileundo (before it finishes).  Verify we actually
+	// received Hgrow/Hgrowdata from mid-fileundo before Hack arrived.
+	sendCmd(",x/^/i/X/\n")
+	sawEdit := false
+	for {
+		typ, _ := nextMsg()
+		if typ == proto.Hgrow || typ == proto.Hgrowdata {
+			sawEdit = true
+		}
+		if typ == proto.Hack {
+			l.Close()
+			break
+		}
+	}
+	if !sawEdit {
+		t.Fatalf("did not observe Hgrow/Hgrowdata before Hack")
+	}
+
+	status := <-hostDone
+	if status != "eof" {
+		t.Fatalf("status = %q, stderr = %q, want eof", status, errb.String())
+	}
+	// The rescued text must be the clean pre-command text, with none of
+	// the half-applied X prefixes.
+	checkSave(t, base, []string{filepath.Join(dir, "a")}, []string{orig + "MARK\n"})
+}
+
+// TestMultiFileUpdateRollback verifies that stopping or interrupting during the
+// second file's fileupdate in s.update() also rolls back the first file that
+// had already finished fileupdate in the same command.
+func TestMultiFileUpdateRollback(t *testing.T) {
+	smallText := "alpha\nbeta\n"
+	bigText := strings.Repeat(strings.Repeat("a", 60)+"\n", 25000)
+
+	t.Run("stop", func(t *testing.T) {
+		dir, base := saveDir(t)
+		writeFile(t, "a_small", smallText)
+		writeFile(t, "b_big", bigText)
+
+		stop := make(chan struct{})
+		lr := &hookLineReader{
+			lines: []string{
+				"b b_big",
+				"$a/MARK\\n/",
+				"X/./,x/^/i/X/",
+			},
+			onIdx: 2,
+			onHook: func() {
+				time.AfterFunc(40*time.Millisecond, func() { close(stop) })
+			},
+		}
+		var errb bytes.Buffer
+		status := Run(Config{
+			Line:       true,
+			LineReader: lr,
+			Files:      []string{"a_small", "b_big"},
+			SaveDir:    base,
+			Stop:       stop,
+		}, strings.NewReader(""), io.Discard, &errb)
+		if status != "stop" {
+			t.Fatalf("status = %q, stderr = %q", status, errb.String())
+		}
+		// a_small was clean before X and must not be rescued even if
+		// its fileupdate finished before b_big was stopped; b_big must
+		// retain its exact pre-command text.
+		checkSave(t, base, []string{filepath.Join(dir, "b_big")}, []string{bigText + "MARK\n"})
+	})
+
+	t.Run("interrupt", func(t *testing.T) {
+		saveDir(t)
+		writeFile(t, "a_small", smallText)
+		writeFile(t, "b_big", bigText)
+
+		intr := make(chan struct{}, 1)
+		lr := &hookLineReader{
+			lines: []string{
+				"X/./,x/^/i/X/",
+				"b a_small",
+				",p",
+				"b b_big",
+				"1p",
+				"q",
+			},
+			onIdx: 0,
+			onHook: func() {
+				time.AfterFunc(40*time.Millisecond, func() {
+					select {
+					case intr <- struct{}{}:
+					default:
+					}
+				})
+			},
+		}
+		var out, errb bytes.Buffer
+		status := Run(Config{
+			Line:       true,
+			LineReader: lr,
+			Files:      []string{"a_small", "b_big"},
+			Interrupt:  intr,
+		}, strings.NewReader(""), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status = %q, stderr = %q", status, errb.String())
+		}
+		if !strings.Contains(errb.String(), "?interrupt\n") {
+			t.Errorf("stderr = %q, want ?interrupt", errb.String())
+		}
+		want := smallText + strings.Repeat("a", 60) + "\n"
+		if out.String() != want {
+			t.Errorf("stdout = %q, want %q", out.String(), want)
+		}
+	})
+}
+
+// TestUndoMidFileundoStopAndInterrupt verifies that stopping or interrupting
+// in the middle of a large u (undo) restores the clean pre-undo buffer (for
+// both the active file and any earlier file already undone in the same step)
+// and, on interrupt, leaves the undo log intact so a subsequent u succeeds.
+func TestUndoMidFileundoStopAndInterrupt(t *testing.T) {
+	// Construct a buffer and matching undo log directly so setup takes a
+	// couple of milliseconds rather than seconds, while replaying u takes
+	// hundreds of milliseconds unless canceled.
+	buildLargeUndo := func(s *Sam, lines int) (f *File, orig, edited string) {
+		line := strings.Repeat("a", 60) + "\n"
+		orig = strings.Repeat(line, lines)
+		edited = strings.Repeat("X"+line, lines)
+		f = s.newfile()
+		f.unread = false
+		s.bufinsert(&f.b, 0, []rune(edited))
+		f.cleanseq = 0
+		f.seq = 1
+		f.mod = true
+		// Undo log matching ,x/^/i/X/ at seq 1: baseline Dot/Mark at
+		// seq 0, then Delete(p0, 1) records in descending p0 order.
+		f.delta = make([]Undo, 0, lines+2)
+		f.delta = append(f.delta,
+			Undo{typ: Dot, mod: false, seq: 0, p0: 0, n: 0},
+			Undo{typ: Mark, mod: false, seq: 0, p0: 0, n: 0},
+		)
+		for i := lines - 1; i >= 0; i-- {
+			f.delta = append(f.delta, Undo{
+				typ: Delete,
+				mod: false,
+				seq: 1,
+				p0:  Posn(i * len(line)),
+				n:   1,
+			})
+		}
+		return f, orig, edited
+	}
+
+	t.Run("stop_mid_undo", func(t *testing.T) {
+		dir, base := saveDir(t)
+		stop := make(chan struct{})
+		var errb bytes.Buffer
+		s := newSam(strings.NewReader(""), io.Discard, &errb)
+		s.savedir = base
+		s.stop = stop
+		s.seq = 2
+		s.getcurwd()
+
+		f, _, edited := buildLargeUndo(s, 20000)
+		f.name = []rune("a")
+		s.current(f)
+
+		time.AfterFunc(20*time.Millisecond, func() { close(stop) })
+		var status string
+		start := time.Now()
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					if e, ok := r.(samExit); ok {
+						status = e.status
+						return
+					}
+					panic(r)
+				}
+			}()
+			s.undo(true)
+		}()
+		if d := time.Since(start); d > 5*time.Second {
+			t.Fatalf("stop mid-undo waited too long: %v", d)
+		}
+		if status != "stop" {
+			t.Fatalf("status = %q, want stop", status)
+		}
+		// Must rescue the exact pre-undo buffer (never half-undone).
+		checkSave(t, base, []string{filepath.Join(dir, "a")}, []string{edited})
+	})
+
+	t.Run("interrupt_mid_multi_file_undo_then_undo_succeeds", func(t *testing.T) {
+		saveDir(t)
+		intr := make(chan struct{}, 1)
+		var errb bytes.Buffer
+		s := newSam(strings.NewReader(""), io.Discard, &errb)
+		s.intr = intr
+		s.seq = 2
+
+		// Small file undone first in s.undo(), followed by large file
+		// interrupted mid-fileundo.  Both must be rolled back cleanly.
+		fSmall := s.newfile()
+		fSmall.unread = false
+		s.bufinsert(&fSmall.b, 0, []rune("orig\n"))
+		fSmall.cleanseq = 0
+		s.seq = 1
+		s.loginsert(fSmall, 0, []rune("X"))
+		s.fileupdate(fSmall, false, false)
+		s.seq = 2
+		fSmall.name = []rune("a_small")
+		s.sortname(fSmall)
+
+		fBig, origBig, editedBig := buildLargeUndo(s, 20000)
+		fBig.name = []rune("b_big")
+		s.sortname(fBig)
+		s.current(fBig)
+
+		time.AfterFunc(20*time.Millisecond, func() {
+			select {
+			case intr <- struct{}{}:
+			default:
+			}
+		})
+		completed := s.protect(func() {
+			s.undo(true)
+		})
+		if completed {
+			t.Fatal("undo completed despite interrupt")
+		}
+		if !strings.Contains(errb.String(), "?interrupt\n") {
+			t.Errorf("stderr = %q, want ?interrupt", errb.String())
+		}
+		if string(fSmall.b.c) != "Xorig\n" || !fileisdirty(fSmall) {
+			t.Errorf("fSmall after interrupted undo: text=%q dirty=%v, want Xorig\\n dirty", string(fSmall.b.c), fileisdirty(fSmall))
+		}
+		if string(fBig.b.c) != editedBig || !fileisdirty(fBig) {
+			t.Errorf("fBig after interrupted undo: len=%d dirty=%v, want pre-undo len=%d dirty", len(fBig.b.c), fileisdirty(fBig), len(editedBig))
+		}
+
+		// Now undo a smaller copy (just verify the undo log on fSmall
+		// and a fresh 500-line undo actually succeeds after rollback;
+		// for fBig, verify fBig.delta still has every original record).
+		if got, want := len(fBig.delta), 20002; got != want {
+			t.Errorf("len(fBig.delta) = %d, want %d", got, want)
+		}
+		if len(fBig.epsilon) != 0 {
+			t.Errorf("len(fBig.epsilon) = %d, want 0", len(fBig.epsilon))
+		}
+		// Run u on fSmall (pointing curfile at fSmall) and verify
+		// fSmall cleanly reverts too; use a quick 500-line undo to
+		// verify end-to-end replay succeeds after rollback.
+		fSmall2, origSmall2, editedSmall2 := buildLargeUndo(s, 500)
+		fSmall2.name = []rune("c_mid")
+		s.sortname(fSmall2)
+		s.current(fSmall2)
+		intr <- struct{}{}
+		if s.protect(func() { s.undo(true) }) {
+			t.Fatal("second undo completed despite interrupt")
+		}
+		if string(fSmall2.b.c) != editedSmall2 {
+			t.Fatalf("fSmall2 changed after interrupted undo")
+		}
+		// Remove fBig from the menu so full undo runs quickly on fSmall
+		// and fSmall2.
+		s.delfile(fBig)
+		if !s.undo(true) {
+			t.Fatal("subsequent undo returned false")
+		}
+		if string(fSmall.b.c) != "orig\n" || fileisdirty(fSmall) {
+			t.Errorf("fSmall after full undo: text=%q dirty=%v, want orig\\n clean", string(fSmall.b.c), fileisdirty(fSmall))
+		}
+		if string(fSmall2.b.c) != origSmall2 || fileisdirty(fSmall2) {
+			t.Errorf("fSmall2 after full undo: match=%v dirty=%v, want orig clean", string(fSmall2.b.c) == origSmall2, fileisdirty(fSmall2))
+		}
+		_ = origBig
+	})
+}
+
+// TestRollbackUndoBufferExhaustive verifies that rollbackUndoBuffer restores
+// the exact pre-call buffer at every intermediate step of fileupdate, u, and
+// u -1 across random mixes of inserts, deletes, substitutions, and multi-block
+// edits.
+func TestRollbackUndoBufferExhaustive(t *testing.T) {
+	rng := rand.New(rand.NewPCG(42, 99))
+
+	for trial := range 40 {
+		s := newSam(strings.NewReader(""), io.Discard, io.Discard)
+		s.seq = 1
+		f := s.newfile()
+		f.unread = false
+		origLen := 50 + rng.IntN(400)
+		orig := make([]rune, origLen)
+		for i := range orig {
+			orig[i] = rune('a' + rng.IntN(26))
+		}
+		s.bufinsert(&f.b, 0, orig)
+		f.cleanseq = f.seq
+		beforeUpdate := append([]rune(nil), f.b.c...)
+
+		// Log a random monotonic sequence of deletes, inserts, and
+		// multi-block inserts (>= RBUFSIZE).
+		pos := Posn(0)
+		for pos <= f.b.nc() {
+			step := Posn(rng.IntN(80))
+			if pos+step > f.b.nc() {
+				break
+			}
+			pos += step
+			switch rng.IntN(4) {
+			case 0: // delete
+				end := min(pos+Posn(1+rng.IntN(20)), f.b.nc())
+				if end > pos {
+					s.logdelete(f, pos, end)
+					pos = end
+				}
+			case 1: // small insert
+				ins := []rune(strings.Repeat("Z", 1+rng.IntN(15)))
+				s.loginsert(f, pos, ins)
+			case 2: // replace (delete + insert)
+				end := min(pos+Posn(1+rng.IntN(15)), f.b.nc())
+				if end > pos {
+					s.logdelete(f, pos, end)
+					pos = end
+				}
+				ins := []rune(strings.Repeat("Q", 1+rng.IntN(10)))
+				s.loginsert(f, pos, ins)
+			case 3: // multi-block insert bypassing s.merge
+				ins := []rune(strings.Repeat("M", RBUFSIZE+rng.IntN(50)))
+				s.loginsert(f, pos, ins)
+				if rng.IntN(2) == 0 {
+					// Second chunk at the exact same p0.
+					s.loginsert(f, pos, []rune(strings.Repeat("N", RBUFSIZE)))
+				}
+			}
+		}
+		s.flushmerge()
+		if len(f.epsilon) == 0 {
+			continue
+		}
+
+		// Step through fileupdate (!isundo) one record at a time and
+		// check rollbackUndoBuffer after every step.
+		s.fileunsetdot(f, &f.delta, f.prevdot)
+		s.fileunsetmark(f, &f.delta, f.prevmark)
+		invStart := len(f.delta)
+		for len(f.epsilon) > 0 {
+			u := f.epsilon[len(f.epsilon)-1]
+			switch u.typ {
+			case Delete:
+				s.fileundelete(f, &f.delta, u.p0, u.p0+u.n)
+				s.bufdelete(&f.b, u.p0, u.p0+u.n)
+			case Insert:
+				s.fileuninsert(f, &f.delta, u.p0, u.n)
+				s.bufinsert(&f.b, u.p0, u.buf[:u.n])
+			}
+			f.epsilon = f.epsilon[:len(f.epsilon)-1]
+			got := rollbackUndoBuffer(f.b.c, f.delta[invStart:], false)
+			if string(got) != string(beforeUpdate) {
+				t.Fatalf("trial %d fileupdate rollback mismatch: got len %d, want len %d", trial, len(got), len(beforeUpdate))
+			}
+		}
+		afterUpdate := append([]rune(nil), f.b.c...)
+
+		// Step through u (isundo) one record at a time and check
+		// rollbackUndoBuffer after every step.
+		invStart = len(f.epsilon)
+		for len(f.delta) > 0 {
+			u := f.delta[len(f.delta)-1]
+			if u.seq < f.seq {
+				break
+			}
+			switch u.typ {
+			case Delete:
+				s.fileundelete(f, &f.epsilon, u.p0, u.p0+u.n)
+				s.bufdelete(&f.b, u.p0, u.p0+u.n)
+			case Insert:
+				s.fileuninsert(f, &f.epsilon, u.p0, u.n)
+				s.bufinsert(&f.b, u.p0, u.buf[:u.n])
+			case Dot:
+				s.fileunsetdot(f, &f.epsilon, f.dot.r)
+			case Mark:
+				s.fileunsetmark(f, &f.epsilon, f.mark)
+			}
+			f.delta = f.delta[:len(f.delta)-1]
+			got := rollbackUndoBuffer(f.b.c, f.epsilon[invStart:], true)
+			if string(got) != string(afterUpdate) {
+				t.Fatalf("trial %d undo rollback mismatch: got len %d, want len %d", trial, len(got), len(afterUpdate))
+			}
+		}
+		if string(f.b.c) != string(beforeUpdate) {
+			t.Fatalf("trial %d full undo did not restore original", trial)
+		}
+
+		// Step through u -1 (redo, !isundo) one record at a time and
+		// check rollbackUndoBuffer after every step.
+		invStart = len(f.delta)
+		for len(f.epsilon) > 0 {
+			u := f.epsilon[len(f.epsilon)-1]
+			switch u.typ {
+			case Delete:
+				s.fileundelete(f, &f.delta, u.p0, u.p0+u.n)
+				s.bufdelete(&f.b, u.p0, u.p0+u.n)
+			case Insert:
+				s.fileuninsert(f, &f.delta, u.p0, u.n)
+				s.bufinsert(&f.b, u.p0, u.buf[:u.n])
+			case Dot:
+				s.fileunsetdot(f, &f.delta, f.dot.r)
+			case Mark:
+				s.fileunsetmark(f, &f.delta, f.mark)
+			}
+			f.epsilon = f.epsilon[:len(f.epsilon)-1]
+			got := rollbackUndoBuffer(f.b.c, f.delta[invStart:], false)
+			if string(got) != string(beforeUpdate) {
+				t.Fatalf("trial %d redo rollback mismatch: got len %d, want len %d", trial, len(got), len(beforeUpdate))
+			}
+		}
+		if string(f.b.c) != string(afterUpdate) {
+			t.Fatalf("trial %d full redo did not restore edited buffer", trial)
+		}
+	}
+}
+
+// TestStopAndInterruptBufload verifies that bufload and readio honor Stop and
+// Interrupt without waiting for a slow/infinite reader to finish.
+func TestStopAndInterruptBufload(t *testing.T) {
+	t.Run("bufload_stop", func(t *testing.T) {
+		stop := make(chan struct{})
+		s := newSam(strings.NewReader(""), io.Discard, io.Discard)
+		s.stop = stop
+		reads := 0
+		r := readerFunc(func(p []byte) (int, error) {
+			reads++
+			if reads == 3 {
+				close(stop)
+			}
+			for i := range p {
+				p[i] = 'x'
+			}
+			return len(p), nil
+		})
+		var raw int
+		var status string
+		func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					if e, ok := rec.(samExit); ok {
+						status = e.status
+						return
+					}
+					panic(rec)
+				}
+			}()
+			s.bufload(&Buffer{}, 0, r, &raw, nil)
+		}()
+		if status != "stop" {
+			t.Fatalf("bufload status = %q, want stop", status)
+		}
+		if reads != 3 {
+			t.Errorf("bufload reads = %d, want 3", reads)
+		}
+	})
+
+	t.Run("readio_interrupt", func(t *testing.T) {
+		intr := make(chan struct{}, 1)
+		var errb bytes.Buffer
+		s := newSam(strings.NewReader(""), io.Discard, &errb)
+		s.intr = intr
+		s.seq = 1
+		f := s.newfile()
+		f.unread = false
+		s.bufinsert(&f.b, 0, []rune("keep\n"))
+		f.cleanseq = f.seq
+		reads := 0
+		s.ioR = readerFunc(func(p []byte) (int, error) {
+			reads++
+			if reads == 3 {
+				intr <- struct{}{}
+			}
+			for i := range p {
+				p[i] = 'y'
+			}
+			return len(p), nil
+		})
+		completed := s.protect(func() {
+			s.readio(f, false, false, nil)
+		})
+		if completed {
+			t.Fatalf("readio completed, want ?interrupt")
+		}
+		if !strings.Contains(errb.String(), "?interrupt\n") {
+			t.Errorf("stderr = %q, want ?interrupt", errb.String())
+		}
+		if string(f.b.c) != "keep\n" {
+			t.Errorf("buffer = %q, want keep\\n", string(f.b.c))
+		}
+		if fileisdirty(f) {
+			t.Errorf("clean file marked dirty after interrupted readio")
+		}
+	})
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (fn readerFunc) Read(p []byte) (int, error) { return fn(p) }

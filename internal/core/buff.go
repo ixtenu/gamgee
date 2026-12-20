@@ -71,11 +71,23 @@ func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, raw *int, ends *lineends)
 		// unreachable
 		s.panic("internal error: bufload")
 	}
-	data, err := io.ReadAll(r)
-	if err != nil {
-		// untested
-		s.error(Ebufload)
+	var data []byte
+	buf := make([]byte, 32*1024)
+	for {
+		s.checkstop()
+		n, err := r.Read(buf)
+		if n > 0 {
+			data = append(data, buf[:n]...)
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			// untested
+			s.error(Ebufload)
+		}
 	}
+	s.checkstop()
 	runes, _, n := decode(make([]rune, 0, len(data)), data, true)
 	*raw += n
 	if ends != nil {

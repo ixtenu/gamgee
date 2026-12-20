@@ -16,13 +16,7 @@ func (s *Sam) resetxec() {
 }
 
 func (s *Sam) cmdexec(f *File, cp *Cmd) bool {
-	if s.stopped() {
-		s.rescue()
-		s.exits("stop")
-	}
-	if s.interrupted() {
-		s.error(Eintr)
-	}
+	s.checkstop()
 	if f != nil && f.unread {
 		s.load(f)
 	}
@@ -349,6 +343,7 @@ func (s *Sam) s_cmd(f *File, cp *Cmd) bool {
 	delta := Posn(0)
 	s.compile(cp.re)
 	for p1 := s.addr.r.p1; p1 <= s.addr.r.p2 && s.execute(f, p1, s.addr.r.p2); {
+		s.pollstop()
 		if s.sel.p[0].p1 == s.sel.p[0].p2 { // empty match?
 			if s.sel.p[0].p1 == op {
 				p1++
@@ -416,12 +411,14 @@ func (s *Sam) u_cmd(f *File, cp *Cmd) bool {
 	n := cp.num
 	if n >= 0 {
 		for range n {
+			s.checkstop()
 			if !s.undo(true) {
 				break
 			}
 		}
 	} else {
 		for ; n < 0; n++ {
+			s.checkstop()
 			if !s.undo(false) {
 				break
 			}
@@ -521,13 +518,7 @@ func (s *Sam) display(f *File) bool {
 	}
 	crlf := s.stream && s.options(f).CRLF
 	for p1 < p2 {
-		if s.stopped() {
-			s.rescue()
-			s.exits("stop")
-		}
-		if s.interrupted() {
-			s.error(Eintr)
-		}
+		s.checkstop()
 		np := min(p2-p1, BLOCKSIZE-1)
 		s.bufread(&f.b, p1, s.genbuf[:np])
 		if s.downloaded {
@@ -647,6 +638,7 @@ func (s *Sam) filelooper(cp *Cmd, XY bool) {
 	// about when that is actually okay beyond being sure to look at the
 	// latest backing store of tempfile.
 	for i := 0; i < len(s.tempfile); i++ {
+		s.checkstop()
 		f := s.tempfile[i]
 		if f == s.cmd {
 			continue
