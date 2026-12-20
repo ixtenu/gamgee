@@ -1,4 +1,4 @@
-//go:build !nogui && !darwin
+//go:build !nogui && !darwin && !(((linux && !android) || freebsd || openbsd) && !nox11)
 
 package gui
 

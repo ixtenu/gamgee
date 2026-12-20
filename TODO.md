@@ -16,16 +16,6 @@ explanation of why they belong there.
 
 ## When convenient
 
-- **On X11, losing the display skips the shutdown save.**  Xlib's default I/O
-  error handler terminates the process immediately when the X server connection
-  breaks, and Gio does not override it: killing Xwayland under an editor in the
-  window tests terminates it with `"X connection to :2 broken"`.  The next
-  session still restores the periodic `running` save, so only the last two
-  seconds or so of edits are lost (just as when the process is killed).  On
-  Wayland, Gio delivers a `DestroyEvent` and the host saves
-  (`TestWindowLostDisplay`).  Installing an Xlib I/O error handler via cgo could
-  let the host save before exiting; the fix should add an X11 test alongside the
-  Wayland one.  Medium.
 - **Forced shutdown waits thirty seconds when the host is busy with a non-shell
   operation** (such as a long `x` loop or search).  If the close button is
   pressed a second time before the host responds to the first, or a termination

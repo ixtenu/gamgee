@@ -1280,7 +1280,7 @@ func TestWindowIconX11(t *testing.T) {
 }
 
 // TestWindowLostDisplay checks that the editor saves the files with unwritten
-// changes when the compositor goes away under it.
+// changes when the Wayland compositor goes away under it.
 func TestWindowLostDisplay(t *testing.T) {
 	t.Parallel()
 	c, err := startCompositor(westonPath(t), 0)
@@ -1297,6 +1297,32 @@ func TestWindowLostDisplay(t *testing.T) {
 	c.cmd.Process.Kill()
 	if code := e.wait(); code != 1 {
 		t.Errorf("gamgee exited with status %d when the compositor went, want 1", code)
+	}
+	if got := readFile(t, a); got != "one\n" {
+		t.Errorf("a.txt holds %q, want it untouched", got)
+	}
+	checkSave(t, home, a, "ONE\n")
+}
+
+// TestWindowLostDisplayX11 checks that the editor saves the files with
+// unwritten changes when the X server goes away under it.
+func TestWindowLostDisplayX11(t *testing.T) {
+	t.Parallel()
+	x := startXwayland(t, waylandSocket(t))
+	home := t.TempDir()
+	a := filepath.Join(home, "a.txt")
+	writeFile(t, a, "one\n")
+	e := startEditor(t, home, onX11(x.display), "a.txt")
+	e.send(",x/one/c/ONE/")
+	e.sync()
+	x.cmd.Process.Kill()
+	if code := e.wait(); code != 1 {
+		t.Errorf("gamgee exited with status %d when the X server went, want 1", code)
+	}
+	out := e.output.String()
+	wantMsg := fmt.Sprintf("gamgee: X connection to :%d broken\n", x.display)
+	if !strings.Contains(out, wantMsg) || !strings.Contains(out, "unwritten changes saved in") {
+		t.Errorf("gamgee wrote %q; want %q and where it saved the changes", out, wantMsg)
 	}
 	if got := readFile(t, a); got != "one\n" {
 		t.Errorf("a.txt holds %q, want it untouched", got)
