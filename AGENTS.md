@@ -84,8 +84,10 @@ quit, so running it directly is not suitable for verifying a change.  Instead:
   X11, it can also trigger the close button the way a window manager does
   (`closeWindow`), using the minimal X11 client in `x11_test.go`—which can also
   read window properties and, via XTEST, move the pointer and press buttons
-  (capabilities weston does not expose on Wayland).  Any change to how the
-  program starts, exits, or saves should add a test there.
+  (capabilities weston does not expose on Wayland).  On Wayland, `waylandProxy`
+  in `wayland_test.go` proxies the compositor socket so tests can inject
+  `xdg_toplevel.close` events (`closeWindow`).  Any change to how the program
+  starts, exits, or saves should add a test there.
 
       nix-shell --run 'go test ./cmd/gamgee -run TestWindow -v'
 
