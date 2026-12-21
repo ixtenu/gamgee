@@ -35,11 +35,12 @@ import (
 )
 
 // A Shaper resolves fonts, shapes grapheme clusters with HarfBuzz, rasterizes
-// hinted outline glyphs with FreeType into a texture atlas, and caches decoded
-// color bitmap glyphs.  Unlike Gio's text.Shaper, it hints and blends glyphs
-// cleanly on light and dark backgrounds, falls back to vector outlines attached
-// to embedded bitmap glyphs (such as Fixedsys Excelsior's 'A'), and renders
-// 1-bit monochrome bitmaps (as in .otb fonts).
+// hinted outline glyphs with FreeType into a texture atlas, caches decoded
+// color bitmap glyphs, and rasterizes COLRv0/COLRv1 color vector glyphs.
+// Unlike Gio's text.Shaper, it hints and blends glyphs cleanly on light and
+// dark backgrounds, falls back to vector outlines attached to embedded bitmap
+// glyphs (such as Fixedsys Excelsior's 'A'), and renders 1-bit monochrome
+// bitmaps (as in .otb fonts).
 type Shaper struct {
 	fontMap      *fontscan.FontMap
 	defaultFaces []string
@@ -47,6 +48,7 @@ type Shaper struct {
 	hb           shaping.HarfbuzzShaper
 	ft           *ftRasterizer
 	bitmaps      map[bitmapKey]bitmapGlyph
+	colrs        map[colrKey]colrGlyph
 }
 
 type bitmapKey struct {
@@ -66,6 +68,7 @@ func NewShaper(systemFonts bool, collection []font.FontFace) *Shaper {
 		fontMap: fontscan.NewFontMap(discardLogger{}),
 		ft:      newFTRasterizer(),
 		bitmaps: make(map[bitmapKey]bitmapGlyph),
+		colrs:   make(map[colrKey]colrGlyph),
 	}
 	if systemFonts {
 		cacheDir, _ := os.UserCacheDir()
@@ -119,6 +122,7 @@ const (
 	glyphOutline
 	glyphFallbackOutline
 	glyphColorBitmap
+	glyphColorVector
 	glyphMonoBitmap
 )
 
@@ -322,6 +326,10 @@ func classifyGlyph(face *gotextfont.Face, gid gotextfont.GID) glyphKind {
 		if len(data.Segments) > 0 {
 			return glyphOutline
 		}
+	case gotextfont.GlyphColor:
+		if data.Paint != nil {
+			return glyphColorVector
+		}
 	case gotextfont.GlyphSVG:
 		if len(data.Outline.Segments) > 0 {
 			return glyphFallbackOutline
@@ -411,6 +419,11 @@ type colorBitmap struct {
 	data gotextfont.GlyphBitmap
 }
 
+type colorVector struct {
+	g    shapedGlyph
+	data gotextfont.GlyphColor
+}
+
 type rasterDraw struct {
 	ag   atlasGlyph
 	x, y int
@@ -473,6 +486,7 @@ func (f *Font) drawVectorAndBitmaps(ops *op.Ops, col color.NRGBA, gs []shapedGly
 		builder      clip.Path
 		hasPath      bool
 		colorBitmaps []colorBitmap
+		colorVectors []colorVector
 	)
 	beginPath := func() {
 		if !hasPath {
@@ -489,6 +503,10 @@ func (f *Font) drawVectorAndBitmaps(ops *op.Ops, col color.NRGBA, gs []shapedGly
 			if len(data.Segments) > 0 {
 				beginPath()
 				addOutline(&builder, glyphDot(g, xBase), glyphScale(g), data)
+			}
+		case gotextfont.GlyphColor:
+			if data.Paint != nil {
+				colorVectors = append(colorVectors, colorVector{g: g, data: data})
 			}
 		case gotextfont.GlyphSVG:
 			if len(data.Outline.Segments) > 0 {
@@ -523,6 +541,9 @@ func (f *Font) drawVectorAndBitmaps(ops *op.Ops, col color.NRGBA, gs []shapedGly
 	}
 	for _, cb := range colorBitmaps {
 		f.shaper.drawColorBitmap(ops, cb.g, xBase, cb.data)
+	}
+	for _, cv := range colorVectors {
+		f.shaper.drawColorVector(ops, cv.g, xBase, col, cv.data)
 	}
 }
 
@@ -650,6 +671,32 @@ func (s *Shaper) drawColorBitmap(ops *op.Ops, g shapedGlyph, xBase fixed.Int26_6
 	paint.PaintOp{}.Add(ops)
 	cl.Pop()
 	aff.Pop()
+	off.Pop()
+}
+
+func (s *Shaper) drawColorVector(ops *op.Ops, g shapedGlyph, xBase fixed.Int26_6, fg color.NRGBA, data gotextfont.GlyphColor) {
+	if s.colrs == nil {
+		s.colrs = make(map[colrKey]colrGlyph)
+	}
+	key := colrKey{face: g.face, gid: g.gid, ppem: g.ppem, col: fg}
+	cg, ok := s.colrs[key]
+	if !ok {
+		if len(s.colrs) >= 512 {
+			clear(s.colrs)
+		}
+		cg = rasterizeCOLR(g.face, g.gid, g.ppem, fg, data.Paint)
+		s.colrs[key] = cg
+	}
+	if cg.size.X <= 0 || cg.size.Y <= 0 {
+		return
+	}
+	penX := ((g.x - xBase) + g.offset.X).Round()
+	penY := -g.offset.Y.Round()
+	off := op.Offset(image.Pt(penX+cg.offset.X, penY+cg.offset.Y)).Push(ops)
+	cl := clip.Rect{Max: cg.size}.Push(ops)
+	cg.img.Add(ops)
+	paint.PaintOp{}.Add(ops)
+	cl.Pop()
 	off.Pop()
 }
 
