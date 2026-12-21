@@ -220,7 +220,7 @@ func startXwayland(t *testing.T, wayland string, extraArgs ...string) *xserver {
 // The environment variables that the tests set for what they start; the test's
 // own are left out.
 var testVars = []string{
-	"HOME", "PWD", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
+	"HOME", "PWD", "USER", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
 	"WAYLAND_DISPLAY", "DISPLAY", remote.EnvSocket, remote.EnvShellToken, runMain,
 }
 
@@ -321,6 +321,7 @@ func startEditor(t *testing.T, home string, display map[string]string, args ...s
 			e.cmd.Process.Kill()
 			<-e.exited
 		}
+		os.Remove(filepath.Join("/tmp", "sam."+filepath.Base(e.run)+".err"))
 		if t.Failed() {
 			t.Logf("what gamgee %s wrote:\n%s", strings.Join(args, " "), e.output.String())
 		}
@@ -334,6 +335,7 @@ func (e *editor) command(args ...string) *exec.Cmd {
 	vars := map[string]string{
 		"HOME":            e.home,
 		"PWD":             e.home,
+		"USER":            filepath.Base(e.run),
 		"XDG_CONFIG_HOME": filepath.Join(e.home, "config"),
 		"XDG_STATE_HOME":  filepath.Join(e.home, "state"),
 		"XDG_RUNTIME_DIR": e.run,
