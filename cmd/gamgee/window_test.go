@@ -411,17 +411,55 @@ func sendSock(t *testing.T, sock string, cmds ...string) {
 	}
 }
 
-// sync waits until the editor has run the commands sent before.  The first call
-// also waits for the host to start, which it does on the first frame.
+// waitIdle sends cmds (if any) and waits until the editor has finished running
+// them and every prior command, processed the resulting host replies (such as
+// auto-opening the current file), and unlocked the host.
+func (e *editor) waitIdle(cmds ...string) {
+	e.t.Helper()
+	e.syncs++
+	sentinel := filepath.Join(e.run, fmt.Sprintf("idle%d", e.syncs))
+	conn, err := net.Dial("unix", e.socket())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(waitShort))
+	for _, c := range cmds {
+		fmt.Fprintf(conn, "%s\n", c)
+	}
+	fmt.Fprintf(conn, "@wait %s\n", sentinel)
+	conn.(*net.UnixConn).CloseWrite()
+	r := bufio.NewReader(conn)
+	line, err := r.ReadString('\n')
+	if err != nil || line != "waiting\n" {
+		if e.exitedNow() {
+			e.t.Fatalf("gamgee exited with status %d while waiting for idle", e.code)
+		}
+		e.t.Fatalf("sync wait handshake: %q, %v; want %q", line, err, "waiting\n")
+	}
+	line, err = r.ReadString('\n')
+	if err != nil {
+		if e.exitedNow() {
+			e.t.Fatalf("gamgee exited with status %d while waiting for idle", e.code)
+		}
+		e.t.Fatalf("waiting for editor to go idle: %v", err)
+	}
+	if !strings.Contains(line, "the editor did not open it") {
+		e.t.Fatalf("unexpected idle reply: %q", line)
+	}
+}
+
+// sync waits until the editor has run the commands sent before and the host
+// has unlocked.  The first call also waits for the host to start, which it
+// does on the first frame.
 func (e *editor) sync() {
 	e.t.Helper()
 	e.syncs++
 	mark := filepath.Join(e.run, fmt.Sprintf("sync%d", e.syncs))
-	e.send("!touch " + mark)
-	e.waitFor("the editor to run what it was sent", func() bool {
-		_, err := os.Stat(mark)
-		return err == nil
-	})
+	e.waitIdle("!touch " + mark)
+	if _, err := os.Stat(mark); err != nil {
+		e.t.Fatalf("sync marker %s not created: %v", mark, err)
+	}
 }
 
 // waitOpen waits until the editor has the file name open, as when another
@@ -1621,6 +1659,7 @@ func TestWindowFocusFollowsMouse(t *testing.T) {
 	top := r.Dy() / 5
 	do(at(300, 260), press(3), at(300, 308), release(3))
 	do(at(10, top+10), press(3), at(290, 360), release(3))
+	e.waitIdle()
 	do(at(300, 260), press(3), at(300, 284), release(3))
 	do(at(310, top+10), press(3), at(600, 360), release(3))
 	e.send("D 0.txt")
@@ -1779,6 +1818,7 @@ func TestWindowReloadConfig(t *testing.T) {
 	top := r.Dy() / 5
 	do(at(300, 260), press(3), at(300, 332), release(3))
 	do(at(10, top+10), press(3), at(290, 360), release(3))
+	e.waitIdle()
 	do(at(300, 260), press(3), at(300, 284), release(3))
 	do(at(310, top+10), press(3), at(600, 360), release(3))
 	e.send("D 0.txt")
