@@ -451,7 +451,7 @@ func TestStreamShellAndRescue(t *testing.T) {
 	saveDir := filepath.Join(dir, "state")
 	var outb, errbuf bytes.Buffer
 	s := newSam(strings.NewReader("secret\n"), &outb, &errbuf)
-	status = s.run(Config{
+	status = s.run(&Config{
 		Stream:  true,
 		SaveDir: saveDir,
 		Scripts: []ScriptSource{{Value: "o\no rescue\no\ns/secret/SECRET/"}},

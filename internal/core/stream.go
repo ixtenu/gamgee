@@ -50,7 +50,7 @@ func (c *Config) SetStreamArgs(args []string) error {
 // the input files (or standard input) into a single nameless buffer with the
 // whole input selected, runs the script, and unless cfg.NoPrint is set prints
 // the resulting buffer to standard output.
-func (s *Sam) runStream(cfg Config) string {
+func (s *Sam) runStream(cfg *Config) string {
 	script, err := readScript(cfg.Scripts, s.in)
 	if err != nil {
 		fmt.Fprintf(s.err, "gamgee: %v\n", err)

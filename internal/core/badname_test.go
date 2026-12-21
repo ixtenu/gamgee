@@ -324,7 +324,7 @@ func TestBadCWD(t *testing.T) {
 		"",
 	}, "\n")
 	s := newSam(strings.NewReader(cmds), &out, &errb)
-	s.run(Config{Line: true, Files: []string{"rel.txt", absFile}, SaveDir: base})
+	s.run(&Config{Line: true, Files: []string{"rel.txt", absFile}, SaveDir: base})
 	stderr := errb.String()
 
 	if n := strings.Count(stderr, "working directory "); n != 2 {

@@ -192,7 +192,7 @@ func TestSaveAfterCd(t *testing.T) {
 	dir, base := saveDir(t)
 	writeFile(t, "input", "alpha\n---input")
 	s := newSam(strings.NewReader("$a/\\nomega/\ncd ..\n"), io.Discard, io.Discard)
-	s.run(Config{Line: true, Files: []string{"input"}, SaveDir: base})
+	s.run(&Config{Line: true, Files: []string{"input"}, SaveDir: base})
 	if got, want := string(s.file[0].name), filepath.Base(dir)+"/input"; got != want {
 		t.Fatalf("name after cd = %q, want %q", got, want)
 	}
@@ -206,7 +206,7 @@ func TestSaveRaw(t *testing.T) {
 	dir, base := saveDir(t)
 	writeFile(t, "input", "caf\xe9\x00\n")
 	s := newSam(strings.NewReader("$a/more\\n/\n"), io.Discard, io.Discard)
-	s.run(Config{Line: true, Files: []string{"input"}, SaveDir: base})
+	s.run(&Config{Line: true, Files: []string{"input"}, SaveDir: base})
 	s.rescue()
 	want := "caf\xe9\x00\nmore\n"
 	checkSave(t, base, []string{filepath.Join(dir, "input")}, []string{want})
@@ -246,7 +246,7 @@ func TestSaveNoRescue(t *testing.T) {
 			var stderr bytes.Buffer
 			cmds := "b public\n$a/more\\n/\nb secret\n$a/more\\n/\n" + c.cmds
 			s := newSam(strings.NewReader(cmds), io.Discard, &stderr)
-			s.run(Config{Line: true, Files: []string{"public", "secret"}, SaveDir: base, Options: c.defaults})
+			s.run(&Config{Line: true, Files: []string{"public", "secret"}, SaveDir: base, Options: c.defaults})
 			stderr.Reset()
 			s.rescue()
 			if got := stderr.String(); got != c.stderr {
@@ -276,7 +276,7 @@ func TestSaveNoRescuePattern(t *testing.T) {
 	var stderr bytes.Buffer
 	cmds := "b public\n$a/more\\n/\no\nb Private/secret\n$a/more\\n/\no\no rescue\no\n"
 	s := newSam(strings.NewReader(cmds), io.Discard, &stderr)
-	s.run(Config{Line: true, Files: []string{"public", "Private/secret"}, SaveDir: base, NoRescue: []string{"~/Private"}})
+	s.run(&Config{Line: true, Files: []string{"public", "Private/secret"}, SaveDir: base, NoRescue: []string{"~/Private"}})
 	want := " -. public\n" +
 		"tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n" +
 		" -. Private/secret\n" +
@@ -598,7 +598,7 @@ func TestSaveRescueMaxSize(t *testing.T) {
 			"",
 		}, "\n")
 		s := newSam(strings.NewReader(cmds), io.Discard, &stderr)
-		s.run(Config{
+		s.run(&Config{
 			Line:          true,
 			Files:         []string{"exact", "big", "override"},
 			SaveDir:       base,
@@ -639,7 +639,7 @@ func TestSaveRescueMaxSize(t *testing.T) {
 		writeFile(t, "big", strings.Repeat("a", 100)+"\n")
 		var stderr bytes.Buffer
 		s := newSam(strings.NewReader("o\n$a/b/\n"), io.Discard, &stderr)
-		s.run(Config{Line: true, Files: []string{"big"}, SaveDir: base, RescueMaxSize: &zero})
+		s.run(&Config{Line: true, Files: []string{"big"}, SaveDir: base, RescueMaxSize: &zero})
 		if strings.Contains(stderr.String(), "rescue size limit") {
 			t.Errorf("unexpected size warning: %q", stderr.String())
 		}
@@ -658,7 +658,7 @@ func TestSaveRescueMaxSize(t *testing.T) {
 		var stderr bytes.Buffer
 		cmds := "o\ne big\no\nu\no\n"
 		s := newSam(strings.NewReader(cmds), io.Discard, &stderr)
-		s.run(Config{Line: true, Files: []string{"small"}, SaveDir: base, RescueMaxSize: &limit})
+		s.run(&Config{Line: true, Files: []string{"small"}, SaveDir: base, RescueMaxSize: &limit})
 		want := " -. small\n" +
 			"tab=8 noexpand noindent notrim nofinalnl reload nocrlf rescue\n" +
 			"?warning: `big' exceeds the 10 bytes rescue size limit; rescue disabled (use `o rescue' to enable)\n" +
@@ -684,7 +684,7 @@ func TestSaveRescueMaxSize(t *testing.T) {
 		// Covered by norescue pattern: no size warning, and o rescue warns about pattern.
 		var stderr bytes.Buffer
 		s := newSam(strings.NewReader("o\no rescue\n"), io.Discard, &stderr)
-		s.run(Config{Line: true, Files: []string{"Private/big"}, SaveDir: base, NoRescue: []string{"~/Private"}, RescueMaxSize: &limit})
+		s.run(&Config{Line: true, Files: []string{"Private/big"}, SaveDir: base, NoRescue: []string{"~/Private"}, RescueMaxSize: &limit})
 		if strings.Contains(stderr.String(), "rescue size limit") {
 			t.Errorf("pattern-excluded file emitted size warning: %q", stderr.String())
 		}
@@ -695,7 +695,7 @@ func TestSaveRescueMaxSize(t *testing.T) {
 		// Session default norescue: no size warning.
 		stderr.Reset()
 		s = newSam(strings.NewReader("o\n"), io.Discard, &stderr)
-		s.run(Config{Line: true, Files: []string{"pub"}, SaveDir: base, Options: OptionSet{Rescue: &off}, RescueMaxSize: &limit})
+		s.run(&Config{Line: true, Files: []string{"pub"}, SaveDir: base, Options: OptionSet{Rescue: &off}, RescueMaxSize: &limit})
 		if strings.Contains(stderr.String(), "rescue size limit") {
 			t.Errorf("default-norescue session emitted size warning: %q", stderr.String())
 		}
@@ -716,7 +716,7 @@ func TestSaveRescueMaxSize(t *testing.T) {
 		var stderr bytes.Buffer
 		cmds := "o\n!printf 'short\\n' >big\no\n"
 		s := newSam(strings.NewReader(cmds), io.Discard, &stderr)
-		s.run(Config{Line: true, Files: []string{"big"}, SaveDir: base, RescueMaxSize: &limit})
+		s.run(&Config{Line: true, Files: []string{"big"}, SaveDir: base, RescueMaxSize: &limit})
 		if count := strings.Count(stderr.String(), "rescue size limit"); count != 1 {
 			t.Errorf("size warning count = %d, want 1; stderr:\n%s", count, stderr.String())
 		}

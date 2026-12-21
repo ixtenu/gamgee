@@ -244,10 +244,14 @@ func newSam(in io.Reader, out, err io.Writer) *Sam {
 // string ("0" on success).
 func Run(cfg Config, in io.Reader, out, err io.Writer) (status string) {
 	s := newSam(in, out, err)
-	return s.run(cfg)
+	return s.run(&cfg)
 }
 
-func (s *Sam) run(cfg Config) (status string) {
+// run executes a session.  It takes *Config rather than Config by value so that
+// cfg is not an address-taken stack object at run's frame pointer, working
+// around Go runtime issue #82394 (where _panic.fp can keep dead stack objects
+// reachable during panic unwinding and mark freed heap memory).
+func (s *Sam) run(cfg *Config) (status string) {
 	defer func() {
 		if r := recover(); r != nil {
 			if e, ok := r.(samExit); ok {
