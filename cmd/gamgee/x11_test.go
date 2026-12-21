@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"io"
 	"net"
 	"slices"
@@ -291,6 +292,67 @@ func (x *x11) geometry(w uint32) (image.Rectangle, error) {
 type x11Pointer struct {
 	x      *x11
 	opcode byte // XTEST's
+}
+
+// hasExtension reports whether the server advertises the named X11 extension.
+func (x *x11) hasExtension(name string) (bool, error) {
+	req := make([]byte, 8+pad4(len(name)))
+	req[0] = 98 // QueryExtension
+	le.PutUint16(req[2:], uint16(len(req)/4))
+	le.PutUint16(req[4:], uint16(len(name)))
+	copy(req[8:], name)
+	r, err := x.request(req, true)
+	if err != nil {
+		return false, err
+	}
+	return r[8] != 0, nil
+}
+
+// resizeWindow resizes window w to width by height, requests an Expose across
+// it, and waits until the server has processed both requests.
+func (x *x11) resizeWindow(w uint32, width, height int) error {
+	req := make([]byte, 20)
+	req[0] = 12 // ConfigureWindow
+	le.PutUint16(req[2:], 5)
+	le.PutUint32(req[4:], w)
+	le.PutUint16(req[8:], 0x000C) // width | height
+	le.PutUint32(req[12:], uint32(width))
+	le.PutUint32(req[16:], uint32(height))
+	if _, err := x.request(req, false); err != nil {
+		return err
+	}
+	clr := make([]byte, 16)
+	clr[0] = 61 // ClearArea
+	clr[1] = 1  // exposures = True
+	le.PutUint16(clr[2:], 4)
+	le.PutUint32(clr[4:], w)
+	if _, err := x.request(clr, false); err != nil {
+		return err
+	}
+	_, err := x.request([]byte{43, 0, 1, 0}, true) // GetInputFocus, to wait
+	return err
+}
+
+// pixel returns the RGB color of the pixel at (px, py) inside window w.
+func (x *x11) pixel(w uint32, px, py int) (color.NRGBA, error) {
+	req := make([]byte, 20)
+	req[0] = 73 // GetImage
+	req[1] = 2  // ZPixmap
+	le.PutUint16(req[2:], 5)
+	le.PutUint32(req[4:], w)
+	le.PutUint16(req[8:], uint16(int16(px)))
+	le.PutUint16(req[10:], uint16(int16(py)))
+	le.PutUint16(req[12:], 1)
+	le.PutUint16(req[14:], 1)
+	le.PutUint32(req[16:], 0xFFFFFFFF)
+	r, err := x.request(req, true)
+	if err != nil {
+		return color.NRGBA{}, err
+	}
+	if len(r) < 36 {
+		return color.NRGBA{}, fmt.Errorf("short GetImage reply: %d bytes", len(r))
+	}
+	return color.NRGBA{R: r[34], G: r[33], B: r[32], A: 0xFF}, nil
 }
 
 // pointer returns an x11Pointer, if the server has XTEST.

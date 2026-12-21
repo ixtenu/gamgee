@@ -172,7 +172,7 @@ type ui struct {
 	x11           bool              // the window system is X11 rather than Wayland
 	darwin        bool              // running on macOS
 	textBeforeKey bool              // macOS delivers EditEvent before key.Event
-	renderer      *fallbackRenderer // non-nil on macOS when Metal/hardware GL is unavailable
+	renderer      *fallbackRenderer // non-nil when using a custom renderer (macOS software GL or X11 without MIT-SHM)
 	wheel         float32           // lines of scrolling not yet passed on
 	wheelNotch    float32           // wheel notches for non-scrolling chords not yet passed on
 	notch         float32           // what Wayland reports for one notch of the wheel, once known
@@ -340,12 +340,16 @@ func run(o Options) int {
 			e.Frame(gtx.Ops)
 		default:
 			onPlatformViewEvent(u.w, e)
-			if u.renderer != nil && u.renderer.viewEvent(u.w, e) {
-				break
-			}
+			handled := false
 			if x11, ok := isX11(e); ok {
 				u.x11 = x11
 				setIcon(e)
+				handled = true
+			}
+			if u.renderer != nil && u.renderer.viewEvent(u.w, e) {
+				handled = true
+			}
+			if handled {
 				break
 			}
 			// Invalidate woke us, but the window system wants no

@@ -171,7 +171,7 @@ type xserver struct {
 
 // startXwayland starts an X server on the compositor for the length of the
 // test.
-func startXwayland(t *testing.T, wayland string) *xserver {
+func startXwayland(t *testing.T, wayland string, extraArgs ...string) *xserver {
 	t.Helper()
 	path, err := exec.LookPath("Xwayland")
 	if err != nil {
@@ -183,7 +183,8 @@ func startXwayland(t *testing.T, wayland string) *xserver {
 	}
 	defer r.Close()
 	var log lockedBuffer
-	cmd := exec.Command(path, "-displayfd", "3", "-noreset")
+	args := append([]string{"-displayfd", "3", "-noreset"}, extraArgs...)
+	cmd := exec.Command(path, args...)
 	cmd.ExtraFiles = []*os.File{w}
 	cmd.Env = environ(map[string]string{"WAYLAND_DISPLAY": wayland, "XDG_RUNTIME_DIR": testTempDir(t)})
 	cmd.Stdout, cmd.Stderr = &log, &log
@@ -2088,5 +2089,89 @@ func TestWindowRescueMaxSize(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("saved files = %q, want %q", got, want)
+	}
+}
+
+// TestWindowResizeNoMITSHMX11 checks that growing the window vertically past
+// its initial height still paints the expanded area on X11 when MIT-SHM is
+// disabled and Mesa uses software rendering (working around the stale
+// dri2_surf->base.Height clamp in Mesa's swrastPutImage2).
+func TestWindowResizeNoMITSHMX11(t *testing.T) {
+	t.Parallel()
+	display := startXwayland(t, waylandSocket(t), "-extension", "MIT-SHM").display
+	home := t.TempDir()
+	// Give the screen a distinctive non-black, non-white color so painted
+	// pixels cannot be mistaken for an untouched X11 background.
+	writeFile(t, filepath.Join(home, "config", "gamgee", "config.toml"),
+		"[colors]\nforeground = \"#204060\"\nbackground = [\"#204060\"]\n")
+	sessPath := filepath.Join(home, "sess.toml")
+	writeFile(t, sessPath, "version = 1\n[screen]\nwidth = 400\nheight = 300\ndp_width = 400\ndp_height = 300\n")
+
+	env := onX11(display)
+	env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+	e := startEditor(t, home, env, "-l", sessPath)
+	e.sync()
+
+	x, w := e.x11Window(display)
+	defer x.Close()
+
+	hasSHM, err := x.hasExtension("MIT-SHM")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasSHM {
+		t.Fatal("Xwayland still advertises MIT-SHM despite -extension MIT-SHM")
+	}
+
+	// Verify the window icon is still set when the custom X11 EGL renderer
+	// handles X11ViewEvent.
+	icon, err := x.atom("_NET_WM_ICON")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var iconVals []uint32
+	e.waitFor("_NET_WM_ICON", func() bool {
+		iconVals, err = x.cardinals(w, icon, x11Cardinal, 16)
+		return err != nil || len(iconVals) > 0
+	})
+	if err != nil {
+		t.Fatalf("waiting for _NET_WM_ICON: %v", err)
+	}
+
+	r, err := x.geometry(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Dx() != 400 || r.Dy() != 300 {
+		t.Fatalf("initial window size = %dx%d, want 400x300", r.Dx(), r.Dy())
+	}
+
+	if err := x.resizeWindow(w, 550, 500); err != nil {
+		t.Fatal(err)
+	}
+
+	want := color.NRGBA{R: 0x20, G: 0x40, B: 0x60, A: 0xFF}
+	var got color.NRGBA
+	// Sample inside both the horizontally and vertically expanded region
+	// (x=500 > 400, y=450 > 300).
+	e.waitFor("expanded area to be painted", func() bool {
+		got, err = x.pixel(w, 500, 450)
+		if err != nil {
+			return true
+		}
+		dr := int(got.R) - int(want.R)
+		dg := int(got.G) - int(want.G)
+		db := int(got.B) - int(want.B)
+		return dr >= -2 && dr <= 2 && dg >= -2 && dg <= 2 && db >= -2 && db <= 2
+	})
+	if err != nil {
+		t.Fatalf("GetImage after resize: %v", err)
+	}
+
+	if err := x.deleteWindow(w); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.wait(); code != 0 {
+		t.Fatalf("gamgee exited with status %d, want 0; output:\n%s", code, e.output.String())
 	}
 }
