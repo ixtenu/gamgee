@@ -89,6 +89,20 @@ packages.
 
     sudo pacman -S --needed weston xorg-xwayland desktop-file-utils
 
+### Fedora
+
+Install the build dependencies with `dnf`.
+
+    sudo dnf install golang gcc make pkgconf-pkg-config freetype-devel \
+        wayland-devel libX11-devel libxcb-devel libxkbcommon-devel \
+        libxkbcommon-x11-devel libXcursor-devel libXfixes-devel \
+        libglvnd-devel vulkan-headers vulkan-loader
+
+The window tests and desktop entry validation are skipped without the following
+packages.
+
+    sudo dnf install weston xorg-x11-server-Xwayland desktop-file-utils
+
 ### FreeBSD
 
 Install the build dependencies with `pkg` (as root, or with `doas`/`sudo`).  A C
@@ -153,7 +167,7 @@ Gamgee falls back to Apple's software OpenGL renderer).
 Installing plan9port's sam (also provided by shell.nix) allows comparing its
 behavior to Gamgee.  On Arch Linux, run `sudo pacman -S --needed plan9port`; on
 FreeBSD, run `pkg install plan9port`; on OpenBSD, run `pkg_add plan9port`.
-Neither Ubuntu nor Debian packages plan9port, but it can be built from
+Ubuntu, Debian, and Fedora do not package plan9port, but it can be built from
 [source](https://github.com/9fans/plan9port).
 
 ## Building and running
