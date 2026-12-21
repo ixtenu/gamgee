@@ -18,17 +18,20 @@ import (
 
 // A waylandProxy sits between a Wayland client and headless weston, forwarding
 // messages and ancillary file descriptors unchanged while tracking the client's
-// xdg_toplevel object ID so a test can inject an xdg_toplevel.close event as a
-// compositor does when the user clicks the close button.
+// Wayland objects so a test can inject an xdg_toplevel.close event (as when the
+// user clicks the close button) or withhold wl_surface.frame callbacks (as when
+// the window is hidden or an output sleeps).
 type waylandProxy struct {
 	socket   string
 	upstream string
 	ln       *net.UnixListener
 
-	mu     sync.Mutex
-	closed bool
-	conns  []*waylandConn
-	wg     sync.WaitGroup
+	mu           sync.Mutex
+	closed       bool
+	framesPaused bool
+	held         int
+	conns        []*waylandConn
+	wg           sync.WaitGroup
 }
 
 // Wayland uses host byte order on the wire.
@@ -42,6 +45,10 @@ const (
 	wlDisplayDeleteID    = 1 // server -> client: uint32(id)
 
 	wlRegistryBind = 0 // client -> server: name, interface, version, new_id
+
+	wlCompositorCreateSurface = 0 // client -> server: new_id(wl_surface)
+	wlSurfaceDestroy          = 0 // client -> server
+	wlSurfaceFrame            = 3 // client -> server: new_id(wl_callback)
 
 	wlXdgWmBaseDestroy       = 0 // client -> server
 	wlXdgWmBaseGetXdgSurface = 2 // client -> server: new_id(xdg_surface), surface
@@ -98,7 +105,7 @@ func (p *waylandProxy) accept() {
 			client.Close()
 			continue
 		}
-		c := newWaylandConn(client, server)
+		c := newWaylandConn(p, client, server)
 		p.mu.Lock()
 		if p.closed {
 			p.mu.Unlock()
@@ -166,8 +173,36 @@ func (p *waylandProxy) closeWindow(e *editor) {
 	}
 }
 
+// pauseFrames stops forwarding client wl_surface.frame requests to the
+// compositor, so clients receive no further frame callbacks—matching a hidden
+// window or sleeping output regardless of weston's version or logging.
+func (p *waylandProxy) pauseFrames() {
+	p.mu.Lock()
+	p.framesPaused = true
+	p.mu.Unlock()
+}
+
+// heldFrames reports how many wl_surface.frame requests have been withheld
+// since pauseFrames was called.
+func (p *waylandProxy) heldFrames() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.held
+}
+
+func (p *waylandProxy) recordHeldFrame() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.framesPaused {
+		return false
+	}
+	p.held++
+	return true
+}
+
 // A waylandConn is one proxied client-to-compositor Wayland connection.
 type waylandConn struct {
+	proxy     *waylandProxy
 	client    *net.UnixConn
 	server    *net.UnixConn
 	closeOnce sync.Once
@@ -175,16 +210,21 @@ type waylandConn struct {
 
 	mu          sync.Mutex
 	registries  map[uint32]bool
+	compositors map[uint32]bool
+	surfaces    map[uint32]bool
 	wmBases     map[uint32]bool
 	xdgSurfaces map[uint32]bool
 	toplevels   map[uint32]bool
 }
 
-func newWaylandConn(client, server *net.UnixConn) *waylandConn {
+func newWaylandConn(proxy *waylandProxy, client, server *net.UnixConn) *waylandConn {
 	return &waylandConn{
+		proxy:       proxy,
 		client:      client,
 		server:      server,
 		registries:  make(map[uint32]bool),
+		compositors: make(map[uint32]bool),
+		surfaces:    make(map[uint32]bool),
 		wmBases:     make(map[uint32]bool),
 		xdgSurfaces: make(map[uint32]bool),
 		toplevels:   make(map[uint32]bool),
@@ -221,30 +261,54 @@ func (c *waylandConn) forwardClient() error {
 	buf := make([]byte, 32*1024)
 	oob := make([]byte, syscall.CmsgSpace(64*4))
 	var pending []byte
+	var pendingFDs []int
+	defer func() { closeFDs(pendingFDs) }()
 	for {
 		data, fds, err := readWaylandChunk(c.client, buf, oob)
 		if err != nil {
 			return err
 		}
-		// Inspect before forwarding so the toplevel ID is recorded
-		// before the compositor replies with xdg_surface.configure.
+		// Inspect before forwarding so object IDs are recorded before
+		// the compositor replies, and drop wl_surface.frame requests
+		// while frames are paused (wl_callback has no client requests
+		// and wl_surface.frame carries no file descriptors).
 		pending = append(pending, data...)
+		pendingFDs = append(pendingFDs, fds...)
 		off := 0
+		var out []byte
+		dropped := false
 		for len(pending)-off >= 8 {
 			size := int(ne.Uint32(pending[off+4:off+8]) >> 16)
 			if size < 8 || size%4 != 0 {
-				closeFDs(fds)
 				return fmt.Errorf("wayland proxy: bad client message size %d", size)
 			}
 			if len(pending)-off < size {
 				break
 			}
-			c.inspectClient(pending[off : off+size])
+			msg := pending[off : off+size]
+			if c.inspectClient(msg) {
+				if !dropped {
+					out = append(out, pending[:off]...)
+					dropped = true
+				}
+			} else if dropped {
+				out = append(out, msg...)
+			}
 			off += size
 		}
-		pending = append(pending[:0], pending[off:]...)
-		if err := writeWaylandChunk(c.server, data, fds); err != nil {
-			return err
+		if off > 0 {
+			send := pending[:off]
+			if dropped {
+				send = out
+			}
+			sendFDs := pendingFDs
+			pendingFDs = nil
+			if len(send) > 0 || len(sendFDs) > 0 {
+				if err := writeWaylandChunk(c.server, send, sendFDs); err != nil {
+					return err
+				}
+			}
+			pending = append(pending[:0], pending[off:]...)
 		}
 	}
 }
@@ -290,7 +354,7 @@ func (c *waylandConn) forwardServer() error {
 	}
 }
 
-func (c *waylandConn) inspectClient(msg []byte) {
+func (c *waylandConn) inspectClient(msg []byte) (drop bool) {
 	obj := ne.Uint32(msg[0:4])
 	op := uint16(ne.Uint32(msg[4:8]) & 0xffff)
 	payload := msg[8:]
@@ -304,11 +368,27 @@ func (c *waylandConn) inspectClient(msg []byte) {
 		}
 	case c.registries[obj] && op == wlRegistryBind:
 		if len(payload) < 4 {
-			return
+			return false
 		}
 		iface, rest, ok := parseWaylandString(payload[4:])
-		if ok && len(rest) >= 8 && iface == "xdg_wm_base" {
-			c.wmBases[ne.Uint32(rest[4:8])] = true
+		if ok && len(rest) >= 8 {
+			switch iface {
+			case "wl_compositor":
+				c.compositors[ne.Uint32(rest[4:8])] = true
+			case "xdg_wm_base":
+				c.wmBases[ne.Uint32(rest[4:8])] = true
+			}
+		}
+	case c.compositors[obj] && op == wlCompositorCreateSurface:
+		if len(payload) >= 4 {
+			c.surfaces[ne.Uint32(payload[0:4])] = true
+		}
+	case c.surfaces[obj]:
+		switch op {
+		case wlSurfaceDestroy:
+			delete(c.surfaces, obj)
+		case wlSurfaceFrame:
+			return c.proxy.recordHeldFrame()
 		}
 	case c.wmBases[obj]:
 		switch op {
@@ -331,6 +411,7 @@ func (c *waylandConn) inspectClient(msg []byte) {
 	case c.toplevels[obj] && op == wlXdgToplevelDestroy:
 		delete(c.toplevels, obj)
 	}
+	return false
 }
 
 func (c *waylandConn) inspectServer(msg []byte) {
@@ -344,6 +425,8 @@ func (c *waylandConn) inspectServer(msg []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.registries, id)
+	delete(c.compositors, id)
+	delete(c.surfaces, id)
 	delete(c.wmBases, id)
 	delete(c.xdgSurfaces, id)
 	delete(c.toplevels, id)

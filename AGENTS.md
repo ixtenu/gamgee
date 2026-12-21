@@ -84,17 +84,13 @@ quit, so running it directly is not suitable for verifying a change.  Instead:
   X11, it can also trigger the close button the way a window manager does
   (`closeWindow`), using the minimal X11 client in `x11_test.go`—which can also
   read window properties and, via XTEST, move the pointer and press buttons
-  (capabilities weston does not expose on Wayland).  On Wayland, `waylandProxy`
-  in `wayland_test.go` proxies the compositor socket so tests can inject
-  `xdg_toplevel.close` events (`closeWindow`).  Any change to how the program
-  starts, exits, or saves should add a test there.
+  (capabilities weston does not expose on Wayland).  On Wayland, `waylandProxy` in `wayland_test.go` proxies the compositor socket
+  so tests can inject `xdg_toplevel.close` events (`closeWindow`) or withhold
+  `wl_surface.frame` callbacks (`pauseFrames`, simulating a hidden window in
+  `TestWindowHidden`).  Any change to how the program starts, exits, or saves
+  should add a test there.
 
       nix-shell --run 'go test ./cmd/gamgee -run TestWindow -v'
-
-  The compositor requests frames while its output is awake.  When started with
-  `--idle-time=N`, it puts the output to sleep after N seconds and logs
-  `entering sleep mode`; afterward it requests no more frames, simulating a
-  hidden window (`TestWindowHidden`).
 
   To reproduce the same setup manually inside the nix shell:
 

@@ -7,9 +7,7 @@ package main
 // compositor, Xwayland.  They drive the editor through the socket that -B sends
 // to, send it signals, stand in for the window manager on X11 to press the
 // close button, and proxy the Wayland socket to inject xdg_toplevel.close
-// events on Wayland.  The compositor asks for frames as a real one does while
-// its output is awake; one test lets the output go to sleep, after which it
-// asks for none, as for a window that is hidden.
+// events or withhold wl_surface.frame callbacks (simulating a hidden window).
 //
 // They need weston, and Xwayland for X11, which shell.nix provides.  Without
 // them, or with -short, they are skipped.
@@ -86,7 +84,7 @@ var shared struct {
 func waylandSocket(t *testing.T) string {
 	t.Helper()
 	path := westonPath(t)
-	shared.once.Do(func() { shared.c, shared.err = startCompositor(path, 0) })
+	shared.once.Do(func() { shared.c, shared.err = startCompositor(path) })
 	if shared.err != nil {
 		t.Fatal(shared.err)
 	}
@@ -107,15 +105,14 @@ func westonPath(t *testing.T) string {
 	return path
 }
 
-// startCompositor starts the weston at path.  If idle is not 0, its output goes
-// to sleep after that many seconds.
-func startCompositor(path string, idle int) (*compositor, error) {
+// startCompositor starts the headless weston at path with idle sleep disabled.
+func startCompositor(path string) (*compositor, error) {
 	dir, err := shortTempDir()
 	if err != nil {
 		return nil, err
 	}
 	c := &compositor{dir: dir, socket: filepath.Join(dir, "wl"), exited: make(chan struct{})}
-	c.cmd = exec.Command(path, "--backend=headless", "--socket=wl", "--no-config", "--idle-time="+strconv.Itoa(idle))
+	c.cmd = exec.Command(path, "--backend=headless", "--socket=wl", "--no-config", "--idle-time=0")
 	c.cmd.Env = environ(map[string]string{"XDG_RUNTIME_DIR": dir, "HOME": dir})
 	c.cmd.Stdout, c.cmd.Stderr = &c.log, &c.log
 	c.cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
@@ -882,30 +879,28 @@ func TestWindowEditFromShell(t *testing.T) {
 // TestWindowHidden checks that an editor whose window is hidden still does what
 // other programs ask.  A hidden window gets no frames: Gio wakes the window's
 // loop with other events, and the editor must serve the host and the socket
-// from there.  Here the compositor's output goes to sleep after a second, and
-// from then on the compositor asks for no frames.
+// from there.  Here the Wayland proxy stops forwarding wl_surface.frame
+// requests, so the compositor sends no further frame callbacks.
 func TestWindowHidden(t *testing.T) {
 	t.Parallel()
-	c, err := startCompositor(westonPath(t), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(c.stop)
+	proxy := startWaylandProxy(t, waylandSocket(t))
 	home := t.TempDir()
 	writeFile(t, filepath.Join(home, "a.txt"), "one\n")
 	b := filepath.Join(home, "b.txt")
 	writeFile(t, b, "x\ny\nz\n")
-	e := startEditor(t, home, onWayland(c.socket), "a.txt")
+	e := startEditor(t, home, onWayland(proxy.socket), "a.txt")
 	e.sync()
-	e.waitFor("the compositor's output to sleep", func() bool {
-		return strings.Contains(c.log.String(), "entering sleep mode")
-	})
+	proxy.pauseFrames()
 
 	// Each of these wakes the loop on its own.  Gio may draw one frame for
-	// the first, but then it waits for the compositor, which sends nothing.
+	// the first, but the proxy withholds its wl_surface.frame callback so
+	// Gio receives no further frames.
 	if out, err := e.command("-B", "b.txt:2").CombinedOutput(); err != nil {
 		t.Fatalf("gamgee -B b.txt:2: %v\n%s", err, out)
 	}
+	e.waitFor("a withheld frame callback", func() bool {
+		return proxy.heldFrames() > 0
+	})
 	e.send(`c/TWO\n/`)
 	e.send("w")
 	e.waitFor("b.txt to be written", func() bool { return readFile(t, b) == "x\nTWO\nz\n" })
@@ -1378,7 +1373,7 @@ func TestWindowIconX11(t *testing.T) {
 // changes when the Wayland compositor goes away under it.
 func TestWindowLostDisplay(t *testing.T) {
 	t.Parallel()
-	c, err := startCompositor(westonPath(t), 0)
+	c, err := startCompositor(westonPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}
