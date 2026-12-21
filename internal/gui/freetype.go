@@ -69,7 +69,6 @@ import (
 	"unsafe"
 
 	"gioui.org/font"
-	"gioui.org/op/paint"
 	gotextfont "github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/fontscan"
 	"golang.org/x/image/font/gofont/gobold"
@@ -165,28 +164,25 @@ type glyphKey struct {
 	face *gotextfont.Face
 	gid  gotextfont.GID
 	ppem fixed.Int26_6
-	col  color.NRGBA
 }
 
 type atlasGlyph struct {
 	page      *atlasPage      // nil for empty glyphs or fallback
-	rect      image.Rectangle // glyph pixels inside page.img
+	rect      image.Rectangle // glyph coverage pixels inside page.img
 	left, top int             // FreeType bitmap_left and bitmap_top
 	fallback  bool            // FreeType could not rasterize; use clip.Outline
 }
 
 type atlasPage struct {
-	img   *image.RGBA
-	op    paint.ImageOp
-	dirty bool
-	curX  int
-	curY  int
-	rowH  int
+	img  *image.Alpha
+	curX int
+	curY int
+	rowH int
 }
 
 func newAtlasPage() *atlasPage {
 	return &atlasPage{
-		img:  image.NewRGBA(image.Rect(0, 0, atlasSize, atlasSize)),
+		img:  image.NewAlpha(image.Rect(0, 0, atlasSize, atlasSize)),
 		curX: atlasPad,
 		curY: atlasPad,
 	}
@@ -209,18 +205,16 @@ func (p *atlasPage) alloc(w, h int) (image.Rectangle, bool) {
 	return r, true
 }
 
-func (p *atlasPage) imageOp() paint.ImageOp {
-	if p.dirty {
-		p.op = paint.NewImageOp(p.img)
-		p.op.Filter = paint.FilterNearest
-		p.dirty = false
-	}
-	return p.op
+// ftColorLUT holds the premultiplied sRGB RGBA lookup table and linear RGB
+// components for a text color.
+type ftColorLUT struct {
+	rgba       [256]color.RGBA
+	lr, lg, lb float64
 }
 
-// ftRasterizer rasterizes hinted outline glyphs with FreeType and packs them
-// into shelf-allocated RGBA atlas pages uploaded to Gio via paint.ImageOp.
-// It is owned by a single Shaper and called from one goroutine at a time.
+// ftRasterizer rasterizes hinted outline glyphs with FreeType and packs their
+// 8-bit coverage bitmaps into shelf-allocated atlas pages in memory.  It is
+// owned by a single Shaper and called from one goroutine at a time.
 type ftRasterizer struct {
 	clean     *ftCleanup
 	initTried bool
@@ -228,7 +222,7 @@ type ftRasterizer struct {
 	fontBytes map[*gotextfont.Font][]byte
 	glyphs    map[glyphKey]atlasGlyph
 	pages     []*atlasPage
-	luts      map[color.NRGBA]*[256]color.RGBA
+	luts      map[color.NRGBA]*ftColorLUT
 }
 
 func newFTRasterizer() *ftRasterizer {
@@ -236,7 +230,7 @@ func newFTRasterizer() *ftRasterizer {
 		faces:     make(map[*gotextfont.Face]*ftFaceEntry),
 		fontBytes: make(map[*gotextfont.Font][]byte),
 		glyphs:    make(map[glyphKey]atlasGlyph),
-		luts:      make(map[color.NRGBA]*[256]color.RGBA),
+		luts:      make(map[color.NRGBA]*ftColorLUT),
 	}
 }
 
@@ -306,22 +300,21 @@ func (r *ftRasterizer) openFace(fm *fontscan.FontMap, face *gotextfont.Face) *ft
 	return e
 }
 
-func (r *ftRasterizer) glyph(fm *fontscan.FontMap, g shapedGlyph, col color.NRGBA) atlasGlyph {
+func (r *ftRasterizer) glyph(fm *fontscan.FontMap, g shapedGlyph) atlasGlyph {
 	key := glyphKey{
 		face: g.face,
 		gid:  g.gid,
 		ppem: g.ppem,
-		col:  col,
 	}
 	if ag, ok := r.glyphs[key]; ok {
 		return ag
 	}
-	ag := r.rasterize(fm, g, col)
+	ag := r.rasterize(fm, g)
 	r.glyphs[key] = ag
 	return ag
 }
 
-func (r *ftRasterizer) rasterize(fm *fontscan.FontMap, g shapedGlyph, col color.NRGBA) atlasGlyph {
+func (r *ftRasterizer) rasterize(fm *fontscan.FontMap, g shapedGlyph) atlasGlyph {
 	if g.face == nil || g.ppem <= 0 {
 		return atlasGlyph{fallback: true}
 	}
@@ -360,7 +353,6 @@ func (r *ftRasterizer) rasterize(fm *fontscan.FontMap, g shapedGlyph, col color.
 	}
 
 	page, rect := r.alloc(w, h)
-	lut := r.colorLUT(col)
 	absPitch := int(pitch)
 	if absPitch < 0 {
 		absPitch = -absPitch
@@ -374,22 +366,16 @@ func (r *ftRasterizer) rasterize(fm *fontscan.FontMap, g shapedGlyph, col color.
 		}
 		rowBytes := src[srcRow*absPitch : (srcRow+1)*absPitch]
 		dstOff := page.img.PixOffset(rect.Min.X, rect.Min.Y+row)
-		for x := range w {
-			var cov byte
-			if pixelMode == C.FT_PIXEL_MODE_GRAY {
-				cov = rowBytes[x]
-			} else if rowBytes[x/8]&(0x80>>uint(x%8)) != 0 {
-				cov = 255
+		if pixelMode == C.FT_PIXEL_MODE_GRAY {
+			copy(page.img.Pix[dstOff:dstOff+w], rowBytes[:w])
+		} else {
+			for x := range w {
+				if rowBytes[x/8]&(0x80>>uint(x%8)) != 0 {
+					page.img.Pix[dstOff+x] = 255
+				}
 			}
-			px := lut[cov]
-			page.img.Pix[dstOff+0] = px.R
-			page.img.Pix[dstOff+1] = px.G
-			page.img.Pix[dstOff+2] = px.B
-			page.img.Pix[dstOff+3] = px.A
-			dstOff += 4
 		}
 	}
-	page.dirty = true
 
 	return atlasGlyph{
 		page: page,
@@ -406,9 +392,8 @@ func (r *ftRasterizer) alloc(w, h int) (*atlasPage, image.Rectangle) {
 		}
 	}
 	if len(r.pages) >= maxAtlasPages {
-		// Drop references to old pages and start fresh; any page
-		// already referenced in the current frame's op.Ops stays alive
-		// until Gio finishes painting that frame.
+		// Drop references to old pages and start fresh; any line strips
+		// already composited keep their own RGBA pixels.
 		r.pages = nil
 		clear(r.glyphs)
 	}
@@ -418,16 +403,21 @@ func (r *ftRasterizer) alloc(w, h int) (*atlasPage, image.Rectangle) {
 	return p, rect
 }
 
-func (r *ftRasterizer) colorLUT(col color.NRGBA) *[256]color.RGBA {
+func (r *ftRasterizer) colorLUT(col color.NRGBA) *ftColorLUT {
 	if lut, ok := r.luts[col]; ok {
 		return lut
 	}
 	if len(r.luts) >= 64 {
 		clear(r.luts)
 	}
-	lut := buildColorLUT(col)
-	r.luts[col] = &lut
-	return &lut
+	lut := &ftColorLUT{
+		rgba: buildColorLUT(col),
+		lr:   srgbToLinear(float64(col.R) / 255),
+		lg:   srgbToLinear(float64(col.G) / 255),
+		lb:   srgbToLinear(float64(col.B) / 255),
+	}
+	r.luts[col] = lut
+	return lut
 }
 
 // buildColorLUT maps 8-bit FreeType coverage to premultiplied sRGB RGBA pixels

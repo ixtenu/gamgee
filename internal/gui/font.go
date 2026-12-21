@@ -4,13 +4,16 @@ package gui
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	_ "image/jpeg"
 	_ "image/png"
+	"math"
 	"os"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -35,12 +38,12 @@ import (
 )
 
 // A Shaper resolves fonts, shapes grapheme clusters with HarfBuzz, rasterizes
-// hinted outline glyphs with FreeType into a texture atlas, caches decoded
-// color bitmap glyphs, and rasterizes COLRv0/COLRv1 color vector glyphs.
-// Unlike Gio's text.Shaper, it hints and blends glyphs cleanly on light and
-// dark backgrounds, falls back to vector outlines attached to embedded bitmap
-// glyphs (such as Fixedsys Excelsior's 'A'), and renders 1-bit monochrome
-// bitmaps (as in .otb fonts).
+// hinted outline glyphs with FreeType into an in-memory coverage cache for
+// per-line compositing, caches decoded color bitmap glyphs, and rasterizes
+// COLRv0/COLRv1 color vector glyphs.  Unlike Gio's text.Shaper, it hints and
+// blends glyphs cleanly on light and dark backgrounds, falls back to vector
+// outlines attached to embedded bitmap glyphs (such as Fixedsys Excelsior's
+// 'A'), and renders 1-bit monochrome bitmaps (as in .otb fonts).
 type Shaper struct {
 	fontMap      *fontscan.FontMap
 	defaultFaces []string
@@ -105,6 +108,10 @@ type Font struct {
 	emojiFamilies []string
 	single        map[rune]*glyph
 	clusters      map[string]*glyph
+	strips        map[uint64][]*cachedLine
+	stripCount    int
+	stripBytes    int
+	stripSeq      uint64
 	ascent        int
 	height        int
 }
@@ -160,6 +167,10 @@ func (f *Font) Set(face font.Font, px fixed.Int26_6) {
 
 	f.single = make(map[rune]*glyph)
 	f.clusters = make(map[string]*glyph)
+	f.strips = make(map[uint64][]*cachedLine)
+	f.stripCount = 0
+	f.stripBytes = 0
+	f.stripSeq = 0
 	f.ascent, f.height = 0, 0
 	// The line's height comes from the face that draws ordinary text.
 	f.lookup([]rune{'M'})
@@ -354,64 +365,230 @@ func classifyGlyph(face *gotextfont.Face, gid gotextfont.GID) glyphKind {
 	return glyphEmpty
 }
 
-// prepareLine ensures every outline glyph in l is rasterized into the atlas so
-// the upcoming frame uploads each modified atlas page only once.
-func (f *Font) prepareLine(col color.NRGBA, l frame.Line) {
-	for i := 0; i < len(l.Runes); {
-		n := max(l.Len[i], 1)
-		g := f.lookup(l.Runes[i : i+n])
-		for _, sg := range g.gs {
-			if sg.kind == glyphOutline {
-				f.shaper.ft.glyph(f.shaper.fontMap, sg, col)
-			}
-		}
-		i += n
-	}
+const (
+	// maxStripWidth caps each composited line tile so it stays within
+	// OpenGL ES 3.0's minimum GL_MAX_TEXTURE_SIZE (2048).
+	maxStripWidth   = 2048
+	maxCachedStrips = 512
+	maxStripBytes   = 16 * 1024 * 1024
+
+	fnvOffset64 = 14695981039346656037
+	fnvPrime64  = 1099511628211
+)
+
+type stripTile struct {
+	op         paint.ImageOp
+	minX, minY int // top left relative to the line's (x0, y)
+	size       image.Point
 }
 
-// prepareString ensures every outline glyph in s is rasterized into the atlas.
-func (f *Font) prepareString(col color.NRGBA, s string) {
-	runes := []rune(s)
-	frame.EachCluster(runes, func(start, end int) bool {
-		g := f.lookup(runes[start:end])
-		for _, sg := range g.gs {
-			if sg.kind == glyphOutline {
-				f.shaper.ft.glyph(f.shaper.fontMap, sg, col)
-			}
-		}
-		return true
-	})
+// cachedLine holds the composited FreeType outline tiles and any remaining
+// non-outline glyphs for a single line of text, positioned relative to the
+// line's origin (x0, y) so scrolling or moving a window reuses the texture.
+type cachedLine struct {
+	hash    uint64
+	col     color.NRGBA
+	text    string        // set for DrawString entries (relX == nil)
+	runes   []rune        // set for Draw entries (relX != nil)
+	relX    []int         // l.X[i] - l.X[0] for Draw entries; nil for DrawString
+	tiles   []stripTile   // composited outline glyphs
+	others  []shapedGlyph // non-outline glyphs with x relative to x0
+	bytes   int           // total RGBA bytes across tiles
+	lastUse uint64
+}
+
+func hashColor(h uint64, col color.NRGBA) uint64 {
+	c := uint64(col.R)<<24 | uint64(col.G)<<16 | uint64(col.B)<<8 | uint64(col.A)
+	return (h ^ c) * fnvPrime64
+}
+
+func hashLine(col color.NRGBA, runes []rune, x []int, x0 int) uint64 {
+	h := hashColor(fnvOffset64^1, col)
+	for i, r := range runes {
+		h = (h ^ uint64(r)) * fnvPrime64
+		h = (h ^ uint64(x[i]-x0)) * fnvPrime64
+	}
+	return h
+}
+
+func hashString(col color.NRGBA, s string) uint64 {
+	h := hashColor(fnvOffset64^2, col)
+	for i := range len(s) {
+		h = (h ^ uint64(s[i])) * fnvPrime64
+	}
+	return h
 }
 
 // Draw paints one laid-out line of text.
 func (f *Font) Draw(ops *op.Ops, col color.NRGBA, l frame.Line) {
-	gs := make([]shapedGlyph, 0, len(l.Runes))
-	for i := 0; i < len(l.Runes); {
-		n := max(l.Len[i], 1)
-		g := f.lookup(l.Runes[i : i+n])
-		for _, sg := range g.gs {
-			sg.x += fixed.I(l.X[i])
-			gs = append(gs, sg)
-		}
-		i += n
+	if len(l.Runes) == 0 || len(l.X) < len(l.Runes) {
+		return
 	}
-	f.drawGlyphs(ops, col, gs, l.Y)
+	x0 := l.X[0]
+	h := hashLine(col, l.Runes, l.X, x0)
+	cl := f.lookupLine(h, col, l.Runes, l.X, x0)
+	if cl == nil {
+		gs := make([]shapedGlyph, 0, len(l.Runes))
+		for i := 0; i < len(l.Runes); {
+			n := max(l.Len[i], 1)
+			g := f.lookup(l.Runes[i : i+n])
+			dx := fixed.I(l.X[i] - x0)
+			for _, sg := range g.gs {
+				sg.x += dx
+				gs = append(gs, sg)
+			}
+			i += n
+		}
+		tiles, others, bytes := f.composeGlyphs(col, gs)
+		relX := make([]int, len(l.Runes))
+		for i := range l.Runes {
+			relX[i] = l.X[i] - x0
+		}
+		cl = &cachedLine{
+			hash:   h,
+			col:    col,
+			runes:  slices.Clone(l.Runes),
+			relX:   relX,
+			tiles:  tiles,
+			others: others,
+			bytes:  bytes,
+		}
+		f.cacheLine(cl)
+	}
+	f.emitLine(ops, col, cl, x0, l.Y)
 }
 
 // DrawString paints s on one line with its top left at (x, y).
 func (f *Font) DrawString(ops *op.Ops, col color.NRGBA, s string, x, y int) {
-	runes := []rune(s)
-	gs := make([]shapedGlyph, 0, len(runes))
-	frame.EachCluster(runes, func(start, end int) bool {
-		g := f.lookup(runes[start:end])
-		for _, sg := range g.gs {
-			sg.x += fixed.I(x)
-			gs = append(gs, sg)
+	if s == "" {
+		return
+	}
+	h := hashString(col, s)
+	cl := f.lookupString(h, col, s)
+	if cl == nil {
+		runes := []rune(s)
+		gs := make([]shapedGlyph, 0, len(runes))
+		dx := 0
+		frame.EachCluster(runes, func(start, end int) bool {
+			g := f.lookup(runes[start:end])
+			for _, sg := range g.gs {
+				sg.x += fixed.I(dx)
+				gs = append(gs, sg)
+			}
+			dx += g.advance
+			return true
+		})
+		tiles, others, bytes := f.composeGlyphs(col, gs)
+		cl = &cachedLine{
+			hash:   h,
+			col:    col,
+			text:   s,
+			tiles:  tiles,
+			others: others,
+			bytes:  bytes,
 		}
-		x += g.advance
-		return true
+		f.cacheLine(cl)
+	}
+	f.emitLine(ops, col, cl, x, y)
+}
+
+func (f *Font) lookupLine(h uint64, col color.NRGBA, runes []rune, x []int, x0 int) *cachedLine {
+	for _, c := range f.strips[h] {
+		if c.col != col || c.relX == nil || !slices.Equal(c.runes, runes) || len(c.relX) != len(runes) {
+			continue
+		}
+		match := true
+		for i, rx := range c.relX {
+			if x[i]-x0 != rx {
+				match = false
+				break
+			}
+		}
+		if match {
+			f.stripSeq++
+			c.lastUse = f.stripSeq
+			return c
+		}
+	}
+	return nil
+}
+
+func (f *Font) lookupString(h uint64, col color.NRGBA, s string) *cachedLine {
+	for _, c := range f.strips[h] {
+		if c.relX == nil && c.col == col && c.text == s {
+			f.stripSeq++
+			c.lastUse = f.stripSeq
+			return c
+		}
+	}
+	return nil
+}
+
+func (f *Font) cacheLine(cl *cachedLine) {
+	f.stripSeq++
+	cl.lastUse = f.stripSeq
+	if f.stripCount >= maxCachedStrips || f.stripBytes+cl.bytes > maxStripBytes {
+		f.evictStrips(cl.bytes)
+	}
+	f.strips[cl.hash] = append(f.strips[cl.hash], cl)
+	f.stripCount++
+	f.stripBytes += cl.bytes
+}
+
+func (f *Font) evictStrips(incoming int) {
+	if f.stripCount == 0 {
+		return
+	}
+	all := make([]*cachedLine, 0, f.stripCount)
+	for _, bucket := range f.strips {
+		all = append(all, bucket...)
+	}
+	slices.SortFunc(all, func(a, b *cachedLine) int {
+		return cmp.Compare(a.lastUse, b.lastUse)
 	})
-	f.drawGlyphs(ops, col, gs, y)
+	targetCount := maxCachedStrips / 2
+	targetBytes := max(maxStripBytes/2-incoming, 0)
+	for _, c := range all {
+		if f.stripCount <= targetCount && f.stripBytes <= targetBytes {
+			break
+		}
+		bucket := f.strips[c.hash]
+		for i, item := range bucket {
+			if item == c {
+				last := len(bucket) - 1
+				bucket[i] = bucket[last]
+				bucket[last] = nil
+				bucket = bucket[:last]
+				break
+			}
+		}
+		if len(bucket) == 0 {
+			delete(f.strips, c.hash)
+		} else {
+			f.strips[c.hash] = bucket
+		}
+		f.stripCount--
+		f.stripBytes -= c.bytes
+	}
+}
+
+func (f *Font) emitLine(ops *op.Ops, col color.NRGBA, cl *cachedLine, x0, y int) {
+	for _, t := range cl.tiles {
+		off := op.Offset(image.Pt(x0+t.minX, y+t.minY)).Push(ops)
+		clOp := clip.Rect{Max: t.size}.Push(ops)
+		t.op.Add(ops)
+		paint.PaintOp{}.Add(ops)
+		clOp.Pop()
+		off.Pop()
+	}
+	if len(cl.others) > 0 {
+		f.drawVectorAndBitmaps(ops, col, cl.others, x0, y)
+	}
+}
+
+func (f *Font) drawGlyphs(ops *op.Ops, col color.NRGBA, gs []shapedGlyph, y int) {
+	tiles, others, _ := f.composeGlyphs(col, gs)
+	f.emitLine(ops, col, &cachedLine{tiles: tiles, others: others}, 0, y)
 }
 
 type colorBitmap struct {
@@ -426,28 +603,27 @@ type colorVector struct {
 
 type rasterDraw struct {
 	ag   atlasGlyph
-	x, y int
+	x, y int // relative to the line's (x0, y)
 }
 
-func (f *Font) drawGlyphs(ops *op.Ops, col color.NRGBA, gs []shapedGlyph, y int) {
+// composeGlyphs rasterizes outline glyphs with FreeType and packs them into
+// tight RGBA strip tiles so Gio draws each line with one PaintOp instead of
+// one per character.  Non-outline and fallback glyphs are returned separately.
+func (f *Font) composeGlyphs(col color.NRGBA, gs []shapedGlyph) (tiles []stripTile, others []shapedGlyph, bytes int) {
 	if len(gs) == 0 {
-		return
+		return nil, nil, 0
 	}
-	baseline := y + f.ascent
-	var (
-		rasters []rasterDraw
-		others  []shapedGlyph
-	)
+	var rasters []rasterDraw
 	for _, g := range gs {
 		if g.face == nil || g.kind == glyphEmpty {
 			continue
 		}
 		if g.kind == glyphOutline {
-			ag := f.shaper.ft.glyph(f.shaper.fontMap, g, col)
+			ag := f.shaper.ft.glyph(f.shaper.fontMap, g)
 			if !ag.fallback {
 				if ag.page != nil {
 					penX := (g.x + g.offset.X).Round()
-					penY := baseline - g.offset.Y.Round()
+					penY := f.ascent - g.offset.Y.Round()
 					rasters = append(rasters, rasterDraw{
 						ag: ag,
 						x:  penX + ag.left,
@@ -459,27 +635,100 @@ func (f *Font) drawGlyphs(ops *op.Ops, col color.NRGBA, gs []shapedGlyph, y int)
 		}
 		others = append(others, g)
 	}
+	if len(rasters) > 0 {
+		lut := f.shaper.ft.colorLUT(col)
+		tiles, bytes = buildStripTiles(rasters, lut)
+	}
+	return tiles, others, bytes
+}
 
-	// Emit atlas quads only after every glyph on the line is packed, so a
-	// newly dirtied page produces at most one paint.ImageOp.
-	for _, rd := range rasters {
-		off := op.Offset(image.Pt(rd.x-rd.ag.rect.Min.X, rd.y-rd.ag.rect.Min.Y)).Push(ops)
-		cl := clip.Rect(rd.ag.rect).Push(ops)
-		rd.ag.page.imageOp().Add(ops)
-		paint.PaintOp{}.Add(ops)
-		cl.Pop()
-		off.Pop()
+func buildStripTiles(rasters []rasterDraw, lut *ftColorLUT) ([]stripTile, int) {
+	var tiles []stripTile
+	totalBytes := 0
+	start := 0
+	minX, minY := rasters[0].x, rasters[0].y
+	maxX, maxY := minX+rasters[0].ag.rect.Dx(), minY+rasters[0].ag.rect.Dy()
+
+	flush := func(end int) {
+		t := compositeStripTile(rasters[start:end], minX, minY, maxX, maxY, lut)
+		tiles = append(tiles, t)
+		totalBytes += t.size.X * t.size.Y * 4
 	}
 
-	if len(others) > 0 {
-		f.drawVectorAndBitmaps(ops, col, others, y)
+	for i := 1; i < len(rasters); i++ {
+		rd := rasters[i]
+		rx0, ry0 := rd.x, rd.y
+		rx1, ry1 := rx0+rd.ag.rect.Dx(), ry0+rd.ag.rect.Dy()
+		nMinX, nMaxX := min(minX, rx0), max(maxX, rx1)
+		nMinY, nMaxY := min(minY, ry0), max(maxY, ry1)
+		if nMaxX-nMinX > maxStripWidth || nMaxY-nMinY > maxStripWidth {
+			flush(i)
+			start = i
+			minX, minY, maxX, maxY = rx0, ry0, rx1, ry1
+		} else {
+			minX, minY, maxX, maxY = nMinX, nMinY, nMaxX, nMaxY
+		}
+	}
+	flush(len(rasters))
+	return tiles, totalBytes
+}
+
+func compositeStripTile(rasters []rasterDraw, minX, minY, maxX, maxY int, lut *ftColorLUT) stripTile {
+	w, h := maxX-minX, maxY-minY
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	for _, rd := range rasters {
+		src := rd.ag.page.img
+		sr := rd.ag.rect
+		gw, gh := sr.Dx(), sr.Dy()
+		ox, oy := rd.x-minX, rd.y-minY
+		for row := range gh {
+			sOff := src.PixOffset(sr.Min.X, sr.Min.Y+row)
+			dOff := dst.PixOffset(ox, oy+row)
+			sRow := src.Pix[sOff : sOff+gw]
+			dRow := dst.Pix[dOff : dOff+gw*4]
+			for x, cov := range sRow {
+				if cov == 0 {
+					continue
+				}
+				px := lut.rgba[cov]
+				if px.A == 0 {
+					continue
+				}
+				di := x * 4
+				if dRow[di+3] == 0 {
+					dRow[di+0] = px.R
+					dRow[di+1] = px.G
+					dRow[di+2] = px.B
+					dRow[di+3] = px.A
+				} else {
+					// Linear-light SrcOver for overlapping
+					// glyphs of the same color, matching
+					// Gio's sRGB texture blending.
+					a1 := float64(px.A) / 255
+					a2 := float64(dRow[di+3]) / 255
+					a := a1 + a2*(1-a1)
+					dRow[di+0] = uint8(math.Round(linearToSRGB(lut.lr*a) * 255))
+					dRow[di+1] = uint8(math.Round(linearToSRGB(lut.lg*a) * 255))
+					dRow[di+2] = uint8(math.Round(linearToSRGB(lut.lb*a) * 255))
+					dRow[di+3] = uint8(math.Round(a * 255))
+				}
+			}
+		}
+	}
+	iop := paint.NewImageOp(dst)
+	iop.Filter = paint.FilterNearest
+	return stripTile{
+		op:   iop,
+		minX: minX,
+		minY: minY,
+		size: image.Pt(w, h),
 	}
 }
 
-func (f *Font) drawVectorAndBitmaps(ops *op.Ops, col color.NRGBA, gs []shapedGlyph, y int) {
+func (f *Font) drawVectorAndBitmaps(ops *op.Ops, col color.NRGBA, gs []shapedGlyph, x0, y int) {
 	xFloor := gs[0].x.Floor()
 	xBase := fixed.I(xFloor)
-	off := op.Offset(image.Pt(xFloor, y+f.ascent)).Push(ops)
+	off := op.Offset(image.Pt(x0+xFloor, y+f.ascent)).Push(ops)
 	defer off.Pop()
 
 	var (
