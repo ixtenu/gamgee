@@ -892,7 +892,9 @@ func TestInterruptLineMode(t *testing.T) {
 		cmd  string
 	}{
 		{"bang", "!sleep 20"},
+		{"bang_child", "!sh -c 'sleep 20; echo after'"},
 		{"gt", ",>sleep 20"},
+		{"gt_child", ",>sh -c 'sleep 20; echo after'"},
 		{"lt", ",<sh -c 'echo partial; sleep 20'"},
 		{"pipe", ",|sh -c 'echo partial; sleep 20'"},
 	} {
@@ -930,8 +932,12 @@ func TestInterruptLineMode(t *testing.T) {
 			intr <- struct{}{}
 		})
 		var out, errb bytes.Buffer
+		start := time.Now()
 		status := Run(Config{Line: true, Files: []string{"input"}, Interrupt: intr},
 			strings.NewReader("{\n1d\n!sleep 20\n!echo never\n}\n,p\nq\n"), &out, &errb)
+		if d := time.Since(start); d > 10*time.Second {
+			t.Fatalf("brace group waited too long: %v", d)
+		}
 		if status != "0" {
 			t.Fatalf("status = %q, stderr = %q", status, errb.String())
 		}

@@ -160,6 +160,9 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 
 	cmdline := string(s.shellcmd)
 	c := &exec.Cmd{Path: s.shellprog, Args: []string{filepath.Base(s.shellprog), "-c", cmdline}}
+	if s.stop != nil || s.intr != nil {
+		setShellPgid(c)
+	}
 	s.setname(c, f)
 	if s.shellwait != nil {
 		extra, done := s.shellwait()
@@ -223,7 +226,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			stdin.Close()
 			s.ioW = nil
 			if !waited {
-				_ = c.Process.Kill()
+				killShell(c)
 				_ = c.Wait()
 			}
 		}()
@@ -306,7 +309,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		defer func() {
 			s.ioR = nil
 			if !waited {
-				_ = c.Process.Kill()
+				killShell(c)
 				for _, cl := range closers {
 					cl.Close()
 				}
@@ -454,11 +457,11 @@ func (s *Sam) pipeplan9buf(w io.Writer) {
 	}
 }
 
-// watchshell kills c, which has been started, if the session stops or the user
-// interrupts the command before it finishes, and closes the host's ends of the
-// pipes to it, which a process that c started may still hold.  The returned
-// function stops the watcher, waits for it to exit, and reports whether stop or
-// interrupt fired.
+// watchshell kills c (and its process group), which has been started, if the
+// session stops or the user interrupts the command before it finishes, and
+// closes the host's ends of the pipes to it, which a process that c started may
+// still hold.  The returned function stops the watcher, waits for it to exit,
+// and reports whether stop or interrupt fired.
 func (s *Sam) watchshell(c *exec.Cmd, pipes ...io.Closer) func() (stopped, interrupted bool) {
 	if s.stop == nil && s.intr == nil {
 		return func() (bool, bool) { return false, false }
@@ -471,11 +474,15 @@ func (s *Sam) watchshell(c *exec.Cmd, pipes ...io.Closer) func() (stopped, inter
 		select {
 		case <-s.stop:
 			stopped = true
-			killcmd(c, pipes)
 		case <-s.intr:
 			interrupted = true
-			killcmd(c, pipes)
 		case <-done:
+			return
+		}
+		select {
+		case <-done:
+		default:
+			killcmd(c, pipes)
 		}
 	}()
 	return func() (bool, bool) {
@@ -486,7 +493,7 @@ func (s *Sam) watchshell(c *exec.Cmd, pipes ...io.Closer) func() (stopped, inter
 }
 
 func killcmd(c *exec.Cmd, pipes []io.Closer) {
-	_ = c.Process.Kill()
+	killShell(c)
 	for _, p := range pipes {
 		_ = p.Close()
 	}

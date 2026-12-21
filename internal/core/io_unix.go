@@ -82,3 +82,23 @@ func killedBySIGINT(c *exec.Cmd) bool {
 	ws, ok := c.ProcessState.Sys().(syscall.WaitStatus)
 	return ok && ws.Signaled() && ws.Signal() == syscall.SIGINT
 }
+
+// setShellPgid puts c into its own process group so killShell can terminate the
+// shell together with any child processes it forks (which some /bin/sh
+// implementations, such as OpenBSD's pdksh, do even for a single command).
+func setShellPgid(c *exec.Cmd) {
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+}
+
+// killShell terminates c and, if setShellPgid placed it in its own process
+// group, every process in that group so forked children cannot outlive the
+// shell or hold its pipes open.
+func killShell(c *exec.Cmd) {
+	if c.Process == nil {
+		return
+	}
+	if c.SysProcAttr != nil && c.SysProcAttr.Setpgid && c.Process.Pid > 0 {
+		_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
+	}
+	_ = c.Process.Kill()
+}
