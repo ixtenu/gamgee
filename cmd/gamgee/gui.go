@@ -40,7 +40,7 @@ func rungui(c guiConfig, stderr io.Writer) int {
 }
 
 func displayConfig(f *config.Config) gui.DisplayConfig {
-	th := gui.ThemeFromColors(f.Colors.Foreground, f.Colors.Background, f.Colors.Border)
+	th := gui.ThemeFromColors(f.Colors)
 	return gui.DisplayConfig{
 		Keys:              f.Keys,
 		Theme:             &th,

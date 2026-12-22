@@ -75,7 +75,9 @@ func TestLoadEmpty(t *testing.T) {
 	if err != nil || len(warnings) != 0 {
 		t.Fatalf("Load = %v, %q; want no error or warnings", err, warnings)
 	}
-	if cfg.Shell != "" || cfg.Options.Tab != nil || cfg.RescueMaxSize != nil || cfg.DoubleClick != 0 || cfg.FocusFollowsMouse {
+	if cfg.Shell != "" || cfg.Options.Tab != nil || cfg.RescueMaxSize != nil || cfg.DoubleClick != 0 || cfg.FocusFollowsMouse ||
+		cfg.Colors.Foreground != nil || len(cfg.Colors.Background) != 0 || cfg.Colors.Border != nil ||
+		cfg.Colors.Command != (ColorSet{}) || cfg.Colors.Menu != (ColorSet{}) {
 		t.Errorf("empty file set something: %+v", cfg)
 	}
 }
@@ -143,6 +145,12 @@ tabs = 4
 
 [font]
 weight = "bold"
+
+[colors.command]
+highlight = "yellow"
+
+[colors.menu]
+shade = "green"
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +158,7 @@ weight = "bold"
 	if cfg.Options.Tab == nil || *cfg.Options.Tab != 2 {
 		t.Errorf("known key next to unknown ones was not applied: %+v", cfg.Options)
 	}
-	for _, key := range []string{`"colour"`, `"options.tabs"`, `"font.weight"`} {
+	for _, key := range []string{`"colour"`, `"options.tabs"`, `"font.weight"`, `"colors.command.highlight"`, `"colors.menu.shade"`} {
 		found := false
 		for _, w := range warnings {
 			if strings.Contains(w, "unknown key "+key) {
@@ -197,9 +205,19 @@ func TestLoadErrors(t *testing.T) {
 		{"double_click type", "[mouse]\ndouble_click = \"fast\"\n", "config.toml:"},
 		{"focus_follows_mouse type", "[mouse]\nfocus_follows_mouse = \"yes\"\n", "config.toml:"},
 		{"colour name", `colors = { foreground = "octarine" }`, `unknown colour "octarine"`},
+		{"colour empty fg", `colors = { foreground = "" }`, `unknown colour ""`},
+		{"colour empty border", `colors = { border = "" }`, `unknown colour ""`},
 		{"colour hex", `colors = { border = "#12345" }`, `bad colour "#12345"`},
 		{"colour type", `colors = { background = 7 }`, "want a colour or a list"},
 		{"colour list", `colors = { background = ["white", 7] }`, "7 is not a colour"},
+		{"command colour name", "[colors.command]\nforeground = \"octarine\"\n", `colors.command: foreground: unknown colour "octarine"`},
+		{"command colour bg hex", "[colors.command]\nbackground = \"#12\"\n", `colors.command: background: bad colour "#12"`},
+		{"command colour border empty", "[colors.command]\nborder = \"\"\n", `colors.command: border: unknown colour ""`},
+		{"command colour bg list", "[colors.command]\nbackground = [\"blue\", \"navy\"]\n", "config.toml:"},
+		{"menu colour name", "[colors.menu]\nforeground = \"octarine\"\n", `colors.menu: foreground: unknown colour "octarine"`},
+		{"menu colour bg hex", "[colors.menu]\nbackground = \"#gggggg\"\n", `colors.menu: background: bad colour "#gggggg"`},
+		{"menu colour border", "[colors.menu]\nborder = \"octarine\"\n", `colors.menu: border: unknown colour "octarine"`},
+		{"menu colour bg list", "[colors.menu]\nbackground = [\"green\"]\n", "config.toml:"},
 		{"key name", `keys = { "C-bogus" = "bol" }`, `unknown key name "bogus"`},
 		{"key modifier", `keys = { "X-a" = "bol" }`, `unknown modifier "X"`},
 		{"key command", `keys = { "C-a" = "fly" }`, `keys: C-a: unknown command "fly"`},
@@ -236,6 +254,16 @@ size = 11.5
 foreground = "white"
 background = ["black", "#102030", "#abc"]
 border = "Light Gray"
+
+[colors.command]
+foreground = "#fed"
+background = "#1a2430"
+border = "Steel Blue"
+
+[colors.menu]
+foreground = "ivory"
+background = "#1a2a20"
+border = "#4a8a5a"
 
 [mouse]
 wheel = 5
@@ -305,6 +333,18 @@ command = "unbound"
 	if want := (color.NRGBA{0xD3, 0xD3, 0xD3, 0xFF}); cfg.Colors.Border == nil || *cfg.Colors.Border != want {
 		t.Errorf("Border = %v, want %v", cfg.Colors.Border, want)
 	}
+	checkColor := func(name string, got *color.NRGBA, want color.NRGBA) {
+		t.Helper()
+		if got == nil || *got != want {
+			t.Errorf("%s = %v, want %v", name, got, want)
+		}
+	}
+	checkColor("Command.Foreground", cfg.Colors.Command.Foreground, color.NRGBA{0xFF, 0xEE, 0xDD, 0xFF})
+	checkColor("Command.Background", cfg.Colors.Command.Background, color.NRGBA{0x1A, 0x24, 0x30, 0xFF})
+	checkColor("Command.Border", cfg.Colors.Command.Border, color.NRGBA{0x46, 0x82, 0xB4, 0xFF})
+	checkColor("Menu.Foreground", cfg.Colors.Menu.Foreground, color.NRGBA{0xFF, 0xFF, 0xF0, 0xFF})
+	checkColor("Menu.Background", cfg.Colors.Menu.Background, color.NRGBA{0x1A, 0x2A, 0x20, 0xFF})
+	checkColor("Menu.Border", cfg.Colors.Menu.Border, color.NRGBA{0x4A, 0x8A, 0x5A, 0xFF})
 
 	binding := func(name string) (keys.Action, bool) {
 		k, err := keys.ParseKey(name)
@@ -359,6 +399,37 @@ func TestLoadOneBackground(t *testing.T) {
 	}
 	if want := []color.NRGBA{{0xFF, 0xF5, 0xEE, 0xFF}}; !slices.Equal(cfg.Colors.Background, want) {
 		t.Errorf("Background = %v, want %v", cfg.Colors.Background, want)
+	}
+}
+
+func TestLoadPartialColorSubtables(t *testing.T) {
+	cfg, warnings, err := Load(write(t, `
+[colors.command]
+background = "#102030"
+
+[colors.menu]
+border = "seagreen"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %q, want none", warnings)
+	}
+	if cfg.Colors.Foreground != nil || len(cfg.Colors.Background) != 0 || cfg.Colors.Border != nil {
+		t.Errorf("base colors set unexpectedly: %+v", cfg.Colors)
+	}
+	if cfg.Colors.Command.Foreground != nil || cfg.Colors.Command.Border != nil {
+		t.Errorf("unexpected command colors set: %+v", cfg.Colors.Command)
+	}
+	if want := (color.NRGBA{0x10, 0x20, 0x30, 0xFF}); cfg.Colors.Command.Background == nil || *cfg.Colors.Command.Background != want {
+		t.Errorf("Command.Background = %v, want %v", cfg.Colors.Command.Background, want)
+	}
+	if cfg.Colors.Menu.Foreground != nil || cfg.Colors.Menu.Background != nil {
+		t.Errorf("unexpected menu colors set: %+v", cfg.Colors.Menu)
+	}
+	if want := (color.NRGBA{0x2E, 0x8B, 0x57, 0xFF}); cfg.Colors.Menu.Border == nil || *cfg.Colors.Menu.Border != want {
+		t.Errorf("Menu.Border = %v, want %v", cfg.Colors.Menu.Border, want)
 	}
 }
 

@@ -2022,19 +2022,42 @@ accept SVG color names
 or hex values
 .Pq Li #rgb No or Li #rrggbb .
 .Cm background
-may be a single color or a list of colors cycled across newly created windows.
+may be a single color or a list of colors cycled across newly created buffer
+windows.
 When neither
 .Cm foreground
 nor
 .Cm background
 is set,
 .Nm
-uses pale yellow file windows, a pale blue command window, and green menus.
+uses pale yellow buffer windows, a pale blue command window, and green menus.
 Setting
 .Cm foreground
 or
 .Cm background
-switches to a unified scheme with highlight and menu colors derived from them.
+switches to a custom scheme where the command window and menus inherit those
+colors, with selection and menu highlights derived from them.
+.It Cm [colors.command] , [colors.menu]
+Optional sub-tables that override
+.Cm foreground ,
+.Cm background
+.Pq a single color ,
+and
+.Cm border
+for the command window and menus, respectively.
+Any unset key inherits from
+.Cm [colors] ,
+or keeps the default for that element when
+.Cm [colors]
+sets neither
+.Cm foreground
+nor
+.Cm background .
+When
+.Cm border
+is omitted from both the sub-table and
+.Cm [colors] ,
+it is derived from that element's foreground and background.
 .It Cm [keys]
 Adds or overrides key bindings.
 Each key name consists of optional modifiers joined by

@@ -5,11 +5,13 @@ package gui
 import (
 	"image"
 	"image/color"
+	"slices"
 
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 
+	"github.com/ixtenu/gamgee/internal/config"
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
@@ -22,8 +24,9 @@ type Theme struct {
 	High   color.NRGBA   // behind selected text; if transparent, worked out from Back and Text
 	Border color.NRGBA
 
-	CmdBack   color.NRGBA // the command window
-	CmdHigh   color.NRGBA
+	CmdText   color.NRGBA // the command window; if transparent, Text is used
+	CmdBack   color.NRGBA
+	CmdHigh   color.NRGBA // behind selected text; if transparent, worked out from CmdBack and CmdText
 	CmdBorder color.NRGBA
 
 	MenuBack   color.NRGBA
@@ -48,6 +51,7 @@ func DefaultTheme() Theme {
 		Back:       []color.NRGBA{rgb(0xFFFFEA)},
 		High:       rgb(0xEEEE9E),
 		Border:     rgb(0x99994C),
+		CmdText:    rgb(0x000000),
 		CmdBack:    rgb(0xEAFFFF),
 		CmdHigh:    rgb(0x9EEEEE),
 		CmdBorder:  rgb(0x8888CC),
@@ -61,46 +65,94 @@ func DefaultTheme() Theme {
 }
 
 // ThemeFromColors returns the default theme with the given colors put in place
-// of its own.  With a foreground or backgrounds given, the command window and
-// the menus are drawn in them too, and highlights are worked out from them, so
-// that the whole display agrees.
-func ThemeFromColors(fg *color.NRGBA, bg []color.NRGBA, bord *color.NRGBA) Theme {
+// of its own.  Setting foreground or background in c switches to a custom
+// scheme where the command window and menus inherit those colors unless
+// overridden by c.Command or c.Menu.  When neither foreground nor background is
+// set in c, Gamgee keeps its default colors for any element not overridden.
+func ThemeFromColors(c config.Colors) Theme {
 	th := DefaultTheme()
-	if bord != nil {
-		th.Border, th.CmdBorder, th.MenuBorder = *bord, *bord, *bord
+	if c.Border != nil {
+		th.Border, th.CmdBorder, th.MenuBorder = *c.Border, *c.Border, *c.Border
 	}
-	if fg == nil && len(bg) == 0 {
-		return th
-	}
-	if fg != nil {
-		th.Text = *fg
-	}
-	if len(bg) > 0 {
-		th.Back = bg
-	} else {
-		th.Back = []color.NRGBA{rgb(0xFFFFFF)}
-	}
-	if fg == nil {
-		// Black text unless the background is dark.
-		if b := th.Back[0]; int(b.R)+int(b.G)+int(b.B) < 3*0x80 {
-			th.Text = rgb(0xFFFFFF)
+	if c.Foreground != nil || len(c.Background) > 0 {
+		if len(c.Background) > 0 {
+			th.Back = slices.Clone(c.Background)
 		} else {
-			th.Text = rgb(0x000000)
+			th.Back = []color.NRGBA{rgb(0xFFFFFF)}
+		}
+		if c.Foreground != nil {
+			th.Text = *c.Foreground
+		} else {
+			th.Text = autoText(th.Back[0])
+		}
+		th.Screen = mix(th.Back[0], th.Text, 0.15)
+		th.High = color.NRGBA{} // worked out for each window
+		if c.Border == nil {
+			th.Border = mix(th.Back[0], th.Text, 0.5)
+		}
+		th.CmdText = th.Text
+		th.CmdBack = th.Back[0]
+		th.CmdHigh = color.NRGBA{}
+		th.CmdBorder = th.Border
+		th.MenuBack = th.Back[0]
+		th.MenuText = th.Text
+		th.MenuHigh = th.Text
+		th.MenuHText = th.Back[0]
+		th.MenuBorder = th.Border
+	}
+
+	if c.Command.Border != nil {
+		th.CmdBorder = *c.Command.Border
+	}
+	if c.Command.Foreground != nil || c.Command.Background != nil {
+		if c.Command.Background != nil {
+			th.CmdBack = *c.Command.Background
+		}
+		switch {
+		case c.Command.Foreground != nil:
+			th.CmdText = *c.Command.Foreground
+		case c.Foreground != nil:
+			th.CmdText = *c.Foreground
+		default:
+			th.CmdText = autoText(th.CmdBack)
+		}
+		th.CmdHigh = color.NRGBA{}
+		if c.Command.Border == nil && c.Border == nil {
+			th.CmdBorder = mix(th.CmdBack, th.CmdText, 0.5)
 		}
 	}
-	th.CmdBack = th.Back[0]
-	th.Screen = mix(th.Back[0], th.Text, 0.15)
-	th.High = color.NRGBA{}    // worked out for each window
-	th.CmdHigh = color.NRGBA{} // likewise
-	th.MenuBack = th.Back[0]
-	th.MenuText = th.Text
-	th.MenuHigh = th.Text
-	th.MenuHText = th.Back[0]
-	if bord == nil {
-		c := mix(th.Back[0], th.Text, 0.5)
-		th.Border, th.CmdBorder, th.MenuBorder = c, c, c
+
+	if c.Menu.Border != nil {
+		th.MenuBorder = *c.Menu.Border
 	}
+	if c.Menu.Foreground != nil || c.Menu.Background != nil {
+		if c.Menu.Background != nil {
+			th.MenuBack = *c.Menu.Background
+		}
+		switch {
+		case c.Menu.Foreground != nil:
+			th.MenuText = *c.Menu.Foreground
+		case c.Foreground != nil:
+			th.MenuText = *c.Foreground
+		default:
+			th.MenuText = autoText(th.MenuBack)
+		}
+		th.MenuHigh = th.MenuText
+		th.MenuHText = th.MenuBack
+		if c.Menu.Border == nil && c.Border == nil {
+			th.MenuBorder = mix(th.MenuBack, th.MenuText, 0.5)
+		}
+	}
+
 	return th
+}
+
+// autoText returns black on light backgrounds and white on dark ones.
+func autoText(bg color.NRGBA) color.NRGBA {
+	if int(bg.R)+int(bg.G)+int(bg.B) < 3*0x80 {
+		return rgb(0xFFFFFF)
+	}
+	return rgb(0x000000)
 }
 
 // mix returns the color a fraction t of the way from a to b.
@@ -156,12 +208,15 @@ func (p *Painter) Paint(ops *op.Ops, s *term.Scene) {
 
 func (p *Painter) window(ops *op.Ops, w *term.Window) {
 	th := &p.Theme
-	back, high, bord := th.Back[max(w.Color, 0)%len(th.Back)], th.High, th.Border
+	fg, back, high, bord := th.Text, th.Back[max(w.Color, 0)%len(th.Back)], th.High, th.Border
 	if w.Command {
-		back, high, bord = th.CmdBack, th.CmdHigh, th.CmdBorder
+		fg, back, high, bord = th.CmdText, th.CmdBack, th.CmdHigh, th.CmdBorder
+		if fg.A == 0 {
+			fg = th.Text
+		}
 	}
 	if high.A == 0 {
-		high = mix(back, th.Text, 0.25)
+		high = mix(back, fg, 0.25)
 	}
 	area := clip.Rect(w.R).Push(ops)
 	fill(ops, w.R, back)
@@ -184,14 +239,14 @@ func (p *Painter) window(ops *op.Ops, w *term.Window) {
 		fill(ops, r, high)
 	}
 	for _, l := range w.Lines {
-		p.Font.Draw(ops, th.Text, l)
+		p.Font.Draw(ops, fg, l)
 	}
 	for _, r := range w.Preedit {
-		fill(ops, image.Rect(r.Min.X, r.Max.Y-p.Scale, r.Max.X, r.Max.Y), th.Text)
+		fill(ops, image.Rect(r.Min.X, r.Max.Y-p.Scale, r.Max.X, r.Max.Y), fg)
 	}
 	text.Pop()
 	if w.Tick {
-		p.tick(ops, w.TickAt, th.Text)
+		p.tick(ops, w.TickAt, fg)
 	}
 	area.Pop()
 }

@@ -15,6 +15,7 @@ import (
 	"gioui.org/font/gofont"
 	"gioui.org/unit"
 
+	"github.com/ixtenu/gamgee/internal/config"
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/link"
@@ -96,7 +97,17 @@ func TestReloadDisplayConfig(t *testing.T) {
 	// focus-follows-mouse, and a custom key binding.
 	fg := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 	bg := []color.NRGBA{{R: 0x10, G: 0x20, B: 0x30, A: 0xFF}}
-	dark := ThemeFromColors(&fg, bg, nil)
+	cmdFG := color.NRGBA{R: 0xFF, G: 0xE0, B: 0xA0, A: 0xFF}
+	cmdBG := color.NRGBA{R: 0x08, G: 0x18, B: 0x28, A: 0xFF}
+	cmdBord := color.NRGBA{R: 0x40, G: 0x60, B: 0x80, A: 0xFF}
+	menuBG := color.NRGBA{R: 0x10, G: 0x28, B: 0x18, A: 0xFF}
+	menuBord := color.NRGBA{R: 0x30, G: 0x70, B: 0x40, A: 0xFF}
+	dark := ThemeFromColors(config.Colors{
+		Foreground: &fg,
+		Background: bg,
+		Command:    config.ColorSet{Foreground: &cmdFG, Background: &cmdBG, Border: &cmdBord},
+		Menu:       config.ColorSet{Background: &menuBG, Border: &menuBord},
+	})
 	customKeys := keys.Default()
 	f8, _ := keys.ParseKey("F8")
 	customKeys.Bind(f8, keys.Action{Command: keys.Cmd, Arg: "o"})
@@ -118,7 +129,9 @@ func TestReloadDisplayConfig(t *testing.T) {
 	u.term.Command("C")
 	settle()
 
-	if u.paint.Theme.Text != fg || len(u.paint.Theme.Back) != 1 || u.paint.Theme.Back[0] != bg[0] {
+	if u.paint.Theme.Text != fg || len(u.paint.Theme.Back) != 1 || u.paint.Theme.Back[0] != bg[0] ||
+		u.paint.Theme.CmdText != cmdFG || u.paint.Theme.CmdBack != cmdBG || u.paint.Theme.CmdBorder != cmdBord ||
+		u.paint.Theme.MenuText != fg || u.paint.Theme.MenuBack != menuBG || u.paint.Theme.MenuBorder != menuBord {
 		t.Errorf("theme did not update: %+v", u.paint.Theme)
 	}
 	if u.font.LineHeight() <= baseHeight {
@@ -196,7 +209,8 @@ func TestReloadDisplayConfig(t *testing.T) {
 	if u.font.LineHeight() != baseHeight {
 		t.Errorf("reset font LineHeight = %d, want %d", u.font.LineHeight(), baseHeight)
 	}
-	if u.paint.Theme.Text != DefaultTheme().Text || u.paint.Theme.CmdBack != DefaultTheme().CmdBack {
+	if u.paint.Theme.Text != DefaultTheme().Text || u.paint.Theme.CmdText != DefaultTheme().CmdText ||
+		u.paint.Theme.CmdBack != DefaultTheme().CmdBack || u.paint.Theme.MenuBack != DefaultTheme().MenuBack {
 		t.Errorf("theme did not reset to DefaultTheme: %+v", u.paint.Theme)
 	}
 	if u.term.Key(f8) {

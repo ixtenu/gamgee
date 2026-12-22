@@ -1842,6 +1842,9 @@ size = 14
 foreground = "white"
 background = "black"
 
+[colors.command]
+background = "#102030"
+
 [mouse]
 focus_follows_mouse = true
 `, shell)
@@ -1853,6 +1856,27 @@ focus_follows_mouse = true
 	if got := readFile(t, shellOut); got != "ok" {
 		t.Errorf("reloaded shell wrote %q, want %q", got, "ok")
 	}
+
+	waitPixel := func(what string, px, py int, want color.NRGBA) {
+		t.Helper()
+		var got color.NRGBA
+		var perr error
+		e.waitFor(what, func() bool {
+			got, perr = x.pixel(w, px, py)
+			if perr != nil {
+				return true
+			}
+			dr := int(got.R) - int(want.R)
+			dg := int(got.G) - int(want.G)
+			db := int(got.B) - int(want.B)
+			return dr >= -2 && dr <= 2 && dg >= -2 && dg <= 2 && db >= -2 && db <= 2
+		})
+		if perr != nil {
+			t.Fatalf("%s: GetImage: %v", what, perr)
+		}
+	}
+	waitPixel("reloaded command window color", 500, top/2, color.NRGBA{R: 0x10, G: 0x20, B: 0x30, A: 0xFF})
+	waitPixel("reloaded buffer window color", 250, 320, color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0xFF})
 
 	// Hover into a.txt without clicking (focus_follows_mouse is now on) and
 	// write trailing spaces to verify reloaded .editorconfig trim = true.
@@ -1876,12 +1900,15 @@ focus_follows_mouse = true
 	}
 
 	// Delete the default config.toml and reload: focus_follows_mouse resets
-	// to false, so hovering back into a.txt leaves b.txt current.
+	// to false, so hovering back into a.txt leaves b.txt current, and
+	// colors reset to the built-in defaults.
 	if err := os.Remove(cfgPath); err != nil {
 		t.Fatal(err)
 	}
 	e.send("C")
 	e.sync()
+	waitPixel("reset command window color", 500, top/2, color.NRGBA{R: 0xEA, G: 0xFF, B: 0xFF, A: 0xFF})
+	waitPixel("reset buffer window color", 250, 320, color.NRGBA{R: 0xFF, G: 0xFF, B: 0xEA, A: 0xFF})
 	do(at(150, top+60))
 	e.send("$a/STILLB\\n/", "w")
 	e.sync()

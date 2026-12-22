@@ -71,11 +71,28 @@ type Font struct {
 	Size   float64 `toml:"size"`   // in points
 }
 
-// Colors are the colors of the display.
+// Colors are the colors of the display.  Unset fields are nil.
 type Colors struct {
 	Foreground *color.NRGBA  // text
-	Background []color.NRGBA // windows, taken in turn
+	Background []color.NRGBA // buffer windows, taken in turn
 	Border     *color.NRGBA
+	Command    ColorSet // command window; unset fields inherit from above
+	Menu       ColorSet // menus; unset fields inherit from above
+}
+
+// A ColorSet holds the optional colors for one element of the display, such as
+// the command window or menus.  Unset fields are nil.
+type ColorSet struct {
+	Foreground *color.NRGBA
+	Background *color.NRGBA
+	Border     *color.NRGBA
+}
+
+// colorSetFile is a ColorSet as written in the configuration file.
+type colorSetFile struct {
+	Foreground *string `toml:"foreground"`
+	Background *string `toml:"background"`
+	Border     *string `toml:"border"`
 }
 
 // file is the configuration file as written.
@@ -86,9 +103,11 @@ type file struct {
 	Options       core.OptionSet `toml:"options"`
 	Font          Font           `toml:"font"`
 	Colors        struct {
-		Foreground string `toml:"foreground"`
-		Background any    `toml:"background"` // a color or a list of them
-		Border     string `toml:"border"`
+		Foreground *string      `toml:"foreground"`
+		Background any          `toml:"background"` // a color or a list of them
+		Border     *string      `toml:"border"`
+		Command    colorSetFile `toml:"command"`
+		Menu       colorSetFile `toml:"menu"`
 	} `toml:"colors"`
 	Mouse struct {
 		Wheel             int  `toml:"wheel"`
@@ -225,15 +244,15 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 	}
 	cfg.FocusFollowsMouse = f.Mouse.FocusFollowsMouse
 
-	if f.Colors.Foreground != "" {
-		c, err := parseColor(f.Colors.Foreground)
+	if f.Colors.Foreground != nil {
+		c, err := parseColor(*f.Colors.Foreground)
 		if err != nil {
 			return fail("colors: foreground", err)
 		}
 		cfg.Colors.Foreground = &c
 	}
-	if f.Colors.Border != "" {
-		c, err := parseColor(f.Colors.Border)
+	if f.Colors.Border != nil {
+		c, err := parseColor(*f.Colors.Border)
 		if err != nil {
 			return fail("colors: border", err)
 		}
@@ -262,6 +281,16 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 	default:
 		return fail("colors: background", errors.New("want a colour or a list of colours"))
 	}
+	cs, what, err := parseColorSet(f.Colors.Command, "colors.command")
+	if err != nil {
+		return fail(what, err)
+	}
+	cfg.Colors.Command = cs
+	cs, what, err = parseColorSet(f.Colors.Menu, "colors.menu")
+	if err != nil {
+		return fail(what, err)
+	}
+	cfg.Colors.Menu = cs
 
 	// In a fixed order, so that the same file always gives the same error.
 	for _, name := range slices.Sorted(maps.Keys(f.Keys)) {
@@ -347,6 +376,33 @@ func parseAction(v any) (keys.Action, error) {
 		return keys.Action{}, errors.New(`want { send = "text" } or { cmd = "text" }`)
 	}
 	return keys.Action{}, fmt.Errorf("%v is not a command", v)
+}
+
+// parseColorSet parses a [colors.command] or [colors.menu] sub-table.
+func parseColorSet(f colorSetFile, section string) (ColorSet, string, error) {
+	var cs ColorSet
+	if f.Foreground != nil {
+		c, err := parseColor(*f.Foreground)
+		if err != nil {
+			return ColorSet{}, section + ": foreground", err
+		}
+		cs.Foreground = &c
+	}
+	if f.Background != nil {
+		c, err := parseColor(*f.Background)
+		if err != nil {
+			return ColorSet{}, section + ": background", err
+		}
+		cs.Background = &c
+	}
+	if f.Border != nil {
+		c, err := parseColor(*f.Border)
+		if err != nil {
+			return ColorSet{}, section + ": border", err
+		}
+		cs.Border = &c
+	}
+	return cs, "", nil
 }
 
 // parseColor interprets a color written as "#rrggbb", "#rgb", or an SVG color

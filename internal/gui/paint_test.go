@@ -9,6 +9,8 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"gioui.org/op"
 	"golang.org/x/image/math/fixed"
 
+	"github.com/ixtenu/gamgee/internal/config"
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/link"
@@ -237,4 +240,489 @@ func TestPaintNegativeWindowColor(t *testing.T) {
 			{R: image.Rect(0, 0, 100, 100), Color: -1},
 		},
 	})
+}
+
+func TestThemeFromColors(t *testing.T) {
+	ptr := func(c color.NRGBA) *color.NRGBA { return &c }
+	def := DefaultTheme()
+
+	darkBG := rgb(0x1E1E1E)
+	lightFG := rgb(0xE0E0E0)
+	baseBord := rgb(0x555555)
+	cmdBG := rgb(0x102030)
+	cmdFG := rgb(0xFFD080)
+	cmdBord := rgb(0x406080)
+	menuBG := rgb(0x102818)
+	menuFG := rgb(0xC0F0C0)
+	menuBord := rgb(0x307040)
+	lightCmdBG := rgb(0xEAF0FF)
+	navy := rgb(0x000080)
+	black := rgb(0x000000)
+	white := rgb(0xFFFFFF)
+
+	with := func(fn func(*Theme)) Theme {
+		th := def
+		th.Back = slices.Clone(def.Back)
+		fn(&th)
+		return th
+	}
+
+	cases := []struct {
+		name string
+		in   config.Colors
+		want Theme
+	}{
+		{
+			name: "empty uses default theme",
+			in:   config.Colors{},
+			want: def,
+		},
+		{
+			name: "base border only overrides all borders",
+			in:   config.Colors{Border: ptr(baseBord)},
+			want: with(func(th *Theme) {
+				th.Border, th.CmdBorder, th.MenuBorder = baseBord, baseBord, baseBord
+			}),
+		},
+		{
+			name: "base fg and bg unified scheme",
+			in: config.Colors{
+				Foreground: ptr(lightFG),
+				Background: []color.NRGBA{darkBG, rgb(0x282828)},
+			},
+			want: with(func(th *Theme) {
+				b := mix(darkBG, lightFG, 0.5)
+				th.Screen = mix(darkBG, lightFG, 0.15)
+				th.Text = lightFG
+				th.Back = []color.NRGBA{darkBG, rgb(0x282828)}
+				th.High = color.NRGBA{}
+				th.Border = b
+				th.CmdText = lightFG
+				th.CmdBack = darkBG
+				th.CmdHigh = color.NRGBA{}
+				th.CmdBorder = b
+				th.MenuBack = darkBG
+				th.MenuText = lightFG
+				th.MenuHigh = lightFG
+				th.MenuHText = darkBG
+				th.MenuBorder = b
+			}),
+		},
+		{
+			name: "base dark bg only picks white text",
+			in:   config.Colors{Background: []color.NRGBA{darkBG}},
+			want: with(func(th *Theme) {
+				b := mix(darkBG, white, 0.5)
+				th.Screen = mix(darkBG, white, 0.15)
+				th.Text = white
+				th.Back = []color.NRGBA{darkBG}
+				th.High = color.NRGBA{}
+				th.Border = b
+				th.CmdText = white
+				th.CmdBack = darkBG
+				th.CmdHigh = color.NRGBA{}
+				th.CmdBorder = b
+				th.MenuBack = darkBG
+				th.MenuText = white
+				th.MenuHigh = white
+				th.MenuHText = darkBG
+				th.MenuBorder = b
+			}),
+		},
+		{
+			name: "base fg only uses white background",
+			in:   config.Colors{Foreground: ptr(navy)},
+			want: with(func(th *Theme) {
+				b := mix(white, navy, 0.5)
+				th.Screen = mix(white, navy, 0.15)
+				th.Text = navy
+				th.Back = []color.NRGBA{white}
+				th.High = color.NRGBA{}
+				th.Border = b
+				th.CmdText = navy
+				th.CmdBack = white
+				th.CmdHigh = color.NRGBA{}
+				th.CmdBorder = b
+				th.MenuBack = white
+				th.MenuText = navy
+				th.MenuHigh = navy
+				th.MenuHText = white
+				th.MenuBorder = b
+			}),
+		},
+		{
+			name: "base custom with distinct command and menu bg and border",
+			in: config.Colors{
+				Foreground: ptr(lightFG),
+				Background: []color.NRGBA{darkBG},
+				Border:     ptr(baseBord),
+				Command:    config.ColorSet{Background: ptr(cmdBG), Border: ptr(cmdBord)},
+				Menu:       config.ColorSet{Background: ptr(menuBG), Border: ptr(menuBord)},
+			},
+			want: with(func(th *Theme) {
+				th.Screen = mix(darkBG, lightFG, 0.15)
+				th.Text = lightFG
+				th.Back = []color.NRGBA{darkBG}
+				th.High = color.NRGBA{}
+				th.Border = baseBord
+				th.CmdText = lightFG
+				th.CmdBack = cmdBG
+				th.CmdHigh = color.NRGBA{}
+				th.CmdBorder = cmdBord
+				th.MenuBack = menuBG
+				th.MenuText = lightFG
+				th.MenuHigh = lightFG
+				th.MenuHText = menuBG
+				th.MenuBorder = menuBord
+			}),
+		},
+		{
+			name: "base custom without border derives command border from command colors",
+			in: config.Colors{
+				Foreground: ptr(lightFG),
+				Background: []color.NRGBA{darkBG},
+				Command:    config.ColorSet{Background: ptr(cmdBG)},
+			},
+			want: with(func(th *Theme) {
+				b := mix(darkBG, lightFG, 0.5)
+				th.Screen = mix(darkBG, lightFG, 0.15)
+				th.Text = lightFG
+				th.Back = []color.NRGBA{darkBG}
+				th.High = color.NRGBA{}
+				th.Border = b
+				th.CmdText = lightFG
+				th.CmdBack = cmdBG
+				th.CmdHigh = color.NRGBA{}
+				th.CmdBorder = mix(cmdBG, lightFG, 0.5)
+				th.MenuBack = darkBG
+				th.MenuText = lightFG
+				th.MenuHigh = lightFG
+				th.MenuHText = darkBG
+				th.MenuBorder = b
+			}),
+		},
+		{
+			name: "base custom with border inherited by command when unset",
+			in: config.Colors{
+				Foreground: ptr(lightFG),
+				Background: []color.NRGBA{darkBG},
+				Border:     ptr(baseBord),
+				Command:    config.ColorSet{Background: ptr(cmdBG)},
+			},
+			want: with(func(th *Theme) {
+				th.Screen = mix(darkBG, lightFG, 0.15)
+				th.Text = lightFG
+				th.Back = []color.NRGBA{darkBG}
+				th.High = color.NRGBA{}
+				th.Border = baseBord
+				th.CmdText = lightFG
+				th.CmdBack = cmdBG
+				th.CmdHigh = color.NRGBA{}
+				th.CmdBorder = baseBord
+				th.MenuBack = darkBG
+				th.MenuText = lightFG
+				th.MenuHigh = lightFG
+				th.MenuHText = darkBG
+				th.MenuBorder = baseBord
+			}),
+		},
+		{
+			name: "base dark bg without fg and light command bg auto-contrasts command text",
+			in: config.Colors{
+				Background: []color.NRGBA{darkBG},
+				Command:    config.ColorSet{Background: ptr(lightCmdBG)},
+			},
+			want: with(func(th *Theme) {
+				b := mix(darkBG, white, 0.5)
+				th.Screen = mix(darkBG, white, 0.15)
+				th.Text = white
+				th.Back = []color.NRGBA{darkBG}
+				th.High = color.NRGBA{}
+				th.Border = b
+				th.CmdText = black
+				th.CmdBack = lightCmdBG
+				th.CmdHigh = color.NRGBA{}
+				th.CmdBorder = mix(lightCmdBG, black, 0.5)
+				th.MenuBack = darkBG
+				th.MenuText = white
+				th.MenuHigh = white
+				th.MenuHText = darkBG
+				th.MenuBorder = b
+			}),
+		},
+		{
+			name: "base custom with command fg override only",
+			in: config.Colors{
+				Foreground: ptr(lightFG),
+				Background: []color.NRGBA{darkBG},
+				Command:    config.ColorSet{Foreground: ptr(cmdFG)},
+			},
+			want: with(func(th *Theme) {
+				b := mix(darkBG, lightFG, 0.5)
+				th.Screen = mix(darkBG, lightFG, 0.15)
+				th.Text = lightFG
+				th.Back = []color.NRGBA{darkBG}
+				th.High = color.NRGBA{}
+				th.Border = b
+				th.CmdText = cmdFG
+				th.CmdBack = darkBG
+				th.CmdHigh = color.NRGBA{}
+				th.CmdBorder = mix(darkBG, cmdFG, 0.5)
+				th.MenuBack = darkBG
+				th.MenuText = lightFG
+				th.MenuHigh = lightFG
+				th.MenuHText = darkBG
+				th.MenuBorder = b
+			}),
+		},
+		{
+			name: "default theme with command dark bg only keeps default buffer and menu",
+			in: config.Colors{
+				Command: config.ColorSet{Background: ptr(cmdBG)},
+			},
+			want: with(func(th *Theme) {
+				th.CmdBack = cmdBG
+				th.CmdText = white
+				th.CmdHigh = color.NRGBA{}
+				th.CmdBorder = mix(cmdBG, white, 0.5)
+			}),
+		},
+		{
+			name: "default theme with command border only keeps default command bg and high",
+			in: config.Colors{
+				Command: config.ColorSet{Border: ptr(cmdBord)},
+			},
+			want: with(func(th *Theme) {
+				th.CmdBorder = cmdBord
+			}),
+		},
+		{
+			name: "default theme with command fg only keeps default command bg",
+			in: config.Colors{
+				Command: config.ColorSet{Foreground: ptr(navy)},
+			},
+			want: with(func(th *Theme) {
+				th.CmdText = navy
+				th.CmdHigh = color.NRGBA{}
+				th.CmdBorder = mix(def.CmdBack, navy, 0.5)
+			}),
+		},
+		{
+			name: "default theme with menu dark bg only keeps default buffer and command",
+			in: config.Colors{
+				Menu: config.ColorSet{Background: ptr(menuBG)},
+			},
+			want: with(func(th *Theme) {
+				th.MenuBack = menuBG
+				th.MenuText = white
+				th.MenuHigh = white
+				th.MenuHText = menuBG
+				th.MenuBorder = mix(menuBG, white, 0.5)
+			}),
+		},
+		{
+			name: "default theme with menu border only keeps default menu colors",
+			in: config.Colors{
+				Menu: config.ColorSet{Border: ptr(menuBord)},
+			},
+			want: with(func(th *Theme) {
+				th.MenuBorder = menuBord
+			}),
+		},
+		{
+			name: "default theme with base border and command border",
+			in: config.Colors{
+				Border:  ptr(baseBord),
+				Command: config.ColorSet{Border: ptr(cmdBord)},
+			},
+			want: with(func(th *Theme) {
+				th.Border = baseBord
+				th.CmdBorder = cmdBord
+				th.MenuBorder = baseBord
+			}),
+		},
+		{
+			name: "default theme with full menu override",
+			in: config.Colors{
+				Menu: config.ColorSet{
+					Foreground: ptr(menuFG),
+					Background: ptr(menuBG),
+					Border:     ptr(menuBord),
+				},
+			},
+			want: with(func(th *Theme) {
+				th.MenuBack = menuBG
+				th.MenuText = menuFG
+				th.MenuHigh = menuFG
+				th.MenuHText = menuBG
+				th.MenuBorder = menuBord
+			}),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ThemeFromColors(tc.in)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("ThemeFromColors:\n got: %+v\nwant: %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPaintCustomColors(t *testing.T) {
+	size := image.Pt(640, 400)
+	win, err := headless.NewWindow(size.X, size.Y)
+	if err != nil {
+		t.Skipf("no way to draw off screen here: %v", err)
+	}
+	defer win.Release()
+
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("hello world\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	ptr := func(c color.NRGBA) *color.NRGBA { return &c }
+	th := ThemeFromColors(config.Colors{
+		Foreground: ptr(rgb(0xE0E0E0)),
+		Background: []color.NRGBA{rgb(0x1E1E1E)},
+		Border:     ptr(rgb(0x555555)),
+		Command: config.ColorSet{
+			Foreground: ptr(rgb(0xFFD080)),
+			Background: ptr(rgb(0x102030)),
+			Border:     ptr(rgb(0x406080)),
+		},
+		Menu: config.ColorSet{
+			Foreground: ptr(rgb(0xC0F0C0)),
+			Background: ptr(rgb(0x102818)),
+			Border:     ptr(rgb(0x307040)),
+		},
+	})
+
+	shaper := NewShaper(false, gofont.Collection())
+	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
+	p := &Painter{Font: f, Theme: th, Scale: 1}
+	s := newSession(t, f, size, "f.txt")
+
+	shot := func() *image.RGBA {
+		t.Helper()
+		var ops op.Ops
+		p.Paint(&ops, s.term.Scene())
+		if err := win.Frame(&ops); err != nil {
+			t.Fatal(err)
+		}
+		img := image.NewRGBA(image.Rectangle{Max: size})
+		if err := win.Screenshot(img); err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	is := func(img *image.RGBA, x, y int, want color.NRGBA, what string) {
+		t.Helper()
+		got := img.RGBAAt(x, y)
+		if got.R != want.R || got.G != want.G || got.B != want.B {
+			t.Errorf("%s: pixel at %d,%d is %v, want %v", what, x, y, got, want)
+		}
+	}
+	hasColor := func(img *image.RGBA, r image.Rectangle, want color.NRGBA) bool {
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				if c := img.RGBAAt(x, y); c.R == want.R && c.G == want.G && c.B == want.B {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	// Type in the command window and verify CmdBack, CmdBorder, CmdText, and
+	// tick color.
+	s.typ("cmdtext")
+	sc := s.term.Scene()
+	cw := sc.Windows[0]
+	img := shot()
+	is(img, cw.R.Max.X-20, cw.R.Min.Y+20, th.CmdBack, "command window background")
+	is(img, cw.R.Min.X+1, cw.R.Min.Y+20, th.CmdBorder, "command window border")
+	advX := f.Advance([]rune{'x'})
+	cmdTextRect := image.Rect(cw.Text.Min.X, cw.Text.Min.Y, cw.Text.Min.X+7*advX, cw.Text.Min.Y+f.LineHeight())
+	if !hasColor(img, cmdTextRect, th.CmdText) {
+		t.Errorf("command window text did not draw in CmdText (%v)", th.CmdText)
+	}
+	if !cw.Tick {
+		t.Fatalf("command window missing tick")
+	}
+	is(img, cw.TickAt.X, cw.TickAt.Y+1, th.CmdText, "command window tick")
+
+	// Select text in the command window and check its derived highlight.
+	cx0 := cw.Text.Min.X + advX
+	cy0 := cw.Text.Min.Y + f.LineHeight()/2
+	s.mouse(cx0, cy0, keys.B1)
+	s.mouse(cx0+4*advX, cy0, keys.B1)
+	s.mouse(cx0+4*advX, cy0, 0)
+	img = shot()
+	wantCmdHigh := mix(th.CmdBack, th.CmdText, 0.25)
+	is(img, cx0+1, cw.Text.Min.Y+1, wantCmdHigh, "command window selection highlight")
+
+	// Open the button 3 menu and verify menu colors.
+	s.mouse(320, 200, keys.B3)
+	sc = s.term.Scene()
+	if sc.Menu == nil {
+		t.Fatal("no menu")
+	}
+	img = shot()
+	is(img, sc.Menu.R.Min.X, sc.Menu.R.Min.Y, th.MenuBorder, "menu border")
+	var fileAt image.Point
+	checkedSel, checkedUnsel := false, false
+	for _, it := range sc.Menu.Items {
+		if it.Selected {
+			is(img, it.R.Min.X+1, it.R.Min.Y+1, th.MenuHigh, "selected menu item background")
+			if !hasColor(img, it.R, th.MenuHText) {
+				t.Errorf("selected menu item %q missing MenuHText (%v)", it.Text, th.MenuHText)
+			}
+			checkedSel = true
+		} else if !checkedUnsel {
+			is(img, it.R.Min.X+1, it.R.Min.Y+1, th.MenuBack, "unselected menu item background")
+			if !hasColor(img, it.R, th.MenuText) {
+				t.Errorf("unselected menu item %q missing MenuText (%v)", it.Text, th.MenuText)
+			}
+			checkedUnsel = true
+		}
+		if len(it.Text) > 5 && it.Text[len(it.Text)-5:] == "f.txt" {
+			fileAt = it.At
+		}
+	}
+	if !checkedSel || !checkedUnsel {
+		t.Fatalf("menu items not checked: selected=%v unselected=%v", checkedSel, checkedUnsel)
+	}
+
+	// Open f.txt and verify buffer window uses base colors, distinct from the
+	// command window.
+	s.mouse(fileAt.X, fileAt.Y, keys.B3)
+	s.mouse(fileAt.X, fileAt.Y, 0)
+	s.mouse(320, 200, keys.B3)
+	s.mouse(320, 200, 0)
+	sc = s.term.Scene()
+	if len(sc.Windows) != 2 {
+		t.Fatalf("%d windows, want 2", len(sc.Windows))
+	}
+	fw := sc.Windows[1]
+	img = shot()
+	is(img, fw.R.Max.X-20, fw.R.Max.Y-20, th.Back[0], "buffer window background")
+	is(img, fw.R.Min.X+1, fw.R.Min.Y+1, th.Border, "buffer window border")
+	bufTextRect := image.Rect(fw.Text.Min.X, fw.Text.Min.Y, fw.Text.Min.X+11*advX, fw.Text.Min.Y+f.LineHeight())
+	if !hasColor(img, bufTextRect, th.Text) {
+		t.Errorf("buffer window text did not draw in Text (%v)", th.Text)
+	}
+
+	// A Theme with zero CmdText falls back to Text in command windows.
+	p.Theme.CmdText = color.NRGBA{}
+	s.mouse(cw.Text.Min.X+advX, cw.Text.Min.Y+f.LineHeight()/2, keys.B1)
+	s.mouse(cw.Text.Min.X+advX, cw.Text.Min.Y+f.LineHeight()/2, 0)
+	img = shot()
+	if !hasColor(img, cmdTextRect, th.Text) {
+		t.Errorf("zero CmdText did not fall back to Text (%v)", th.Text)
+	}
 }

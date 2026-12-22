@@ -65,18 +65,36 @@ wheel = 3                    # lines scrolled per scroll-wheel notch
 double_click = 500           # double-click interval, in milliseconds
 focus_follows_mouse = false  # moving the pointer into a window makes it current
 
-# Colors use SVG names ("seashell") or "#rrggbb" hex values.  When none are set,
-# Gamgee uses sam's colors: pale yellow windows, a pale blue command window, and
-# green menus.  Setting foreground or background switches to a unified color
-# scheme, with highlight and menu colors derived from those two.
+# Colors use SVG names ("seashell") or "#rrggbb" (or "#rgb") hex values.  When
+# none are set, Gamgee uses sam's colors: pale yellow buffer windows, a pale
+# blue command window, and green menus.  Setting foreground or background under
+# [colors] switches to a custom scheme, with the command window and menus
+# inheriting those colors and highlights derived automatically.
 #
-# background may be a list.  Each new window takes the next color in the list,
-# cycling back to the first once the list is exhausted.
+# background under [colors] may be a list.  Each new buffer window takes the
+# next color in the list, cycling back to the first once the list is exhausted.
+#
+# [colors.command] and [colors.menu] optionally override foreground, background
+# (a single color), and border for the command window and menus.  Any color
+# left unset inherits from [colors] (or keeps sam's default for that element if
+# [colors] sets neither foreground nor background), and an unset border is
+# derived from the element's foreground and background when [colors] does not
+# set border either.
 #
 # [colors]
 # foreground = "black"
 # background = ["white", "seashell", "oldlace"]
 # border = "gray"
+#
+# [colors.command]
+# foreground = "black"
+# background = "aliceblue"
+# border = "steelblue"
+#
+# [colors.menu]
+# foreground = "black"
+# background = "honeydew"
+# border = "seagreen"
 
 # Key bindings.  A key is written as modifiers and a key name joined by "-": C
 # (Control), A (Alt), and S (Shift), followed by a letter, a digit, a
