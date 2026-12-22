@@ -13,6 +13,10 @@ import (
 	"syscall"
 )
 
+// errIsDir is the OS error reported when attempting to open a directory for
+// editing or reading.
+var errIsDir error = syscall.EISDIR
+
 // Getwd returns the physical path of the current working directory, bypassing
 // $PWD.  Using the physical path consistently keeps cd from mixing a logical
 // initial $PWD with a physical path after os.Chdir invalidates $PWD.

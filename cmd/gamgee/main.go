@@ -373,17 +373,20 @@ func fileCommands(args []string) (cmds, names []string, err error) {
 // well.
 func openCommands(name string) (cmds []string, path string, err error) {
 	line := ""
-	if _, err := os.Stat(name); err != nil {
+	isDir := false
+	if fi, err := os.Stat(name); err == nil {
+		isDir = fi.IsDir()
+	} else if refs := core.SplitLine(name); len(refs) > 0 {
 		// name:12 (or name:12:3) means line 12 of name, unless a file
 		// has that very name.
-		if refs := core.SplitLine(name); len(refs) > 0 {
-			chosen := refs[0]
-			for _, ref := range refs {
-				if fi, err := os.Stat(ref.Name); err == nil && !fi.IsDir() {
-					chosen = ref
-					break
-				}
+		chosen := refs[0]
+		for _, ref := range refs {
+			if fi, err := os.Stat(ref.Name); err == nil && !fi.IsDir() {
+				chosen = ref
+				break
 			}
+		}
+		if fi, err := os.Stat(chosen.Name); err != nil || !fi.IsDir() {
 			name, line = chosen.Name, strconv.Itoa(chosen.Line)
 		}
 	}
@@ -397,6 +400,9 @@ func openCommands(name string) (cmds []string, path string, err error) {
 	if strings.ContainsRune(path, '\n') {
 		// A command ends at a newline, and no quoting gets past one.
 		return nil, "", fmt.Errorf("%q: cannot open a file whose name contains a newline", path)
+	}
+	if isDir {
+		return nil, "", fmt.Errorf("%s: is a directory", name)
 	}
 	cmds = []string{"B " + core.QuoteName(path)}
 	if line != "" {

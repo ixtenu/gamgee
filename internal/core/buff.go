@@ -1,7 +1,9 @@
 package core
 
 import (
+	"errors"
 	"io"
+	"os"
 	"slices"
 )
 
@@ -83,8 +85,11 @@ func (s *Sam) bufload(b *Buffer, q0 Posn, r io.Reader, raw *int, ends *lineends)
 			break
 		}
 		if err != nil {
-			// untested
-			s.error(Ebufload)
+			s.checkstop()
+			if s.ioC == nil && errors.Is(err, os.ErrClosed) {
+				break
+			}
+			s.syserror("read", err)
 		}
 	}
 	s.checkstop()

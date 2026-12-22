@@ -288,6 +288,18 @@ and rejected with an error in
 .Fl E ,
 and
 .Ic open .
+Directories cannot be opened as buffers: they are skipped with a warning on the
+command line and in mixed
+.Ic B
+file lists, and rejected with an error when
+.Ic B
+is given only directories or in
+.Ic e ,
+.Ic r ,
+.Ic L ,
+.Fl B ,
+and
+.Fl E .
 .Pp
 In commands that take file names
 .Pq Ic B , b , D , e , r , w , f , cd , S , L ,

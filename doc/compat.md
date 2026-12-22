@@ -143,6 +143,16 @@ uses a different protocol version, so the protocol cases do not apply.
   Gamgee warns once, disables rescue saving for buffers with relative names
   (whose full paths cannot be represented in UTF-8), and refuses `cd` and `S`
   while any such buffer is open.
+- Directories cannot be opened as buffers, and read errors report the operating
+  system's error.  In sam, `B` or a startup argument naming a directory adds an
+  empty buffer to the menu and fails with `?internal read error in buffer load`,
+  while `e` and `r` ignore read errors and silently read zero bytes.  Gamgee
+  instead warns and skips directories in startup arguments and mixed `B` file
+  lists, rejects them with `?can't open "...": is a directory` without adding a
+  menu entry when `B` is given only directories or in `e`, `r`, `L`, `-B`, and
+  `-E`, and reports other read errors via `read: ?I/O error: "..."` (rolling
+  back any partial changes).  No recorded case opens a directory or triggers a
+  read error.
 - Files modified on disk by a shell command are reloaded automatically if they
   have no unsaved edits.  One imported case, `datechange`, asserts the classic
   behavior (a touched file causes `w` to warn) and therefore runs with

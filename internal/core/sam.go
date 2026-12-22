@@ -690,6 +690,10 @@ func (s *Sam) edit(f *File, cmd rune) {
 		}
 		s.error_r(Eopen, s.tilde(s.genc), s.oserr(err))
 	}
+	if fi, statErr := fd.Stat(); statErr == nil && fi.IsDir() {
+		fd.Close()
+		s.error_r(Eopen, s.tilde(s.genc), s.oserr(errIsDir))
+	}
 	s.ioR = fd
 	s.ioC = fd
 	var ends lineends
@@ -1070,6 +1074,7 @@ func (s *Sam) readflist(readall, delete bool) (f *File, jumps []fileJump, skippe
 
 	i := Posn(0)
 	var shown []rune // the last name read, before fixname
+	var skippedDirs []string
 	for f == nil || readall || delete {
 		s.genstr = slices.Delete(s.genstr, 0, int(i))
 		for i = 0; i < Posn(len(s.genstr)); i++ {
@@ -1112,25 +1117,25 @@ func (s *Sam) readflist(readall, delete bool) (f *File, jumps []fileJump, skippe
 		tried = true
 		shown = exp
 		t = s.fixname(slices.Clone(shown))
-		f = s.lookfile(t)
+		cf := s.lookfile(t)
 		if delete {
-			if f == nil {
+			if cf == nil {
 				s.warn_S(Wfile, s.tildeS(t))
 			} else {
-				s.trytoclose(f)
+				s.trytoclose(cf)
 			}
 		} else {
 			var line Posn
 			hasline := false
-			if f == nil && (!readall || !fileExists(string(t))) {
+			if cf == nil && (!readall || !fileExists(string(t))) {
 				for _, ref := range SplitLine(string(raw)) {
 					ce, ok := s.expandS([]rune(ref.Name))
 					if !ok {
 						continue
 					}
 					ct := s.fixname(slices.Clone(ce))
-					if cf := s.lookfile(ct); cf != nil {
-						f = cf
+					if lf := s.lookfile(ct); lf != nil {
+						cf = lf
 						shown = ce
 						t = ct
 						line, hasline = Posn(ref.Line), true
@@ -1144,20 +1149,43 @@ func (s *Sam) readflist(readall, delete bool) (f *File, jumps []fileJump, skippe
 					}
 				}
 			}
-			if f == nil && readall {
-				f = s.newfile()
-				s.logsetname(f, t)
+			if cf == nil && readall {
+				if isDir(string(t)) {
+					skippedDirs = append(skippedDirs, s.tilde(string(t)))
+					skipped = true
+					if i < Posn(len(s.genstr)) {
+						i++ // skip the separating blank
+					}
+					continue
+				}
+				cf = s.newfile()
+				s.logsetname(cf, t)
 			}
-			if f != nil && hasline {
-				if f.unread {
-					f.initline, f.hasinitline = line, true
-				} else {
-					jumps = addJump(jumps, f, line)
+			if cf != nil {
+				f = cf
+				if hasline {
+					if cf.unread {
+						cf.initline, cf.hasinitline = line, true
+					} else {
+						jumps = addJump(jumps, cf, line)
+					}
 				}
 			}
 		}
 		if i < Posn(len(s.genstr)) {
 			i++ // skip the separating blank
+		}
+	}
+	if len(skippedDirs) > 0 {
+		if f != nil {
+			for _, d := range skippedDirs {
+				s.dprint("?warning: can't open \"%s\": %s\n", d, s.oserr(errIsDir))
+			}
+		} else {
+			for _, d := range skippedDirs[:len(skippedDirs)-1] {
+				s.dprint("?can't open \"%s\": %s\n", d, s.oserr(errIsDir))
+			}
+			s.error_r(Eopen, skippedDirs[len(skippedDirs)-1], s.oserr(errIsDir))
 		}
 	}
 	// The C code wrote a NUL over the matched name's separating blank, so a

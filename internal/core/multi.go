@@ -274,3 +274,11 @@ func nonDirExists(name string) bool {
 	fi, err := os.Stat(name)
 	return err == nil && !fi.IsDir()
 }
+
+func isDir(name string) bool {
+	if name == "" {
+		return false
+	}
+	fi, err := os.Stat(name)
+	return err == nil && fi.IsDir()
+}

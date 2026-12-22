@@ -352,7 +352,10 @@ File names themselves must be valid UTF-8: Gamgee warns and skips non-UTF-8 file
 names at startup and in `B`, `b`, and `D`, and rejects them in other file
 commands, `-B`, `-E`, and `open`.  If the working directory is not valid UTF-8,
 Gamgee warns and disables rescue saving for relative files (whose full paths
-cannot be represented in UTF-8).
+cannot be represented in UTF-8).  Directories cannot be opened as buffers:
+Gamgee warns and skips them at startup and in mixed `B` file lists, and rejects
+them with an error when `B` is given only directories or in `e`, `r`, `L`, `-B`,
+and `-E`.
 
 **Trailing whitespace.**  With `trim` set, `w` (and `write` in the button 3
 menu) strips trailing spaces and tabs from every line, updating both the file on

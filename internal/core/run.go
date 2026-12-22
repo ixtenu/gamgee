@@ -345,6 +345,10 @@ func (s *Sam) run(cfg *Config) (status string) {
 			}
 			s.protect(func() {
 				name, line, hasline := s.resolveStartFile(arg)
+				if isDir(string(name)) {
+					s.dprint("?warning: can't open \"%s\": %s\n", s.tilde(string(name)), s.oserr(errIsDir))
+					return
+				}
 				full := []rune(cleanname(string(s.fullname(slices.Clone(name)))))
 				extras = append(extras, extraFile{name: full, line: line, hasline: hasline})
 			})
@@ -382,6 +386,10 @@ func (s *Sam) run(cfg *Config) (status string) {
 			}
 			s.protect(func() {
 				name, line, hasline := s.resolveStartFile(arg)
+				if isDir(string(name)) {
+					s.dprint("?warning: can't open \"%s\": %s\n", s.tilde(string(name)), s.oserr(errIsDir))
+					return
+				}
 				s.genstr = name
 				f := s.newfile()
 				if hasline {

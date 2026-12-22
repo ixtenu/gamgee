@@ -125,13 +125,16 @@ func (s *Sam) restorefile(save *rescue.Save, sf rescue.File) {
 	// Start from what is on disk now, if anything, as load does.
 	if f.unread && len(name) != 0 {
 		if fd, err := os.Open(string(name)); err == nil {
+			fi, statErr := fd.Stat()
 			fd.Close()
-			s.genstr = slices.Clone(name)
-			s.genc = string(name)
-			saveaddr := s.addr
-			s.edit(f, 'I')
-			s.addr = saveaddr
-			s.fileupdate(f, true, true)
+			if statErr == nil && !fi.IsDir() {
+				s.genstr = slices.Clone(name)
+				s.genc = string(name)
+				saveaddr := s.addr
+				s.edit(f, 'I')
+				s.addr = saveaddr
+				s.fileupdate(f, true, true)
+			}
 		}
 	}
 	if f.unread {

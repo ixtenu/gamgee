@@ -2,6 +2,8 @@ package core
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"io/fs"
 	"os"
 )
@@ -119,17 +121,26 @@ func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 		}
 		for {
 			s.checkstop()
-			n, _ := s.ioR.Read(buf[b:])
-			if n <= 0 {
+			n, err := s.ioR.Read(buf[b:])
+			if n > 0 {
+				nbytes += int64(n)
+				n += b
+				// Convert as many complete runes as possible, keeping a
+				// partial rune for the next read.
+				runes, used, r := decode(nil, buf[:n], false)
+				b = copy(buf, buf[used:n])
+				insert(runes, r)
+			}
+			if err == io.EOF {
 				break
 			}
-			nbytes += int64(n)
-			n += b
-			// Convert as many complete runes as possible, keeping a
-			// partial rune for the next read.
-			runes, used, r := decode(nil, buf[:n], false)
-			b = copy(buf, buf[used:n])
-			insert(runes, r)
+			if err != nil {
+				s.checkstop()
+				if s.ioC == nil && errors.Is(err, os.ErrClosed) {
+					break
+				}
+				s.syserror("read", err)
+			}
 		}
 		if b != 0 {
 			// A character cut short at the end.

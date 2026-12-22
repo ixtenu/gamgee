@@ -602,3 +602,229 @@ func TestJumpOverflow(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", out.String(), "three\nthree\n")
 	}
 }
+
+// TestOpenDirEdgeCases covers directory-open edge cases that txtar scripts
+// cannot express directly: directory-only startup, -l with an extra directory,
+// symbolic links to directories, a menu entry that becomes a directory before
+// loading, rescue restoration when a directory replaced the file on disk, and
+// B . / B ~.
+func TestOpenDirEdgeCases(t *testing.T) {
+	t.Run("startup directory only", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		if err := os.Mkdir("doc", 0o777); err != nil {
+			t.Fatal(err)
+		}
+		var out, errb bytes.Buffer
+		Run(Config{Line: true, Files: []string{"doc/"}}, strings.NewReader("n\nw\n"), &out, &errb)
+		want := "?warning: can't open \"doc\": Is a directory\n?no current file\n"
+		if errb.String() != want {
+			t.Errorf("stderr = %q, want %q", errb.String(), want)
+		}
+	})
+
+	t.Run("session startup skips directory", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		if err := os.Mkdir("doc", 0o777); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile("a.txt", []byte("alpha\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sess := filepath.Join(dir, "s.toml")
+		var out, errb bytes.Buffer
+		Run(Config{Line: true, Files: []string{"a.txt"}}, strings.NewReader("S "+sess+"\nq\n"), &out, &errb)
+
+		out.Reset()
+		errb.Reset()
+		Run(Config{Line: true, Load: sess, Files: []string{"doc/"}}, strings.NewReader("n\nq\n"), &out, &errb)
+		stderr := errb.String()
+		if !strings.Contains(stderr, "?warning: can't open \"doc\": Is a directory\n") {
+			t.Errorf("stderr = %q, want directory warning", stderr)
+		}
+		if strings.Contains(stderr, " doc\n") {
+			t.Errorf("directory added to menu: stderr = %q", stderr)
+		}
+	})
+
+	t.Run("symlink to directory and dot/tilde", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		if err := os.Mkdir("doc", 0o777); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("doc", "doclink"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile("a.txt", []byte("alpha\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		in := "B doclink\ne doclink\nr doclink\nB .\nB ~\nn\n,p\n"
+		var out, errb bytes.Buffer
+		Run(Config{Line: true, Files: []string{"a.txt"}}, strings.NewReader(in), &out, &errb)
+		if out.String() != "alpha\n" {
+			t.Errorf("stdout = %q, want %q", out.String(), "alpha\n")
+		}
+		stderr := errb.String()
+		if n := strings.Count(stderr, "?can't open \"doclink\": Is a directory\n"); n != 3 {
+			t.Errorf("expected 3 doclink errors, got %d; stderr = %q", n, stderr)
+		}
+		if n := strings.Count(stderr, "?can't open \"~\": Is a directory\n"); n != 2 {
+			t.Errorf("expected 2 ~ errors (B . and B ~), got %d; stderr = %q", n, stderr)
+		}
+		if strings.Contains(stderr, " doclink\n") {
+			t.Errorf("doclink added to menu: stderr = %q", stderr)
+		}
+	})
+
+	t.Run("unread entry becomes directory before load", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		if err := os.WriteFile("a.txt", []byte("alpha\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// later does not exist when added unread via B later a.txt, then
+		// becomes a directory before b later tries to load it.
+		in := "B later a.txt\n!mkdir later\nb later\n"
+		var out, errb bytes.Buffer
+		Run(Config{Line: true}, strings.NewReader(in), &out, &errb)
+		stderr := errb.String()
+		if !strings.Contains(stderr, "?can't open \"later\": Is a directory\n") {
+			t.Errorf("stderr = %q, want directory error", stderr)
+		}
+		if strings.Contains(stderr, "internal read error") {
+			t.Errorf("unexpected internal read error: stderr = %q", stderr)
+		}
+	})
+
+	t.Run("rescue restores when path became directory", func(t *testing.T) {
+		dir := t.TempDir()
+		saveDir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		if err := os.WriteFile("work.txt", []byte("disk\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out, errb bytes.Buffer
+		// Save unwritten changes via an explicit rescue.
+		s := newSam(strings.NewReader(""), &out, &errb)
+		s.savedir = saveDir
+		s.getcurwd()
+		f := s.newfile()
+		s.logsetname(f, []rune("work.txt"))
+		s.seq++
+		s.current(f)
+		s.load(f)
+		s.loginsert(f, f.b.nc(), []rune("unsaved\n"))
+		s.fileupdate(f, false, false)
+		s.seq++
+		s.rescue()
+
+		// Replace work.txt on disk with a directory.
+		if err := os.Remove("work.txt"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir("work.txt", 0o777); err != nil {
+			t.Fatal(err)
+		}
+
+		// Restoring must still recover the saved text instead of aborting.
+		out.Reset()
+		errb.Reset()
+		Run(Config{Line: true, SaveDir: saveDir, Restore: true},
+			strings.NewReader("b work.txt\n,p\nq\nq\n"), &out, &errb)
+		if out.String() != "disk\nunsaved\n" {
+			t.Errorf("restored text = %q, want %q (stderr = %q)", out.String(), "disk\nunsaved\n", errb.String())
+		}
+	})
+}
+
+type failReader struct {
+	chunks [][]byte
+	err    error
+}
+
+func (r *failReader) Read(p []byte) (int, error) {
+	if len(r.chunks) > 0 {
+		n := copy(p, r.chunks[0])
+		r.chunks = r.chunks[1:]
+		return n, nil
+	}
+	return 0, r.err
+}
+
+// TestReadErrors verifies that bufload and readio report the OS read error
+// instead of Ebufload or silently truncating, while closing a shell pipe
+// (s.ioC == nil) breaks cleanly so shell stop/interrupt handling takes over.
+func TestReadErrors(t *testing.T) {
+	t.Run("bufload reports OS error", func(t *testing.T) {
+		var errb bytes.Buffer
+		s := newSam(strings.NewReader(""), io.Discard, &errb)
+		var raw int
+		completed := s.protect(func() {
+			s.bufload(&Buffer{}, 0, &failReader{err: syscall.EIO}, &raw, nil)
+		})
+		if completed {
+			t.Fatal("bufload completed, want read error")
+		}
+		want := "read: ?I/O error: \"Input/output error\"\n"
+		if errb.String() != want {
+			t.Errorf("stderr = %q, want %q", errb.String(), want)
+		}
+	})
+
+	t.Run("readio reports OS error and rolls back", func(t *testing.T) {
+		var errb bytes.Buffer
+		s := newSam(strings.NewReader(""), io.Discard, &errb)
+		f := s.newfile()
+		f.unread = false
+		s.bufinsert(&f.b, 0, []rune("keep\n"))
+		s.seq = 1
+		f.cleanseq = 0
+		s.addr = Address{r: Range{0, f.b.nc()}, f: f}
+		s.ioR = &failReader{chunks: [][]byte{[]byte("partial\n")}, err: syscall.EIO}
+		// Non-nil ioC marks a file read rather than a shell pipe.
+		s.ioC = io.NopCloser(nil)
+		completed := s.protect(func() {
+			s.logdelete(f, 0, f.b.nc())
+			s.readio(f, false, false, nil)
+		})
+		if completed {
+			t.Fatal("readio completed, want read error")
+		}
+		want := "read: ?I/O error: \"Input/output error\"\n"
+		if errb.String() != want {
+			t.Errorf("stderr = %q, want %q", errb.String(), want)
+		}
+		if got := string(f.b.c); got != "keep\n" {
+			t.Errorf("buffer = %q, want %q after rollback", got, "keep\n")
+		}
+	})
+
+	t.Run("closed shell pipe breaks without I/O error", func(t *testing.T) {
+		var errb bytes.Buffer
+		s := newSam(strings.NewReader(""), io.Discard, &errb)
+		var raw int
+		s.ioC = nil
+		if n, _ := s.bufload(&Buffer{}, 0, &failReader{chunks: [][]byte{[]byte("hi")}, err: os.ErrClosed}, &raw, nil); n != 2 {
+			t.Errorf("bufload n = %d, want 2", n)
+		}
+		f := s.newfile()
+		f.unread = false
+		s.seq = 1
+		s.addr = Address{r: Range{0, 0}, f: f}
+		s.ioR = &failReader{chunks: [][]byte{[]byte("hi")}, err: os.ErrClosed}
+		s.ioC = nil
+		if n := s.readio(f, false, false, nil); n != 2 {
+			t.Errorf("readio n = %d, want 2", n)
+		}
+		if errb.Len() != 0 {
+			t.Errorf("unexpected stderr = %q", errb.String())
+		}
+	})
+}

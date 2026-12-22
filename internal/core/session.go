@@ -70,7 +70,7 @@ func (s *Sam) L_cmd(f *File, cp *Cmd) bool {
 	path, _ := s.sessionPath(cp.ctext)
 	sess, warnings, err := session.Read(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errIsDir) {
 			s.error_r(Eopen, s.displayPath(path), s.oserr(err))
 		}
 		s.hiccough("?" + err.Error())
@@ -351,6 +351,9 @@ func (s *Sam) readFileInto(f *File, name []rune) error {
 		return err
 	}
 	defer fd.Close()
+	if fi, statErr := fd.Stat(); statErr == nil && fi.IsDir() {
+		return errIsDir
+	}
 	data, err := io.ReadAll(fd)
 	if err != nil {
 		return err

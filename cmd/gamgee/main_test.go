@@ -219,6 +219,36 @@ func TestRemoteOpen(t *testing.T) {
 		}
 	}
 
+	// Directories (and symbolic links to directories) are rejected by -B
+	// and -E without queuing anything to the running editor.  A missing
+	// name like sub:12 whose prefix is a directory is kept literally.
+	subDir := filepath.Join(dir, "sub")
+	if err := os.Mkdir(subDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("sub", filepath.Join(dir, "sublink")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"-B", "sub"}, {"-B", "sub/"}, {"-B", "sublink"}, {"-B", "a.go", "sub/"},
+		{"-E", "sub/"}, {"-E", "sublink"},
+	} {
+		code, _, stderr := gamgee(t, dir, "", args...)
+		if code != 1 || !strings.Contains(stderr, "is a directory") {
+			t.Errorf("gamgee %q = %d, %q; want 1 and directory complaint", args, code, stderr)
+		}
+	}
+	if req, ok := srv.Next(); ok {
+		t.Errorf("rejected directory arguments queued request %+v", req)
+	}
+	code, _, stderr = gamgee(t, dir, "", "-B", "sub:12")
+	if code != 0 || stderr != "" {
+		t.Fatalf("gamgee -B sub:12 = %d, %q; want 0 and no complaint", code, stderr)
+	}
+	if req, ok := srv.Next(); !ok || !slices.Equal(req.Commands, []string{B("sub:12")}) {
+		t.Errorf("-B sub:12 queued %+v, %v; want %q", req, ok, []string{B("sub:12")})
+	}
+
 	// A non-UTF-8 working directory also makes -B and -E fail, because the
 	// absolute path sent to the running editor is not valid UTF-8.
 	badDir := filepath.Join(dir, "caf\xe9")

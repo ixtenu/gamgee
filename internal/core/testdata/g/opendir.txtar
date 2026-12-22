@@ -1,0 +1,67 @@
+Opening a directory reports "is a directory" without adding it to the menu.
+Startup arguments and mixed B file lists warn and skip directories; B given only
+directories, e, r, and L fail with an error and leave the current buffer intact.
+
+-- args --
+-d doc/ a.txt
+-- stdin --
+n
+B doc/
+{
+B doc/
+,d
+}
+,p
+B doc/ doc2/
+B doc/ b.txt
+,p
+B a.txt doc/
+,p
+B <printf 'doc\nc.txt\n'
+,p
+e doc/
+f
+,p
+r doc/
+,p
+L doc/
+n
+-- a.txt --
+alpha
+-- b.txt --
+beta
+-- c.txt --
+gamma
+-- doc/readme.txt --
+docs
+-- doc2/note.txt --
+notes
+-- stdout --
+alpha
+beta
+alpha
+gamma
+gamma
+gamma
+-- stderr --
+?warning: can't open "doc": Is a directory
+ -. a.txt
+ -. a.txt
+?can't open "doc": Is a directory
+?can't open "doc": Is a directory
+?can't open "doc": Is a directory
+?can't open "doc2": Is a directory
+?warning: can't open "doc": Is a directory
+ -. b.txt
+?warning: can't open "doc": Is a directory
+ -. ^J
+!
+?warning: can't open "doc": Is a directory
+ -. c.txt
+?can't open "doc": Is a directory
+ -. c.txt
+?can't open "doc": Is a directory
+?can't open "doc": Is a directory
+ -  a.txt
+ -  b.txt
+ -. c.txt

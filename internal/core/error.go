@@ -57,7 +57,6 @@ const (
 	Etmpovfl
 	Eappend
 	Ecantplumb
-	Ebufload
 	// error_s
 	Eoption
 )
@@ -112,7 +111,6 @@ var emsg = []string{
 	Etmpovfl:   "temporary file too large",
 	Eappend:    "file is append-only",
 	Ecantplumb: "no destination for plumb message",
-	Ebufload:   "internal read error in buffer load",
 	// error_s
 	Eoption: "bad option",
 }
