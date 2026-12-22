@@ -32,8 +32,8 @@ func main() {
 // the usage message.
 var hidden = map[string]bool{"R": true, "debug-input": true}
 
-// A guiConfig is what the graphical interface needs to start.
-type guiConfig struct {
+// A uiConfig is what the graphical or text-mode interface needs to start.
+type uiConfig struct {
 	core          core.Config
 	file          *config.Config
 	reload        func() (*config.Config, []string, error)
@@ -43,9 +43,13 @@ type guiConfig struct {
 	windowSize    [2]float32 // optional initial window dimensions in dp
 }
 
-// startGUI runs the graphical interface.  It is a variable so that tests can
-// stand in for it; the real one does not return.
-var startGUI = rungui
+// startGUI, startTUI, and hasGUI are variables so that tests can stand in for
+// them; the real startGUI does not return.
+var (
+	startGUI = rungui
+	startTUI = runtui
+	hasGUI   = defaultHasGUI
+)
 
 // saveIdle is how long the window's host waits, after a change, for the user to
 // stop before saving the files with unwritten changes as it goes.
@@ -57,6 +61,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	cfg.RegisterFlags(flags)
 	configPath := flags.String("config", "", "read the configuration from `file` instead of the default location")
+	tuiMode := flags.Bool("t", false, "text-mode interface: edit in the terminal")
 	proto := flags.Bool("R", false, "speak the terminal protocol on standard input and output")
 	version := flags.Bool("version", false, "print the version and exit")
 	logInput := flags.Bool("debug-input", false, "print the window system's input events")
@@ -102,6 +107,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "gamgee: -B and -E cannot be used with -d, -l, -R, or stream mode (-S, -e, -f, -n)\n")
 			return 2
 		}
+		if *remoteOpen && *tuiMode {
+			fmt.Fprintf(stderr, "gamgee: -B cannot be used with -t\n")
+			return 2
+		}
 		cmds, names, err := fileCommands(cfg.Files)
 		if err == nil {
 			switch {
@@ -131,6 +140,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if cfg.Line {
 		modes++
 	}
+	if *tuiMode {
+		modes++
+	}
 	if *proto {
 		modes++
 	}
@@ -138,7 +150,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		modes++
 	}
 	if modes > 1 {
-		fmt.Fprintf(stderr, "gamgee: -d, -R, and stream mode (-S, -e, -f, -n) are mutually exclusive\n")
+		fmt.Fprintf(stderr, "gamgee: -d, -t, -R, and stream mode (-S, -e, -f, -n) are mutually exclusive\n")
 		return 2
 	}
 	if cfg.Load != "" && (*proto || cfg.Stream) {
@@ -185,7 +197,19 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if !cfg.Line && !*proto && !cfg.Stream {
 		cfg.Restore = true
 		cfg.SaveIdle = saveIdle
-		return startGUI(guiConfig{core: cfg, file: file, reload: cfgSrc.reload, logInput: *logInput, commands: startCommands, quietCommands: startQuiet, windowSize: windowSize}, stderr)
+		uc := uiConfig{
+			core:          cfg,
+			file:          file,
+			reload:        cfgSrc.reload,
+			logInput:      *logInput,
+			commands:      startCommands,
+			quietCommands: startQuiet,
+			windowSize:    windowSize,
+		}
+		if *tuiMode || !hasGUI() {
+			return startTUI(uc, stderr)
+		}
+		return startGUI(uc, stderr)
 	}
 
 	var finishLine func() os.Signal

@@ -1,0 +1,126 @@
+Keyboard pick and sweep (entered from F3 -> resize / zerox / close) let the
+user cycle windows with Tab/arrows, outline the candidate, and resize or tile
+with arrow keys and single-key layout presets (l, r, f, m).
+
+-- script --
+size 48 16
+args a.txt
+command B a.txt
+key C-k
+# Open Menu 3: items are new(0), zerox(1), resize(2), close(3), write(4),
+# ~~sam~~(5), a.txt(6).  Select resize (Home -> Down x2 -> Return).
+key F3
+key Home
+key Down
+key Down
+key Return
+# Now in pick mode highlighting a.txt; show candidate outline, then confirm.
+show
+key Return
+# Now in sweep mode; apply left-half preset 'l', show outline, then confirm.
+key l
+show
+key Return
+# Now zerox a.txt into the right half (Home -> Down -> Return, Return, 'r', Return).
+key F3
+key Home
+key Down
+key Return
+key Return
+key r
+key Return
+show
+# Resize the right clone slightly narrower and shifted right with arrows.
+key F3
+key Home
+key Down
+key Down
+key Return
+key Return
+key Left
+key Left
+key S-Right
+key Return
+-- a.txt --
+one
+two
+three
+-- want --
+cursor pick
+   0         1         2         3         4
+   012345678901234567890123456789012345678901234567
+ 0 ┌──────────────────────────────────────────────┐
+ 1 │█ -. a.txt                                    │
+ 2 └──────────────────────────────────────────────┘
+ 3 ┌┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┐
+ 4 ┆█one                                          ┆
+     ^
+ 5 ┆█two                                          ┆
+ 6 ┆█three                                        ┆
+ 7 ┆█                                             ┆
+ 8 ┆█                                             ┆
+ 9 ┆█                                             ┆
+10 ┆█                                             ┆
+11 ┆█                                             ┆
+12 ┆█                                             ┆
+13 ┆█                                             ┆
+14 ┆█                                             ┆
+15 └┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘
+cursor sweep
+   0         1         2         3         4
+   012345678901234567890123456789012345678901234567
+ 0 ┌──────────────────────────────────────────────┐
+ 1 │█ -. a.txt                                    │
+ 2 └──────────────────────────────────────────────┘
+ 3 ┌┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┐═══════════════════════╗
+ 4 ┆█one                  ┆                       ║
+     ^
+ 5 ┆█two                  ┆                       ║
+ 6 ┆█three                ┆                       ║
+ 7 ┆█                     ┆                       ║
+ 8 ┆█                     ┆                       ║
+ 9 ┆█                     ┆                       ║
+10 ┆█                     ┆                       ║
+11 ┆█                     ┆                       ║
+12 ┆█                     ┆                       ║
+13 ┆█                     ┆                       ║
+14 ┆█                     ┆                       ║
+15 └┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘═══════════════════════╝
+   0         1         2         3         4
+   012345678901234567890123456789012345678901234567
+ 0 ┌──────────────────────────────────────────────┐
+ 1 │█ -. a.txt                                    │
+ 2 └──────────────────────────────────────────────┘
+ 3 ┌──────────────────────┐╔══════════════════════╗
+ 4 │█one                  │║█one                  ║
+     ^                       ^
+ 5 │█two                  │║█two                  ║
+ 6 │█three                │║█three                ║
+ 7 │█                     │║█                     ║
+ 8 │█                     │║█                     ║
+ 9 │█                     │║█                     ║
+10 │█                     │║█                     ║
+11 │█                     │║█                     ║
+12 │█                     │║█                     ║
+13 │█                     │║█                     ║
+14 │█                     │║█                     ║
+15 └──────────────────────┘╚══════════════════════╝
+   0         1         2         3         4
+   012345678901234567890123456789012345678901234567
+ 0 ┌──────────────────────────────────────────────┐
+ 1 │█ -. a.txt                                    │
+ 2 └──────────────────────────────────────────────┘
+ 3 ┌──────────────────────┐ ╔════════════════════╗
+ 4 │█one                  │ ║█one                ║
+     ^                        ^
+ 5 │█two                  │ ║█two                ║
+ 6 │█three                │ ║█three              ║
+ 7 │█                     │ ║█                   ║
+ 8 │█                     │ ║█                   ║
+ 9 │█                     │ ║█                   ║
+10 │█                     │ ║█                   ║
+11 │█                     │ ║█                   ║
+12 │█                     │ ║█                   ║
+13 │█                     │ ║█                   ║
+14 │█                     │ ║█                   ║
+15 └──────────────────────┘ ╚════════════════════╝

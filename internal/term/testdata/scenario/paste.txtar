@@ -1,0 +1,30 @@
+Bracketed paste inserts literal text, normalizes CR LF to LF, and suppresses
+autoindent so pasting already-indented lines does not double-indent.
+
+-- script --
+size 40 12
+args f.txt
+command B f.txt
+command o indent
+key C-k
+paste     first\r\n    second\r\n    third\n
+command w
+showfile f.txt
+-- f.txt --
+-- want --
+f.txt holds "    first\n    second\n    third\n"
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌█─────────────────────────────────────┐
+ 1 └──────────────────────────────────────┘
+ 2 ╔══════════════════════════════════════╗
+ 3 ║█    first                            ║
+ 4 ║█    second                           ║
+ 5 ║█    third                            ║
+ 6 ║█                                     ║
+     ^
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ╚══════════════════════════════════════╝

@@ -1,6 +1,4 @@
-//go:build !nogui
-
-package gui
+package frontend
 
 import (
 	"fmt"
@@ -23,19 +21,13 @@ type fileWait struct {
 
 // wait has the editor run the commands of a request whose program waits for
 // files, and starts waiting for the files.
-func (u *ui) wait(req *remote.Request) {
+func (b *Bridge) wait(t *term.Term, req *remote.Request) {
 	w := &fileWait{req: req}
-	u.waits = append(u.waits, w)
-	for _, cmd := range req.Commands {
-		if req.Quiet {
-			u.term.RunCommand(cmd)
-		} else {
-			u.term.Command(cmd)
-		}
-	}
+	b.waits = append(b.waits, w)
+	QueueCommands(t, req.Commands, req.Quiet)
 	// The files are looked for as soon as the commands have run, before
 	// anything sent later, which might close them.
-	u.term.Then(func(files []term.File) {
+	t.Then(func(files []term.File) {
 		// The host's directory, since the host is in this process.  It
 		// is waiting for the terminal, so it is not changing it.
 		dir, _ := core.Getwd()
@@ -48,20 +40,20 @@ func (u *ui) wait(req *remote.Request) {
 // or that will never be because the files were not opened.  A file is followed
 // by its tag, so a new name does not end the wait.  When the host ends with q,
 // every file is closed.
-func (u *ui) checkWaits() {
-	if len(u.waits) == 0 {
+func (b *Bridge) checkWaits(t *term.Term) {
+	if len(b.waits) == 0 {
 		return
 	}
-	if u.term.Exiting() {
-		for _, w := range u.waits {
+	if t.Exiting() {
+		for _, w := range b.waits {
 			w.req.Done(nil)
 		}
-		u.waits = nil
+		b.waits = nil
 		return
 	}
-	files := u.term.Files()
-	keep := u.waits[:0]
-	for _, w := range u.waits {
+	files := t.Files()
+	keep := b.waits[:0]
+	for _, w := range b.waits {
 		switch {
 		case !w.found:
 			keep = append(keep, w)
@@ -73,8 +65,8 @@ func (u *ui) checkWaits() {
 			w.req.Done(nil)
 		}
 	}
-	clear(u.waits[len(keep):])
-	u.waits = keep
+	clear(b.waits[len(keep):])
+	b.waits = keep
 }
 
 // findFiles returns the tags of the files with the given names, which are

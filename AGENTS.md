@@ -14,11 +14,11 @@ The graphical interface is drawn with Gio, which requires cgo and system
 libraries provided by `shell.nix`.  If `go build ./...` fails in `pkg-config`,
 you are not inside the nix shell: either run the command via
 `nix-shell --run '...'`, or pass `-tags nogui` (which omits `internal/gui` and
-requires only Go).
+requires only Go, keeping the text-mode interface and line editor).
 
-    nix-shell --run 'go build ./cmd/gamgee'            # with the interface
+    nix-shell --run 'go build ./cmd/gamgee'            # GUI, TUI, and line editor
     nix-shell --run 'go vet ./... && go test ./...'
-    go build -tags nogui ./cmd/gamgee                  # line editor only
+    go build -tags nogui ./cmd/gamgee                  # pure Go: TUI and line editor
     go vet -tags nogui ./... && go test -tags nogui ./...
     gofmt -l .                                         # should print nothing
     make install PREFIX=DIR                            # with the man page, desktop entry, and icon
@@ -112,8 +112,8 @@ sam consists of two programs that exchange protocol messages: a host that edits
 files and a terminal that displays them.  Gamgee keeps both halves and the
 protocol, but runs them in a single process:
 
-    core (host)   <-- T messages --   term (terminal)   <-- input --   gui (Gio), or a test
-    own goroutine --- H messages -->  state machine     --- Scene -->  gui, or cells in tests
+    core (host)   <-- T messages --   term (terminal)   <-- input --   gui (Gio), tui (tcell), or a test
+    own goroutine --- H messages -->  state machine     --- Scene -->  gui, tui, or cells in tests
 
 - `internal/core` is the host: the command language, files, undo, and shell
   commands.  In `-d` mode it runs alone.  It comes from `src/cmd/sam` on the
@@ -136,12 +136,20 @@ protocol, but runs them in a single process:
 - `internal/frame` lays out a single window's text.  It measures text via the
   `Measurer` interface, implemented in pixels by `internal/gui`'s font and in
   character cells by `internal/cells`.
+- `internal/frontend` holds the display-independent host/terminal bridge shared
+  by `internal/gui` and `internal/tui`: the protocol link, the `-B`/`-E` remote
+  command server and file-close waiters, `open` dispatching, and host startup
+  and shutdown.
 - `internal/gui` is the only package that imports Gio.  It turns Gio events into
   calls on the terminal and paints the scene.  Every file in it starts with
   `//go:build !nogui`, as does `cmd/gamgee/gui.go`.
-- `internal/cells` renders a scene as a grid of characters.  The scenario tests
-  compare those grids, allowing the terminal to be tested against the real host
-  with no display.
+- `internal/tui` is the pure-Go text-mode front end built on `tcell/v3`.  It
+  paints `Scene` via `internal/cells`'s wide-character grid (`WideMeasurer` and
+  `RenderWith`), handles keyboard, mouse, bracketed paste, focus, resize, and
+  OSC 52 clipboard events, and has no cgo dependency.
+- `internal/cells` renders a scene as a grid of characters: unit-width cells
+  (`Measurer`, `Render`) for scenario tests and terminal-width grapheme clusters
+  (`WideMeasurer`, `RenderWith`) for `internal/tui`.
 - `internal/desktop` holds the desktop entry and icon, which the `Makefile`
   installs.  The window takes its `app_id` and `WM_CLASS` from `desktop.ID`,
   which must match the desktop entry's file name.  On X11, the window sets its

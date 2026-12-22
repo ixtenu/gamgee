@@ -1,0 +1,496 @@
+// Package tui is the text-mode front end: a terminal interface drawn with
+// tcell/v3 on top of a terminal state machine (package term) that talks to a
+// host (package core) in the same process.
+package tui
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"io"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/gdamore/tcell/v3"
+
+	"github.com/ixtenu/gamgee/internal/cells"
+	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/frontend"
+	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/term"
+)
+
+// DisplayConfig holds the display and input settings that can be updated when
+// the configuration file is reloaded.  Font and color settings are ignored in
+// text mode.
+type DisplayConfig struct {
+	Keys              *keys.Table // nil means keys.Default()
+	WheelLines        int         // lines scrolled by one notch of the wheel; 0 means 3
+	DoubleClick       int         // double-click interval, in milliseconds; 0 means 500
+	FocusFollowsMouse bool        // moving the pointer into a window makes it current
+}
+
+// Options configure the text-mode editor.
+type Options struct {
+	Core core.Config // for the host
+	Keys *keys.Table // nil means keys.Default()
+
+	WheelLines        int  // lines scrolled by one notch of the wheel; 0 means 3
+	DoubleClick       int  // double-click interval, in milliseconds; 0 means 500
+	FocusFollowsMouse bool // moving the pointer into a window makes it current
+
+	// ReloadConfig, if not nil, is called by the host when the C command
+	// reloads the configuration file.
+	ReloadConfig func() (core.HostConfig, DisplayConfig, error)
+
+	// Commands are sam commands to run once the host has started, as if
+	// another gamgee had sent them.
+	Commands      []string
+	QuietCommands bool
+
+	// LogInput prints every terminal input event to LogWriter (if non-nil)
+	// or Stderr when Stderr is not a terminal.
+	LogInput  bool
+	LogWriter io.Writer
+
+	// Screen, if non-nil, is used instead of tcell.NewScreen() (for tests).
+	Screen tcell.Screen
+
+	// Stderr receives final diagnostics and buffered host stderr output
+	// after the terminal screen is restored.  Nil defaults to os.Stderr.
+	Stderr io.Writer
+
+	// NoSignals disables OS signal handlers (used by in-process tests).
+	NoSignals bool
+
+	// NoRemote disables listening on the remote -B/-E socket (used by tests
+	// that do not want to touch GAMGEE_SOCKET).
+	NoRemote bool
+}
+
+const (
+	defaultWheelLines = 3
+	clipboardTimeout  = 250 * time.Millisecond
+	maxHostErrBytes   = 64 << 10
+)
+
+// cappedBuffer holds host diagnostics written while the alternate screen owns
+// the terminal, to be flushed to real stderr once screen.Fini() has run.
+type cappedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	rem := maxHostErrBytes - b.buf.Len()
+	if rem > 0 {
+		if len(p) > rem {
+			b.buf.Write(p[:rem])
+		} else {
+			b.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func (b *cappedBuffer) Flush(w io.Writer) {
+	if w == nil {
+		return
+	}
+	b.mu.Lock()
+	data := bytes.Clone(b.buf.Bytes())
+	b.buf.Reset()
+	b.mu.Unlock()
+	if len(data) > 0 {
+		_, _ = w.Write(data)
+	}
+}
+
+type ui struct {
+	o        Options
+	screen   tcell.Screen
+	finiOnce sync.Once
+	bridge   *frontend.Bridge
+	term     *term.Term
+	measurer cells.WideMeasurer
+	size     image.Point
+
+	wakeCh  chan struct{}
+	hostErr cappedBuffer
+	stderr  io.Writer
+
+	// Reloaded display configurations queued by the host goroutine until
+	// Hconfig arrives on the UI goroutine.
+	reloadMu    sync.Mutex
+	reloads     []DisplayConfig
+	reloadReady int
+
+	startTime time.Time
+	focused   bool
+	checkDisk bool
+	needSync  bool
+
+	// Bracketed paste accumulation.
+	pasting  bool
+	pasteBuf strings.Builder
+
+	// OSC 52 clipboard state.
+	clipWanted   bool
+	clipWaiting  bool
+	clipReadDead bool
+
+	// Input logging writer (nil unless LogInput is enabled and safe).
+	logw io.Writer
+}
+
+func (u *ui) Read()             { u.clipWanted = true }
+func (u *ui) Write(text []byte) { u.screen.SetClipboard(text) }
+
+func (u *ui) wake() {
+	select {
+	case u.wakeCh <- struct{}{}:
+	default:
+	}
+}
+
+func (u *ui) finiScreen() {
+	u.finiOnce.Do(func() {
+		if u.screen != nil {
+			u.screen.Fini()
+		}
+	})
+}
+
+func (u *ui) wheelLines() int {
+	if u.o.WheelLines > 0 {
+		return u.o.WheelLines
+	}
+	return defaultWheelLines
+}
+
+func (u *ui) syncMouse() {
+	if u.o.FocusFollowsMouse {
+		u.screen.EnableMouse(tcell.MouseButtonEvents, tcell.MouseDragEvents, tcell.MouseMotionEvents)
+	} else {
+		u.screen.EnableMouse(tcell.MouseButtonEvents, tcell.MouseDragEvents)
+	}
+}
+
+// Run opens the terminal screen and runs the text-mode editor until it exits,
+// returning the process exit status.
+func Run(o Options) (exitCode int) {
+	errw := o.Stderr
+	if errw == nil {
+		errw = os.Stderr
+	}
+	s := o.Screen
+	if s == nil {
+		var err error
+		s, err = tcell.NewScreen()
+		if err != nil {
+			fmt.Fprintf(errw, "gamgee: %v\n", err)
+			return 1
+		}
+	}
+	if err := s.Init(); err != nil {
+		fmt.Fprintf(errw, "gamgee: %v\n", err)
+		return 1
+	}
+
+	u := &ui{
+		o:         o,
+		screen:    s,
+		measurer:  cells.NewWideMeasurer(),
+		wakeCh:    make(chan struct{}, 1),
+		stderr:    errw,
+		startTime: time.Now(),
+		focused:   true,
+	}
+	if o.LogInput {
+		u.logw = o.LogWriter
+		if u.logw == nil {
+			u.logw = &u.hostErr
+		}
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			u.finiScreen()
+			if u.bridge != nil {
+				u.bridge.StopHost(&u.hostErr)
+				u.bridge.CloseRemote()
+			}
+			u.hostErr.Flush(errw)
+			fmt.Fprintf(errw, "gamgee: internal error: %v\n%s", r, debug.Stack())
+			exitCode = 2
+		}
+	}()
+
+	s.SetTitle("gamgee")
+	s.EnablePaste()
+	s.EnableFocus()
+	u.syncMouse()
+	s.SetCursorStyle(tcell.CursorStyleSteadyBar)
+
+	w, h := s.Size()
+	u.size = image.Pt(max(w, 1), max(h, 1))
+
+	u.bridge = frontend.New(u.wake)
+	if !o.NoRemote {
+		u.bridge.ListenRemote(&u.hostErr)
+		defer u.bridge.CloseRemote()
+	}
+
+	var sigCh chan os.Signal
+	var pipeCh chan os.Signal
+	if !o.NoSignals {
+		pipeCh = make(chan os.Signal, 1)
+		signal.Notify(pipeCh, syscall.SIGPIPE)
+		defer signal.Stop(pipeCh)
+
+		sigCh = make(chan os.Signal, 4)
+		signal.Notify(sigCh, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+		defer signal.Stop(sigCh)
+	}
+
+	u.term = term.New(term.Config{
+		Measurer:          u.measurer,
+		Metrics:           term.CellMetrics,
+		Screen:            image.Rectangle{Max: u.size},
+		Send:              u.bridge.Link.Send,
+		Clipboard:         u,
+		Keys:              u.o.Keys,
+		FocusFollowsMouse: u.o.FocusFollowsMouse,
+		DoubleClick:       u.o.DoubleClick,
+		Open:              u.bridge.QueueOpen,
+		Reload: func() {
+			u.reloadReady++
+		},
+	})
+
+	cfg := u.o.Core
+	if u.o.ReloadConfig != nil {
+		cfg.ReloadConfig = u.reloadConfig
+	}
+	u.bridge.StartHost(cfg, &u.hostErr)
+	frontend.QueueCommands(u.term, u.o.Commands, u.o.QuietCommands)
+
+	var (
+		ticker    *time.Ticker
+		tickC     <-chan time.Time
+		clipTimer *time.Timer
+		clipC     <-chan time.Time
+		runErr    error
+		gotSig    os.Signal
+	)
+	stopTicker := func() {
+		if ticker != nil {
+			ticker.Stop()
+			ticker = nil
+			tickC = nil
+		}
+	}
+	defer stopTicker()
+	stopClipTimer := func() {
+		if clipTimer != nil {
+			clipTimer.Stop()
+			clipTimer = nil
+			clipC = nil
+		}
+	}
+	defer stopClipTimer()
+
+	syncTick := func() {
+		if u.term.Ticking() {
+			if ticker == nil {
+				ticker = time.NewTicker(term.TickInterval)
+				tickC = ticker.C
+			}
+		} else {
+			stopTicker()
+		}
+	}
+
+	startClipRead := func() {
+		if !u.clipWanted {
+			return
+		}
+		u.clipWanted = false
+		if u.clipReadDead && !s.HasClipboard() {
+			u.term.Clipboard(nil)
+			return
+		}
+		u.clipWaiting = true
+		stopClipTimer()
+		clipTimer = time.NewTimer(clipboardTimeout)
+		clipC = clipTimer.C
+		s.GetClipboard()
+	}
+
+	// Process initial host messages and draw the first frame.
+	u.serve()
+	startClipRead()
+	syncTick()
+	u.redraw()
+
+	evQ := s.EventQ()
+loop:
+	for !u.term.Exiting() && !u.bridge.Link.Finished() {
+		select {
+		case sig := <-sigCh:
+			gotSig = sig
+			break loop
+
+		case ev, ok := <-evQ:
+			if !ok {
+				runErr = fmt.Errorf("terminal closed")
+				break loop
+			}
+			u.handleEvent(ev, stopClipTimer)
+			// Batch any additional immediately queued events before
+			// repainting so rapid drags or bursts stay responsive.
+		drain:
+			for range 64 {
+				select {
+				case ev, ok = <-evQ:
+					if !ok {
+						runErr = fmt.Errorf("terminal closed")
+						break loop
+					}
+					u.handleEvent(ev, stopClipTimer)
+				default:
+					break drain
+				}
+			}
+
+		case <-u.wakeCh:
+
+		case <-tickC:
+			if u.term.Ticking() {
+				u.term.Tick()
+			}
+
+		case <-clipC:
+			stopClipTimer()
+			if u.clipWaiting {
+				u.clipWaiting = false
+				if !s.HasClipboard() {
+					u.clipReadDead = true
+				}
+				u.term.Clipboard(nil)
+			}
+		}
+
+		u.serve()
+		startClipRead()
+		if u.term.Exiting() || u.bridge.Link.Finished() {
+			break
+		}
+		syncTick()
+		u.redraw()
+	}
+
+	stopTicker()
+	stopClipTimer()
+	u.finiScreen()
+
+	if gotSig != nil {
+		// Stop the host (saving unwritten changes), aborting immediately if a
+		// second fatal signal arrives while waiting.
+		done := make(chan struct{})
+		go func() {
+			u.bridge.StopHost(&u.hostErr)
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-sigCh:
+			fmt.Fprintf(&u.hostErr, "gamgee: gave up waiting for unwritten changes to be saved\n")
+		}
+		u.bridge.CloseRemote()
+		u.hostErr.Flush(errw)
+		fmt.Fprintf(errw, "gamgee: %v\n", gotSig)
+		return 1
+	}
+
+	code := u.bridge.Shutdown(runErr, &u.hostErr)
+	u.bridge.CloseRemote()
+	u.hostErr.Flush(errw)
+	if runErr != nil {
+		fmt.Fprintf(errw, "gamgee: %v\n", runErr)
+	}
+	return code
+}
+
+func (u *ui) serve() bool {
+	busy, _ := u.bridge.Serve(u.term)
+	if u.reloadReady > 0 {
+		u.applyReloads()
+		busy = true
+	}
+	if u.checkDisk {
+		u.checkDisk = false
+		u.term.CheckDisk()
+		busy = true
+	}
+	u.bridge.ProcessOpens(u.term)
+	return busy
+}
+
+func (u *ui) reloadConfig() (core.HostConfig, error) {
+	hc, dc, err := u.o.ReloadConfig()
+	if err != nil {
+		return core.HostConfig{}, err
+	}
+	u.reloadMu.Lock()
+	u.reloads = append(u.reloads, dc)
+	u.reloadMu.Unlock()
+	return hc, nil
+}
+
+func (u *ui) applyReloads() {
+	n := u.reloadReady
+	u.reloadReady = 0
+	u.reloadMu.Lock()
+	if n > len(u.reloads) {
+		n = len(u.reloads)
+	}
+	var dc DisplayConfig
+	if n > 0 {
+		dc = u.reloads[n-1]
+		u.reloads = slices.Delete(u.reloads, 0, n)
+	}
+	u.reloadMu.Unlock()
+	if n == 0 {
+		return
+	}
+	u.o.WheelLines = dc.WheelLines
+	u.o.DoubleClick = dc.DoubleClick
+	u.term.SetDoubleClick(dc.DoubleClick)
+	focusChanged := u.o.FocusFollowsMouse != dc.FocusFollowsMouse
+	u.o.FocusFollowsMouse = dc.FocusFollowsMouse
+	u.term.SetFocusFollowsMouse(dc.FocusFollowsMouse)
+	if focusChanged {
+		u.syncMouse()
+	}
+	u.o.Keys = dc.Keys
+	u.term.SetKeys(dc.Keys)
+}
+
+func (u *ui) redraw() {
+	paint(u.screen, u.term.Scene(), u.measurer)
+	if u.needSync {
+		u.needSync = false
+		u.screen.Sync()
+	} else {
+		u.screen.Show()
+	}
+}

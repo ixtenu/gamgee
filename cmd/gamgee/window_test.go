@@ -39,20 +39,12 @@ import (
 	"github.com/ixtenu/gamgee/internal/session"
 )
 
-// runMain, set in the environment, has the test binary run as gamgee, so that a
-// test can start the program as a process of its own.
-const runMain = "GAMGEE_TEST_RUN_MAIN"
-
-func TestMain(m *testing.M) {
-	if os.Getenv(runMain) != "" {
-		os.Unsetenv(runMain)
-		main()
+func init() {
+	stopSharedCompositor = func() {
+		if shared.c != nil {
+			shared.c.stop()
+		}
 	}
-	code := m.Run()
-	if shared.c != nil {
-		shared.c.stop()
-	}
-	os.Exit(code)
 }
 
 // How long to wait for what should happen at once, and for an editor to end,

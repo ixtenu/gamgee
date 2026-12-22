@@ -1,0 +1,55 @@
+nextwin and prevwin cycle focus across every open window (including the command
+window and multiple zerox clones of the same file) in deterministic menu order.
+
+-- script --
+size 48 16
+bind F6 nextwin
+bind F7 prevwin
+args a.txt b.txt
+command B a.txt
+command B b.txt
+# Zerox a.txt into the left half so we have 4 windows: ~~sam~~, a.txt[0], a.txt[1], b.txt.
+key F3
+key Home
+key Down
+key Return
+key Tab
+key Return
+key l
+key Return
+# Currently in a.txt[1]; cycle forward through b.txt, ~~sam~~, a.txt[0], a.txt[1].
+key F6
+type B
+key F6
+type C
+key F6
+type A0
+key F6
+type A1
+# Cycle backward once to a.txt[0].
+key F7
+type !
+-- a.txt --
+alpha
+-- b.txt --
+beta
+-- want --
+   0         1         2         3         4
+   012345678901234567890123456789012345678901234567
+ 0 ┌──────────────────────────────────────────────┐
+ 1 │█ -. b.txt                                    │
+ 2 └──────────────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════════════╗
+ 4 ║█A1A0!alpha                                   ║
+          ^
+ 5 ║█                                             ║
+ 6 ║█                                             ║
+ 7 ║█                                             ║
+ 8 ║█                                             ║
+ 9 ║█                                             ║
+10 ║█                                             ║
+11 ║█                                             ║
+12 ║█                                             ║
+13 ║█                                             ║
+14 ║█                                             ║
+15 ╚══════════════════════════════════════════════╝

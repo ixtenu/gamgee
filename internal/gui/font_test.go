@@ -26,8 +26,8 @@ import (
 	"golang.org/x/image/math/fixed"
 
 	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/frontend"
 	"github.com/ixtenu/gamgee/internal/keys"
-	"github.com/ixtenu/gamgee/internal/link"
 )
 
 func TestWantsEmoji(t *testing.T) {
@@ -554,27 +554,25 @@ func TestStartupFontWarning(t *testing.T) {
 		t.Chdir(dir)
 		t.Setenv("HOME", dir)
 		u := &ui{
-			o:        o,
-			shaper:   NewShaper(false, gofont.Collection()),
-			link:     link.New(nil),
-			size:     image.Pt(900, 400),
-			stop:     make(chan struct{}),
-			hostDone: make(chan struct{}),
+			o:      o,
+			shaper: NewShaper(false, gofont.Collection()),
+			bridge: frontend.New(nil),
+			size:   image.Pt(900, 400),
 		}
 		u.initFont(collectionFontCatalog(gofont.Collection()))
 		u.setMetric(unit.Metric{PxPerDp: 1, PxPerSp: 1})
 		u.start()
 		t.Cleanup(func() {
-			u.stopHost()
+			u.bridge.StopHost(os.Stderr)
 			select {
-			case <-u.hostDone:
+			case <-u.bridge.HostDone():
 			case <-time.After(10 * time.Second):
 				t.Error("host did not exit")
 			}
 		})
 		for {
-			u.link.WaitIdle()
-			data := u.link.Recv()
+			u.bridge.Link.WaitIdle()
+			data := u.bridge.Link.Recv()
 			if len(data) == 0 {
 				break
 			}

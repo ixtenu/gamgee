@@ -26,10 +26,15 @@ type keystroke struct {
 	delBefore int          // in place of cmd: delete runes before p0 (and selection)
 	delAfter  int          // and runes after p1
 	delSel    bool         // delete the current selection (for empty IME commit)
+	pasted    bool         // text came from a bracketed paste: skip autoindent
 }
 
-// KeyBound reports whether k has a binding.
+// KeyBound reports whether k has a binding (or is handled by the active
+// keyboard mode, such as a keyboard-opened menu, pick, or sweep).
 func (t *Term) KeyBound(k keys.Key) bool {
+	if km, ok := t.mode.(keyMode); ok && km.wantsKey(k) {
+		return true
+	}
 	_, ok := t.keys.Lookup(k)
 	return ok
 }
@@ -37,6 +42,11 @@ func (t *Term) KeyBound(k keys.Key) bool {
 // Key reports a key press.  It returns false if the key has no binding, in
 // which case the front end should let the key type its character.
 func (t *Term) Key(k keys.Key) bool {
+	if km, ok := t.mode.(keyMode); ok && km.wantsKey(k) {
+		km.key(t, k)
+		t.pump()
+		return true
+	}
 	a, ok := t.keys.Lookup(k)
 	if !ok {
 		return false
@@ -54,6 +64,11 @@ func (t *Term) Key(k keys.Key) bool {
 
 // Type reports text typed at the keyboard.
 func (t *Term) Type(s string) {
+	if km, ok := t.mode.(keyMode); ok {
+		km.typeText(t, s)
+		t.pump()
+		return
+	}
 	t.dismissPopup()
 	t.ClearPreedit()
 	for _, r := range s {
@@ -64,6 +79,32 @@ func (t *Term) Type(s string) {
 			r = '\n'
 		}
 		t.kbdq = append(t.kbdq, keystroke{r: r})
+	}
+	t.pump()
+}
+
+// PasteText inserts literal text delivered by a terminal bracketed paste.
+// CR LF and bare CR are normalized to LF, NULs are dropped, and autoindent is
+// suppressed for pasted newlines.
+func (t *Term) PasteText(s string) {
+	if _, ok := t.mode.(keyMode); ok {
+		return
+	}
+	t.dismissPopup()
+	t.ClearPreedit()
+	runes := []rune(s)
+	for i := 0; i < len(runes); i++ {
+		r := runes[i]
+		if r == 0 {
+			continue
+		}
+		if r == '\r' {
+			if i+1 < len(runes) && runes[i+1] == '\n' {
+				i++
+			}
+			r = '\n'
+		}
+		t.kbdq = append(t.kbdq, keystroke{r: r, pasted: true})
 	}
 	t.pump()
 }
@@ -96,6 +137,12 @@ func (t *Term) RunCommand(text string) {
 func (t *Term) Quit() {
 	t.dismissPopup()
 	t.ClearPreedit()
+	if _, ok := t.mode.(keyMode); ok {
+		t.mode = nil
+		t.menu = nil
+		t.sweep = nil
+		t.setcursor(t.cursor)
+	}
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, quit: true})
 	t.pump()
 }
@@ -185,6 +232,7 @@ func (t *Term) typing(l *Flayer) {
 	}
 
 	var buf []rune
+	pasted := false
 	for len(t.kbdq) > 0 && len(buf) < 100 {
 		k = t.kbdq[0]
 		if k.iscmd {
@@ -196,6 +244,10 @@ func (t *Term) typing(l *Flayer) {
 			t.kbdq = append(t.tabrunes(tx, a), t.kbdq[1:]...)
 			continue
 		}
+		if len(buf) > 0 && k.pasted != pasted {
+			break
+		}
+		pasted = k.pasted
 		t.kbdq = t.kbdq[1:]
 		buf = append(buf, k.r)
 		if k.r == '\n' {
@@ -218,7 +270,7 @@ func (t *Term) typing(l *Flayer) {
 		l.selback = false
 		t.typeend = a
 		last := buf[len(buf)-1]
-		if tx.indent && last == '\n' && tx != &t.cmd {
+		if tx.indent && last == '\n' && tx != &t.cmd && !pasted {
 			a = t.autoindent(l, a)
 		}
 		if last == '\n' || t.typeend-t.typestart > 100 {
@@ -841,6 +893,8 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		if t.which == cl {
 			if t.flast != nil && t.flast.open {
 				t.current(t.flast)
+			} else if t.work != nil && t.work.open {
+				t.current(t.work)
 			}
 			break
 		}
@@ -993,6 +1047,20 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		if t.zoomfn != nil {
 			t.zoomfn(0)
 		}
+
+	case keys.Menu2:
+		t.flushtyping(true)
+		t.menu2open(0)
+
+	case keys.Menu3:
+		t.flushtyping(true)
+		t.menu3open(0)
+
+	case keys.NextWin:
+		t.cyclewin(1)
+
+	case keys.PrevWin:
+		t.cyclewin(-1)
 	}
 }
 

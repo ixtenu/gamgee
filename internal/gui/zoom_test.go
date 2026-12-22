@@ -19,8 +19,8 @@ import (
 	"gioui.org/unit"
 
 	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/frontend"
 	"github.com/ixtenu/gamgee/internal/keys"
-	"github.com/ixtenu/gamgee/internal/link"
 )
 
 func TestFontZoom(t *testing.T) {
@@ -51,19 +51,17 @@ func TestFontZoom(t *testing.T) {
 		},
 		shaper:      NewShaper(false, gofont.Collection()),
 		fontCatalog: func() *fontCatalog { return collectionFontCatalog(gofont.Collection()) },
-		link:        link.New(nil),
+		bridge:      frontend.New(nil),
 		size:        image.Pt(900, 700),
-		stop:        make(chan struct{}),
-		hostDone:    make(chan struct{}),
 	}
 	u.paint.Theme = DefaultTheme()
 	u.initFont(collectionFontCatalog(gofont.Collection()))
 	u.setMetric(unit.Metric{PxPerDp: 1, PxPerSp: 1})
 	u.start()
 	t.Cleanup(func() {
-		u.stopHost()
+		u.bridge.StopHost(os.Stderr)
 		select {
-		case <-u.hostDone:
+		case <-u.bridge.HostDone():
 		case <-time.After(10 * time.Second):
 			t.Error("host did not exit")
 		}
@@ -72,7 +70,7 @@ func TestFontZoom(t *testing.T) {
 	settle := func() {
 		t.Helper()
 		for {
-			u.link.WaitIdle()
+			u.bridge.Link.WaitIdle()
 			if !u.serve() {
 				break
 			}
@@ -304,19 +302,17 @@ func TestPointerModifierChords(t *testing.T) {
 		},
 		shaper:      NewShaper(false, gofont.Collection()),
 		fontCatalog: func() *fontCatalog { return collectionFontCatalog(gofont.Collection()) },
-		link:        link.New(nil),
+		bridge:      frontend.New(nil),
 		size:        image.Pt(900, 700),
-		stop:        make(chan struct{}),
-		hostDone:    make(chan struct{}),
 	}
 	u.paint.Theme = DefaultTheme()
 	u.initFont(collectionFontCatalog(gofont.Collection()))
 	u.setMetric(unit.Metric{PxPerDp: 1, PxPerSp: 1})
 	u.start()
 	t.Cleanup(func() {
-		u.stopHost()
+		u.bridge.StopHost(os.Stderr)
 		select {
-		case <-u.hostDone:
+		case <-u.bridge.HostDone():
 		case <-time.After(10 * time.Second):
 			t.Error("host did not exit")
 		}
@@ -325,7 +321,7 @@ func TestPointerModifierChords(t *testing.T) {
 	settle := func() {
 		t.Helper()
 		for {
-			u.link.WaitIdle()
+			u.bridge.Link.WaitIdle()
 			if !u.serve() {
 				break
 			}

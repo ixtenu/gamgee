@@ -32,14 +32,16 @@ those not already familiar with sam, the following is recommended reading:
 ## Status
 
 Gamgee implements both halves of sam: the command language (`gamgee -d` is a
-line editor, like `sam -d`) and the graphical interface, with sam-style windows,
-menus, and mouse controls.
+line editor, like `sam -d`), a graphical interface, and a pure-Go text-mode
+(TUI) interface, all with sam-style windows, menus, and mouse controls.
 
-The graphical interface is original.  It has been manually tested under Wayland
-and X11, but it has not yet seen daily use.  Beyond that, it is tested by
-scripts that drive it on a character grid, by randomized input, by rendering it
-off-screen and checking pixels, and by running the real program under a headless
-Wayland compositor.
+The graphical and text-mode interfaces are original.  The graphical interface
+has been manually tested under Wayland and X11, though it has not yet seen daily
+use.  Beyond that, Gamgee is tested by scripts that drive the terminal on a
+character grid, by randomized input, by rendering the graphical interface
+off-screen and checking pixels, by running the graphical program under a
+headless Wayland compositor, and by running the text-mode interface in a
+pseudo-terminal.
 
 Expect rough edges.  See [TODO.md](TODO.md) and
 [doc/limitations.md](doc/limitations.md).
@@ -176,13 +178,15 @@ To build, run either `make` or:
 
     go build ./cmd/gamgee
 
-To build only the line editor, without any of the graphical dependencies:
+To build without cgo or any graphical dependencies (keeping the text-mode
+interface, line editor, and stream editor):
 
     go build -tags nogui ./cmd/gamgee
 
 To run:
 
-    ./gamgee [file[:line] ...]     # the graphical interface
+    ./gamgee [file[:line] ...]     # graphical interface (or text mode if no display)
+    ./gamgee -t [file[:line] ...]  # text-mode (TUI) interface in the terminal
     ./gamgee -l session.toml       # restore a saved session
     ./gamgee -d [file[:line] ...]  # the line editor
     ./gamgee -S script [file ...]  # the stream editor (like ssam)
@@ -212,7 +216,7 @@ inside the nix shell and then run `make install` outside it.
 On Wayland, the window's icon comes from the desktop entry, so an uninstalled
 `gamgee` has no icon.  On X11 and macOS, the window sets its own icon.
 
-## Using the graphical interface
+## Using the graphical and text-mode interfaces
 
 The interface works like sam; `sam(1)` and the paper "The Text Editor `sam`"
 describe it in detail.  In brief:
@@ -283,11 +287,52 @@ Default key bindings:
 | Tab | insert a tab, or spaces if the file's `expand` option is set |
 | Control-Tab | always insert a tab |
 | Control-F | complete the file name before the cursor (see below) |
-| Control-+, Control-=, Control--, Control-0 | increase, decrease, or reset the font size |
+| Control-+, Control-=, Control--, Control-0 | increase, decrease, or reset the font size (graphical mode) |
+| F2, F3 | open the button 2 or button 3 menu from the keyboard |
 
 Keys and chords can be rebound in the configuration file; additional commands
-without default bindings (such as `wordleft`, `wordright`, and `delwordfwd`) are
-listed in [doc/config.example.toml](doc/config.example.toml).
+without default bindings (such as `wordleft`, `wordright`, `delwordfwd`,
+`nextwin`, and `prevwin`) are listed in
+[doc/config.example.toml](doc/config.example.toml).
+
+**Keyboard access to menus and window layout.**  Both the graphical and
+text-mode interfaces allow menus, window picking, and window sweeping to be
+driven from the keyboard when a mouse is unavailable.  Press `F2` (`menu2`) or
+`F3` (`menu3`) to open the editing or window menu, move the highlight with the
+arrow keys (`C-p`/`C-n`, `Tab`/`Shift-Tab`, `PageUp`, `PageDown`, `Home`,
+`End`), press `Return` or `Space` to select, and press `Escape` to cancel.
+After choosing `zerox`, `resize`, `close`, or `write`, cycle candidate windows
+with `Tab`/`Shift-Tab` or arrow keys (outlined with a dashed border) and press
+`Return` or `Space` to confirm.  When sweeping a window rectangle, use arrow
+keys to move the bottom-right corner (`Control` for 5-cell steps),
+`Shift`-arrows to move the rectangle, `Alt`-arrows to adjust the top-left
+corner, or the presets `f` (full screen), `m` (main area below the command
+window), and `l`/`r`/`t`/`b` (left, right, top, or bottom half), then press
+`Return` or `Space` to confirm (or drag with button 3 to finish by mouse).
+
+### Text-mode interface
+
+Pass `-t` to run Gamgee in the terminal using its pure-Go
+[tcell](https://github.com/gdamore/tcell) front end.  Without `-t`, Gamgee also
+falls back to text mode automatically when no graphical display is available
+(`WAYLAND_DISPLAY` and `DISPLAY` unset on Linux/BSD, `SSH_TTY` or
+`SSH_CONNECTION` set on macOS, or in `-tags nogui` builds).  `TERM=dumb` is not
+supported in text mode; use `-d` there.
+
+The text-mode interface paints the same overlapping sam windows, scrollbars,
+menus, and completion popups onto terminal cells, supporting both mouse input
+(including SGR mouse chording and scroll wheel where supported by the terminal)
+and the keyboard controls above.  It ignores `[font]` and `[colors]` in
+`config.toml`, instead using the terminal's default colors with subtle 8-color
+accents (teal for the command window, green for menus, and red for window sweep
+outlines) and degrading cleanly to monochrome when `NO_COLOR` is set or fewer
+than 8 colors are available.  There is no permanent status bar: a transient
+top-right badge (`[pick]`, `[sweep]`, `[busy]`, or `[wait]`) appears only when
+the editor is not in its normal arrow cursor state.  Bracketed paste inserts
+text verbatim without triggering `autoindent`, system clipboard access uses
+OSC 52 (falling back to Gamgee's internal snarf buffer if clipboard reads are
+unsupported or time out), and `-B`, `-E`, sessions (`S`/`L`/`-l`), periodic
+saves, and signal rescue all work as in graphical mode.
 
 ## What differs from sam
 
@@ -640,6 +685,7 @@ does not exist, `C` resets to built-in defaults.
 
 **Flags.**
 
+    -t            text-mode (TUI) interface in the terminal
     -d            line-editor mode
     -l file       load the session saved in file
     -S            stream-editor mode; edit input and print the result
@@ -758,6 +804,10 @@ with Gamgee (with Go/`gopls` and C/`clangd` examples), see
   and 2000 events take a few seconds.
 - `go test ./internal/gui -png DIR` saves the rendered PNG images checked by the
   drawing test.
+- `internal/tui` unit tests exercise painting, input resolution, mouse/keyboard
+  editing, `-B` remote opens, configuration reload, and OSC 52 clipboard
+  fallback against a virtual terminal, and `TestTUIPTY...` in `cmd/gamgee` runs
+  the full text-mode program in a pseudo-terminal.
 - The `TestWindow...` tests in `cmd/gamgee` run the full graphical program under
   a headless Wayland compositor (weston) and an Xwayland server, both provided
   by `nix-shell`.  They send commands over the `-B` socket, deliver signals,
@@ -771,8 +821,10 @@ with Gamgee (with Go/`gopls` and C/`clangd` examples), see
     internal/core     the host: command language, files, undo (from plan9port)
     internal/term     the terminal: windows, menus, typing; no drawing
     internal/frame    lays out the text of one window
-    internal/gui      the window: Gio events in, painting out
-    internal/cells    draws the terminal's display in characters, for tests
+    internal/frontend shared host/terminal bridge, remote server, and opener queue
+    internal/gui      the graphical front end: Gio events in, painting out
+    internal/tui      the text-mode front end: tcell events in, cell painting out
+    internal/cells    draws the terminal's display in characters (TUI and tests)
     internal/link     joins host and terminal in one process
     internal/proto    the messages they exchange
     internal/keys     commands, key bindings, and chords
@@ -787,9 +839,10 @@ Rob Pike is the original author of sam.  Gamgee's host and terminal are derived
 from the Go ports of `sam` and `samterm` on the `goport` branch of
 [plan9port](https://github.com/9fans/plan9port) (commit `857ab70e87`).  The `P`
 command, fuzzy matching in `b`, and the key commands and chords follow
-[deadpixi's sam](https://github.com/deadpixi/sam).  Gamgee's GUI uses
-[Gio](https://gioui.org/).  None of the aforementioned have any association with
-this project and are not responsible for any failings it might have.
+[deadpixi's sam](https://github.com/deadpixi/sam).  Gamgee's GUI uses [Gio](https://gioui.org/), and its text-mode interface uses
+[tcell](https://github.com/gdamore/tcell).  None of the aforementioned have any
+association with this project and are not responsible for any failings it might
+have.
 
 ## Screenshots
 

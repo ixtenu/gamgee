@@ -42,6 +42,7 @@ var updateScenarios = flag.Bool("update-scenarios", false, "rewrite the want sec
 //	bind KEY ACTION		bind KEY before the editor starts: a command name, or
 //				"cmd TEXT" or "send TEXT" (with Go string escapes)
 //	type TEXT		type TEXT; Go string escapes such as \n and \t apply
+//	paste TEXT		bracketed-paste TEXT (skips autoindent)
 //	key KEY [TEXT]		press a bound key, such as C-a or Escape, and type
 //				TEXT before the host can answer, as in the same frame
 //	mouse X Y [BUTTONS]	move the pointer, holding BUTTONS (digits, as "13")
@@ -435,6 +436,13 @@ func runScenario(t *testing.T, script string) string {
 				s.term.Type(string(r))
 				s.settle()
 			}
+		case "paste":
+			text, err := strconv.Unquote(`"` + strings.ReplaceAll(rest, `"`, `\"`) + `"`)
+			if err != nil {
+				t.Fatalf("%q: %v", line, err)
+			}
+			s.term.PasteText(text)
+			s.settle()
 		case "key":
 			need(1)
 			k, err := keys.ParseKey(f[0])

@@ -383,6 +383,7 @@ func (t *Term) popupscene(p *completePopup) *Menu {
 		R:      p.rect,
 		Border: t.met.MenuBorder,
 		Items:  make([]MenuItem, 0, n),
+		Popup:  true,
 	}
 	for i := range p.items {
 		it := &p.items[i]

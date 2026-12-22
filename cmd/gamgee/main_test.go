@@ -17,6 +17,25 @@ import (
 	"github.com/ixtenu/gamgee/internal/remote"
 )
 
+// runMain, set in the environment, has the test binary run as gamgee, so that a
+// test can start the program as a process of its own.
+const runMain = "GAMGEE_TEST_RUN_MAIN"
+
+// stopSharedCompositor is registered by window_test.go on linux && !nogui.
+var stopSharedCompositor func()
+
+func TestMain(m *testing.M) {
+	if os.Getenv(runMain) != "" {
+		os.Unsetenv(runMain)
+		main()
+	}
+	code := m.Run()
+	if stopSharedCompositor != nil {
+		stopSharedCompositor()
+	}
+	os.Exit(code)
+}
+
 // gamgee runs the command in dir with the given arguments and input.  The
 // user's own configuration is kept out of the way unless the test puts one in
 // dir/config/gamgee.
@@ -58,15 +77,20 @@ func TestLineMode(t *testing.T) {
 // interface, handing it the files, the options, and the configuration file's
 // settings for the display.
 func TestStartsGUI(t *testing.T) {
-	var got guiConfig
+	var got uiConfig
 	started := 0
 	real := startGUI
-	startGUI = func(c guiConfig, stderr io.Writer) int {
+	realHas := hasGUI
+	hasGUI = func() bool { return true }
+	startGUI = func(c uiConfig, stderr io.Writer) int {
 		got = c
 		started++
 		return 0
 	}
-	defer func() { startGUI = real }()
+	defer func() {
+		startGUI = real
+		hasGUI = realHas
+	}()
 
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "config", "gamgee", "config.toml"), `
@@ -282,13 +306,18 @@ func TestWaitOpen(t *testing.T) {
 	B := func(name string) string { return "B " + core.QuoteName(filepath.Join(dir, name)) }
 
 	// No editor: start one.
-	var got guiConfig
+	var got uiConfig
 	real := startGUI
-	startGUI = func(c guiConfig, stderr io.Writer) int {
+	realHas := hasGUI
+	hasGUI = func() bool { return true }
+	startGUI = func(c uiConfig, stderr io.Writer) int {
 		got = c
 		return 0
 	}
-	defer func() { startGUI = real }()
+	defer func() {
+		startGUI = real
+		hasGUI = realHas
+	}()
 	code, _, stderr := gamgee(t, dir, "", "-o", "tab=4", "-E", "-q", "msg.txt:3")
 	if code != 0 || stderr != "" {
 		t.Fatalf("gamgee -E -q with no editor = %d, %q; want an editor started", code, stderr)
@@ -381,7 +410,7 @@ func TestWaitOpen(t *testing.T) {
 	shellEnv, shellDone := srv.ShellWait()
 	tok := strings.TrimPrefix(shellEnv[0], remote.EnvShellToken+"=")
 	t.Setenv(remote.EnvShellToken, tok)
-	got = guiConfig{}
+	got = uiConfig{}
 	code, _, stderr = gamgee(t, dir, "", "-E", "msg.txt:3")
 	if code != 0 || stderr != "" {
 		t.Fatalf("gamgee -E from shell = %d, %q; want a new editor started", code, stderr)
@@ -794,13 +823,18 @@ func TestLoadSessionCLI(t *testing.T) {
 	}
 
 	// GUI startup passes the saved dp window size hint to startGUI.
-	var got guiConfig
+	var got uiConfig
 	real := startGUI
-	startGUI = func(c guiConfig, stderr io.Writer) int {
+	realHas := hasGUI
+	hasGUI = func() bool { return true }
+	startGUI = func(c uiConfig, stderr io.Writer) int {
 		got = c
 		return 0
 	}
-	defer func() { startGUI = real }()
+	defer func() {
+		startGUI = real
+		hasGUI = realHas
+	}()
 
 	writeFile(t, sessPath, "version = 1\n[screen]\nwidth = 1600\nheight = 1000\ndp_width = 800\ndp_height = 500\n")
 	code, _, stderr = gamgee(t, dir, "", "-l", sessPath)
@@ -808,7 +842,7 @@ func TestLoadSessionCLI(t *testing.T) {
 		t.Fatalf("gamgee -l gui = code %d, stderr %q", code, stderr)
 	}
 	if got.core.Session == nil || got.windowSize != [2]float32{800, 500} {
-		t.Errorf("guiConfig = Session:%v WindowSize:%v; want non-nil and [800 500]", got.core.Session != nil, got.windowSize)
+		t.Errorf("uiConfig = Session:%v WindowSize:%v; want non-nil and [800 500]", got.core.Session != nil, got.windowSize)
 	}
 
 	// Missing, corrupt, or incompatible flag combinations fail with status 2.
@@ -827,5 +861,95 @@ func TestLoadSessionCLI(t *testing.T) {
 		if code != 2 || stderr == "" {
 			t.Errorf("gamgee %q = code %d, stderr %q; want 2 and error", args, code, stderr)
 		}
+	}
+}
+
+// TestStartsTUI checks -t, automatic fallback when no graphical display is
+// available, -E -t fallback, -l with -t, and incompatible flag combinations.
+func TestStartsTUI(t *testing.T) {
+	var got uiConfig
+	tuiStarted := 0
+	guiStarted := 0
+	realTUI, realGUI, realHas := startTUI, startGUI, hasGUI
+	defer func() {
+		startTUI, startGUI, hasGUI = realTUI, realGUI, realHas
+	}()
+	startTUI = func(c uiConfig, stderr io.Writer) int {
+		got = c
+		tuiStarted++
+		return 0
+	}
+	startGUI = func(c uiConfig, stderr io.Writer) int {
+		guiStarted++
+		return 0
+	}
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.txt"), "hello\n")
+
+	// -t forces TUI even when a graphical display is available.
+	hasGUI = func() bool { return true }
+	code, _, stderr := gamgee(t, dir, "", "-t", "a.txt")
+	if code != 0 || stderr != "" || tuiStarted != 1 || guiStarted != 0 {
+		t.Fatalf("gamgee -t = %d, %q, tui=%d gui=%d; want 0, empty, 1, 0", code, stderr, tuiStarted, guiStarted)
+	}
+	if !slices.Equal(got.core.Files, []string{"a.txt"}) || !got.core.Restore || got.core.SaveIdle <= 0 {
+		t.Errorf("tui uiConfig = files:%q restore:%v saveIdle:%v", got.core.Files, got.core.Restore, got.core.SaveIdle)
+	}
+
+	// Without a graphical display, default invocation falls back to TUI.
+	hasGUI = func() bool { return false }
+	code, _, stderr = gamgee(t, dir, "", "a.txt")
+	if code != 0 || stderr != "" || tuiStarted != 2 || guiStarted != 0 {
+		t.Fatalf("fallback gamgee = %d, %q, tui=%d gui=%d; want 0, empty, 2, 0", code, stderr, tuiStarted, guiStarted)
+	}
+
+	// -E -t with no running editor starts TUI with open commands even when GUI exists.
+	runDir, err := os.MkdirTemp("/tmp", "gg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(runDir)
+	t.Setenv("XDG_RUNTIME_DIR", runDir)
+	t.Setenv(remote.EnvSocket, "")
+	t.Setenv(remote.EnvShellToken, "")
+	hasGUI = func() bool { return true }
+	code, _, stderr = gamgee(t, dir, "", "-E", "-t", "a.txt:1")
+	if code != 0 || stderr != "" || tuiStarted != 3 || guiStarted != 0 {
+		t.Fatalf("gamgee -E -t = %d, %q, tui=%d gui=%d; want 0, empty, 3, 0", code, stderr, tuiStarted, guiStarted)
+	}
+	wantCmds := []string{"B " + core.QuoteName(filepath.Join(dir, "a.txt")), "1"}
+	if !slices.Equal(got.commands, wantCmds) {
+		t.Errorf("-E -t commands = %q, want %q", got.commands, wantCmds)
+	}
+
+	// -t with -l loads the session and starts TUI.
+	sessPath := filepath.Join(dir, "s.toml")
+	writeFile(t, sessPath, "version = 1\n")
+	code, _, stderr = gamgee(t, dir, "", "-t", "-l", sessPath)
+	if code != 0 || stderr != "" || tuiStarted != 4 || got.core.Session == nil {
+		t.Fatalf("gamgee -t -l = %d, %q, tui=%d session=%v", code, stderr, tuiStarted, got.core.Session != nil)
+	}
+
+	// Incompatible flag combinations fail with status 2.
+	for _, args := range [][]string{
+		{"-t", "-d"},
+		{"-t", "-R"},
+		{"-t", "-S", ",p"},
+		{"-t", "-e", ",p"},
+		{"-t", "-B", "a.txt"},
+	} {
+		code, _, stderr = gamgee(t, dir, "", args...)
+		if code != 2 || stderr == "" {
+			t.Errorf("gamgee %q = %d, %q; want 2 and error", args, code, stderr)
+		}
+	}
+
+	// TERM=dumb rejects TUI cleanly.
+	startTUI = realTUI
+	t.Setenv("TERM", "dumb")
+	code, _, stderr = gamgee(t, dir, "", "-t")
+	if code != 1 || !strings.Contains(stderr, "TERM=dumb") {
+		t.Errorf("gamgee -t on TERM=dumb = %d, %q; want 1 and TERM=dumb notice", code, stderr)
 	}
 }

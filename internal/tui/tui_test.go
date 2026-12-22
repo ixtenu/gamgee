@@ -1,0 +1,477 @@
+package tui
+
+import (
+	"bytes"
+	"image"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
+	"github.com/gdamore/tcell/v3/vt"
+
+	"github.com/ixtenu/gamgee/internal/cells"
+	"github.com/ixtenu/gamgee/internal/core"
+	"github.com/ixtenu/gamgee/internal/frame"
+	"github.com/ixtenu/gamgee/internal/keys"
+	"github.com/ixtenu/gamgee/internal/remote"
+	"github.com/ixtenu/gamgee/internal/term"
+)
+
+func newMockScreen(t *testing.T, w, h int, opts ...vt.MockOpt) (vt.MockTerm, tcell.Screen) {
+	t.Helper()
+	all := append([]vt.MockOpt{vt.MockOptSize{X: vt.Col(w), Y: vt.Row(h)}}, opts...)
+	mt := vt.NewMockTerm(all...)
+	scr, err := tcell.NewTerminfoScreenFromTty(mt)
+	if err != nil {
+		t.Fatalf("NewTerminfoScreenFromTty: %v", err)
+	}
+	return mt, scr
+}
+
+func screenText(mt vt.MockTerm, w, h int) string {
+	var b strings.Builder
+	for y := range h {
+		var row strings.Builder
+		for x := range w {
+			cell := mt.GetCell(vt.Coord{X: vt.Col(x), Y: vt.Row(y)})
+			if cell.C == "" {
+				row.WriteByte(' ')
+			} else {
+				row.WriteString(cell.C)
+			}
+		}
+		b.WriteString(strings.TrimRight(row.String(), " "))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func waitForScreen(t *testing.T, mt vt.MockTerm, w, h int, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(screenText(mt, w, h), want) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %q on screen:\n%s", want, screenText(mt, w, h))
+}
+
+func TestWideMeasurerMatchesTcell(t *testing.T) {
+	_, scr := newMockScreen(t, 20, 4)
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer scr.Fini()
+
+	m := cells.WideMeasurer{}
+	samples := []string{"a", " ", "e\u0301", "漢", "Ａ", "🇺🇸", "👨‍👩‍👧‍👦", "❤️", "\uFFFD"}
+	for _, s := range samples {
+		want := m.Advance([]rune(s))
+		_, got := scr.Put(0, 0, s, tcell.StyleDefault)
+		if got != want {
+			t.Errorf("cluster %q: WideMeasurer=%d, tcell.Put=%d", s, want, got)
+		}
+	}
+}
+
+func TestPaintStylesAndBadge(t *testing.T) {
+	m := cells.WideMeasurer{}
+	var f frame.Frame
+	textR := image.Rect(2, 1, 29, 3)
+	f.Init(textR, m, 8)
+	f.Insert([]rune("hello 漢"), 0)
+
+	scene := &term.Scene{
+		Screen: image.Rect(0, 0, 30, 8),
+		Cursor: term.CursorPick,
+		Windows: []term.Window{
+			{
+				R:       image.Rect(0, 0, 30, 4),
+				Border:  1,
+				Command: true,
+				Current: false,
+				Scroll:  image.Rect(1, 1, 2, 3),
+				Thumb:   image.Rect(1, 1, 2, 3),
+				Text:    textR,
+				Lines:   []frame.Line{f.Line(0)},
+				Tick:    true,
+				TickAt:  image.Pt(2, 1),
+			},
+			{
+				R:         image.Rect(0, 4, 30, 8),
+				Border:    1,
+				Current:   true,
+				Scroll:    image.Rect(1, 5, 2, 7),
+				Thumb:     image.Rect(1, 5, 2, 7),
+				Text:      image.Rect(2, 5, 29, 7),
+				Selection: []image.Rectangle{image.Rect(2, 5, 5, 6)},
+				Tick:      false,
+			},
+		},
+	}
+
+	// Color terminal: command border gets ANSI teal, inactive tick underlined,
+	// selection reversed, and top-right shows [pick].
+	mt, scr := newMockScreen(t, 30, 8, vt.MockOptColors(256))
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	paint(scr, scene, m)
+	scr.Show()
+
+	_, cmdBordStyle, _ := scr.Get(0, 0)
+	if cmdBordStyle.GetForeground() != color.Teal || !cmdBordStyle.HasDim() {
+		t.Errorf("inactive command border style = %+v; want Teal + Dim", cmdBordStyle)
+	}
+	_, tickStyle, _ := scr.Get(2, 1)
+	if !tickStyle.HasUnderline() {
+		t.Errorf("inactive tick cell style = %+v; want Underline", tickStyle)
+	}
+	_, curBordStyle, _ := scr.Get(0, 4)
+	if !curBordStyle.HasBold() || curBordStyle.GetForeground() != color.Default {
+		t.Errorf("current file border style = %+v; want Bold + default color", curBordStyle)
+	}
+	_, selStyle, _ := scr.Get(2, 5)
+	if !selStyle.HasReverse() {
+		t.Errorf("selected cell style = %+v; want Reverse", selStyle)
+	}
+	var badge strings.Builder
+	for x := 24; x < 30; x++ {
+		str, st, _ := scr.Get(x, 0)
+		badge.WriteString(str)
+		if !st.HasReverse() || !st.HasBold() {
+			t.Errorf("badge cell (%d,0) style = %+v; want Reverse + Bold", x, st)
+		}
+	}
+	if badge.String() != "[pick]" {
+		t.Errorf("badge = %q, want [pick]", badge.String())
+	}
+	// Verify MockTerm actually received the rendered bytes.
+	if !strings.Contains(screenText(mt, 30, 8), "[pick]") {
+		t.Errorf("MockTerm screen missing [pick]:\n%s", screenText(mt, 30, 8))
+	}
+	scr.Fini()
+
+	// Monochrome terminal (NO_COLOR / 0 colors): no foreground colors set, only attributes.
+	t.Setenv("NO_COLOR", "1")
+	_, mono := newMockScreen(t, 30, 8, vt.MockOptColors(0))
+	if err := mono.Init(); err != nil {
+		t.Fatal(err)
+	}
+	if mono.Colors() != 0 {
+		t.Fatalf("mono.Colors() = %d, want 0", mono.Colors())
+	}
+	paint(mono, scene, m)
+	mono.Show()
+	_, monoCmdBord, _ := mono.Get(0, 0)
+	if monoCmdBord.GetForeground() != color.Default {
+		t.Errorf("monochrome command border fg = %v, want Default", monoCmdBord.GetForeground())
+	}
+	mono.Fini()
+}
+
+func TestResolveKey(t *testing.T) {
+	tests := []struct {
+		ev   *tcell.EventKey
+		want keys.Key
+		ok   bool
+	}{
+		{tcell.NewEventKey(tcell.KeyUp, "", tcell.ModNone), keys.Key{Name: "Up"}, true},
+		{tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModAlt), keys.Key{Mods: keys.Alt, Name: "Left"}, true},
+		{tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone), keys.Key{Mods: keys.Shift, Name: "Tab"}, true},
+		{tcell.NewEventKey(tcell.KeyF2, "", tcell.ModNone), keys.Key{Name: "F2"}, true},
+		{tcell.NewEventKey(tcell.KeyF3, "", tcell.ModNone), keys.Key{Name: "F3"}, true},
+		{tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl), keys.Key{Mods: keys.Ctrl, Name: "K"}, true},
+		{tcell.NewEventKeyEx(tcell.KeyRune, "z", tcell.ModCtrl|tcell.ModShift, true, tcell.KeyZ, 1), keys.Key{Mods: keys.Ctrl | keys.Shift, Name: "Z"}, true},
+		{tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModNone), keys.Key{Name: "Space"}, true},
+		{tcell.NewEventKey(tcell.KeyLF, "", tcell.ModCtrl), keys.Key{Mods: keys.Ctrl, Name: "J"}, true},
+		{tcell.NewEventKey(tcell.KeyShift, "", tcell.ModShift), keys.Key{}, false},
+		{tcell.NewEventKey(tcell.KeyRune, "a", tcell.ModMeta), keys.Key{}, false},
+	}
+	for _, tc := range tests {
+		got, _, ok := resolveKey(tc.ev)
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("resolveKey(%v) = (%v, %v); want (%v, %v)", tc.ev.Name(), got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestRunEditingMouseKeyboardAndReload(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("hello world\nline two\nline three\nline four\nline five\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	const W, H = 60, 20
+	mt, scr := newMockScreen(t, W, H, vt.MockOptColors(256))
+
+	var mu sync.Mutex
+	reloaded := false
+	customKeys := keys.Default()
+	f8, _ := keys.ParseKey("F8")
+	customKeys.Bind(f8, keys.Action{Command: keys.Cmd, Arg: "o"})
+
+	var errBuf bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Core: core.Config{Files: []string{"f.txt"}},
+			ReloadConfig: func() (core.HostConfig, DisplayConfig, error) {
+				mu.Lock()
+				reloaded = true
+				mu.Unlock()
+				return core.HostConfig{}, DisplayConfig{
+					Keys:              customKeys,
+					WheelLines:        2,
+					DoubleClick:       600,
+					FocusFollowsMouse: true,
+				}, nil
+			},
+			Commands:  []string{"B f.txt"},
+			Screen:    scr,
+			Stderr:    &errBuf,
+			NoSignals: true,
+			NoRemote:  true,
+		})
+	}()
+
+	waitForScreen(t, mt, W, H, "hello world")
+
+	sendEv := func(ev tcell.Event) {
+		scr.EventQ() <- ev
+	}
+
+	// Click in f.txt (row 5 is first text line below 4-row command window)
+	// to focus it, then drag across "hello" (cols 2..7) and chord 1-2 to cut.
+	sendEv(tcell.NewEventMouse(2, 5, tcell.ButtonPrimary, tcell.ModNone))
+	sendEv(tcell.NewEventMouse(2, 5, tcell.ButtonNone, tcell.ModNone))
+	// Sweep "hello" with button 1 and chord middle button (ButtonMiddle) to cut.
+	sendEv(tcell.NewEventMouse(2, 5, tcell.ButtonPrimary, tcell.ModNone))
+	sendEv(tcell.NewEventMouse(7, 5, tcell.ButtonPrimary, tcell.ModNone))
+	sendEv(tcell.NewEventMouse(7, 5, tcell.ButtonPrimary|tcell.ButtonMiddle, tcell.ModNone))
+	sendEv(tcell.NewEventMouse(7, 5, tcell.ButtonNone, tcell.ModNone))
+
+	// Wait for OSC 52 clipboard to receive "hello".
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if string(mt.Backend().GetClipboard()) == "hello" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := string(mt.Backend().GetClipboard()); got != "hello" {
+		t.Fatalf("OSC 52 clipboard = %q, want \"hello\"", got)
+	}
+
+	// Update terminal clipboard externally and paste with C-v.
+	mt.Backend().SetClipboard([]byte("HOWDY"))
+	sendEv(tcell.NewEventKey(tcell.KeyCtrlV, "", tcell.ModCtrl))
+	waitForScreen(t, mt, W, H, "HOWDY world")
+
+	// Keyboard F3 -> resize -> [pick] badge -> Return -> [sweep] badge -> 'l' -> Return.
+	sendEv(tcell.NewEventKey(tcell.KeyF3, "", tcell.ModNone))
+	waitForScreen(t, mt, W, H, "resize")
+	sendEv(tcell.NewEventKey(tcell.KeyHome, "", tcell.ModNone))
+	sendEv(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+	sendEv(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+	sendEv(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	waitForScreen(t, mt, W, H, "[pick]")
+	sendEv(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	waitForScreen(t, mt, W, H, "[sweep]")
+	sendEv(tcell.NewEventKey(tcell.KeyRune, "l", tcell.ModNone))
+	sendEv(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+
+	// Undo edits via C-z twice so f.txt is clean, then test focus -> CheckDisk reload.
+	sendEv(tcell.NewEventKey(tcell.KeyCtrlZ, "", tcell.ModCtrl))
+	sendEv(tcell.NewEventKey(tcell.KeyCtrlZ, "", tcell.ModCtrl))
+	waitForScreen(t, mt, W, H, "hello world")
+
+	// Touch f.txt externally with a newer mtime and trigger focus-out + focus-in.
+	if err := os.WriteFile("f.txt", []byte("reloaded from disk\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes("f.txt", future, future)
+	sendEv(tcell.NewEventFocus(false))
+	sendEv(tcell.NewEventFocus(true))
+	waitForScreen(t, mt, W, H, "reloaded from disk")
+
+	// Enable autoindent, test bracketed paste preserves indentation without doubling.
+	sendEv(tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl)) // to cmd window
+	for _, r := range "o indent\n" {
+		if r == '\n' {
+			sendEv(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+		} else {
+			sendEv(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+		}
+	}
+	sendEv(tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl)) // back to f.txt
+	sendEv(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModNone))
+	sendEv(tcell.NewEventPaste(true))
+	for _, r := range "\n  a\n  b" {
+		if r == '\n' {
+			sendEv(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+		} else {
+			sendEv(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+		}
+	}
+	sendEv(tcell.NewEventPaste(false))
+	waitForScreen(t, mt, W, H, "  b")
+
+	// Verify C command reloads display config (F8 -> o).
+	sendEv(tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl))
+	sendEv(tcell.NewEventKey(tcell.KeyRune, "C", tcell.ModNone))
+	sendEv(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		ok := reloaded
+		mu.Unlock()
+		if ok {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	sendEv(tcell.NewEventKey(tcell.KeyF8, "", tcell.ModNone))
+	waitForScreen(t, mt, W, H, "tab=8")
+
+	// Quit cleanly (twice because f.txt is modified).
+	for range 2 {
+		sendEv(tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone))
+		sendEv(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("Run exit code = %d, want 0 (stderr=%q)", code, errBuf.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("TUI did not exit after q")
+	}
+}
+
+func TestRunRemoteOpen(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	runDir, err := os.MkdirTemp("/tmp", "ggtui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(runDir)
+	t.Setenv("XDG_RUNTIME_DIR", runDir)
+	t.Setenv(remote.EnvSocket, "")
+	if err := os.WriteFile(filepath.Join(dir, "remote.txt"), []byte("opened remotely\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	const W, H = 50, 16
+	mt, scr := newMockScreen(t, W, H)
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Screen:    scr,
+			Stderr:    &bytes.Buffer{},
+			NoSignals: true,
+		})
+	}()
+
+	// Wait for the remote socket to appear.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if matches, _ := filepath.Glob(filepath.Join(runDir, "gamgee", "*.sock")); len(matches) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if err := remote.Send([]string{"B " + core.QuoteName(filepath.Join(dir, "remote.txt"))}); err != nil {
+		t.Fatalf("remote.Send: %v", err)
+	}
+	waitForScreen(t, mt, W, H, "opened remotely")
+
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone)
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("Run exit code = %d, want 0", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("TUI did not exit after q")
+	}
+}
+
+// noClipScreen wraps a tcell.Screen to drop GetClipboard requests, simulating a
+// terminal that blocks or ignores OSC 52 clipboard reads.
+type noClipScreen struct {
+	tcell.Screen
+}
+
+func (noClipScreen) GetClipboard()      {}
+func (noClipScreen) HasClipboard() bool { return false }
+
+func TestClipboardTimeoutFallback(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("alpha beta\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	const W, H = 50, 14
+	mt, baseScr := newMockScreen(t, W, H)
+	scr := noClipScreen{Screen: baseScr}
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Core:      core.Config{Files: []string{"f.txt"}},
+			Commands:  []string{"B f.txt"},
+			Screen:    scr,
+			Stderr:    &bytes.Buffer{},
+			NoSignals: true,
+			NoRemote:  true,
+		})
+	}()
+	waitForScreen(t, mt, W, H, "alpha beta")
+
+	// Jump to f.txt, select "alpha", snarf, move to end, and paste.  Even
+	// though GetClipboard never answers, the timeout unlocks Term and pastes
+	// from the host snarf buffer.
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl)
+	for range 5 {
+		scr.EventQ() <- tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift)
+	}
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlC, "", tcell.ModCtrl)
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModNone)
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModNone)
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlV, "", tcell.ModCtrl)
+	waitForScreen(t, mt, W, H, "alpha beta alpha")
+
+	// Quit cleanly (twice since f.txt is modified).
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl)
+	for range 2 {
+		scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone)
+		scr.EventQ() <- tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)
+		time.Sleep(50 * time.Millisecond)
+	}
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("Run exit code = %d, want 0", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("TUI did not exit after q")
+	}
+}

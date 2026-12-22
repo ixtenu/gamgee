@@ -199,6 +199,14 @@ type mode interface {
 	mouse(t *Term)
 }
 
+// A keyMode is a mode that also accepts keyboard input (menus, pick, sweep).
+type keyMode interface {
+	mode
+	wantsKey(k keys.Key) bool
+	key(t *Term, k keys.Key)
+	typeText(t *Term, s string)
+}
+
 // Cursor shapes.
 type Cursor int
 

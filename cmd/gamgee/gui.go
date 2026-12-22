@@ -4,13 +4,26 @@ package main
 
 import (
 	"io"
+	"os"
+	"runtime"
 
 	"github.com/ixtenu/gamgee/internal/config"
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/gui"
 )
 
-func rungui(c guiConfig, stderr io.Writer) int {
+func defaultHasGUI() bool {
+	switch runtime.GOOS {
+	case "darwin":
+		return os.Getenv("SSH_TTY") == "" && os.Getenv("SSH_CONNECTION") == ""
+	case "linux", "freebsd", "openbsd", "netbsd", "dragonfly":
+		return os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("DISPLAY") != ""
+	default:
+		return true
+	}
+}
+
+func rungui(c uiConfig, stderr io.Writer) int {
 	dc := displayConfig(c.file)
 	o := gui.Options{
 		Core:              c.core,

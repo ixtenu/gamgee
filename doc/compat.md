@@ -231,7 +231,11 @@ uses a different protocol version, so the protocol cases do not apply.
   truncates at 25 lines and roughly 2 KiB (`BLOCKSIZE - 11` bytes).  Because the
   recorded case `shelltrunc` asserts sam's 25-line cap, it runs only against
   another sam; `testdata/g/shelltrunc.txtar` tests Gamgee's higher limit.
-- Remote mode (`-r`, `-s`, and `-t`) has been removed.
+- Remote mode (`-r` and `-s`, along with sam's `-t` remote-terminal path flag)
+  has been removed.  Gamgee reuses `-t` to select its built-in text-mode (TUI)
+  interface, which renders sam's overlapping windows, menus, and scrollbars into
+  a terminal cell grid using `tcell/v3` (and is also chosen automatically when
+  no graphical display is available or in `-tags nogui` builds).
 - In line-editor mode (`-d`), when standard input is attached to an interactive
   terminal, `TERM` is not `dumb`, and either standard error or standard output
   is a terminal, Gamgee provides built-in readline-style line editing rather
@@ -284,14 +288,15 @@ uses a different protocol version, so the protocol cases do not apply.
   prior saves unopened.  Files exceeding `rescue_max_size` when opened emit a
   warning in the command window; `o rescue` can still enable saving for them,
   and setting `rescue_max_size = 0` disables the limit.
-- In GUI mode and interactive line-editor mode (when built-in line editing is
-  active), the host also saves modified files periodically while running—two
-  seconds after input was last received, or twenty seconds after the first
-  unsaved change—so an abrupt kill loses only the most recent edits.  This live
-  save is stored under `running` in the state directory and locked while the
-  editor runs; the next graphical session restores it once the lock is released
-  (and interactive `-d` notes its presence at startup).  sam saves only on exit.
-  Non-interactive `-d`, `TERM=dumb`, and `-R` do not perform periodic saves.
+- In GUI mode, text mode (`-t`), and interactive line-editor mode (when built-in
+  line editing is active), the host also saves modified files periodically while
+  running—two seconds after input was last received, or twenty seconds after the
+  first unsaved change—so an abrupt kill loses only the most recent edits.  This
+  live save is stored under `running` in the state directory and locked while
+  the editor runs; the next graphical or text-mode session restores it once the
+  lock is released (and interactive `-d` notes its presence at startup).  sam
+  saves only on exit.  Non-interactive `-d`, `TERM=dumb`, and `-R` do not
+  perform periodic saves.
 
 ## Other differences from plan9port's C sam
 
@@ -483,6 +488,24 @@ Intentional differences from samterm:
   Backspace, Delete, Up/Down horizontal alignment, and pointer selection operate
   on whole clusters, while sam's command language and protocol continue to count
   individual runes.
+- Menus, window picking (`zerox`, `resize`, `close`, `write`), and window
+  sweeping (`new`, `zerox`, `resize`, or opening a windowless file from menu 3)
+  can be operated from the keyboard as well as the mouse, benefiting both the
+  graphical and text-mode interfaces.  `F2` (`menu2`) and `F3` (`menu3`) open
+  menus 2 and 3 by default; arrows, `C-p`/`C-n`, `Tab`/`S-Tab`, `PageUp`,
+  `PageDown`, `Home`, and `End` move the highlight, `Return`/`C-j`/`Space`
+  selects an item, and `Escape` cancels.  During window picking, `Tab`/`S-Tab`,
+  arrows, or `C-n`/`C-p` cycle candidate windows with a dashed outline before
+  `Return`/`Space` confirms.  During window sweeping, arrow keys move the
+  bottom-right corner (`Ctrl` for 5-unit steps), `Shift`+arrows move the entire
+  rectangle, `Alt`+arrows adjust the top-left corner, and single-key presets
+  snap to full (`f`), main area below the command window (`m`), or half-screen
+  regions (`l`, `r`, `t`, `b`) before `Return`/`Space` confirms (or a button 3
+  drag takes over).  Two additional bindable commands (`nextwin` and `prevwin`,
+  unbound by default) cycle focus across open windows, and `C-k` (`jump`) from
+  the command window falls back to the active file window if no file window has
+  been focused yet.  Bracketed paste in text mode inserts pasted text verbatim
+  without triggering key bindings or `autoindent`.
 - Clicking the window's close button asks the host to exit like `q` and warns
   about unwritten changes in the same way.  Whereas a second `q` discards
   unwritten changes, a second close saves them in Gamgee's state directory (just

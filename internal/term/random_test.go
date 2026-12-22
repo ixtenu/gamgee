@@ -40,13 +40,18 @@ func TestRandomInput(t *testing.T) {
 		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab", "C-f",
 		"C-z", "C-y", "C-S-z",
 		"C-+", "C-=", "C--", "C-0", "A-Left", "A-Right",
-		"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8",
+		"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+		"Return", "Space", "S-Tab", "A-Up", "A-Down", "C-Up", "C-Down",
 	}
 	tab := keys.Default()
 	for name, cmd := range map[string]keys.Command{
 		"C-Left":   keys.WordLeft,
 		"C-Right":  keys.WordRight,
 		"C-Delete": keys.DelWordFwd,
+		"F9":       keys.Menu2,
+		"F10":      keys.Menu3,
+		"F11":      keys.NextWin,
+		"F12":      keys.PrevWin,
 	} {
 		k, err := keys.ParseKey(name)
 		if err != nil {
@@ -219,8 +224,9 @@ func TestRandomInput(t *testing.T) {
 					t.Fatal(msg)
 				}
 			}
-			// Let go of the mouse, and see that the host still
-			// answers.
+			// Dismiss any keyboard mode, let go of the mouse, and
+			// see that the host still answers.
+			s.term.Key(keys.Key{Name: "Escape"})
 			s.mouse(pt, 0)
 			s.mouse(image.Pt(-5, -5), 0)
 		})

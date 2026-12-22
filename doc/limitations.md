@@ -76,3 +76,20 @@ simple.  [doc/compat.md](compat.md) lists intentional differences from sam, and
   window before choosing its new origin—too much state-machine complexity for a
   minor scroll-distance difference that occurs only on the first upward scroll
   through unloaded wrapped text.
+- **Text-mode (TUI) input and clipboard behavior depend on the hosting
+  terminal emulator.**  Without a modern keyboard protocol (such as the Kitty
+  keyboard protocol or xterm `modifyOtherKeys`), legacy terminal encoding cannot
+  distinguish certain chords—for example, `Control-Tab` from `Tab`, `Control-I`
+  from `Tab`, `Control-M` from `Return`, `Control-H` from `Backspace`, or
+  `Control-Shift-Z` from `Control-Z`—and `Alt`-modified keys may arrive only as
+  Escape prefixes depending on terminal settings.  Many terminal emulators also
+  intercept `Shift+Click` for native text selection instead of reporting it to
+  the application (so `Shift+Right-Click` may not act as button 2; press `F2`
+  for the editing menu instead), and mouse button chording (`1-2`, `1-3`) works
+  only when the terminal reports separate press and release events (SGR 1006
+  mouse mode) without swallowing multi-button combinations.  System clipboard
+  synchronization uses OSC 52: if the terminal disables OSC 52 reads (common by
+  default for security) or does not support OSC 52, paste times out after 250 ms
+  and falls back to Gamgee's internal snarf buffer.  Font sizing (`zoomin`,
+  `zoomout`, `zoomreset`) and `[font]`/`[colors]` settings are not supported in
+  text mode.

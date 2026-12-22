@@ -2,91 +2,271 @@
 //
 // It serves two purposes.  Tests print the grid as text and compare it with a
 // golden copy, which checks what the editor shows without a graphics stack.
-// And a text-mode front end can paint the same grid on a real terminal.
+// And the text-mode front end paints the same grid on a real terminal, using
+// WideMeasurer and RenderWith to handle full grapheme clusters and wide
+// characters.
 package cells
 
 import (
 	"image"
+	"os"
 	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/clipperhouse/displaywidth"
 
 	"github.com/ixtenu/gamgee/internal/frame"
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
-// Measurer measures text for a grid: every grapheme cluster is one cell wide
-// and every line one cell high.
+// Measurer measures text for a unit-width grid: every grapheme cluster is one
+// cell wide and every line one cell high.  Scenario tests use it so expected
+// screens stay aligned column for column regardless of Unicode display widths.
 type Measurer struct{}
 
 func (Measurer) Advance([]rune) int { return 1 }
 func (Measurer) LineHeight() int    { return 1 }
 
+// WideMeasurer measures grapheme clusters by their terminal display width
+// (1 or 2 columns), matching tcell's displaywidth calculation.  Control and
+// standalone zero-width clusters occupy 1 column and render as U+FFFD so every
+// cluster in a buffer occupies a clickable, selectable cell.
+type WideMeasurer struct {
+	EastAsianWidth bool
+}
+
+// NewWideMeasurer returns a WideMeasurer configured from RUNEWIDTH_EASTASIAN,
+// matching tcell's width options.
+func NewWideMeasurer() WideMeasurer {
+	rw := strings.ToLower(os.Getenv("RUNEWIDTH_EASTASIAN"))
+	return WideMeasurer{EastAsianWidth: rw == "1" || rw == "true" || rw == "yes"}
+}
+
+func (m WideMeasurer) opts() displaywidth.Options {
+	return displaywidth.Options{EastAsianWidth: m.EastAsianWidth}
+}
+
+func (m WideMeasurer) LineHeight() int { return 1 }
+
+func (m WideMeasurer) Advance(cluster []rune) int {
+	_, w := measureCluster(cluster, m.opts())
+	return w
+}
+
+// measureCluster returns the sanitized terminal string and display width (1 or
+// 2; 0 only for an empty cluster) for a grapheme cluster.
+func measureCluster(cluster []rune, opts displaywidth.Options) (string, int) {
+	if len(cluster) == 0 {
+		return "", 0
+	}
+	if len(cluster) == 1 {
+		r := cluster[0]
+		if r >= ' ' && r <= '~' {
+			return string(r), 1
+		}
+		if r == '\t' {
+			return " ", 1
+		}
+		if r == '\n' {
+			return "", 1
+		}
+		if unicode.IsControl(r) {
+			return "\uFFFD", 1
+		}
+	}
+	s := string(cluster)
+	g := opts.StringGraphemes(s)
+	var cl string
+	w := 0
+	for w == 0 && g.Next() {
+		val := g.Value()
+		cl += val
+		w = g.Width()
+	}
+	if w <= 0 {
+		return "\uFFFD", 1
+	}
+	if w > 2 {
+		w = 2
+	}
+	return cl, w
+}
+
 // A Style says what a cell is part of.
 type Style uint8
 
 const (
-	Plain     Style = iota
-	Text            // text of a file
-	Selected        // selected text
-	Preedit         // uncommitted input-method text
-	Border          // a window's border
-	Bar             // a scroll bar
-	Thumb           // the part of a scroll bar that stands for the text in view
-	Mark            // where a scroll in progress would put the thumb
-	MenuText        // a menu
-	MenuSel         // the menu item under the pointer
-	SweepEdge       // the outline of a window being swept
+	Plain      Style = iota
+	Text             // text of a file
+	Selected         // selected text
+	Preedit          // uncommitted input-method text
+	Border           // a window's border
+	Bar              // a scroll bar
+	Thumb            // the part of a scroll bar that stands for the text in view
+	Mark             // where a scroll in progress would put the thumb
+	MenuText         // a menu
+	MenuBorder       // a menu's border
+	MenuSel          // the menu item under the pointer
+	SweepEdge        // the outline of a window being swept
 )
 
 // A Cell is one character position.
 type Cell struct {
-	R     rune
-	Style Style
+	R       rune   // primary rune (used by Grid.Rows for tests)
+	Cluster string // full grapheme cluster when multi-rune or wide; empty means string(R)
+	Width   uint8  // 1 normal, 2 leading half of a wide cluster, 0 trailing continuation cell
+	Style   Style
+	Command bool // belongs to the command window
+	Current bool // belongs to the current window
+	Tick    bool // an inactive window's empty-selection tick stands at this cell
+}
+
+// Text returns the grapheme string stored in c, or " " for a continuation or
+// blank cell.
+func (c Cell) Text() string {
+	if c.Cluster != "" {
+		return c.Cluster
+	}
+	if c.R == 0 {
+		return " "
+	}
+	return string(c.R)
 }
 
 // A Grid is a screen of cells.
 type Grid struct {
-	Size  image.Point
-	Cells []Cell        // row by row
-	Ticks []image.Point // where a tick stands, before the cell at each point
+	Size        image.Point
+	Cells       []Cell        // row by row
+	Ticks       []image.Point // where a tick stands, before the cell at each point
+	CurrentTick *image.Point  // visible hardware cursor position for the current window, or nil
+}
+
+func (g *Grid) inBounds(x, y int) bool {
+	return x >= 0 && y >= 0 && x < g.Size.X && y < g.Size.Y
 }
 
 func (g *Grid) at(x, y int) *Cell {
-	if x < 0 || y < 0 || x >= g.Size.X || y >= g.Size.Y {
+	if !g.inBounds(x, y) {
 		return new(Cell) // off the screen; writes are dropped
 	}
 	return &g.Cells[y*g.Size.X+x]
 }
 
-func (g *Grid) set(x, y int, r rune, s Style) { *g.at(x, y) = Cell{r, s} }
+// clearWide repairs the partner of a wide cell before (x, y) is overwritten so
+// overlapping windows or menus never leave an orphaned half of a wide glyph.
+func (g *Grid) clearWide(x, y int) {
+	if !g.inBounds(x, y) {
+		return
+	}
+	c := &g.Cells[y*g.Size.X+x]
+	switch c.Width {
+	case 2:
+		if g.inBounds(x+1, y) {
+			next := &g.Cells[y*g.Size.X+x+1]
+			if next.Width == 0 {
+				next.R = ' '
+				next.Cluster = ""
+				next.Width = 1
+			}
+		}
+	case 0:
+		if g.inBounds(x-1, y) {
+			prev := &g.Cells[y*g.Size.X+x-1]
+			if prev.Width == 2 {
+				prev.R = ' '
+				prev.Cluster = ""
+				prev.Width = 1
+			}
+		}
+	}
+}
 
-func (g *Grid) fill(r image.Rectangle, c rune, s Style) {
+func (g *Grid) setCell(x, y int, r rune, s Style, cmd, cur bool) {
+	if !g.inBounds(x, y) {
+		return
+	}
+	g.clearWide(x, y)
+	g.Cells[y*g.Size.X+x] = Cell{
+		R:       r,
+		Width:   1,
+		Style:   s,
+		Command: cmd,
+		Current: cur,
+	}
+}
+
+func (g *Grid) putCluster(x, y int, r rune, cluster string, w int, s Style, cmd, cur bool, clip image.Rectangle) {
+	if y < clip.Min.Y || y >= clip.Max.Y || x < clip.Min.X || x >= clip.Max.X {
+		return
+	}
+	if w <= 0 {
+		w = 1
+	}
+	if w > 1 && x+w > clip.Max.X {
+		// A wide character at the last column of its clip rectangle
+		// would bleed into the border; substitute a single-width mark.
+		g.setCell(x, y, '…', s, cmd, cur)
+		return
+	}
+	if !g.inBounds(x, y) {
+		return
+	}
+	g.clearWide(x, y)
+	c := Cell{
+		R:       r,
+		Width:   uint8(w),
+		Style:   s,
+		Command: cmd,
+		Current: cur,
+	}
+	if cluster != "" && (len(cluster) != utf8.RuneLen(r) || w > 1) {
+		c.Cluster = cluster
+	}
+	g.Cells[y*g.Size.X+x] = c
+	for dx := 1; dx < w; dx++ {
+		if !g.inBounds(x+dx, y) {
+			break
+		}
+		g.clearWide(x+dx, y)
+		g.Cells[y*g.Size.X+x+dx] = Cell{
+			R:       0,
+			Width:   0,
+			Style:   s,
+			Command: cmd,
+			Current: cur,
+		}
+	}
+}
+
+func (g *Grid) fill(r image.Rectangle, c rune, s Style, cmd, cur bool) {
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		for x := r.Min.X; x < r.Max.X; x++ {
-			g.set(x, y, c, s)
+			g.setCell(x, y, c, s, cmd, cur)
 		}
 	}
 }
 
 // box draws the outline of r with the six runes of edges: horizontal, vertical,
 // and the corners from the top left clockwise.
-func (g *Grid) box(r image.Rectangle, edges string, s Style) {
+func (g *Grid) box(r image.Rectangle, edges string, s Style, cmd, cur bool) {
 	e := []rune(edges)
 	if r.Dx() < 1 || r.Dy() < 1 {
 		return
 	}
 	x0, y0, x1, y1 := r.Min.X, r.Min.Y, r.Max.X-1, r.Max.Y-1
 	for x := x0; x <= x1; x++ {
-		g.set(x, y0, e[0], s)
-		g.set(x, y1, e[0], s)
+		g.setCell(x, y0, e[0], s, cmd, cur)
+		g.setCell(x, y1, e[0], s, cmd, cur)
 	}
 	for y := y0; y <= y1; y++ {
-		g.set(x0, y, e[1], s)
-		g.set(x1, y, e[1], s)
+		g.setCell(x0, y, e[1], s, cmd, cur)
+		g.setCell(x1, y, e[1], s, cmd, cur)
 	}
-	g.set(x0, y0, e[2], s)
-	g.set(x1, y0, e[3], s)
-	g.set(x1, y1, e[4], s)
-	g.set(x0, y1, e[5], s)
+	g.setCell(x0, y0, e[2], s, cmd, cur)
+	g.setCell(x1, y0, e[3], s, cmd, cur)
+	g.setCell(x1, y1, e[4], s, cmd, cur)
+	g.setCell(x0, y1, e[5], s, cmd, cur)
 }
 
 const (
@@ -95,43 +275,84 @@ const (
 	dotBox   = "┄┆┌┐┘└"
 )
 
-// Render draws a scene.  The scene's coordinates must be in cells, as they are
-// when the terminal was given Measurer and term.CellMetrics.
+// Render draws a scene using the unit-width Measurer.  The scene's coordinates
+// must be in cells, as they are when the terminal was given Measurer and
+// term.CellMetrics.
 func Render(s *term.Scene) *Grid {
+	return RenderWith(s, Measurer{})
+}
+
+// RenderWith draws a scene whose coordinates are in cells measured with m.
+func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
+	if m == nil {
+		m = Measurer{}
+	}
+	wm, isWide := m.(WideMeasurer)
+	var dwOpts displaywidth.Options
+	if isWide {
+		dwOpts = wm.opts()
+	}
+
 	g := &Grid{Size: s.Screen.Size()}
 	g.Cells = make([]Cell, g.Size.X*g.Size.Y)
 	for i := range g.Cells {
 		g.Cells[i].R = ' '
+		g.Cells[i].Width = 1
 	}
+	screenRect := image.Rectangle{Max: g.Size}
 	off := image.Point{}.Sub(s.Screen.Min)
 	for _, w := range s.Windows {
 		r := w.R.Add(off)
-		g.fill(r, ' ', Plain)
-		if w.Current {
-			g.box(r, thickBox, Border)
-		} else {
-			g.box(r, thinBox, Border)
+		textClip := w.Text.Add(off).Intersect(screenRect)
+		g.fill(r, ' ', Plain, w.Command, w.Current)
+		if g.CurrentTick != nil && g.CurrentTick.In(r) {
+			g.CurrentTick = nil
 		}
-		g.fill(w.Scroll.Add(off), '░', Bar)
-		g.fill(w.Thumb.Add(off), '█', Thumb)
+		if w.Current {
+			g.box(r, thickBox, Border, w.Command, w.Current)
+		} else {
+			g.box(r, thinBox, Border, w.Command, w.Current)
+		}
+		g.fill(w.Scroll.Add(off), '░', Bar, w.Command, w.Current)
+		g.fill(w.Thumb.Add(off), '█', Thumb, w.Command, w.Current)
 		if !w.Mark.Empty() {
-			g.fill(w.Mark.Add(off), '▒', Mark)
+			g.fill(w.Mark.Add(off), '▒', Mark, w.Command, w.Current)
 		}
 		for _, l := range w.Lines {
+			y := l.Y + off.Y
 			for i := 0; i < len(l.Runes); {
 				n := max(l.Len[i], 1)
-				c := l.Runes[i]
+				cluster := l.Runes[i : i+n]
+				c := cluster[0]
 				if c != '\n' {
-					if c == '\t' {
-						c = ' '
+					x := l.X[i] + off.X
+					cw := 1
+					if i < len(l.W) && l.W[i] > 0 {
+						cw = l.W[i]
 					}
-					g.set(l.X[i]+off.X, l.Y+off.Y, c, Text)
+					if c == '\t' {
+						// Tabs occupy l.W[i] blank cells in the frame.
+						end := min(x+cw, textClip.Max.X)
+						for tx := max(x, textClip.Min.X); tx < end; tx++ {
+							g.setCell(tx, y, ' ', Text, w.Command, w.Current)
+						}
+					} else if isWide {
+						str, dw := measureCluster(cluster, dwOpts)
+						r0, _ := utf8.DecodeRuneInString(str)
+						g.putCluster(x, y, r0, str, dw, Text, w.Command, w.Current, textClip)
+					} else {
+						str := ""
+						if n > 1 {
+							str = string(cluster)
+						}
+						g.putCluster(x, y, c, str, cw, Text, w.Command, w.Current, textClip)
+					}
 				}
 				i += n
 			}
 		}
 		for _, pre := range w.Preedit {
-			pre = pre.Add(off)
+			pre = pre.Add(off).Intersect(textClip)
 			for y := pre.Min.Y; y < pre.Max.Y; y++ {
 				for x := pre.Min.X; x < pre.Max.X; x++ {
 					g.at(x, y).Style = Preedit
@@ -139,7 +360,7 @@ func Render(s *term.Scene) *Grid {
 			}
 		}
 		for _, sel := range w.Selection {
-			sel = sel.Add(off)
+			sel = sel.Add(off).Intersect(textClip)
 			for y := sel.Min.Y; y < sel.Max.Y; y++ {
 				for x := sel.Min.X; x < sel.Max.X; x++ {
 					g.at(x, y).Style = Selected
@@ -147,34 +368,61 @@ func Render(s *term.Scene) *Grid {
 			}
 		}
 		if w.Tick {
-			g.Ticks = append(g.Ticks, w.TickAt.Add(off))
+			pt := w.TickAt.Add(off)
+			g.Ticks = append(g.Ticks, pt)
+			if w.Current {
+				if pt.In(screenRect) {
+					p := pt
+					g.CurrentTick = &p
+				}
+			} else if pt.In(textClip) {
+				g.at(pt.X, pt.Y).Tick = true
+			}
 		}
 	}
-	if m := s.Menu; m != nil {
-		r := m.R.Add(off)
-		g.fill(r, ' ', MenuText)
-		g.box(r, thinBox, MenuText)
-		if !m.Scroll.Empty() {
-			g.fill(m.Scroll.Add(off), '░', Bar)
-			g.fill(m.Thumb.Add(off), '█', Thumb)
+	if mn := s.Menu; mn != nil {
+		r := mn.R.Add(off)
+		g.fill(r, ' ', MenuText, false, false)
+		g.box(r, thinBox, MenuBorder, false, false)
+		if g.CurrentTick != nil && (!mn.Popup || g.CurrentTick.In(r)) {
+			g.CurrentTick = nil
 		}
-		for _, it := range m.Items {
+		if !mn.Scroll.Empty() {
+			g.fill(mn.Scroll.Add(off), '░', Bar, false, false)
+			g.fill(mn.Thumb.Add(off), '█', Thumb, false, false)
+		}
+		menuClip := r.Inset(mn.Border).Intersect(screenRect)
+		for _, it := range mn.Items {
 			style := MenuText
 			if it.Selected {
 				style = MenuSel
-				g.fill(it.R.Add(off), ' ', style)
+				g.fill(it.R.Add(off).Intersect(menuClip), ' ', style, false, false)
 			}
 			x := it.At.X + off.X
+			y := it.At.Y + off.Y
 			runes := []rune(it.Text)
-			frame.EachCluster(runes, func(start, _ int) bool {
-				g.set(x, it.At.Y+off.Y, runes[start], style)
-				x++
+			frame.EachCluster(runes, func(start, end int) bool {
+				cluster := runes[start:end]
+				if isWide {
+					str, dw := measureCluster(cluster, dwOpts)
+					r0, _ := utf8.DecodeRuneInString(str)
+					g.putCluster(x, y, r0, str, dw, style, false, false, menuClip)
+					x += dw
+				} else {
+					cw := max(m.Advance(cluster), 1)
+					str := ""
+					if end-start > 1 {
+						str = string(cluster)
+					}
+					g.putCluster(x, y, cluster[0], str, cw, style, false, false, menuClip)
+					x += cw
+				}
 				return true
 			})
 		}
 	}
 	if s.Sweep != nil {
-		g.box(s.Sweep.Add(off), dotBox, SweepEdge)
+		g.box(s.Sweep.Add(off), dotBox, SweepEdge, false, false)
 	}
 	return g
 }
@@ -193,7 +441,11 @@ func (g *Grid) Rows() (rows, marks []string) {
 			mark[i] = ' '
 		}
 		for x, c := range row {
-			line[x] = c.R
+			if c.Width == 0 {
+				line[x] = ' '
+			} else {
+				line[x] = c.R
+			}
 			switch c.Style {
 			case Selected, MenuSel:
 				mark[x] = '~'

@@ -43,6 +43,7 @@ type Menu struct {
 	Items  []MenuItem      // those in view
 	Scroll image.Rectangle // the scroll bar of a long menu; empty if none
 	Thumb  image.Rectangle
+	Popup  bool // transient non-modal popup (e.g., completion candidates)
 }
 
 // A MenuItem is one line of a menu.
@@ -100,6 +101,9 @@ func (t *Term) Scene() *Scene {
 	}
 	if sw := t.sweep; sw != nil && sw.phase == 2 {
 		r := sw.r
+		s.Sweep = &r
+	} else if pk, ok := t.mode.(*pickMode); ok && pk.showCandidate && pk.candidate != nil && pk.candidate.open {
+		r := pk.candidate.entire
 		s.Sweep = &r
 	}
 	return s

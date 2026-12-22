@@ -3,6 +3,7 @@ package term
 import (
 	"image"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/ixtenu/gamgee/internal/frame"
@@ -38,7 +39,13 @@ func (t *Term) menuinit() {
 	t.menu3str = []string{"new", "zerox", "resize", "close", "write"}
 }
 
-func (t *Term) menu2hit() {
+func (t *Term) menu2hit() { t.menu2open(keys.B2) }
+func (t *Term) menu3hit() { t.menu3open(keys.B3) }
+
+func (t *Term) menu2open(but int) {
+	if t.which == nil {
+		return
+	}
 	tx := t.which.text
 	w := t.windex(tx, t.which)
 	var items []string
@@ -49,7 +56,7 @@ func (t *Term) menu2hit() {
 	} else {
 		items = t.genmenu2()
 	}
-	t.startmenu(keys.B2, items, lasthit, func(m int) {
+	t.startmenu(but, items, lasthit, func(m int, _ bool) {
 		// The window may have been locked, or even closed, while the
 		// menu was up.
 		if t.which == nil || t.which.text != tx || !tx.l[w].open {
@@ -83,25 +90,29 @@ func (t *Term) menu2hit() {
 	})
 }
 
-func (t *Term) menu3hit() {
+func (t *Term) menu3open(but int) {
 	t.mw = -1
-	t.startmenu(keys.B3, t.genmenu3(), &t.lasthit3, func(m int) {
+	t.startmenu(but, t.genmenu3(), &t.lasthit3, func(m int, kbd bool) {
 		switch {
 		case m < 0:
 			// nothing
 
 		case m == mNew:
 			if t.hostlock == 0 {
-				t.sweeptext(true, 0)
+				t.sweeptext(true, 0, kbd)
 			}
 
 		case m == mZerox || m == mResize:
 			if t.hostlock == 0 {
-				t.pick(func(l *Flayer) {
+				t.pick(kbd, func(l *Flayer, pickKbd bool) {
 					if !t.bound(l) {
 						return
 					}
-					t.startsweep(func(r image.Rectangle, ok bool) {
+					var initRect image.Rectangle
+					if m == mResize {
+						initRect = l.entire
+					}
+					t.startsweep(initRect, l.text == &t.cmd, pickKbd, func(r image.Rectangle, ok bool) {
 						if ok && l.open && t.bound(l) {
 							t.duplicate(l, r, m == mResize)
 						}
@@ -111,7 +122,7 @@ func (t *Term) menu3hit() {
 
 		case m == mClose:
 			if t.hostlock == 0 {
-				t.pick(func(l *Flayer) {
+				t.pick(kbd, func(l *Flayer, _ bool) {
 					if t.hostlock != 0 || !t.bound(l) {
 						return
 					}
@@ -127,7 +138,7 @@ func (t *Term) menu3hit() {
 
 		case m == mWrite:
 			if t.hostlock == 0 {
-				t.pick(func(l *Flayer) {
+				t.pick(kbd, func(l *Flayer, _ bool) {
 					if t.hostlock != 0 || l.text == &t.cmd || !t.bound(l) {
 						return
 					}
@@ -154,16 +165,55 @@ func (t *Term) menu3hit() {
 				}
 				t.current(&tx.l[i])
 			} else if t.hostlock == 0 {
-				t.sweeptext(false, t.tag[m-nmenu3])
+				t.sweeptext(false, t.tag[m-nmenu3], kbd)
 			}
 		}
 	})
 }
 
+// openWindows returns all open, bound windows in a deterministic order
+// (command window layers first, then each file in menu order) so cycling with
+// nextwin/prevwin or keyboard pick visits every window once per cycle.
+func (t *Term) openWindows() []*Flayer {
+	var wins []*Flayer
+	for i := range t.cmd.l {
+		if l := &t.cmd.l[i]; l.open && t.bound(l) {
+			wins = append(wins, l)
+		}
+	}
+	for _, tx := range t.text {
+		if tx == nil || tx == &t.cmd {
+			continue
+		}
+		for i := range tx.l {
+			if l := &tx.l[i]; l.open && t.bound(l) {
+				wins = append(wins, l)
+			}
+		}
+	}
+	return wins
+}
+
+// cyclewin focuses the next (delta > 0) or previous (delta < 0) open window.
+func (t *Term) cyclewin(delta int) {
+	wins := t.openWindows()
+	if len(wins) <= 1 {
+		return
+	}
+	idx := slices.Index(wins, t.which)
+	if idx < 0 {
+		idx = 0
+	}
+	next := wins[(idx+delta%len(wins)+len(wins))%len(wins)]
+	if next != t.which {
+		t.current(next)
+	}
+}
+
 // sweeptext has the user sweep a window and opens a file in it: a new file, or
 // the one with the given tag.
-func (t *Term) sweeptext(isnew bool, tag int) {
-	t.startsweep(func(r image.Rectangle, ok bool) {
+func (t *Term) sweeptext(isnew bool, tag int, kbd bool) {
+	t.startsweep(image.Rectangle{}, false, kbd, func(r image.Rectangle, ok bool) {
 		if !ok {
 			return
 		}
@@ -362,10 +412,12 @@ func (t *Term) filemenu(n int) string {
 	return string(buf)
 }
 
-// A menuMode is a menu on the screen, which stays for as long as the button
-// that raised it is held.
+// A menuMode is a menu on the screen.  When opened with the mouse (but != 0),
+// it stays for as long as that button is held; when opened from the keyboard
+// (but == 0), it is navigated with the arrow keys and confirmed with Return or
+// Space (or clicked with button 1).
 type menuMode struct {
-	but       int // the button holding the menu up
+	but       int // the button holding the menu up, or 0 for keyboard menus
 	items     []string
 	lasthit   *int
 	off       int // index of the first item shown
@@ -377,7 +429,7 @@ type menuMode struct {
 	hi        int             // the highlighted item, counted from off; -1 if none
 	waitMove  bool            // ignore events at origin until the pointer moves
 	origin    image.Point     // where the pointer was when the menu opened
-	done      func(hit int)
+	done      func(hit int, kbd bool)
 }
 
 const (
@@ -395,12 +447,29 @@ func (t *Term) stringwidth(s string) int {
 	return w
 }
 
-// startmenu raises a menu under the pointer, with the item last chosen from it
-// under the pointer if the screen allows.  If shifting the menu to fit moves
-// that item away from the pointer, no item starts selected until the pointer
-// moves.  done is called with the index of the chosen item, or -1, when the
-// button is released.
-func (t *Term) startmenu(but int, items []string, lasthit *int, done func(int)) {
+// kbdMenuAnchor returns where a keyboard-opened menu should be anchored: at
+// the current window's visible cursor tick if there is one, otherwise at the
+// center of the current window or screen.
+func (t *Term) kbdMenuAnchor() image.Point {
+	if l := t.which; l != nil && l.open && l.visible != visNone {
+		if p0, _, ticked := flfp0p1(l); ticked && l.ready {
+			pt := l.f.PointOf(p0)
+			if pt.In(t.screen) {
+				return pt
+			}
+		}
+		return image.Pt((l.entire.Min.X+l.entire.Max.X)/2, (l.entire.Min.Y+l.entire.Max.Y)/2)
+	}
+	return image.Pt((t.screen.Min.X+t.screen.Max.X)/2, (t.screen.Min.Y+t.screen.Max.Y)/2)
+}
+
+// startmenu raises a menu under the pointer (or near the cursor when but == 0),
+// with the item last chosen from it under the pointer if the screen allows.
+// For mouse menus, if shifting the menu to fit moves that item away from the
+// pointer, no item starts selected until the pointer moves.  done is called
+// with the index of the chosen item, or -1, when the menu closes, along with
+// whether the choice was made from the keyboard.
+func (t *Term) startmenu(but int, items []string, lasthit *int, done func(int, bool)) {
 	t.dismissPopup()
 	m := &menuMode{but: but, items: items, lasthit: lasthit, done: done}
 	maxwid := 0
@@ -423,9 +492,13 @@ func (t *Term) startmenu(but int, items []string, lasthit *int, done func(int)) 
 		m.off = min(max(*lasthit-m.nshown/2, 0), nitem-m.nshown)
 		m.hi = *lasthit - m.off
 	}
+	anchor := t.pt
+	if but == 0 {
+		anchor = t.kbdMenuAnchor()
+	}
 	r := image.Rect(0, 0, wid, m.nshown*ih).Inset(-t.met.MenuMargin)
 	r = r.Sub(image.Pt(wid/2, m.hi*ih+t.m.LineHeight()/2))
-	r = r.Add(t.pt)
+	r = r.Add(anchor)
 	var d image.Point
 	if r.Max.X > t.screen.Max.X {
 		d.X = t.screen.Max.X - r.Max.X
@@ -448,7 +521,7 @@ func (t *Term) startmenu(but int, items []string, lasthit *int, done func(int)) 
 		m.scrollr = m.rect.Inset(t.met.MenuBorder)
 		m.scrollr.Max.X = m.scrollr.Min.X + t.met.MenuScrollWidth
 	}
-	if m.sel(t, t.pt) != m.hi {
+	if but != 0 && m.sel(t, t.pt) != m.hi {
 		m.hi = -1
 		m.waitMove = true
 		m.origin = t.pt
@@ -470,7 +543,63 @@ func (m *menuMode) sel(t *Term, p image.Point) int {
 	return (p.Y - r.Min.Y) / (t.m.LineHeight() + t.met.MenuSpacing)
 }
 
+func (m *menuMode) setIndex(idx int) {
+	n := len(m.items)
+	if n == 0 {
+		m.hi = -1
+		return
+	}
+	idx = min(max(idx, 0), n-1)
+	if m.scrolling {
+		if idx < m.off {
+			m.off = idx
+		} else if idx >= m.off+m.nshown {
+			m.off = idx - m.nshown + 1
+		}
+		m.off = min(max(m.off, 0), n-m.nshown)
+	}
+	m.hi = idx - m.off
+}
+
+func (m *menuMode) step(delta int) {
+	n := len(m.items)
+	if n == 0 {
+		return
+	}
+	cur := 0
+	if m.hi >= 0 {
+		cur = m.off + m.hi
+	}
+	m.setIndex((cur + delta%n + n) % n)
+}
+
 func (m *menuMode) mouse(t *Term) {
+	if m.but == 0 {
+		if t.buttons == 0 {
+			if sel := m.sel(t, t.pt); sel >= 0 {
+				m.hi = sel
+			}
+			return
+		}
+		if t.buttons == keys.B1 && m.scrolling && t.pt.In(m.scrollr) && m.scrollr.Dy() > 0 {
+			nitem := len(m.items)
+			noff := (t.pt.Y - m.scrollr.Min.Y) * nitem / m.scrollr.Dy()
+			m.off = min(max(noff-m.nshown/2, 0), nitem-m.nshown)
+			return
+		}
+		t.mode = nil
+		t.menu = nil
+		t.waitUp()
+		hit := -1
+		if t.buttons == keys.B1 {
+			if sel := m.sel(t, t.pt); sel >= 0 {
+				*m.lasthit = sel + m.off
+				hit = *m.lasthit
+			}
+		}
+		m.done(hit, false)
+		return
+	}
 	if t.buttons&m.but == 0 {
 		t.mode = nil
 		t.menu = nil
@@ -479,7 +608,7 @@ func (m *menuMode) mouse(t *Term) {
 			*m.lasthit = m.hi + m.off
 			hit = *m.lasthit
 		}
-		m.done(hit)
+		m.done(hit, false)
 		return
 	}
 	if m.waitMove {
@@ -496,20 +625,113 @@ func (m *menuMode) mouse(t *Term) {
 	}
 }
 
-// A sweepMode has the user sweep out a rectangle with button 3.
+func (m *menuMode) wantsKey(k keys.Key) bool {
+	if m.but != 0 {
+		return k == keys.Key{Name: "Escape"}
+	}
+	return true
+}
+
+func (m *menuMode) key(t *Term, k keys.Key) {
+	if k == (keys.Key{Name: "Escape"}) {
+		t.mode = nil
+		t.menu = nil
+		if m.but != 0 {
+			t.waitUp()
+		}
+		m.done(-1, m.but == 0)
+		return
+	}
+	if m.but != 0 {
+		return
+	}
+	cur := 0
+	if m.hi >= 0 {
+		cur = m.off + m.hi
+	}
+	switch {
+	case k == (keys.Key{Name: "Up"}), k == (keys.Key{Mods: keys.Ctrl, Name: "P"}), k == (keys.Key{Mods: keys.Shift, Name: "Tab"}):
+		m.step(-1)
+	case k == (keys.Key{Name: "Down"}), k == (keys.Key{Mods: keys.Ctrl, Name: "N"}), k == (keys.Key{Name: "Tab"}):
+		m.step(1)
+	case k == (keys.Key{Name: "PageUp"}):
+		m.setIndex(cur - max(m.nshown-1, 1))
+	case k == (keys.Key{Name: "PageDown"}):
+		m.setIndex(cur + max(m.nshown-1, 1))
+	case k == (keys.Key{Name: "Home"}):
+		m.setIndex(0)
+	case k == (keys.Key{Name: "End"}):
+		m.setIndex(len(m.items) - 1)
+	case k == (keys.Key{Name: "Return"}), k == (keys.Key{Mods: keys.Ctrl, Name: "J"}), k == (keys.Key{Name: "Space"}):
+		t.mode = nil
+		t.menu = nil
+		hit := -1
+		if m.hi >= 0 && m.hi+m.off < len(m.items) {
+			*m.lasthit = m.hi + m.off
+			hit = *m.lasthit
+		}
+		m.done(hit, true)
+	}
+}
+
+func (m *menuMode) typeText(t *Term, s string) {
+	if m.but != 0 {
+		return
+	}
+	if s == "\n" || s == "\r" || s == " " {
+		m.key(t, keys.Key{Name: "Return"})
+	}
+}
+
+// A sweepMode has the user sweep out a rectangle with button 3, or adjust one
+// from the keyboard with arrow keys and layout presets.
 type sweepMode struct {
-	phase int // 0: wait for the buttons to come up; 1: wait for button 3; 2: sweeping
-	start image.Point
-	r     image.Rectangle
-	done  func(r image.Rectangle, ok bool)
+	phase    int // 0: wait for the buttons to come up; 1: wait for button 3; 2: sweeping
+	start    image.Point
+	r        image.Rectangle
+	initRect image.Rectangle
+	isCmd    bool // resizing or cloning the command window
+	kbd      bool // keyboard sweep box is active
+	done     func(r image.Rectangle, ok bool)
+}
+
+// clampSweepRect constrains r inside t.screen and at least MinWidth x MinHeight
+// (or t.screen's size if smaller).
+func (t *Term) clampSweepRect(r image.Rectangle) image.Rectangle {
+	sr := t.screen
+	if sr.Empty() {
+		return image.Rectangle{}
+	}
+	r = r.Canon()
+	minW := min(t.met.MinWidth, sr.Dx())
+	minH := min(t.met.MinHeight, sr.Dy())
+	w := min(max(r.Dx(), minW), sr.Dx())
+	h := min(max(r.Dy(), minH), sr.Dy())
+	x0 := min(max(r.Min.X, sr.Min.X), sr.Max.X-w)
+	y0 := min(max(r.Min.Y, sr.Min.Y), sr.Max.Y-h)
+	return image.Rect(x0, y0, x0+w, y0+h)
 }
 
 // startsweep has the user sweep a rectangle for a window and calls done with
 // it.  ok is false if the sweep was abandoned or the rectangle is too small.
-func (t *Term) startsweep(done func(r image.Rectangle, ok bool)) {
+// When kbd is true, the sweep box appears immediately at initRect (or the
+// default placement below the command window) ready for keyboard adjustment.
+func (t *Term) startsweep(initRect image.Rectangle, isCmd, kbd bool, done func(r image.Rectangle, ok bool)) {
 	t.dismissPopup()
-	s := &sweepMode{done: done}
-	if t.buttons == 0 {
+	if initRect.Empty() {
+		if r, ok := t.placerect(); ok {
+			initRect = r
+		} else {
+			initRect = t.screen
+		}
+	}
+	initRect = t.clampSweepRect(initRect)
+	s := &sweepMode{initRect: initRect, isCmd: isCmd, done: done}
+	if kbd {
+		s.phase = 2
+		s.kbd = true
+		s.r = initRect
+	} else if t.buttons == 0 {
 		s.phase = 1
 	}
 	t.untilUp = false
@@ -520,6 +742,18 @@ func (t *Term) startsweep(done func(r image.Rectangle, ok bool)) {
 
 func (s *sweepMode) mouse(t *Term) {
 	const others = keys.B1 | keys.B2
+	if s.kbd {
+		switch {
+		case t.buttons&others != 0:
+			s.finish(t, false, false)
+		case t.buttons&keys.B3 != 0:
+			s.kbd = false
+			s.start = t.pt
+			s.r = image.Rectangle{Min: t.pt, Max: t.pt}
+			s.phase = 2
+		}
+		return
+	}
 	switch s.phase {
 	case 0:
 		if t.buttons == 0 {
@@ -528,7 +762,7 @@ func (s *sweepMode) mouse(t *Term) {
 	case 1:
 		switch {
 		case t.buttons&others != 0:
-			s.finish(t, false)
+			s.finish(t, false, true)
 		case t.buttons&keys.B3 != 0:
 			s.start = t.pt
 			s.r = image.Rectangle{Min: t.pt, Max: t.pt}
@@ -539,34 +773,166 @@ func (s *sweepMode) mouse(t *Term) {
 			s.r = image.Rectangle{Min: s.start, Max: t.pt}.Canon()
 			return
 		}
-		s.finish(t, t.buttons&others == 0)
+		s.finish(t, t.buttons&others == 0, true)
 	}
 }
 
-func (s *sweepMode) finish(t *Term, swept bool) {
+func (s *sweepMode) finish(t *Term, ok, mouseSweep bool) {
 	t.mode = nil
 	t.sweep = nil
 	t.setcursor(t.cursor)
 	t.waitUp()
-	if !swept {
+	if !ok {
 		s.done(image.Rectangle{}, false)
 		return
 	}
-	s.done(t.defaultRect(s.r, true))
+	s.done(t.defaultRect(s.r, mouseSweep))
 }
 
-// A pickMode has the user point at a window with button 3.
+func (s *sweepMode) wantsKey(k keys.Key) bool {
+	if s.kbd {
+		return true
+	}
+	switch k.Name {
+	case "Escape", "Return", "Space", "Up", "Down", "Left", "Right":
+		return true
+	case "J":
+		return k.Mods == keys.Ctrl
+	case "F", "M", "L", "R", "T", "B":
+		return k.Mods == 0
+	}
+	return false
+}
+
+func (s *sweepMode) key(t *Term, k keys.Key) {
+	if k == (keys.Key{Name: "Escape"}) {
+		s.finish(t, false, false)
+		return
+	}
+	if !s.kbd {
+		s.kbd = true
+		s.phase = 2
+		s.r = s.initRect
+	}
+	if k == (keys.Key{Name: "Return"}) || k == (keys.Key{Mods: keys.Ctrl, Name: "J"}) || k == (keys.Key{Name: "Space"}) {
+		s.finish(t, true, false)
+		return
+	}
+	dx, dy := 0, 0
+	switch k.Name {
+	case "Left":
+		dx = -1
+	case "Right":
+		dx = 1
+	case "Up":
+		dy = -1
+	case "Down":
+		dy = 1
+	}
+	if dx != 0 || dy != 0 {
+		sx := max(t.m.Advance(zeroCluster), 1)
+		sy := max(t.m.LineHeight(), 1)
+		if k.Mods&keys.Ctrl != 0 {
+			sx *= 5
+			sy *= 5
+		}
+		sr := t.screen
+		minW := min(t.met.MinWidth, sr.Dx())
+		minH := min(t.met.MinHeight, sr.Dy())
+		switch {
+		case k.Mods&keys.Shift != 0:
+			// Move the whole rectangle, preserving its size.
+			w, h := s.r.Dx(), s.r.Dy()
+			x0 := min(max(s.r.Min.X+dx*sx, sr.Min.X), sr.Max.X-w)
+			y0 := min(max(s.r.Min.Y+dy*sy, sr.Min.Y), sr.Max.Y-h)
+			s.r = image.Rect(x0, y0, x0+w, y0+h)
+		case k.Mods&keys.Alt != 0:
+			// Adjust the top-left corner.
+			x0 := min(max(s.r.Min.X+dx*sx, sr.Min.X), s.r.Max.X-minW)
+			y0 := min(max(s.r.Min.Y+dy*sy, sr.Min.Y), s.r.Max.Y-minH)
+			s.r.Min = image.Pt(x0, y0)
+		default:
+			// Adjust the bottom-right corner.
+			x1 := min(max(s.r.Max.X+dx*sx, s.r.Min.X+minW), sr.Max.X)
+			y1 := min(max(s.r.Max.Y+dy*sy, s.r.Min.Y+minH), sr.Max.Y)
+			s.r.Max = image.Pt(x1, y1)
+		}
+		return
+	}
+	if k.Mods == 0 {
+		s.applyPreset(t, k.Name)
+	}
+}
+
+func (s *sweepMode) applyPreset(t *Term, name string) {
+	ws := t.screen
+	if !s.isCmd {
+		if r, ok := t.placerect(); ok {
+			ws = r
+		}
+	}
+	switch name {
+	case "F":
+		s.r = t.clampSweepRect(ws)
+	case "M":
+		s.r = t.clampSweepRect(t.screen)
+	case "L":
+		s.r = t.clampSweepRect(image.Rect(ws.Min.X, ws.Min.Y, ws.Min.X+ws.Dx()/2, ws.Max.Y))
+	case "R":
+		s.r = t.clampSweepRect(image.Rect(ws.Min.X+ws.Dx()/2, ws.Min.Y, ws.Max.X, ws.Max.Y))
+	case "T":
+		if s.isCmd {
+			h := max(t.screen.Dy()/5, t.met.MinHeight)
+			s.r = t.clampSweepRect(image.Rect(t.screen.Min.X, t.screen.Min.Y, t.screen.Max.X, t.screen.Min.Y+h))
+		} else {
+			s.r = t.clampSweepRect(image.Rect(ws.Min.X, ws.Min.Y, ws.Max.X, ws.Min.Y+ws.Dy()/2))
+		}
+	case "B":
+		if s.isCmd {
+			h := max(t.screen.Dy()/5, t.met.MinHeight)
+			s.r = t.clampSweepRect(image.Rect(t.screen.Min.X, t.screen.Max.Y-h, t.screen.Max.X, t.screen.Max.Y))
+		} else {
+			s.r = t.clampSweepRect(image.Rect(ws.Min.X, ws.Min.Y+ws.Dy()/2, ws.Max.X, ws.Max.Y))
+		}
+	}
+}
+
+func (s *sweepMode) typeText(t *Term, text string) {
+	for _, r := range text {
+		switch r {
+		case '\n', '\r', ' ':
+			s.key(t, keys.Key{Name: "Return"})
+			return
+		default:
+			u := strings.ToUpper(string(r))
+			switch u {
+			case "F", "M", "L", "R", "T", "B":
+				s.key(t, keys.Key{Name: u})
+			}
+		}
+	}
+}
+
+// A pickMode has the user point at a window with button 3, or cycle windows
+// from the keyboard with Tab/arrows and confirm with Return.
 type pickMode struct {
-	done func(l *Flayer)
+	candidate     *Flayer
+	showCandidate bool
+	done          func(l *Flayer, kbd bool)
 }
 
 // pick has the user choose a window and calls done with it.  If the user
-// presses another button, or points at no window, nothing happens.
-func (t *Term) pick(done func(l *Flayer)) {
+// presses another button, points at no window, or presses Escape, nothing
+// happens.
+func (t *Term) pick(kbd bool, done func(l *Flayer, kbd bool)) {
 	t.dismissPopup()
 	t.untilUp = false
+	cand := t.which
+	if cand == nil || !cand.open {
+		cand = t.flfront()
+	}
 	t.setcursor(CursorPick)
-	t.mode = &pickMode{done: done}
+	t.mode = &pickMode{candidate: cand, showCandidate: kbd, done: done}
 }
 
 func (p *pickMode) mouse(t *Term) {
@@ -580,6 +946,66 @@ func (p *pickMode) mouse(t *Term) {
 		return
 	}
 	if l := t.flwhich(t.pt); l != nil {
-		p.done(l)
+		p.done(l, false)
+	}
+}
+
+func (p *pickMode) wantsKey(k keys.Key) bool {
+	if p.showCandidate {
+		return true
+	}
+	switch k.Name {
+	case "Escape", "Return", "Space", "Tab", "Up", "Down", "Left", "Right":
+		return true
+	case "N", "P", "J":
+		return k.Mods == keys.Ctrl
+	}
+	return false
+}
+
+func (p *pickMode) step(t *Term, delta int) {
+	p.showCandidate = true
+	wins := t.openWindows()
+	if len(wins) == 0 {
+		p.candidate = nil
+		return
+	}
+	idx := slices.Index(wins, p.candidate)
+	if idx < 0 {
+		idx = 0
+	} else {
+		idx = (idx + delta%len(wins) + len(wins)) % len(wins)
+	}
+	p.candidate = wins[idx]
+}
+
+func (p *pickMode) key(t *Term, k keys.Key) {
+	switch {
+	case k == (keys.Key{Name: "Escape"}):
+		t.mode = nil
+		t.setcursor(t.cursor)
+	case k == (keys.Key{Name: "Tab"}), k == (keys.Key{Name: "Down"}), k == (keys.Key{Name: "Right"}), k == (keys.Key{Mods: keys.Ctrl, Name: "N"}):
+		p.step(t, 1)
+	case k == (keys.Key{Mods: keys.Shift, Name: "Tab"}), k == (keys.Key{Name: "Up"}), k == (keys.Key{Name: "Left"}), k == (keys.Key{Mods: keys.Ctrl, Name: "P"}):
+		p.step(t, -1)
+	case k == (keys.Key{Name: "Return"}), k == (keys.Key{Mods: keys.Ctrl, Name: "J"}), k == (keys.Key{Name: "Space"}):
+		l := p.candidate
+		if l == nil || !l.open {
+			l = t.flfront()
+		}
+		t.mode = nil
+		t.setcursor(t.cursor)
+		if l != nil && l.open {
+			p.done(l, true)
+		}
+	}
+}
+
+func (p *pickMode) typeText(t *Term, s string) {
+	if !p.showCandidate {
+		return
+	}
+	if s == "\n" || s == "\r" || s == " " {
+		p.key(t, keys.Key{Name: "Return"})
 	}
 }

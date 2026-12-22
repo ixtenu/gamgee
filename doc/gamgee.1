@@ -1,4 +1,4 @@
-.Dd December 19, 2026
+.Dd December 22, 2026
 .Dt GAMGEE 1
 .Os
 .Sh NAME
@@ -7,7 +7,7 @@
 .Sh SYNOPSIS
 .Nm
 .Op Fl a
-.Op Fl d
+.Op Fl d | t
 .Op Fl config Ar file
 .Op Fl l Ar file
 .Op Fl o Ar options
@@ -36,6 +36,7 @@
 .Nm
 .Fl E
 .Op Fl q
+.Op Fl t
 .Op Fl a
 .Op Fl config Ar file
 .Op Fl o Ar options
@@ -44,8 +45,8 @@
 .Fl version
 .Sh DESCRIPTION
 .Nm
-is a multi-file text editor with a graphical interface and a command language
-built around structural regular expressions.
+is a multi-file text editor with graphical and text-mode interfaces and a
+command language built around structural regular expressions.
 It edits in-memory copies of external files.
 Each copy is called a
 .Em file
@@ -66,7 +67,7 @@ Enable automatic indentation for new lines.
 Equivalent to
 .Fl o Cm indent .
 .It Fl B
-Open the named files in an already-running graphical
+Open the named files in an already-running graphical or text-mode
 .Nm
 instance and exit immediately.
 If
@@ -76,6 +77,7 @@ recently started instance.
 Cannot be combined with
 .Fl d ,
 .Fl l ,
+.Fl t ,
 or stream-editor flags
 .Pq Fl S , Fl e , Fl f , Fl n .
 .It Fl config Ar file
@@ -91,15 +93,16 @@ exits without starting.
 .It Fl d
 Line-editor mode
 .Pq see Sx "Line-editor mode" .
-Run without a graphical interface, reading commands from standard input and
-writing output to standard output, as in
+Run without a graphical or text-mode interface, reading commands from standard
+input and writing output to standard output, as in
 .Xr ed 1 .
 Cannot be combined with
 .Fl B ,
 .Fl E ,
+.Fl t ,
 or stream-editor flags.
 .It Fl E
-Open the named files in an already-running graphical
+Open the named files in an already-running graphical or text-mode
 .Nm
 instance, as with
 .Fl B ,
@@ -116,7 +119,9 @@ command that invoked
 .Fl E ,
 a new
 .Nm
-window is started for the files and exits when that window closes.
+session is started for the files
+.Pq in text mode if Fl t No is given or no graphical display is available
+and exits when that session ends.
 Cannot be combined with
 .Fl d ,
 .Fl l ,
@@ -214,8 +219,37 @@ Cannot be combined with
 .Fl B ,
 .Fl d ,
 .Fl E ,
+.Fl l ,
 or
-.Fl l .
+.Fl t .
+.It Fl t
+Text-mode interface
+.Pq see Sx "Text-mode interface" .
+Run the multi-window editor directly inside the terminal rather than opening a
+graphical window.
+Without
+.Fl t ,
+.Nm
+also falls back to text mode automatically when no graphical display is
+available
+.Po
+.Ev WAYLAND_DISPLAY
+and
+.Ev DISPLAY
+unset on Linux and BSD,
+.Ev SSH_TTY
+or
+.Ev SSH_CONNECTION
+set on macOS, or when built without the graphical interface
+.Pc .
+Refuses to start when
+.Ev TERM
+is
+.Qq dumb .
+Cannot be combined with
+.Fl B ,
+.Fl d ,
+or stream-editor flags.
 .It Fl version
 Print the version to standard output and exit.
 .El
@@ -1420,12 +1454,15 @@ stops executing further commands without warning about unwritten changes and
 still writes the default output unless
 .Fl n
 is set.
-.Ss The graphical interface
+.Ss The graphical and text-mode interfaces
 Without
 .Fl d
 or stream-editor flags,
 .Nm
-opens a graphical window containing one or more text sub-windows.
+opens an interactive multi-window interface\(emeither a graphical window or, with
+.Fl t
+or when no graphical display is available, a text-mode terminal interface
+.Pq see Sx "Text-mode interface" .
 Each file may have up to five open windows; all windows on the same file update
 simultaneously and maintain independent values of dot, shown as highlighted
 text
@@ -1682,9 +1719,77 @@ Undo the last edit
 Redo the last undone edit
 .Pq Ic u\- .
 .It Li C\-+ , C\-= , C\-\- , C\-0
-Increase, decrease, or reset the font size
+Increase, decrease, or reset the font size in graphical mode
 .Pq 15% per step, 4\(en200 points; reset restores the configured size .
+.It Li F2 , F3
+Open the button 2 or button 3 menu from the keyboard.
 .El
+.Pp
+Menus, window picking, and window sweeping can also be operated without a mouse.
+Pressing
+.Li F2
+.Pq Cm menu2
+or
+.Li F3
+.Pq Cm menu3
+opens the editing or window menu anchored near the cursor.
+Inside a menu,
+.Li Up ,
+.Li Down ,
+.Li C\-p ,
+.Li C\-n ,
+.Li Tab ,
+.Li S\-Tab ,
+.Li PageUp ,
+.Li PageDown ,
+.Li Home ,
+and
+.Li End
+move the highlight,
+.Li Return ,
+.Li C\-j ,
+or
+.Li Space
+selects the highlighted item, and
+.Li Escape
+cancels.
+After selecting
+.Ic zerox ,
+.Ic resize ,
+.Ic close ,
+or
+.Ic write ,
+candidate windows are outlined with a dashed border and cycled with
+.Li Tab ,
+.Li S\-Tab ,
+arrow keys,
+.Li C\-n ,
+or
+.Li C\-p ;
+.Li Return
+or
+.Li Space
+confirms the highlighted window and
+.Li Escape
+cancels.
+When sweeping a window rectangle, arrow keys adjust the bottom-right corner
+.Pq hold Control for 5-unit steps ,
+.Li Shift
+with arrow keys moves the rectangle,
+.Li Alt
+with arrow keys adjusts the top-left corner, and single-key presets snap to the
+full screen
+.Pq Li f ,
+the main area below the command window
+.Pq Li m ,
+or the left, right, top, or bottom half
+.Pq Li l , r , t , b ;
+.Li Return
+or
+.Li Space
+confirms,
+.Li Escape
+cancels, and a button 3 drag takes over seamlessly at any time.
 .Pp
 Pressing
 .Li C\-f
@@ -1736,6 +1841,54 @@ unwritten changes.
 On macOS, Command\-Q exits immediately and saves unwritten changes
 .Pq as termination signals do
 rather than warning first.
+.Ss Text-mode interface
+With
+.Fl t ,
+or automatically when no graphical display is available,
+.Nm
+renders its windows, scrollbars, menus, and completion popups onto terminal
+character cells using the alternate screen buffer.
+Mouse clicks, drags, wheel scrolling, and SGR mouse chording work alongside the
+keyboard controls described above.
+.Pp
+Text mode ignores
+.Cm [font]
+and
+.Cm [colors]
+in
+.Pa config.toml .
+Instead, it uses the terminal's default foreground and background colors with
+reverse video for selections, bold double-line borders for the current window,
+and subtle 8-color ANSI accents
+.Pq cyan/teal on the command window, green on menus, and red on sweep outlines
+when the terminal supports at least 8 colors; if
+.Ev NO_COLOR
+is set or fewer than 8 colors are reported, it renders cleanly in monochrome.
+No permanent status bar is shown: a transient badge
+.Pq Li [pick] , Li [sweep] , Li [busy] , No or Li [wait]
+appears in the top-right corner only when the editor is not in its normal arrow
+cursor state.
+.Pp
+Bracketed paste inserts pasted text verbatim without triggering key bindings or
+.Cm indent .
+System clipboard operations use OSC 52; if the terminal does not support or
+disallows OSC 52 reads, paste falls back to the internal snarf buffer after a
+short timeout.
+Terminal resize events reflow all windows immediately.
+Receiving
+.Dv SIGHUP ,
+.Dv SIGINT ,
+or
+.Dv SIGTERM
+restores the terminal screen, cancels any running command, saves unwritten
+changes, prints any buffered host diagnostics to standard error, and exits with
+status 1.
+Remote open
+.Pq Fl B No and Fl E ,
+sessions
+.Pq Ic S , Ic L , Fl l ,
+focus-based disk reload checks, and periodic live saves all work the same as in
+graphical mode.
 .Ss Unwritten changes
 If
 .Nm
@@ -1998,6 +2151,8 @@ and
 .Cm rescue
 .Pq true .
 .It Cm [font]
+Graphical interface only
+.Pq ignored in text mode .
 .Cm family
 names an installed typeface or a comma-separated fallback list, including
 generic names such as
@@ -2029,6 +2184,8 @@ enables focus-follows-mouse mode when
 .Cm true
 .Pq default Cm false .
 .It Cm [colors]
+Graphical interface only
+.Pq ignored in text mode .
 .Cm foreground ,
 .Cm background ,
 and
@@ -2157,7 +2314,12 @@ is enabled.
 .It Cm complete
 Complete the file name before the cursor.
 .It Cm zoomin , zoomout , zoomreset
-Increase, decrease, or reset the font size.
+Increase, decrease, or reset the font size
+.Pq graphical mode only .
+.It Cm menu2 , menu3
+Open the button 2 or button 3 menu from the keyboard.
+.It Cm nextwin , prevwin
+Cycle focus to the next or previous open window.
 .El
 .It Cm [[chord]]
 Array of tables defining mouse chords.
@@ -2258,6 +2420,9 @@ User's home directory, used for
 expansion,
 .Ic cd
 without arguments, and default configuration and state paths.
+.It Ev NO_COLOR
+When set to a non-empty value, disables ANSI color accents in text mode
+.Pq Fl t .
 .It Ev PATH
 Searched when
 .Cm shell
@@ -2270,7 +2435,10 @@ is a bare command name, and used to find
 When set to
 .Qq dumb ,
 disables interactive line editing in line-editor mode
-.Pq Fl d .
+.Pq Fl d
+and prevents text mode
+.Pq Fl t
+from starting.
 .It Ev USER
 Used to name the shell diagnostic output file
 .Pa /tmp/sam. Ns Ar user Ns Pa .err
@@ -2491,6 +2659,24 @@ non-interactive piped or redirected runs do not intercept termination signals or
 write periodic live saves, and interactive sessions with
 .Ev TERM Ns Li =dumb
 do not write periodic live saves.
+.Pp
+In text mode
+.Pq Fl t ,
+key disambiguation,
+.Li Shift Ns +click
+reporting, mouse chording, and OSC 52 clipboard access depend on the hosting
+terminal emulator.
+Without the Kitty keyboard protocol or xterm
+.Li modifyOtherKeys ,
+legacy terminals cannot distinguish some chords
+.Pq such as Li C\-Tab No from Li Tab No or Li C\-S\-z No from Li C\-z ,
+many terminals intercept
+.Li Shift Ns +right\-click
+for native selection
+.Pq use Li F2 No instead ,
+and terminals that disable OSC 52 clipboard reads fall back to
+.Nm Ns 's
+internal snarf buffer.
 .Sh SEE ALSO
 .Xr ed 1 ,
 .Xr grep 1 ,

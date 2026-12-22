@@ -1,6 +1,4 @@
-//go:build !nogui
-
-package gui
+package frontend
 
 import (
 	"slices"

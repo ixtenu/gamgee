@@ -40,10 +40,8 @@ import (
 
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/desktop"
+	"github.com/ixtenu/gamgee/internal/frontend"
 	"github.com/ixtenu/gamgee/internal/keys"
-	"github.com/ixtenu/gamgee/internal/link"
-	"github.com/ixtenu/gamgee/internal/opener"
-	"github.com/ixtenu/gamgee/internal/remote"
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
@@ -108,10 +106,6 @@ const (
 
 	// How long to wait for the window system to produce the clipboard.
 	clipboardTimeout = 500 * time.Millisecond
-
-	// How long to wait, when the editor is ending, for the host to save the
-	// files with unwritten changes and finish.
-	stopTimeout = 30 * time.Second
 )
 
 // Main opens the editor's window and runs until the editor exits.  It does not
@@ -128,7 +122,7 @@ func Main(o Options) {
 type ui struct {
 	o           Options
 	w           *app.Window
-	link        *link.Link
+	bridge      *frontend.Bridge
 	term        *term.Term
 	shaper      *Shaper
 	systemFonts bool                // whether shaper indexes system fonts
@@ -160,15 +154,6 @@ type ui struct {
 	pending atomic.Bool   // wake has been called since serve last ran
 	kick    chan struct{} // tells the kicker that pending is set
 
-	remote *remote.Server // commands from other gamgee processes; nil if it could not be set up
-	waits  []*fileWait    // other processes waiting for files to be closed
-	opens  []openReq      // things the user asked to open during this frame
-
-	// Failures of the system's opener, which are reported on other
-	// goroutines, until serve passes them on.
-	launchMu     sync.Mutex
-	launchFailed []error
-
 	x11           bool              // the window system is X11 rather than Wayland
 	darwin        bool              // running on macOS
 	textBeforeKey bool              // macOS delivers EditEvent before key.Event
@@ -185,19 +170,7 @@ type ui struct {
 	clipAsked time.Time // when the clipboard was asked for; zero if not waiting
 
 	tickAt time.Time // when the terminal is next to be told that time has passed; zero if it does not ask
-
-	// The host's life.  Both the window's goroutine and the one that
-	// handles signals may end it.
-	hostMu      sync.Mutex
-	hostStarted bool          // start has set the host running
-	hostStopped bool          // stopHost has been called; start must not
-	stop        chan struct{} // closed by stopHost
-	hostDone    chan struct{} // closed when the host has finished
-	hostStatus  string        // what the host returned, once hostDone is closed
 }
-
-// An openReq is some text to open, and the file it was found in.
-type openReq struct{ text, file string }
 
 // A pendingReload holds display settings loaded on the host goroutine until
 // Hconfig arrives on the window's goroutine.
@@ -224,8 +197,6 @@ func run(o Options) int {
 		darwin:        runtime.GOOS == "darwin",
 		textBeforeKey: runtime.GOOS == "darwin",
 		renderer:      newFallbackRenderer(),
-		stop:          make(chan struct{}),
-		hostDone:      make(chan struct{}),
 	}
 	winW, winH := unit.Dp(900), unit.Dp(700)
 	if o.WindowSize[0] > 0 && o.WindowSize[1] > 0 {
@@ -239,21 +210,13 @@ func run(o Options) int {
 	u.w.Option(opts...)
 	u.kick = make(chan struct{}, 1)
 	go u.kicker()
-	u.link = link.New(u.wake)
-	if srv, err := remote.Listen(u.wake); err != nil {
-		fmt.Fprintf(os.Stderr, "gamgee: other programs cannot open files in this window: %v\n", err)
-	} else {
-		u.remote = srv
-		defer srv.Close()
-		// So that commands run from here reach this window.
-		os.Setenv(remote.EnvSocket, srv.Path)
-	}
+	u.bridge = frontend.New(u.wake)
+	u.bridge.ListenRemote(os.Stderr)
+	defer u.bridge.CloseRemote()
 	go u.signals()
 	defer installTerminateHandler(func() {
-		u.stopHost()
-		if u.remote != nil {
-			u.remote.Close()
-		}
+		u.bridge.StopHost(os.Stderr)
+		u.bridge.CloseRemote()
 	})()
 	u.shaper = NewShaper(u.systemFonts, gofont.Collection())
 	u.initFont(nil)
@@ -268,7 +231,7 @@ func run(o Options) int {
 	defer func() {
 		if r := recover(); r != nil {
 			fmt.Fprintf(os.Stderr, "gamgee: internal error: %v\n%s", r, debug.Stack())
-			u.stopHost()
+			u.bridge.StopHost(os.Stderr)
 			os.Exit(2)
 		}
 	}()
@@ -406,11 +369,7 @@ func (u *ui) kicker() {
 // for.  It reports whether there was anything to do.
 func (u *ui) serve() bool {
 	u.pending.Store(false)
-	busy := false
-	if data := u.link.Recv(); len(data) > 0 {
-		u.term.HostData(data)
-		busy = true
-	}
+	busy, raised := u.bridge.Serve(u.term)
 	if u.reloadReady > 0 {
 		u.applyReloads()
 		busy = true
@@ -424,43 +383,14 @@ func (u *ui) serve() bool {
 		u.term.CheckDisk()
 		busy = true
 	}
-	u.launchMu.Lock()
-	failed := u.launchFailed
-	u.launchFailed = nil
-	u.launchMu.Unlock()
-	for _, err := range failed {
-		u.openFailed(err)
-		busy = true
+	if raised && u.w != nil {
+		u.w.Perform(system.ActionRaise)
 	}
-	if u.remote != nil {
-		raise := false
-		for {
-			req, ok := u.remote.Next()
-			if !ok {
-				break
-			}
-			if len(req.Wait) > 0 {
-				u.wait(req)
-			} else {
-				for _, cmd := range req.Commands {
-					if req.Quiet {
-						u.term.RunCommand(cmd)
-					} else {
-						u.term.Command(cmd)
-					}
-				}
-			}
-			raise = true
-		}
-		if raise {
-			u.w.Perform(system.ActionRaise)
-			busy = true
-		}
-	}
-	u.checkWaits()
-	if (u.term.Exiting() || u.link.Finished()) && !u.closing {
+	if (u.term.Exiting() || u.bridge.Link.Finished()) && !u.closing {
 		u.closing = true
-		u.w.Perform(system.ActionClose)
+		if u.w != nil {
+			u.w.Perform(system.ActionClose)
+		}
 	}
 	if u.quitting && !u.term.Busy() {
 		u.quitting = false // the host has said why it goes on
@@ -475,7 +405,7 @@ func (u *ui) serve() bool {
 // request that comes while the host has yet to answer the last one closes the
 // window there and then, and stopping the host saves what it can.
 func (u *ui) closeRequested(e *app.ClosingEvent) {
-	if u.closing || u.term == nil || u.link.Finished() {
+	if u.closing || u.term == nil || u.bridge.Link.Finished() {
 		return // the editor is ending already, or never started
 	}
 	if u.quitting {
@@ -489,42 +419,7 @@ func (u *ui) closeRequested(e *app.ClosingEvent) {
 // shutdown is called when the window has gone.  It lets the host finish, which
 // includes saving what it can if the window was closed with changes unsaved.
 func (u *ui) shutdown(err error) int {
-	status, finished := u.stopHost()
-	if !finished || err != nil || status != "" && status != "0" {
-		return 1
-	}
-	if status == "0" {
-		for _, w := range u.waits {
-			w.req.Done(w.err)
-		}
-		u.waits = nil
-	}
-	return 0
-}
-
-// stopHost ends the host, which saves the files with unwritten changes, and
-// waits for it to finish.  It returns the host's exit status, "" if the host
-// never ran, and whether it finished in time.  It may be called from any
-// goroutine, and more than once.
-func (u *ui) stopHost() (status string, finished bool) {
-	u.hostMu.Lock()
-	started := u.hostStarted
-	if !u.hostStopped {
-		u.hostStopped = true
-		close(u.stop) // kills a shell command the host may be waiting for
-		u.link.Close()
-	}
-	u.hostMu.Unlock()
-	if !started {
-		return "", true
-	}
-	select {
-	case <-u.hostDone:
-		return u.hostStatus, true
-	case <-time.After(stopTimeout):
-		fmt.Fprintf(os.Stderr, "gamgee: gave up waiting for unwritten changes to be saved\n")
-		return "", false
-	}
+	return u.bridge.Shutdown(err, os.Stderr)
 }
 
 // signals ends the editor as closing the window does when it is told to stop by
@@ -538,29 +433,28 @@ func (u *ui) signals() {
 	signal.Notify(c, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
 	sig := <-c
 	fmt.Fprintf(os.Stderr, "gamgee: %v\n", sig)
-	u.stopHost()
-	if u.remote != nil {
-		u.remote.Close()
-	}
+	u.bridge.StopHost(os.Stderr)
+	u.bridge.CloseRemote()
 	os.Exit(1)
 }
 
 // start makes the terminal and host, once the first frame has told us how big
 // the window is.
 func (u *ui) start() {
+	if u.bridge == nil {
+		u.bridge = frontend.New(nil)
+	}
 	u.term = term.New(term.Config{
 		Measurer:          u.font,
 		Metrics:           term.PixelMetrics(u.metric.PxPerDp),
 		Screen:            image.Rectangle{Max: u.size},
 		PxPerDp:           u.metric.PxPerDp,
-		Send:              u.link.Send,
+		Send:              u.bridge.Link.Send,
 		Clipboard:         u,
 		Keys:              u.o.Keys,
 		FocusFollowsMouse: u.o.FocusFollowsMouse,
 		DoubleClick:       u.o.DoubleClick,
-		Open: func(text, file string) {
-			u.opens = append(u.opens, openReq{text, file})
-		},
+		Open:              u.bridge.QueueOpen,
 		Reload: func() {
 			u.reloadReady++
 		},
@@ -572,27 +466,12 @@ func (u *ui) start() {
 	if u.fontWarning != "" {
 		cfg.Warnings = append(slices.Clone(cfg.Warnings), u.fontWarning)
 	}
-	cfg.Line = false
-	cfg.Stop = u.stop
-	if u.remote != nil {
-		cfg.ShellWait = u.remote.ShellWait
-	}
 	u.lastFontFamily = u.fontFamily
 	u.lastFontWarn = u.fontWarning
 	if u.o.ReloadConfig != nil {
 		cfg.ReloadConfig = u.reloadConfig
 	}
-	u.hostMu.Lock()
-	defer u.hostMu.Unlock()
-	if u.hostStopped {
-		return // the editor is ending
-	}
-	u.hostStarted = true
-	go func() {
-		u.hostStatus = core.Run(cfg, u.link.Host(), u.link.Host(), os.Stderr)
-		u.link.Done()
-		close(u.hostDone)
-	}()
+	u.bridge.StartHost(cfg, os.Stderr)
 }
 
 // initFont checks u.o.FontFamily against the fonts available to the shaper,
@@ -809,13 +688,7 @@ func (u *ui) frame(gtx layout.Context) {
 	if u.term == nil {
 		u.size = size
 		u.start()
-		for _, cmd := range u.o.Commands {
-			if u.o.QuietCommands {
-				u.term.RunCommand(cmd)
-			} else {
-				u.term.Command(cmd) // waits for the host to be ready
-			}
-		}
+		frontend.QueueCommands(u.term, u.o.Commands, u.o.QuietCommands)
 	} else if size != u.size {
 		u.size = size
 		u.term.Resize(image.Rectangle{Max: size})
@@ -824,7 +697,7 @@ func (u *ui) frame(gtx layout.Context) {
 	u.serve()
 	u.input(gtx)
 	u.tick(gtx)
-	u.open()
+	u.bridge.ProcessOpens(u.term)
 	if !u.clipAsked.IsZero() {
 		if wait := clipboardTimeout - gtx.Now.Sub(u.clipAsked); wait <= 0 {
 			// The window system had nothing to give.
@@ -878,39 +751,6 @@ func (u *ui) tick(gtx layout.Context) {
 		u.tickAt = gtx.Now.Add(term.TickInterval)
 	}
 	gtx.Execute(op.InvalidateCmd{At: u.tickAt})
-}
-
-// open deals with what the user asked to open during this frame: text files go
-// to the editor, everything else to the system's opener.
-func (u *ui) open() {
-	for _, req := range u.opens {
-		a, err := opener.Resolve(req.text, req.file)
-		if err == nil && len(a.Commands) == 0 {
-			err = opener.Launch(a.External, u.launchFailure)
-		}
-		if err != nil {
-			u.openFailed(err)
-			continue
-		}
-		for _, cmd := range a.Commands {
-			u.term.Command(cmd)
-		}
-	}
-	u.opens = u.opens[:0]
-}
-
-// openFailed says in the command window why something could not be opened.
-func (u *ui) openFailed(err error) {
-	u.term.Message("?open: " + err.Error())
-}
-
-// launchFailure is called, on a goroutine of its own, when the system's opener
-// fails after it has started.
-func (u *ui) launchFailure(err error) {
-	u.launchMu.Lock()
-	u.launchFailed = append(u.launchFailed, err)
-	u.launchMu.Unlock()
-	u.wake()
 }
 
 var cursors = map[term.Cursor]pointer.Cursor{

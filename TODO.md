@@ -11,6 +11,3 @@ be changed.
   `go:generate` directive.
 - **Windows is not supported.**  The host's file I/O targets Unix
   (`internal/core/io_unix.go`), and the GUI code has not been ported to Windows.
-- **A text-mode front end.**  `internal/cells` already renders the display to a
-  character grid for tests; a text-mode front end would also need input handling
-  and wide-character support.

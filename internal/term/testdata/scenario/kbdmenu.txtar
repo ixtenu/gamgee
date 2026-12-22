@@ -1,0 +1,103 @@
+Menu 2 and Menu 3 can be opened and navigated entirely from the keyboard with
+F2 and F3 (arrow keys move the highlight, Return chooses, Escape cancels).
+
+-- script --
+size 48 16
+args a.txt b.txt
+# Open a.txt via command, then jump into it with C-k.
+command B a.txt
+key C-k
+# Select "hello" with Shift-Right and open Menu 2 with F2.
+key S-Right
+key S-Right
+key S-Right
+key S-Right
+key S-Right
+key F2
+show
+# Cancel with Escape, verify selection is intact.
+key Escape
+# Open Menu 2 again, choose "snarf" (item 2: Down, Down, Return).
+key F2
+key Down
+key Down
+key Return
+showclip
+# Move to end of line and paste via Menu 2 (lasthit is snarf=2; Up -> paste=1).
+key End
+type \x20
+key F2
+key Up
+key Return
+# Open Menu 3 with F3, show it, move to windowless b.txt (End), confirm, and
+# confirm the default keyboard sweep with Return.
+key F3
+show
+key End
+key Return
+key Return
+-- a.txt --
+hello world
+-- b.txt --
+second file
+-- want --
+   0         1         2         3         4
+   012345678901234567890123456789012345678901234567
+ 0 ┌──────────────────────────────────────────────┐
+ 1 │█ -. a.txt                                    │
+ 2 └──────────────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════════════╗
+ 4 ║█hello world                                  ║
+     ~~~~~
+ 5 ║█                                             ║
+ 6 ║█                                             ║
+ 7 ║█                                             ║
+ 8 ║█                   ┌─────┐                   ║
+ 9 ║█                   │ cut │                   ║
+                         ~~~~~
+10 ║█                   │paste│                   ║
+11 ║█                   │snarf│                   ║
+12 ║█                   │look │                   ║
+13 ║█                   │open │                   ║
+14 ║█                   └─────┘                   ║
+15 ╚══════════════════════════════════════════════╝
+clipboard "hello"
+   0         1         2         3         4
+   012345678901234567890123456789012345678901234567
+ 0 ┌──────────────────────────────────────────────┐
+ 1 │█ -. a.txt                                    │
+ 2 └──────────────────────────────────────────────┘
+ 3 ╔══════════════════┌─────────┐═════════════════╗
+ 4 ║█hello world hello│   new   │                 ║
+                 ~~~~~
+ 5 ║█                 │  zerox  │                 ║
+ 6 ║█                 │ resize  │                 ║
+ 7 ║█                 │  close  │                 ║
+ 8 ║█                 │  write  │                 ║
+ 9 ║█                 │ ~~sam~~ │                 ║
+                       ~~~~~~~~~
+10 ║█                 │'+. a.txt│                 ║
+11 ║█                 │ -  b.txt│                 ║
+12 ║█                 └─────────┘                 ║
+13 ║█                                             ║
+14 ║█                                             ║
+15 ╚══════════════════════════════════════════════╝
+   0         1         2         3         4
+   012345678901234567890123456789012345678901234567
+ 0 ┌──────────────────────────────────────────────┐
+ 1 │█ +. b.txt                                    │
+ 2 └──────────────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════════════╗
+ 4 ║█second file                                  ║
+     ^
+ 5 ║█                                             ║
+ 6 ║█                                             ║
+ 7 ║█                                             ║
+ 8 ║█                                             ║
+ 9 ║█                                             ║
+10 ║█                                             ║
+11 ║█                                             ║
+12 ║█                                             ║
+13 ║█                                             ║
+14 ║█                                             ║
+15 ╚══════════════════════════════════════════════╝
