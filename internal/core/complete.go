@@ -12,7 +12,8 @@ import (
 // there: as much more of the name that ends at the position as the names in its
 // directory agree on, and a slash once that is the whole name of a directory.
 // The terminal types the text, so that it becomes part of what the user is
-// typing.
+// typing.  When the terminal advertises FeatureCompleteList and multiple
+// matches share no further prefix, Hcandidates follows with the matching names.
 //
 // In the command window a name is read as commands read one: it starts after
 // the last blank on its line that no backslash quotes, and the text typed is
@@ -25,23 +26,40 @@ import (
 // line it can be on in the command window, and the most bytes added to it.
 const maxcomplete = 1024
 
-// completion returns the text that completes the file name ending at p in f, or
-// "" if there is nothing to add.  Nothing is added unless p is at the end of
-// the name.
-func (s *Sam) completion(f *File, p Posn) string {
+// maxcandidates and maxcandidatebytes bound the list carried in one Hcandidates
+// message, keeping its payload well within DATASIZE.
+const (
+	maxcandidates     = 200
+	maxcandidatebytes = 1900
+)
+
+// completeResult holds the host's answer to Tcomplete.  candidates is populated
+// only when wantList is true, add is empty, and more than one entry matched.
+type completeResult struct {
+	add        string
+	candidates []string
+	total      int
+	prefixLen  int
+	quote      bool
+}
+
+// completion returns the text that completes the file name ending at p in f,
+// along with ambiguous candidate names when wantList is true and nothing can be
+// added.  Nothing is added unless p is at the end of the name.
+func (s *Sam) completion(f *File, p Posn, wantList bool) completeResult {
 	text := f.b.c
 	if p < 0 || p > Posn(len(text)) {
-		return ""
+		return completeResult{}
 	}
 	var word []rune
 	if f == s.cmd {
 		if p < Posn(len(text)) && text[p] != ' ' && text[p] != '\t' && text[p] != '\n' {
-			return ""
+			return completeResult{}
 		}
 		bol := p
 		for bol > 0 && text[bol-1] != '\n' {
 			if p-bol >= maxcomplete {
-				return ""
+				return completeResult{}
 			}
 			bol--
 		}
@@ -57,12 +75,12 @@ func (s *Sam) completion(f *File, p Posn) string {
 		word, _ = scanname(text[start:p], 0, func(rune) bool { return false })
 	} else {
 		if p < Posn(len(text)) && namerune(text[p]) {
-			return ""
+			return completeResult{}
 		}
 		start := p
 		for start > 0 && namerune(text[start-1]) {
 			if p-start >= maxcomplete {
-				return ""
+				return completeResult{}
 			}
 			start--
 		}
@@ -70,7 +88,7 @@ func (s *Sam) completion(f *File, p Posn) string {
 	}
 	for _, c := range word {
 		if israw(c) {
-			return "" // no name that is not UTF-8 is offered
+			return completeResult{} // no name that is not UTF-8 is offered
 		}
 	}
 	dir, base := path.Split(string(word))
@@ -81,7 +99,7 @@ func (s *Sam) completion(f *File, p Posn) string {
 	if dir == "" {
 		dir = "."
 	}
-	add := completename(dir, base)
+	add, cands, total := completename(dir, base, wantList)
 	if f == s.cmd {
 		var b strings.Builder
 		for _, c := range add {
@@ -93,9 +111,15 @@ func (s *Sam) completion(f *File, p Posn) string {
 		add = b.String()
 	}
 	if len(add) > maxcomplete {
-		return "" // it would not fit in a message
+		return completeResult{} // it would not fit in a message
 	}
-	return add
+	return completeResult{
+		add:        add,
+		candidates: cands,
+		total:      total,
+		prefixLen:  len(base),
+		quote:      f == s.cmd,
+	}
 }
 
 // namerune reports whether c can be part of a file name to be completed in a
@@ -111,8 +135,11 @@ func namerune(c rune) bool {
 // on, with a slash after it if it is the whole name of a directory.  Names that
 // start with a dot are left out unless base does too, as a shell leaves them
 // out, and so are names that cannot be typed: those with a newline in them or
-// that are not UTF-8.
-func completename(dir, base string) string {
+// that are not UTF-8.  When wantList is true, add is empty, and more than one
+// entry matches, it also returns the sorted matching names (with a trailing
+// slash on directories, capped to fit in Hcandidates) and the total number of
+// matches.
+func completename(dir, base string, wantList bool) (add string, cands []string, total int) {
 	ents, _ := os.ReadDir(dir) // what was read before an error is still of use
 	var match []os.DirEntry
 	for _, e := range ents {
@@ -126,17 +153,39 @@ func completename(dir, base string) string {
 		match = append(match, e)
 	}
 	if len(match) == 0 {
-		return ""
+		return "", nil, 0
 	}
 	common := match[0].Name()
 	for _, e := range match[1:] {
 		common = commonprefix(common, e.Name())
 	}
-	add := common[len(base):]
+	add = common[len(base):]
 	if len(match) == 1 && isdir(dir, match[0]) {
 		add += "/"
 	}
-	return add
+	if add != "" || len(match) <= 1 || !wantList {
+		return add, nil, 0
+	}
+	nbytes := 0
+	for _, e := range match {
+		if len(cands) >= maxcandidates {
+			break
+		}
+		name := e.Name()
+		if isdir(dir, e) {
+			name += "/"
+		}
+		need := len(name)
+		if len(cands) > 0 {
+			need++ // '\n' separator
+		}
+		if nbytes+need > maxcandidatebytes {
+			break
+		}
+		cands = append(cands, name)
+		nbytes += need
+	}
+	return "", cands, len(match)
 }
 
 // commonprefix returns the longest prefix of a, made of whole characters, that

@@ -303,6 +303,7 @@ type Term struct {
 	nextcolor   int // Color of the next window made
 
 	menu    *menuMode // the menu on screen, if any
+	popup   *completePopup
 	sweep   *sweepMode
 	preedit preedit // uncommitted input-method text, if any
 
@@ -365,7 +366,7 @@ func New(cfg Config) *Term {
 	t.cmd.tag = Untagged
 	t.outTs(proto.Tversion, VERSION)
 	t.outstart(proto.Tfeatures)
-	t.outlong(proto.FeatureOptions | proto.FeatureConfig | proto.FeatureLayout | proto.FeatureJumpOrigin)
+	t.outlong(proto.FeatureOptions | proto.FeatureConfig | proto.FeatureLayout | proto.FeatureJumpOrigin | proto.FeatureCompleteList)
 	t.outsend()
 	t.startnewfile(proto.Tstartcmdfile, &t.cmd)
 	return t
@@ -400,6 +401,7 @@ func (t *Term) HostData(p []byte) {
 
 // Resize tells the terminal that the display has a new size.
 func (t *Term) Resize(r image.Rectangle) {
+	t.dismissPopup()
 	t.resized = &r
 	t.pump()
 }
@@ -408,6 +410,7 @@ func (t *Term) Resize(r image.Rectangle) {
 // those with no unsaved changes.  A front end calls it when the user comes back
 // to the editor's window.  It does nothing while the host is busy.
 func (t *Term) CheckDisk() {
+	t.dismissPopup()
 	if t.hostlock != 0 || t.mode != nil {
 		return
 	}
@@ -428,6 +431,7 @@ func (t *Term) CheckDisk() {
 // everything out again.  It is also what to call when the Measurer starts
 // giving different answers, as when the font changes.
 func (t *Term) SetMetrics(m Metrics) {
+	t.dismissPopup()
 	t.met = m
 	r := t.screen
 	t.resized = &r
@@ -549,6 +553,7 @@ func (t *Term) Mouse(pt image.Point, buttons int, mods keys.Mod, msec uint32) {
 	}
 	chorded := false
 	if c, ok := t.keys.Chord(mods, ob, buttons); ok && c.Action.Command != keys.None {
+		t.dismissPopup()
 		if c.Action.Command != keys.ScrollUpLine && c.Action.Command != keys.ScrollDownLine {
 			t.ClearPreedit()
 		}
@@ -593,7 +598,30 @@ func (t *Term) handlemouse(moved bool) {
 		return
 	}
 	if t.hostlock == 2 || !t.pt.In(t.screen) {
+		if t.popup != nil && !t.pt.In(t.screen) {
+			t.popup.hi = -1
+		}
 		return
+	}
+	if t.popup != nil {
+		if t.buttons == 0 {
+			if moved {
+				t.popup.hi = t.popup.hit(t.pt)
+			}
+			// Keep focus_follows_mouse from dismissing the popup as
+			// the pointer crosses another window on its way in.
+			return
+		}
+		p := t.popup
+		t.dismissPopup()
+		if t.buttons == keys.B1 && t.pt.In(p.rect) {
+			idx := p.hit(t.pt)
+			t.waitUp()
+			if idx >= 0 {
+				t.insertCandidate(p, p.items[idx].name)
+			}
+			return
+		}
 	}
 	nwhich := t.flwhich(t.pt)
 	if t.focusFollowsMouse && moved && t.rawbuttons == 0 && !t.chording &&
@@ -647,6 +675,7 @@ func (t *Term) waitUp() {
 }
 
 func (t *Term) resize(r image.Rectangle) {
+	t.dismissPopup()
 	t.flresize(r)
 	for _, tx := range t.text {
 		if tx != nil {
@@ -656,6 +685,7 @@ func (t *Term) resize(r image.Rectangle) {
 }
 
 func (t *Term) current(nw *Flayer) {
+	t.dismissPopup()
 	if t.which != nil && t.which != nw {
 		t.which.click = 0
 	}
@@ -683,6 +713,7 @@ func (t *Term) bound(l *Flayer) bool {
 // focus makes nw the current window without raising it, as when focus follows
 // the mouse.
 func (t *Term) focus(nw *Flayer) {
+	t.dismissPopup()
 	if t.which != nil && t.which != nw {
 		t.which.click = 0
 	}
@@ -703,6 +734,9 @@ func (t *Term) focus(nw *Flayer) {
 }
 
 func (t *Term) close(l *Flayer) {
+	if t.popup != nil && t.popup.l == l {
+		t.dismissPopup()
+	}
 	if l == t.preedit.l {
 		t.ClearPreedit()
 	}
@@ -757,6 +791,7 @@ func (t *Term) findl(tx *Text) *Flayer {
 }
 
 func (t *Term) duplicate(l *Flayer, r image.Rectangle, closeit bool) {
+	t.dismissPopup()
 	if l == t.preedit.l {
 		t.ClearPreedit()
 	}

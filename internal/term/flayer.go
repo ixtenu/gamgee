@@ -143,6 +143,9 @@ func (t *Term) flinit(l *Flayer, r image.Rectangle) {
 }
 
 func (t *Term) flclose(l *Flayer) {
+	if t.popup != nil && t.popup.l == l {
+		t.dismissPopup()
+	}
 	l.f.Clear()
 	t.lldelete(l)
 	l.open = false
@@ -171,6 +174,9 @@ func (t *Term) flwhich(p image.Point) *Flayer {
 }
 
 func (t *Term) flupfront(l *Flayer) {
+	if t.popup != nil && t.popup.l != l {
+		t.dismissPopup()
+	}
 	v := l.visible
 	t.lldelete(l)
 	t.llinsert(l)
@@ -197,6 +203,9 @@ func (t *Term) newvisibilities() {
 		if ov == visNone {
 			t.flnewlyvisible(l)
 		}
+	}
+	if t.popup != nil && t.popup.l.visible == visNone {
+		t.dismissPopup()
 	}
 }
 

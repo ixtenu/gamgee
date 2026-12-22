@@ -150,6 +150,29 @@ func TestReadHframeAdditions(t *testing.T) {
 			t.Errorf("String() = %q, want %q", got, want)
 		}
 	})
+
+	t.Run("Hcandidates", func(t *testing.T) {
+		data := make([]byte, 14)
+		binary.LittleEndian.PutUint16(data[0:], 1)
+		binary.LittleEndian.PutUint32(data[2:], 25)
+		binary.LittleEndian.PutUint32(data[6:], 5)
+		binary.LittleEndian.PutUint16(data[10:], CompleteQuote)
+		binary.LittleEndian.PutUint16(data[12:], 3)
+		data = append(data, "alpha.txt\nalphabet.txt"...)
+		wire := buildFrame(Hcandidates, data, nil)
+
+		m, err := ReadHframe(bytes.NewReader(wire))
+		if err != nil {
+			t.Fatalf("ReadHframe: %v", err)
+		}
+		if !bytes.Equal(m.Raw, wire) {
+			t.Errorf("Raw = %x, want %x", m.Raw, wire)
+		}
+		want := `Hcandidates tag=1 p=25 total=5 flags=1 prefix=3 "alpha.txt\nalphabet.txt"`
+		if got := m.String(); got != want {
+			t.Errorf("String() = %q, want %q", got, want)
+		}
+	})
 }
 
 func TestReadHframeTruncated(t *testing.T) {

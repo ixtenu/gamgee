@@ -374,10 +374,13 @@ Intentional differences from samterm:
 - Control-F completes the file name before the cursor in any window, as in acme;
   neither plan9port's nor deadpixi's sam supports this.  The host computes the
   completion (since it knows the open files and current directory), and the
-  terminal inserts the result.  Unlike acme, Gamgee does not append a space
-  after completing a full file name, does not list candidates when matches share
-  no further prefix, and omits dotfiles unless the typed prefix begins with a
-  dot.
+  terminal inserts the result.  When multiple entries match and share no further
+  prefix, a transient multi-column popup opens beside the cursor (instead of
+  acme's `+Errors` window); clicking a candidate with button 1 inserts its
+  remaining suffix, while any keystroke or click outside dismisses it and acts
+  normally.  Unlike acme, Gamgee does not append a space after completing a full
+  file name, shows nothing on zero matches, and omits dotfiles unless the typed
+  prefix begins with a dot.
 - Control-+ (and Control-=), Control--, and Control-0 (`zoomin`, `zoomout`, and
   `zoomreset`), as well as Control with the scroll wheel (one step per notch,
   configured via modifier-qualified `[[chord]]` entries), adjust the font size
@@ -501,14 +504,15 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Texportsnarf` | Send the whole snarf buffer.  Answered by `Hsnarf`. |
 | `Hsnarf` n[4], then n bytes | The snarf buffer. |
 | `Timportsnarf` n[4], then n bytes | Replace the snarf buffer.  Answered by `Hsnarflen`. |
-| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`.  Bit 2: handle `Hgetlayout` and `Hsetlayout`.  Bit 3: handle `Hjumpto` and send `Tview`. |
+| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`.  Bit 2: handle `Hgetlayout` and `Hsetlayout`.  Bit 3: handle `Hjumpto` and send `Tview`.  Bit 4: send `Hcandidates` on ambiguous `Tcomplete`. |
 | `Hoptions` tag[2] tab[2] flags[2] | A file's tab width, and whether it expands tabs (bit 0) and indents (bit 1). |
 | `Hconfig` | The configuration file has been reloaded via `C`; the front end should apply the updated display settings once no pointer gesture is in progress. |
 | `Tcheckdisk` | Check for files that have changed on disk.  The host unlocks the terminal after sending any updates from reloading them. |
 | `Tquit` | Exit like `q`, except that instead of discarding unwritten changes on a second attempt, it saves them as on losing the terminal. |
 | `Tmessage` text[] | Display a line in the command window (alongside the host's own messages), such as why `open` failed.  The host unlocks the terminal once it has been printed. |
-| `Tcomplete` tag[2] p[4] | Complete the file name ending at `p`.  Answered by `Hcomplete`, after which the host unlocks the terminal. |
+| `Tcomplete` tag[2] p[4] | Complete the file name ending at `p`.  Answered by `Hcomplete` (and `Hcandidates` when bit 4 of `Tfeatures` is set and ambiguity prevents further completion), after which the host unlocks the terminal. |
 | `Hcomplete` tag[2] p[4] text[] | Text to insert at `p` to complete the file name there; empty if nothing can be added. |
+| `Hcandidates` tag[2] p[4] total[4] flags[2] prefix[2] names[] | Ambiguous completion candidates (`\n`-separated basenames, with `/` on directories, capped to fit in one message) for the name ending at `p`, with the total match count `total`, `flags` (bit 0: apply command-window backslash quoting when inserting), and the typed prefix length `prefix` in bytes. |
 | `Tundo` tag[2] bits[2] | Undo the file's last `Tpaste` (bit 0) and then its last `Tcut` (bit 1), each only if nothing else has modified the file since: restore the previous text, select it, and mark the file modified only if it was before.  The host then sends the updated selection and unlocks the file with `Hunlockfile`.  Because pasting over a selection performs a `Tcut` followed by a `Tpaste`, undoing it requires both bits. |
 | `Tcmd` n[4], then n bytes | Run the bytes as sam commands without inserting them into the command window, suppressing the `!` marker printed by shell commands and `cd`.  Any other output or errors still appear in the command window, and the host unlocks the terminal once the commands finish. |
 | `Hgetlayout` | Ask the terminal for its current display dimensions and open windows (z-order, rectangles, scroll origins, selections, color indices, and focus/work/jump targets).  Answered by `Tlayout`. |

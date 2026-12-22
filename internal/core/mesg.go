@@ -103,6 +103,7 @@ const (
 	Hgetlayout
 	Hsetlayout
 	Hjumpto
+	Hcandidates
 	HMAX
 )
 
@@ -596,15 +597,38 @@ func (s *Sam) inmesg(typ Tmesg) int {
 	case Tcomplete:
 		// Completion of the file name before the terminal's cursor.
 		// The answer is the text to type there, which the terminal
-		// types once it is unlocked.
+		// types once it is unlocked.  When the terminal understands
+		// Hcandidates and ambiguity prevents further completion, the
+		// matching names follow.
 		s.termlocked++
 		f := s.whichfile(s.inshort())
 		p := s.inposn()
+		wantList := s.termfeatures&proto.FeatureCompleteList != 0
+		res := s.completion(f, p, wantList)
 		s.outstart(Hcomplete)
 		s.outshort(f.tag)
 		s.outlong(int(p))
-		s.outcopy([]byte(s.completion(f, p)))
+		s.outcopy([]byte(res.add))
 		s.outsend()
+		if wantList && len(res.candidates) > 0 {
+			flags := 0
+			if res.quote {
+				flags |= proto.CompleteQuote
+			}
+			s.outstart(Hcandidates)
+			s.outshort(f.tag)
+			s.outlong(int(p))
+			s.outlong(res.total)
+			s.outshort(flags)
+			s.outshort(res.prefixLen)
+			for i, name := range res.candidates {
+				if i > 0 {
+					s.outcopy([]byte{'\n'})
+				}
+				s.outcopy([]byte(name))
+			}
+			s.outsend()
+		}
 
 	case Tcmd:
 		// Commands to run without inserting them into the command

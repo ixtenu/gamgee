@@ -58,6 +58,7 @@ func (t *Term) SetPreedit(text string, sel0, sel1 int) {
 	t.preedit.sel0 = sel0
 	t.preedit.sel1 = sel1
 	if len(runes) > 0 {
+		t.dismissPopup()
 		t.onethird(l, l.p0)
 	}
 }
@@ -72,6 +73,7 @@ func (t *Term) ClearPreedit() {
 // before the selection and delAfter runes after it (along with any existing
 // selection), and inserts text.
 func (t *Term) IMECommit(delBefore, delAfter int, text string) {
+	t.dismissPopup()
 	t.ClearPreedit()
 	text = strings.ReplaceAll(text, "\x00", "")
 	if delBefore > 0 || delAfter > 0 {

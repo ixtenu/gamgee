@@ -69,6 +69,7 @@ func (t *Term) hsetlayout(data []byte) {
 		return
 	}
 
+	t.dismissPopup()
 	t.ClearPreedit()
 	t.typestart = -1
 	t.typeend = -1

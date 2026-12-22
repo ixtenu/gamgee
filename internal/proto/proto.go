@@ -56,10 +56,11 @@ const (
 
 // Bits of Tfeatures.
 const (
-	FeatureOptions    = 1 << iota // send Hoptions
-	FeatureConfig                 // send Hconfig
-	FeatureLayout                 // understand Hgetlayout and Hsetlayout
-	FeatureJumpOrigin             // understand Hjumpto and send Tview
+	FeatureOptions      = 1 << iota // send Hoptions
+	FeatureConfig                   // send Hconfig
+	FeatureLayout                   // understand Hgetlayout and Hsetlayout
+	FeatureJumpOrigin               // understand Hjumpto and send Tview
+	FeatureCompleteList             // send Hcandidates on ambiguous Tcomplete
 )
 
 // Bits of Tundo.
@@ -143,19 +144,25 @@ const (
 	Hexit
 	Hplumb
 
-	Hsnarf     // the snarf buffer: n[4], then n bytes outside the frame
-	Hoptions   // tag[2] tab[2] flags[2]: a file's editing options
-	Hcomplete  // tag[2] p[4] text[]: what to type at p to complete the name there
-	Hconfig    // the configuration file has been reloaded
-	Hgetlayout // send me the terminal's current window layout (answered by Tlayout)
-	Hsetlayout // restore the window layout: n[4], then n bytes outside the frame
-	Hjumpto    // tag[2] p0[4] origin[4]: jump to p0, keeping origin if p0 is visible
+	Hsnarf      // the snarf buffer: n[4], then n bytes outside the frame
+	Hoptions    // tag[2] tab[2] flags[2]: a file's editing options
+	Hcomplete   // tag[2] p[4] text[]: what to type at p to complete the name there
+	Hconfig     // the configuration file has been reloaded
+	Hgetlayout  // send me the terminal's current window layout (answered by Tlayout)
+	Hsetlayout  // restore the window layout: n[4], then n bytes outside the frame
+	Hjumpto     // tag[2] p0[4] origin[4]: jump to p0, keeping origin if p0 is visible
+	Hcandidates // tag[2] p[4] total[4] flags[2] prefix[2] names[]: ambiguous completion candidates (\n-separated)
 )
 
 // Bits of the flags of Hoptions.
 const (
 	OptionExpand = 1 << iota // a tab types spaces
 	OptionIndent             // a new line is indented like the one before
+)
+
+// Bits of the flags of Hcandidates.
+const (
+	CompleteQuote = 1 << iota // quote spaces, tabs, and backslashes when inserting a candidate
 )
 
 var hname = [...]string{
@@ -192,6 +199,7 @@ var hname = [...]string{
 	Hgetlayout:  "Hgetlayout",
 	Hsetlayout:  "Hsetlayout",
 	Hjumpto:     "Hjumpto",
+	Hcandidates: "Hcandidates",
 }
 
 func (t Hmesg) String() string {
@@ -311,6 +319,13 @@ func (m *Hframe) String() string {
 		return fmt.Sprintf("%s %q", name, string(d))
 	case Hdata, Hcomplete:
 		return fmt.Sprintf("%s tag=%v p=%v %q", name, short(d, 0), long(d, 2), string(d[6:]))
+	case Hcandidates:
+		var names string
+		if len(d) >= 14 {
+			names = string(d[14:])
+		}
+		return fmt.Sprintf("%s tag=%v p=%v total=%v flags=%v prefix=%v %q",
+			name, short(d, 0), long(d, 2), long(d, 6), short(d, 10), short(d, 12), names)
 	case Hgrowdata:
 		return fmt.Sprintf("%s tag=%v p=%v n=%v %q", name, short(d, 0), long(d, 2), long(d, 6), string(d[10:]))
 	default:

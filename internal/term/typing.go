@@ -41,6 +41,7 @@ func (t *Term) Key(k keys.Key) bool {
 	if !ok {
 		return false
 	}
+	t.dismissPopup()
 	t.ClearPreedit()
 	if a.Raw != 0 {
 		t.kbdq = append(t.kbdq, keystroke{r: a.Raw})
@@ -53,6 +54,7 @@ func (t *Term) Key(k keys.Key) bool {
 
 // Type reports text typed at the keyboard.
 func (t *Term) Type(s string) {
+	t.dismissPopup()
 	t.ClearPreedit()
 	for _, r := range s {
 		if r == 0 {
@@ -69,6 +71,7 @@ func (t *Term) Type(s string) {
 // Command runs text as a sam command, as if it had been typed on a line of its
 // own in the command window.
 func (t *Term) Command(text string) {
+	t.dismissPopup()
 	t.ClearPreedit()
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, cmd: keys.Send, arg: text})
 	t.pump()
@@ -77,6 +80,7 @@ func (t *Term) Command(text string) {
 // RunCommand runs text as a sam command without inserting it into the command
 // window, as { cmd = "..." } bindings do.
 func (t *Term) RunCommand(text string) {
+	t.dismissPopup()
 	t.ClearPreedit()
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, cmd: keys.Cmd, arg: text})
 	t.pump()
@@ -90,6 +94,7 @@ func (t *Term) RunCommand(text string) {
 // was typed before it, so that the host knows of all of it, and is sent once
 // the host is free.
 func (t *Term) Quit() {
+	t.dismissPopup()
 	t.ClearPreedit()
 	t.kbdq = append(t.kbdq, keystroke{iscmd: true, quit: true})
 	t.pump()
@@ -148,6 +153,7 @@ func (t *Term) typing(l *Flayer) {
 		k.then(t.Files())
 		return
 	}
+	t.dismissPopup()
 	if !k.iscmd || k.cmd != keys.LineUp && k.cmd != keys.LineDown &&
 		k.cmd != keys.SelectLineUp && k.cmd != keys.SelectLineDown {
 		// Typing, or any other key, sets a new target offset for Up and

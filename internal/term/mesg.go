@@ -405,6 +405,11 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		if t.havetext(m) {
 			t.hjumpto(m, l, t.inlong(6))
 		}
+
+	case proto.Hcandidates:
+		if len(t.indata) >= 14 {
+			t.hcandidates(m, l, t.inlong(6), t.inshort(10), t.inshort(12), t.indata[14:])
+		}
 	}
 }
 
@@ -574,6 +579,9 @@ func (t *Term) outsend() {
 }
 
 func (t *Term) hsetdot(m, p0, p1 int) {
+	if t.popup != nil && t.popup.l.text.tag == m {
+		t.dismissPopup()
+	}
 	if t.preedit.l != nil && t.preedit.l.text.tag == m {
 		t.ClearPreedit()
 	}
@@ -596,6 +604,9 @@ func (t *Term) horigin(l *Flayer, p0 int) {
 // setorigin makes p0 the first position shown in l without canceling a
 // centering adjustment in progress.
 func (t *Term) setorigin(l *Flayer, p0 int) {
+	if t.popup != nil && t.popup.l == l {
+		t.dismissPopup()
+	}
 	tx := l.text
 	if !t.flprepare(l) {
 		l.origin = p0
@@ -896,6 +907,9 @@ func (t *Term) hgrow(m, a, new int, req bool) {
 	if new <= 0 {
 		panic("hgrow")
 	}
+	if t.popup != nil && t.popup.l.text.tag == m {
+		t.dismissPopup()
+	}
 	if t.preedit.l != nil && t.preedit.l.text.tag == m {
 		t.ClearPreedit()
 	}
@@ -989,6 +1003,9 @@ func (t *Term) hdatarune(m, a int, r []rune) int {
 }
 
 func (t *Term) hcut(m, a, old int) {
+	if t.popup != nil && t.popup.l.text.tag == m {
+		t.dismissPopup()
+	}
 	if t.preedit.l != nil && t.preedit.l.text.tag == m {
 		t.ClearPreedit()
 	}
@@ -1042,6 +1059,9 @@ func (t *Term) hoptions(tx *Text, tab, flags int) {
 	tx.indent = flags&proto.OptionIndent != 0
 	if tab <= 0 || tab == tx.tab {
 		return
+	}
+	if t.popup != nil && t.popup.l.text == tx {
+		t.dismissPopup()
 	}
 	tx.tab = tab
 	for i := range tx.l {

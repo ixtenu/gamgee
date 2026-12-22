@@ -227,6 +227,39 @@ func TestPaint(t *testing.T) {
 	if got := string(sc.Windows[1].Lines[0].Runes); got != "hello there\n" {
 		t.Errorf("first line is %q after typing, want %q", got, "hello there\n")
 	}
+
+	// Completion popup below the command window, with hover highlight.
+	for _, name := range []string{"alpha.txt", "alphabet.txt", "beta.txt", "gamma.txt"} {
+		if err := os.WriteFile(name, nil, 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir("sub", 0o777); err != nil {
+		t.Fatal(err)
+	}
+	ck, _ := keys.ParseKey("C-k")
+	cf, _ := keys.ParseKey("C-f")
+	s.term.Key(ck)
+	s.settle()
+	s.typ("B ")
+	s.term.Key(cf)
+	s.settle()
+	sc = s.term.Scene()
+	if sc.Menu == nil || len(sc.Menu.Items) < 5 {
+		t.Fatalf("expected completion popup with >=5 items, got %#v", sc.Menu)
+	}
+	hi := sc.Menu.Items[1].At
+	s.mouse(hi.X, hi.Y, 0)
+	img = shot("6-complete")
+	sc = s.term.Scene()
+	if sc.Menu == nil || !sc.Menu.Items[1].Selected {
+		t.Fatalf("expected item 1 highlighted on hover, got %#v", sc.Menu)
+	}
+	is(img, sc.Menu.R.Min.X, sc.Menu.R.Min.Y, th.MenuBorder, "completion popup border")
+	is(img, sc.Menu.Items[1].R.Min.X+1, sc.Menu.Items[1].R.Min.Y+1, th.MenuHigh, "hovered candidate")
+	if !ink(img, sc.Menu.Items[0].R) {
+		t.Errorf("no candidate text drawn in %v", sc.Menu.Items[0].R)
+	}
 }
 
 func TestPaintNegativeWindowColor(t *testing.T) {

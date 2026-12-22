@@ -401,6 +401,7 @@ func (t *Term) stringwidth(s string) int {
 // moves.  done is called with the index of the chosen item, or -1, when the
 // button is released.
 func (t *Term) startmenu(but int, items []string, lasthit *int, done func(int)) {
+	t.dismissPopup()
 	m := &menuMode{but: but, items: items, lasthit: lasthit, done: done}
 	maxwid := 0
 	for _, it := range items {
@@ -506,6 +507,7 @@ type sweepMode struct {
 // startsweep has the user sweep a rectangle for a window and calls done with
 // it.  ok is false if the sweep was abandoned or the rectangle is too small.
 func (t *Term) startsweep(done func(r image.Rectangle, ok bool)) {
+	t.dismissPopup()
 	s := &sweepMode{done: done}
 	if t.buttons == 0 {
 		s.phase = 1
@@ -561,6 +563,7 @@ type pickMode struct {
 // pick has the user choose a window and calls done with it.  If the user
 // presses another button, or points at no window, nothing happens.
 func (t *Term) pick(done func(l *Flayer)) {
+	t.dismissPopup()
 	t.untilUp = false
 	t.setcursor(CursorPick)
 	t.mode = &pickMode{done: done}

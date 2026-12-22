@@ -1,0 +1,81 @@
+With FeatureCompleteList (bit 4) enabled in Tfeatures, an ambiguous Tcomplete
+that cannot advance further sends Hcandidates after the empty Hcomplete, listing
+the sorted matching names (with trailing slashes on directories), total match
+count, command-window quoting flag, and typed prefix length.  Partial advances,
+unique matches, and zero matches send only Hcomplete.
+
+-- args --
+-R sub/c.txt
+-- sub/c.txt --
+x=alp
+y=alpha
+-- sub/alpha.txt --
+-- sub/alphabet.txt --
+-- sub/beta/x.txt --
+-- sub/gamma/y.txt --
+-- my notes.txt --
+-- my novel.txt --
+-- proto --
+Hversion 2
+Hnewname tag=0
+Hmovname tag=0 "sub/c.txt"
+Tversion 2
+Tfeatures 16
+Tstartcmdfile
+Hnewname tag=1
+Hbindname tag=1
+Hcurrent tag=1
+Hmovname tag=1 "~~sam~~"
+Hcheck0 tag=1
+Hack
+Tack
+Hunlock
+Tstartfile 0
+Hbindname tag=0
+Hcurrent tag=0
+Hgrow tag=0 p=0 n=14
+Hcheck0 tag=0
+Hcheck0 tag=0
+Hack
+Trequest 0 0 14
+Hdata tag=0 p=0 "x=alp\ny=alpha\n"
+Tack
+Hgrow tag=1 p=0 n=14
+Hcheck0 tag=1
+Hack
+Trequest 1 0 14
+Hdata tag=1 p=0 " +. sub/c.txt\n"
+Tack
+Hsetdot tag=1 p=14 n=14
+Hunlock
+Ttype 1 14 B sub/
+Tcomplete 1 20
+Hcomplete tag=1 p=20 ""
+Hcandidates tag=1 p=20 total=5 flags=1 prefix=0 "alpha.txt\nalphabet.txt\nbeta/\nc.txt\ngamma/"
+Hunlock
+Ttype 1 20 al
+Tcomplete 1 22
+Hcomplete tag=1 p=22 "pha"
+Hunlock
+Ttype 1 22 pha
+Tcomplete 1 25
+Hcomplete tag=1 p=25 ""
+Hcandidates tag=1 p=25 total=2 flags=1 prefix=5 "alpha.txt\nalphabet.txt"
+Hunlock
+Ttype 1 25 z
+Tcomplete 1 26
+Hcomplete tag=1 p=26 ""
+Hunlock
+Ttype 1 0 my\\ no
+Tcomplete 1 6
+Hcomplete tag=1 p=6 ""
+Hcandidates tag=1 p=6 total=2 flags=1 prefix=5 "my notes.txt\nmy novel.txt"
+Hunlock
+Tcomplete 0 5
+Hcomplete tag=0 p=5 "ha"
+Hunlock
+Tcomplete 0 13
+Hcomplete tag=0 p=13 ""
+Hcandidates tag=0 p=13 total=2 flags=0 prefix=5 "alpha.txt\nalphabet.txt"
+Hunlock
+Texit

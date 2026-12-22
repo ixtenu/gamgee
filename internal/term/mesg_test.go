@@ -82,6 +82,20 @@ func (t *Term) CheckInvariants() string {
 			}
 		}
 	}
+	if p := t.popup; p != nil {
+		if t.menu != nil || t.mode != nil {
+			return "popup active alongside menu or pointer mode"
+		}
+		if p.l == nil || p.l != t.which || !p.l.open || p.l.visible == visNone {
+			return "popup anchored to inactive or hidden window"
+		}
+		if p.l.p0 != p.p || p.l.p1 != p.p {
+			return fmt.Sprintf("popup cursor moved: popup=%d selection=[%d,%d)", p.p, p.l.p0, p.l.p1)
+		}
+		if !p.rect.In(t.screen) {
+			return fmt.Sprintf("popup rect %v outside screen %v", p.rect, t.screen)
+		}
+	}
 	return ""
 }
 

@@ -95,6 +95,8 @@ func (t *Term) Scene() *Scene {
 	}
 	if m := t.menu; m != nil {
 		s.Menu = t.menuscene(m)
+	} else if p := t.popup; p != nil {
+		s.Menu = t.popupscene(p)
 	}
 	if sw := t.sweep; sw != nil && sw.phase == 2 {
 		r := sw.r

@@ -56,6 +56,7 @@ type scrollMode struct {
 }
 
 func (t *Term) scroll(l *Flayer, but int) {
+	t.dismissPopup()
 	s := &scrollMode{l: l, but: but, tot: t.scrtotal(l), minthm: t.met.MinThumb}
 	s.scr = t.thumb(l)
 	s.y = s.scr.Min.Y
@@ -162,6 +163,7 @@ type selectMode struct {
 }
 
 func (t *Term) flselect(l *Flayer) {
+	t.dismissPopup()
 	if l.visible != visAll {
 		t.flupfront(l)
 	}

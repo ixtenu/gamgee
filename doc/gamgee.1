@@ -1688,11 +1688,15 @@ so pressing
 again continues inside it.
 Dotfiles are matched only when the typed prefix starts with a period
 .Pq Li \&. .
-Nothing is inserted if no entry matches, if matches share no further
-characters, or if the cursor is not at the end of a name, and candidates are
-not listed.
-In the command window, names follow command-line escaping rules and spaces in
-completed text are escaped with backslashes.
+When multiple entries match and share no further characters, a transient
+multi-column popup opens beside the cursor listing the matching names
+.Pq with a trailing Li / No on directories and a count of any omitted entries .
+Clicking a candidate with button 1 inserts its remaining suffix, while any
+keystroke or click outside dismisses the popup and acts normally.
+Nothing is inserted and no popup appears if no entry matches or if the cursor
+is not at the end of a name.
+In the command window, names follow command-line escaping rules and spaces,
+tabs, and backslashes in completed text are escaped with backslashes.
 In a file window, relative names resolve against that file's directory and may
 immediately follow
 .Li =

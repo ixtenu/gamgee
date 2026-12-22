@@ -524,14 +524,18 @@ the command window reports the error.
 before the cursor to the longest prefix shared by matching entries in its
 directory: if a directory contains `foobar` and `foobaz`, `B fo` becomes
 `B fooba`.  When a match uniquely completes a directory name, Gamgee appends `/`
-so pressing Control-F again continues into it.  Nothing is inserted if no entry
-matches, if matching entries share no further characters, or if the cursor is
-not at the end of a name, and candidates are not listed.  Dotfiles (names
-beginning with `.`) are matched only when the prefix starts with `.`.  In the
-command window, the name is parsed using command file-name rules, and spaces in
-the completed text are escaped with backslashes.  In a file window, relative
-names are resolved against that file's directory (as with `open`), and a name
-can immediately follow `=` or `:`.  A leading `~` expands to the home directory.
+so pressing Control-F again continues into it.  When multiple entries match and
+share no further prefix, a transient multi-column popup opens beside the cursor
+listing the matching names (with `/` on directories and a count if truncated);
+clicking a candidate with button 1 inserts its remaining suffix, while any
+keystroke or click outside dismisses the popup and acts normally.  Nothing is
+inserted and no popup appears if no entry matches or if the cursor is not at the
+end of a name.  Dotfiles (names beginning with `.`) are matched only when the
+prefix starts with `.`.  In the command window, the name is parsed using command
+file-name rules, and spaces, tabs, and backslashes in the completed text are
+escaped with backslashes.  In a file window, relative names are resolved against
+that file's directory (as with `open`), and a name can immediately follow `=` or
+`:`.  A leading `~` expands to the home directory.
 
 **Jump history.**  The `j[n]` command moves backward (`j`, `j2`) or forward
 (`j-`, `j-2`) through recent file and address jumps—mirroring `u`'s signed-count
