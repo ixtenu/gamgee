@@ -294,7 +294,7 @@ Default key bindings:
 
 Keys and chords can be rebound in the configuration file; additional commands
 without default bindings (such as `wordleft`, `wordright`, `delwordfwd`,
-`nextwin`, `prevwin`, and `interrupt`) are listed in
+`nextwin`, `prevwin`, `interrupt`, and `suspend`) are listed in
 [doc/config.example.toml](doc/config.example.toml).
 
 **Keyboard access to menus and window layout.**  Both the graphical and
@@ -333,8 +333,11 @@ a transient top-right badge (`[pick]`, `[sweep]`, `[busy]`, or `[wait]`) appears
 only when the editor is not in its normal arrow cursor state.  Bracketed paste
 inserts text verbatim without triggering `autoindent`, system clipboard access
 uses OSC 52 (falling back to Gamgee's internal snarf buffer if clipboard reads
-are unsupported or time out), and `-B`, `-E`, sessions (`S`/`L`/`-l`), periodic
-saves, and signal rescue all work as in graphical mode.
+are unsupported or time out), the bindable `suspend` command (unbound by
+default, since Control-Z is undo; a no-op in graphical mode) restores the
+terminal and suspends the editor with `SIGTSTP` (reflowing and checking open
+files on disk when resumed with `SIGCONT`), and `-B`, `-E`, sessions
+(`S`/`L`/`-l`), periodic saves, and signal rescue all work as in graphical mode.
 
 ## What differs from sam
 

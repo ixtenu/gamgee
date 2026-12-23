@@ -24,7 +24,14 @@ const runMain = "GAMGEE_TEST_RUN_MAIN"
 // stopSharedCompositor is registered by window_test.go on linux && !nogui.
 var stopSharedCompositor func()
 
+// runJobCtl is registered by tui_test.go on linux to run a session-leader
+// job-control wrapper for SIGTSTP tests.
+var runJobCtl func()
+
 func TestMain(m *testing.M) {
+	if runJobCtl != nil {
+		runJobCtl()
+	}
 	if os.Getenv(runMain) != "" {
 		os.Unsetenv(runMain)
 		main()

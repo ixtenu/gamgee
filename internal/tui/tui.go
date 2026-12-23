@@ -72,6 +72,10 @@ type Options struct {
 	// NoRemote disables listening on the remote -B/-E socket (used by tests
 	// that do not want to touch GAMGEE_SOCKET).
 	NoRemote bool
+
+	// suspendStop, if non-nil, replaces stopping the process with SIGTSTP
+	// during suspend (used by in-process tests).
+	suspendStop func()
 }
 
 const (
@@ -133,10 +137,11 @@ type ui struct {
 	reloads     []DisplayConfig
 	reloadReady int
 
-	startTime time.Time
-	focused   bool
-	checkDisk bool
-	needSync  bool
+	startTime     time.Time
+	focused       bool
+	checkDisk     bool
+	needSync      bool
+	suspendWanted bool
 
 	// Bracketed paste accumulation.
 	pasting  bool
@@ -251,6 +256,7 @@ func Run(o Options) (exitCode int) {
 
 	var sigCh chan os.Signal
 	var pipeCh chan os.Signal
+	var contCh chan os.Signal
 	if !o.NoSignals {
 		pipeCh = make(chan os.Signal, 1)
 		signal.Notify(pipeCh, syscall.SIGPIPE)
@@ -259,6 +265,10 @@ func Run(o Options) (exitCode int) {
 		sigCh = make(chan os.Signal, 4)
 		signal.Notify(sigCh, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
 		defer signal.Stop(sigCh)
+
+		var stopCONT func()
+		contCh, stopCONT = notifyCONT()
+		defer stopCONT()
 	}
 
 	u.term = term.New(term.Config{
@@ -273,6 +283,9 @@ func Run(o Options) (exitCode int) {
 		Open:              u.bridge.QueueOpen,
 		Reload: func() {
 			u.reloadReady++
+		},
+		Suspend: func() {
+			u.suspendWanted = true
 		},
 	})
 
@@ -349,6 +362,17 @@ loop:
 			gotSig = sig
 			break loop
 
+		case <-contCh:
+			// Resumed after an external stop (such as SIGSTOP or SIGTSTP);
+			// sync the terminal size, refresh the screen, and check disk.
+			if sz := screenSize(u.screen); sz != u.size {
+				u.size = sz
+				u.term.Resize(image.Rectangle{Max: sz})
+			}
+			u.focused = true
+			u.checkDisk = true
+			u.needSync = true
+
 		case ev, ok := <-evQ:
 			if !ok {
 				runErr = fmt.Errorf("terminal closed")
@@ -359,6 +383,9 @@ loop:
 			// repainting so rapid drags or bursts stay responsive.
 		drain:
 			for range 64 {
+				if u.suspendWanted {
+					break drain
+				}
 				select {
 				case ev, ok = <-evQ:
 					if !ok {
@@ -386,6 +413,21 @@ loop:
 					u.clipReadDead = true
 				}
 				u.term.Clipboard(nil)
+			}
+		}
+
+		if u.suspendWanted {
+			u.suspendWanted = false
+			if !u.term.Exiting() && !u.bridge.Link.Finished() {
+				sig, err := u.suspend(contCh, sigCh, stopTicker, stopClipTimer)
+				if sig != nil {
+					gotSig = sig
+					break loop
+				}
+				if err != nil {
+					runErr = err
+					break loop
+				}
 			}
 		}
 
@@ -483,6 +525,66 @@ func (u *ui) applyReloads() {
 	}
 	u.o.Keys = dc.Keys
 	u.term.SetKeys(dc.Keys)
+}
+
+func (u *ui) suspend(contCh, sigCh chan os.Signal, stopTicker, stopClipTimer func()) (os.Signal, error) {
+	if u.o.suspendStop == nil {
+		if u.o.NoSignals || !canSuspend() {
+			return nil, nil
+		}
+	}
+
+	stopTicker()
+	stopClipTimer()
+	if u.clipWaiting {
+		u.clipWaiting = false
+		u.term.Clipboard(nil)
+	}
+	u.pasting = false
+	u.pasteBuf.Reset()
+
+	if err := u.screen.Suspend(); err != nil {
+		return nil, fmt.Errorf("suspend terminal: %w", err)
+	}
+
+	if u.o.suspendStop != nil {
+		u.o.suspendStop()
+	} else {
+		stopWithTSTP(contCh)
+	}
+
+	// If a termination signal arrived while stopped (for example, "kill %1"
+	// sending SIGTERM followed by SIGCONT), exit without flashing the
+	// alternate screen back up.
+	select {
+	case sig := <-sigCh:
+		return sig, nil
+	default:
+	}
+
+	if err := resumeScreen(u.screen); err != nil {
+		return nil, fmt.Errorf("resume terminal: %w", err)
+	}
+
+	sz := screenSize(u.screen)
+	if sz != u.size {
+		u.size = sz
+		u.term.Resize(image.Rectangle{Max: sz})
+	}
+	u.focused = true
+	u.checkDisk = true
+	u.needSync = true
+	return nil, nil
+}
+
+func screenSize(s tcell.Screen) image.Point {
+	if tty, ok := s.Tty(); ok && tty != nil {
+		if ws, err := tty.WindowSize(); err == nil && ws.Width > 0 && ws.Height > 0 {
+			return image.Pt(ws.Width, ws.Height)
+		}
+	}
+	w, h := s.Size()
+	return image.Pt(max(w, 1), max(h, 1))
 }
 
 func (u *ui) redraw() {

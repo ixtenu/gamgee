@@ -493,3 +493,156 @@ func TestClipboardTimeoutFallback(t *testing.T) {
 		t.Fatal("TUI did not exit after q")
 	}
 }
+
+type suspendTrackScreen struct {
+	tcell.Screen
+	mu         sync.Mutex
+	suspended  bool
+	suspends   int
+	resumes    int
+	suspendErr error
+	resumeErr  error
+}
+
+func (s *suspendTrackScreen) Suspend() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.suspendErr != nil {
+		return s.suspendErr
+	}
+	if err := s.Screen.Suspend(); err != nil {
+		return err
+	}
+	s.suspended = true
+	s.suspends++
+	return nil
+}
+
+func (s *suspendTrackScreen) Resume() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.resumeErr != nil {
+		return s.resumeErr
+	}
+	if err := s.Screen.Resume(); err != nil {
+		return err
+	}
+	s.suspended = false
+	s.resumes++
+	return nil
+}
+
+func TestRunSuspendResume(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("before suspend\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	const W, H = 60, 20
+	const W2, H2 = 80, 24
+	mt, baseScr := newMockScreen(t, W, H, vt.MockOptColors(256))
+	scr := &suspendTrackScreen{Screen: baseScr}
+
+	tab := keys.Default()
+	az, _ := keys.ParseKey("A-z")
+	tab.Bind(az, keys.Action{Command: keys.Suspend})
+
+	stopped := make(chan struct{})
+	resume := make(chan struct{})
+	stopCount := 0
+
+	var errBuf bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Core:      core.Config{Files: []string{"f.txt"}},
+			Keys:      tab,
+			Commands:  []string{"B f.txt"},
+			Screen:    scr,
+			Stderr:    &errBuf,
+			NoSignals: true,
+			NoRemote:  true,
+			suspendStop: func() {
+				scr.mu.Lock()
+				wasSuspended := scr.suspended
+				scr.mu.Unlock()
+				if !wasSuspended {
+					t.Errorf("screen was not suspended before stop")
+				}
+				stopCount++
+				if stopCount == 1 {
+					close(stopped)
+					<-resume
+				}
+			},
+		})
+	}()
+
+	waitForScreen(t, mt, W, H, "before suspend")
+
+	// Trigger suspend via the bound A-z key.
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "z", tcell.ModAlt)
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for suspend")
+	}
+
+	// While suspended, resize the terminal and modify f.txt on disk.
+	mt.Backend().SetSize(vt.Coord{X: W2, Y: H2})
+	if err := os.WriteFile("f.txt", []byte("after suspend\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes("f.txt", future, future)
+
+	// Resume and verify the TUI reflows to the new size and reloads f.txt.
+	close(resume)
+	waitForScreen(t, mt, W2, H2, "after suspend")
+
+	deadline := time.Now().Add(5 * time.Second)
+	var first string
+	for time.Now().Before(deadline) {
+		sw, sh := scr.Size()
+		if sw == W2 && sh == H2 {
+			var row strings.Builder
+			for x := range sw {
+				s, _, _ := scr.Get(x, 0)
+				row.WriteString(s)
+			}
+			first = row.String()
+			if len([]rune(first)) == W2 && strings.HasPrefix(first, "╔") && strings.HasSuffix(first, "╗") {
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if sw, sh := scr.Size(); sw != W2 || sh != H2 {
+		t.Fatalf("scr.Size() = (%d, %d), want (%d, %d)", sw, sh, W2, H2)
+	}
+	if len([]rune(first)) != W2 || !strings.HasPrefix(first, "╔") || !strings.HasSuffix(first, "╗") {
+		t.Fatalf("did not reflow to %d columns after resume; top row = %q", W2, first)
+	}
+
+	scr.mu.Lock()
+	suspends, resumes, stillSuspended := scr.suspends, scr.resumes, scr.suspended
+	scr.mu.Unlock()
+	if suspends != 1 || resumes != 1 || stillSuspended {
+		t.Fatalf("screen suspend state = (suspends=%d, resumes=%d, suspended=%v); want (1, 1, false)",
+			suspends, resumes, stillSuspended)
+	}
+
+	// Verify normal input still works after resume, then quit cleanly.
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone)
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("Run exit code = %d, want 0 (stderr=%q)", code, errBuf.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("TUI did not exit after q")
+	}
+}

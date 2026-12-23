@@ -155,6 +155,11 @@ func TestTable(t *testing.T) {
 			t.Errorf("default %s = %+v, %v; want %+v", name, a, ok, want)
 		}
 	}
+	for k := range tab.Keys() {
+		if a, _ := tab.Lookup(k); a.Command == Suspend {
+			t.Errorf("Suspend should not be bound by default (bound to %s)", k)
+		}
+	}
 	tab.Bind(k, Action{Command: Eol})
 	if a, _ := tab.Lookup(k); a.Command != Eol {
 		t.Errorf("rebound C-a = %v, want eol", a)

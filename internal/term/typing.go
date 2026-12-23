@@ -51,6 +51,10 @@ func (t *Term) Key(k keys.Key) bool {
 	if !ok {
 		return false
 	}
+	if a.Raw == 0 && a.Command == keys.Suspend {
+		t.triggerSuspend()
+		return true
+	}
 	t.dismissPopup()
 	t.ClearPreedit()
 	if a.Raw != 0 {
@@ -1103,7 +1107,22 @@ func (t *Term) command(l *Flayer, k keystroke) {
 
 	case keys.PrevWin:
 		t.cyclewin(-1)
+
+	case keys.Suspend:
+		t.triggerSuspend()
 	}
+}
+
+// triggerSuspend flushes buffered typing when possible and invokes
+// Config.Suspend.
+func (t *Term) triggerSuspend() {
+	if t.suspendfn == nil {
+		return
+	}
+	if t.hostlock == 0 && t.which != nil && t.which.text.lock == 0 && t.bound(t.which) {
+		t.flushtyping(false)
+	}
+	t.suspendfn()
 }
 
 // hcomplete types text, which completes the file name that ends at p in the

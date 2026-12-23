@@ -129,6 +129,11 @@ type Config struct {
 	// nil.
 	Zoom func(delta int)
 
+	// Suspend is called when the user runs the suspend command.  Suspend
+	// must not call back into the Term.  It may be nil (as in graphical
+	// mode, where suspend is a no-op).
+	Suspend func()
+
 	// FocusFollowsMouse makes moving the pointer into a window make it
 	// current without clicking, leaving the current window unchanged when
 	// the pointer moves over blank space.
@@ -245,6 +250,7 @@ type Term struct {
 	openfn            func(text, file string)
 	reloadfn          func()
 	zoomfn            func(delta int)
+	suspendfn         func()
 	focusFollowsMouse bool
 	clicktime         uint32
 	deftab            int
@@ -355,6 +361,7 @@ func New(cfg Config) *Term {
 		openfn:            cfg.Open,
 		reloadfn:          cfg.Reload,
 		zoomfn:            cfg.Zoom,
+		suspendfn:         cfg.Suspend,
 		focusFollowsMouse: cfg.FocusFollowsMouse,
 		clicktime:         defaultClickTime,
 		deftab:            cfg.Tab,
@@ -579,21 +586,25 @@ func (t *Term) Mouse(pt image.Point, buttons int, mods keys.Mod, msec uint32) {
 	}
 	chorded := false
 	if c, ok := t.keys.Chord(mods, ob, buttons); ok && c.Action.Command != keys.None {
-		t.dismissPopup()
-		if c.Action.Command != keys.ScrollUpLine && c.Action.Command != keys.ScrollDownLine {
-			t.ClearPreedit()
+		if c.Action.Command == keys.Suspend {
+			t.triggerSuspend()
+		} else {
+			t.dismissPopup()
+			if c.Action.Command != keys.ScrollUpLine && c.Action.Command != keys.ScrollDownLine {
+				t.ClearPreedit()
+			}
+			if !t.chording {
+				t.gesture++
+			}
+			t.kbdq = append(t.kbdq, keystroke{
+				iscmd:  true,
+				cmd:    c.Action.Command,
+				arg:    c.Action.Arg,
+				target: c.Target,
+				pt:     pt,
+				chord:  t.gesture,
+			})
 		}
-		if !t.chording {
-			t.gesture++
-		}
-		t.kbdq = append(t.kbdq, keystroke{
-			iscmd:  true,
-			cmd:    c.Action.Command,
-			arg:    c.Action.Arg,
-			target: c.Target,
-			pt:     pt,
-			chord:  t.gesture,
-		})
 		chorded = true
 		// Keep ignoring buttons only while some are still held; when
 		// the chord itself ended with all buttons up (as with the

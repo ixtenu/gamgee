@@ -256,7 +256,11 @@ uses a different protocol version, so the protocol cases do not apply.
   has been removed.  Gamgee reuses `-t` to select its built-in text-mode (TUI)
   interface, which renders sam's overlapping windows, menus, and scrollbars into
   a terminal cell grid using `tcell/v3` (and is also chosen automatically when
-  no graphical display is available or in `-tags nogui` builds).
+  no graphical display is available or in `-tags nogui` builds).  Text mode also
+  supports job-control suspension via the bindable `suspend` command (unbound by
+  default since `C-z` is undo, and a no-op in graphical mode), which restores
+  the terminal, stops the process group with `SIGTSTP`, and re-enters the
+  alternate screen, reflows, and checks open files on disk upon `SIGCONT`.
 - In line-editor mode (`-d`), when standard input is attached to an interactive
   terminal, `TERM` is not `dumb`, and either standard error or standard output
   is a terminal, Gamgee provides built-in readline-style line editing rather

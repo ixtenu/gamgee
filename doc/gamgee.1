@@ -2046,6 +2046,24 @@ System clipboard operations use OSC 52; if the terminal does not support or
 disallows OSC 52 reads, paste falls back to the internal snarf buffer after a
 short timeout.
 Terminal resize events reflow all windows immediately.
+The bindable
+.Cm suspend
+command
+.Po
+unbound by default, since
+.Li C\-z
+is bound to undo; a no-op in graphical mode
+.Pc
+restores the terminal and suspends the editor's process group with
+.Dv SIGTSTP ,
+re-entering the alternate screen, applying any terminal resize, and checking
+open files for disk changes upon
+.Dv SIGCONT
+.Po
+it does nothing when
+.Dv SIGTSTP
+is ignored or the process group is orphaned
+.Pc .
 Receiving
 .Dv SIGHUP ,
 .Dv SIGINT ,
@@ -2514,6 +2532,11 @@ or end-of-file
 .Pq Dv VEOF
 to a live shell window
 .Pq no-op elsewhere .
+.It Cm suspend
+Suspend the editor with
+.Dv SIGTSTP
+in text mode
+.Pq no-op in graphical mode .
 .El
 .It Cm [[chord]]
 Array of tables defining mouse chords.

@@ -162,6 +162,7 @@ type session struct {
 	reloadConfig      func() (core.HostConfig, error)
 	onReload          func()
 	onZoom            func(delta int)
+	onSuspend         func()
 }
 
 func (s *session) Read()             { s.clipread = true }
@@ -196,8 +197,9 @@ func (s *session) start(args []string) {
 		Open: func(text, file string) {
 			fmt.Fprintf(&s.out, "open %q found in %q\n", text, file)
 		},
-		Reload: s.onReload,
-		Zoom:   s.onZoom,
+		Reload:  s.onReload,
+		Zoom:    s.onZoom,
+		Suspend: s.onSuspend,
 		Send: func(p []byte) {
 			if s.trace {
 				s.traceT(p)

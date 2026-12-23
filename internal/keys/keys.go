@@ -63,6 +63,7 @@ const (
 	PrevWin   // focus the previous open window
 	Interrupt // send SIGINT to the current shell window
 	EOF       // send EOF to the current shell window
+	Suspend   // suspend the editor in text mode (SIGTSTP)
 	numCommands
 )
 
@@ -112,6 +113,7 @@ var commandNames = [numCommands]string{
 	PrevWin:         "prevwin",
 	Interrupt:       "interrupt",
 	EOF:             "eof",
+	Suspend:         "suspend",
 }
 
 func (c Command) String() string {

@@ -142,6 +142,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 #   menu2 menu3                                  open the button 2 or button 3 menu from the keyboard
 #   nextwin prevwin                              cycle focus to the next or previous open window
 #   interrupt eof                                send SIGINT or EOF to the current shell window
+#   suspend                                      suspend the editor in text mode (SIGTSTP)
 #
 # or to one of these forms:
 #
@@ -201,6 +202,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 # "C-S-s" = { send = "X w" }
 # "C-n" = "search"
 # "A-n" = "scrolldownline"
+# "A-z" = "suspend"
 # "A-." = { cmd = '!tag-jump' }
 # "A-r" = { cmd = '![ -n "$samword" ] && rg --vimgrep -F -- "$samword"' }
 # "A-b" = { cmd = '!git log -L "$samline,$samline:$samfile" -n 1' }

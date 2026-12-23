@@ -3,9 +3,12 @@
 package main
 
 import (
+	"bufio"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,6 +22,65 @@ import (
 	"github.com/ixtenu/gamgee/internal/remote"
 	"github.com/ixtenu/gamgee/internal/rescue"
 )
+
+const runJobCtlEnv = "GAMGEE_TEST_JOBCTL"
+
+func init() {
+	runJobCtl = func() {
+		if os.Getenv(runJobCtlEnv) == "" {
+			return
+		}
+		statusF := os.NewFile(3, "status")
+		var env []string
+		for _, kv := range os.Environ() {
+			if strings.HasPrefix(kv, runJobCtlEnv+"=") {
+				continue
+			}
+			env = append(env, kv)
+		}
+		env = append(env, runMain+"=1")
+
+		cmd := exec.Command(os.Args[0], os.Args[1:]...)
+		cmd.Env = env
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			Foreground: true,
+			Ctty:       0,
+		}
+		if err := cmd.Start(); err != nil {
+			fmt.Fprintf(statusF, "error %v\n", err)
+			os.Exit(2)
+		}
+		pid := cmd.Process.Pid
+		fmt.Fprintf(statusF, "pid %d\n", pid)
+
+		for {
+			var ws unix.WaitStatus
+			_, err := unix.Wait4(pid, &ws, unix.WUNTRACED|unix.WCONTINUED, nil)
+			if err == unix.EINTR {
+				continue
+			}
+			if err != nil {
+				fmt.Fprintf(statusF, "error %v\n", err)
+				os.Exit(2)
+			}
+			switch {
+			case ws.Stopped():
+				fmt.Fprintf(statusF, "stopped %d\n", ws.StopSignal())
+			case ws.Continued():
+				fmt.Fprintf(statusF, "continued\n")
+			case ws.Exited():
+				fmt.Fprintf(statusF, "exit %d\n", ws.ExitStatus())
+				os.Exit(ws.ExitStatus())
+			case ws.Signaled():
+				fmt.Fprintf(statusF, "signal %d\n", ws.Signal())
+				os.Exit(1)
+			}
+		}
+	}
+}
 
 type tuiProc struct {
 	t       *testing.T
@@ -338,5 +400,339 @@ func TestTUIPTYTermRescueSave(t *testing.T) {
 	got, err := os.ReadFile(aPath)
 	if err != nil || string(got) != "unsaved text\n" {
 		t.Fatalf("restored notes.txt = %q, %v; want %q", got, err, "unsaved text\n")
+	}
+}
+
+type jobCtlTUI struct {
+	*tuiProc
+	orig     *unix.Termios
+	childPid int
+	events   chan string
+}
+
+func startJobCtlTUI(t *testing.T, dir, stateDir string, cols, rows uint16, args ...string) *jobCtlTUI {
+	t.Helper()
+	runDir, err := os.MkdirTemp("/tmp", "ggpty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(runDir) })
+
+	master, slave := openTestPTY(t, cols, rows)
+	orig, err := unix.IoctlGetTermios(int(slave.Fd()), unix.TCGETS)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	statusR, statusW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Dir = dir
+	cmd.Stdin = slave
+	cmd.Stdout = slave
+	cmd.Stderr = slave
+	cmd.ExtraFiles = []*os.File{statusW}
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Setsid:  true,
+		Setctty: true,
+		Ctty:    0,
+	}
+	var env []string
+	for _, kv := range os.Environ() {
+		switch {
+		case strings.HasPrefix(kv, "DISPLAY="),
+			strings.HasPrefix(kv, "WAYLAND_DISPLAY="),
+			strings.HasPrefix(kv, "HOME="),
+			strings.HasPrefix(kv, "XDG_CONFIG_HOME="),
+			strings.HasPrefix(kv, "XDG_STATE_HOME="),
+			strings.HasPrefix(kv, "XDG_RUNTIME_DIR="),
+			strings.HasPrefix(kv, "TERM="),
+			strings.HasPrefix(kv, remote.EnvSocket+"="),
+			strings.HasPrefix(kv, remote.EnvShellToken+"="):
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env,
+		runJobCtlEnv+"=1",
+		"HOME="+dir,
+		"XDG_CONFIG_HOME="+filepath.Join(dir, "config"),
+		"XDG_STATE_HOME="+stateDir,
+		"XDG_RUNTIME_DIR="+runDir,
+		"TERM=xterm-256color",
+	)
+	cmd.Env = env
+
+	mb := vt.NewMockBackend(vt.MockOptSize{X: vt.Col(cols), Y: vt.Row(rows)})
+	em := vt.NewEmulator(mb)
+	em.Start()
+
+	p := &tuiProc{
+		t:      t,
+		cmd:    cmd,
+		master: master,
+		runDir: runDir,
+		done:   make(chan struct{}),
+		mb:     mb,
+		em:     em,
+		cols:   int(cols),
+		rows:   int(rows),
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start jobctl TUI: %v", err)
+	}
+	_ = slave.Close()
+	_ = statusW.Close()
+
+	events := make(chan string, 16)
+	go func() {
+		defer close(events)
+		defer statusR.Close()
+		sc := bufio.NewScanner(statusR)
+		for sc.Scan() {
+			events <- sc.Text()
+		}
+	}()
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := master.Read(buf)
+			if n > 0 {
+				_, _ = p.rawOut.Write(buf[:n])
+				p.vtMu.Lock()
+				_, _ = p.em.Write(buf[:n])
+				p.vtMu.Unlock()
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	go func() {
+		buf := make([]byte, 1024)
+		for {
+			n, err := p.em.Read(buf)
+			if n > 0 {
+				_, _ = master.Write(buf[:n])
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	go func() {
+		p.waitErr = cmd.Wait()
+		close(p.done)
+	}()
+
+	jp := &jobCtlTUI{tuiProc: p, orig: orig, events: events}
+	t.Cleanup(func() {
+		if jp.childPid > 0 {
+			_ = syscall.Kill(-jp.childPid, syscall.SIGKILL)
+		}
+		select {
+		case <-p.done:
+		default:
+			_ = cmd.Process.Kill()
+			<-p.done
+		}
+		_ = p.em.Stop()
+	})
+
+	line := jp.waitEvent()
+	if !strings.HasPrefix(line, "pid ") {
+		t.Fatalf("expected pid event, got %q", line)
+	}
+	pid, err := strconv.Atoi(strings.TrimPrefix(line, "pid "))
+	if err != nil || pid <= 0 {
+		t.Fatalf("bad pid event %q: %v", line, err)
+	}
+	jp.childPid = pid
+	return jp
+}
+
+func (jp *jobCtlTUI) waitEvent() string {
+	jp.t.Helper()
+	select {
+	case ev, ok := <-jp.events:
+		if !ok {
+			jp.t.Fatalf("jobctl status stream closed early; raw output:\n%q", jp.rawOut.String())
+		}
+		return ev
+	case <-time.After(10 * time.Second):
+		jp.t.Fatalf("timed out waiting for jobctl event; screen:\n%s", jp.screenText())
+		return ""
+	}
+}
+
+func (jp *jobCtlTUI) waitRaw() {
+	jp.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		cur, err := unix.IoctlGetTermios(int(jp.master.Fd()), unix.TCGETS)
+		if err == nil && cur.Lflag&(unix.ICANON|unix.ECHO) == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	jp.t.Fatalf("PTY did not enter raw mode")
+}
+
+func (jp *jobCtlTUI) checkCooked() {
+	jp.t.Helper()
+	cur, err := unix.IoctlGetTermios(int(jp.master.Fd()), unix.TCGETS)
+	if err != nil {
+		jp.t.Fatalf("TCGETS: %v", err)
+	}
+	if cur.Lflag != jp.orig.Lflag {
+		jp.t.Fatalf("stopped PTY Lflag = %#x, want restored cooked %#x", cur.Lflag, jp.orig.Lflag)
+	}
+}
+
+func TestTUIPTYSuspendAndResume(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, "state")
+	aPath := filepath.Join(dir, "notes.txt")
+	writeFile(t, aPath, "initial text\n")
+	writeFile(t, filepath.Join(dir, "config", "gamgee", "config.toml"), "[keys]\n\"A-z\" = \"suspend\"\n")
+
+	jp := startJobCtlTUI(t, dir, stateDir, 80, 24, "-t", "notes.txt")
+	sock := jp.waitSocket()
+	jp.waitRaw()
+
+	t.Setenv(remote.EnvSocket, sock)
+	if err := remote.Send([]string{"B " + aPath}); err != nil {
+		t.Fatalf("remote.Send: %v", err)
+	}
+	jp.waitScreen("initial text")
+
+	// 1. Trigger suspend via the bound A-z key (ESC + 'z').
+	jp.sendKeys("\x1bz")
+	wantStop := fmt.Sprintf("stopped %d", syscall.SIGTSTP)
+	if ev := jp.waitEvent(); ev != wantStop {
+		t.Fatalf("after A-z, event = %q, want %q", ev, wantStop)
+	}
+	jp.checkCooked()
+
+	// While suspended, resize the PTY and edit notes.txt on disk.
+	sz := vt.Coord{X: 100, Y: 30}
+	jp.vtMu.Lock()
+	jp.cols, jp.rows = 100, 30
+	jp.mb.SetSize(sz)
+	jp.em.ResizeEvent(sz)
+	jp.vtMu.Unlock()
+	_ = jp.em.Drain()
+	if err := unix.IoctlSetWinsize(int(jp.master.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: 30, Col: 100}); err != nil {
+		t.Fatalf("TIOCSWINSZ: %v", err)
+	}
+	writeFile(t, aPath, "edited while suspended\n")
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(aPath, future, future)
+
+	// Resume with SIGCONT (as shell "fg" does).
+	if err := syscall.Kill(-jp.childPid, syscall.SIGCONT); err != nil {
+		t.Fatalf("SIGCONT: %v", err)
+	}
+	if ev := jp.waitEvent(); ev != "continued" {
+		t.Fatalf("after SIGCONT, event = %q, want continued", ev)
+	}
+	jp.waitRaw()
+	jp.waitBorderWidth(100)
+	jp.waitScreen("edited while suspended")
+
+	// 2. Suspend a second time via A-z to confirm repeated SIGTSTP/SIGCONT
+	// cycles keep working cleanly.
+	jp.sendKeys("\x1bz")
+	if ev := jp.waitEvent(); ev != wantStop {
+		t.Fatalf("after second A-z, event = %q, want %q", ev, wantStop)
+	}
+	jp.checkCooked()
+
+	if err := syscall.Kill(-jp.childPid, syscall.SIGCONT); err != nil {
+		t.Fatalf("second SIGCONT: %v", err)
+	}
+	if ev := jp.waitEvent(); ev != "continued" {
+		t.Fatalf("after second SIGCONT, event = %q, want continued", ev)
+	}
+	jp.waitRaw()
+
+	// Verify editor stays responsive and exits cleanly.
+	jp.sendKeys("q\r")
+	if err := jp.waitExit(); err != nil {
+		t.Fatalf("jobctl TUI exited with %v; screen:\n%s", err, jp.screenText())
+	}
+}
+
+func TestTUIPTYSuspendThenTerminateRescue(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, "state")
+	aPath := filepath.Join(dir, "notes.txt")
+	writeFile(t, aPath, "original\n")
+	writeFile(t, filepath.Join(dir, "config", "gamgee", "config.toml"), "[keys]\n\"A-z\" = \"suspend\"\n")
+
+	jp := startJobCtlTUI(t, dir, stateDir, 80, 24, "-t", "notes.txt")
+	sock := jp.waitSocket()
+	jp.waitRaw()
+
+	t.Setenv(remote.EnvSocket, sock)
+	if err := remote.Send([]string{"B " + aPath, ",c/dirty before stop\\n/"}); err != nil {
+		t.Fatalf("remote.Send: %v", err)
+	}
+	jp.waitScreen("dirty before stop")
+
+	jp.sendKeys("\x1bz")
+	wantStop := fmt.Sprintf("stopped %d", syscall.SIGTSTP)
+	if ev := jp.waitEvent(); ev != wantStop {
+		t.Fatalf("after A-z, event = %q, want %q", ev, wantStop)
+	}
+	jp.checkCooked()
+
+	// Simulate "kill %1" (SIGTERM followed by SIGCONT): gamgee must write a
+	// rescue save, leave the PTY in cooked mode, and exit non-zero.
+	if err := syscall.Kill(-jp.childPid, syscall.SIGTERM); err != nil {
+		t.Fatalf("SIGTERM: %v", err)
+	}
+	if err := syscall.Kill(-jp.childPid, syscall.SIGCONT); err != nil {
+		t.Fatalf("SIGCONT: %v", err)
+	}
+	if err := jp.waitExit(); err == nil {
+		t.Fatalf("expected non-zero exit after SIGTERM while stopped")
+	}
+	jp.checkCooked()
+	waitForContains(t, &jp.rawOut, "unwritten changes saved in")
+	if saves := rescue.Pending(filepath.Join(stateDir, "gamgee")); len(saves) == 0 {
+		t.Fatalf("rescue.Pending returned empty after SIGTERM while stopped")
+	}
+}
+
+func TestTUIPTYSuspendSessionLeaderNoDeadlock(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, "state")
+	aPath := filepath.Join(dir, "notes.txt")
+	writeFile(t, aPath, "hello\n")
+	writeFile(t, filepath.Join(dir, "config", "gamgee", "config.toml"), "[keys]\n\"A-z\" = \"suspend\"\n")
+
+	// startTUIProc starts gamgee as the session leader (an orphaned process
+	// group, like "xterm -e gamgee -t").  Pressing suspend must be a safe
+	// no-op rather than deadlocking waiting for SIGCONT.
+	p := startTUIProc(t, dir, stateDir, 80, 24, "-t", "notes.txt")
+	sock := p.waitSocket()
+	t.Setenv(remote.EnvSocket, sock)
+	if err := remote.Send([]string{"B " + aPath}); err != nil {
+		t.Fatalf("remote.Send: %v", err)
+	}
+	p.waitScreen("hello")
+
+	p.sendKeys("\x1bz")
+	p.sendKeys("1s/hello/still alive/\r")
+	p.waitScreen("still alive")
+	p.sendKeys("w\r")
+	p.waitScreen("notes.txt: #12")
+	p.sendKeys("q\r")
+	if err := p.waitExit(); err != nil {
+		t.Fatalf("session-leader TUI exited with %v; screen:\n%s", err, p.screenText())
 	}
 }

@@ -284,6 +284,7 @@ focus_follows_mouse = true
 "A-x" = { cmd = "u" }
 "C-e" = "unbound"
 "F5" = "none"
+"A-z" = "suspend"
 
 [[chord]]
 from = "1"
@@ -366,6 +367,7 @@ command = "unbound"
 		"C-S-s":    {Command: keys.Send, Arg: "X w"},
 		"A-x":      {Command: keys.Cmd, Arg: "u"},
 		"F5":       {Command: keys.None},
+		"A-z":      {Command: keys.Suspend},
 		"C-u":      {Command: keys.DelBol}, // a default the file leaves alone
 	} {
 		if got, ok := binding(name); !ok || got != want {
