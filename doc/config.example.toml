@@ -202,7 +202,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 # "C-n" = "search"
 # "A-n" = "scrolldownline"
 # "A-." = { cmd = '!tag-jump' }
-# "A-r" = { cmd = '!rg --vimgrep -F -- "$samword"' }
+# "A-r" = { cmd = '![ -n "$samword" ] && rg --vimgrep -F -- "$samword"' }
 # "A-b" = { cmd = '!git log -L "$samline,$samline:$samfile" -n 1' }
 
 # Mouse chords run a command when the set of held buttons changes from one

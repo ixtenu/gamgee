@@ -1,4 +1,4 @@
-.Dd December 22, 2026
+.Dd December 23, 2026
 .Dt GAMGEE 1
 .Os
 .Sh NAME
@@ -2826,7 +2826,7 @@ and returning with
 .Bd -literal -offset indent
 [keys]
 "A\-." = { cmd = '!tag\-jump' }
-"A\-r" = { cmd = '!rg \-\-vimgrep \-F \-\- "$samword"' }
+"A\-r" = { cmd = '![ \-n "$samword" ] && rg \-\-vimgrep \-F \-\- "$samword"' }
 "A\-b" = { cmd = '!git log \-L "$samline,$samline:$samfile" \-n 1' }
 "A\-k" = { cmd = ',> my\-analyzer "$samfile" "$samline" "$samcol"' }
 .Ed
