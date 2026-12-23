@@ -1,0 +1,153 @@
+package pty
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func applyOps(buf []rune, ops []Op) []rune {
+	for _, op := range ops {
+		switch op.Kind {
+		case OpText:
+			buf = append(buf, op.Text...)
+		case OpBackspace:
+			for range op.N {
+				if len(buf) == 0 || buf[len(buf)-1] == '\n' {
+					break
+				}
+				buf = buf[:len(buf)-1]
+			}
+		case OpClearLine:
+			for len(buf) > 0 && buf[len(buf)-1] != '\n' {
+				buf = buf[:len(buf)-1]
+			}
+		}
+	}
+	return buf
+}
+
+func TestSanitizerBasicAndSplit(t *testing.T) {
+	s := NewSanitizer("myhost.example.com")
+
+	var buf []rune
+	feed := func(chunks ...string) string {
+		var pwd string
+		for _, ch := range chunks {
+			res := s.Feed([]byte(ch))
+			buf = applyOps(buf, res.Ops)
+			if res.PWD != "" {
+				pwd = res.PWD
+			}
+		}
+		return pwd
+	}
+
+	// Plain text, CRLF, NUL, BEL, CSI color codes, OSC title.
+	feed("hello\r\n", "\x00\x07", "\x1b[1;31mred\x1b[0m", "\x1b]0;window title\x07", "!\n")
+	if got := string(buf); got != "hello\nred!\n" {
+		t.Fatalf("got %q, want %q", got, "hello\nred!\n")
+	}
+
+	// Bare CR overwriting progress line across chunks, plus split CRLF.
+	buf = nil
+	feed("10%\r", "50%\r", "100%\r", "\nnext")
+	if got := string(buf); got != "100%\nnext" {
+		t.Fatalf("progress got %q, want %q", got, "100%\nnext")
+	}
+
+	// Backspace stops at newline and works across chunks.
+	buf = nil
+	feed("line1\nabc", "\b\b", "XY", "\b\b\b\b\bZ")
+	if got := string(buf); got != "line1\nZ" {
+		t.Fatalf("backspace got %q, want %q", got, "line1\nZ")
+	}
+
+	// Multi-byte UTF-8 and CSI/OSC sequences split 1 byte at a time.
+	buf = nil
+	in := "café 🚀 \x1b[38;5;196mhi\x1b[0m\x1b]7;file://myhost/tmp/my%20dir\x1b\\done"
+	var lastPWD string
+	for i := range len(in) {
+		res := s.Feed([]byte{in[i]})
+		buf = applyOps(buf, res.Ops)
+		if res.PWD != "" {
+			lastPWD = res.PWD
+		}
+	}
+	if got := string(buf); got != "café 🚀 hidone" {
+		t.Fatalf("split utf8/esc got %q, want %q", got, "café 🚀 hidone")
+	}
+	if lastPWD != "/tmp/my dir" {
+		t.Fatalf("OSC 7 pwd = %q, want %q", lastPWD, "/tmp/my dir")
+	}
+}
+
+func TestSanitizerOSC7AndAWD(t *testing.T) {
+	s := NewSanitizer("workstation")
+
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"\x1b]7;file:///tmp/a\x07", "/tmp/a"},
+		{"\x1b]7;file://localhost/var/log\x1b\\", "/var/log"},
+		{"\x1b]7;file://workstation.local/home/u/dir\x07", "/home/u/dir"},
+		{"\x1b]7;file://otherhost/etc\x07", ""}, // remote host ignored
+		{"\x1b];/home/u/proj/-workstation\x07", "/home/u/proj"},
+		{"\x1b];/-workstation\x07", "/"},
+		{"\x1b];*9term-hold+\x07", ""},
+		{"\x1b];/plain/path\x07", "/plain/path"},
+	}
+	for _, tc := range cases {
+		res := s.Feed([]byte(tc.in))
+		if len(res.Ops) != 0 {
+			t.Errorf("%q emitted unexpected ops %+v", tc.in, res.Ops)
+		}
+		if res.PWD != tc.want {
+			t.Errorf("%q pwd = %q, want %q", tc.in, res.PWD, tc.want)
+		}
+	}
+}
+
+func TestSanitizerEchoCancel(t *testing.T) {
+	s := NewSanitizer("host")
+	s.RecordSent([]byte("echo hi\n"))
+	// PTY may echo CRLF for LF.
+	res := s.Feed([]byte("echo hi\r\nhi\n"))
+	got := string(applyOps(nil, res.Ops))
+	if got != "hi\n" {
+		t.Fatalf("got %q, want %q", got, "hi\n")
+	}
+
+	// Partial echo across chunks, then mismatch stops cancelling.
+	s.RecordSent([]byte("ls\n"))
+	r1 := s.Feed([]byte("l"))
+	r2 := s.Feed([]byte("s\nfoo\n"))
+	got = string(applyOps(applyOps(nil, r1.Ops), r2.Ops))
+	if got != "foo\n" {
+		t.Fatalf("split echo got %q, want %q", got, "foo\n")
+	}
+
+	// Invalid UTF-8 produces U+FFFD without panicking.
+	res = s.Feed([]byte{0xff, 'a', 0xc3, 'b'})
+	got = string(applyOps(nil, res.Ops))
+	if got != "\ufffda\ufffdb" {
+		t.Fatalf("invalid utf8 got %q, want %q", got, "\ufffda\ufffdb")
+	}
+}
+
+func TestSanitizerCoalesce(t *testing.T) {
+	s := NewSanitizer("host")
+	res := s.Feed([]byte("abc\bd\rXY"))
+	if len(res.Ops) != 2 || res.Ops[0].Kind != OpClearLine || !slices.Equal(res.Ops[1].Text, []rune("XY")) {
+		t.Fatalf("unexpected ops: %+v", res.Ops)
+	}
+	// Clear line after newline stays inside chunk.
+	res = s.Feed([]byte("keep\ndrop\rkept"))
+	if got := string(applyOps(nil, res.Ops)); got != "keep\nkept" {
+		t.Fatalf("got %q, want %q", got, "keep\nkept")
+	}
+	if len(res.Ops) != 1 || res.Ops[0].Kind != OpText || !strings.HasPrefix(string(res.Ops[0].Text), "keep\n") {
+		t.Fatalf("expected single coalesced OpText, got %+v", res.Ops)
+	}
+}

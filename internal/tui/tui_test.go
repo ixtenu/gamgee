@@ -114,11 +114,21 @@ func TestPaintStylesAndBadge(t *testing.T) {
 				Selection: []image.Rectangle{image.Rect(2, 5, 5, 6)},
 				Tick:      false,
 			},
+			{
+				R:       image.Rect(15, 4, 30, 8),
+				Border:  1,
+				Shell:   true,
+				Current: false,
+				Scroll:  image.Rect(16, 5, 17, 7),
+				Thumb:   image.Rect(16, 5, 17, 7),
+				Text:    image.Rect(17, 5, 29, 7),
+			},
 		},
 	}
 
-	// Color terminal: command border gets ANSI teal, inactive tick underlined,
-	// selection reversed, and top-right shows [pick].
+	// Color terminal: command border gets ANSI teal, shell border gets ANSI
+	// green, inactive tick underlined, selection reversed, and top-right
+	// shows [pick].
 	mt, scr := newMockScreen(t, 30, 8, vt.MockOptColors(256))
 	if err := scr.Init(); err != nil {
 		t.Fatal(err)
@@ -137,6 +147,10 @@ func TestPaintStylesAndBadge(t *testing.T) {
 	_, curBordStyle, _ := scr.Get(0, 4)
 	if !curBordStyle.HasBold() || curBordStyle.GetForeground() != color.Default {
 		t.Errorf("current file border style = %+v; want Bold + default color", curBordStyle)
+	}
+	_, shellBordStyle, _ := scr.Get(15, 4)
+	if shellBordStyle.GetForeground() != color.Green || !shellBordStyle.HasDim() {
+		t.Errorf("inactive shell border style = %+v; want Green + Dim", shellBordStyle)
 	}
 	_, selStyle, _ := scr.Get(2, 5)
 	if !selStyle.HasReverse() {
@@ -173,6 +187,10 @@ func TestPaintStylesAndBadge(t *testing.T) {
 	_, monoCmdBord, _ := mono.Get(0, 0)
 	if monoCmdBord.GetForeground() != color.Default {
 		t.Errorf("monochrome command border fg = %v, want Default", monoCmdBord.GetForeground())
+	}
+	_, monoShellBord, _ := mono.Get(15, 4)
+	if monoShellBord.GetForeground() != color.Default {
+		t.Errorf("monochrome shell border fg = %v, want Default", monoShellBord.GetForeground())
 	}
 	mono.Fini()
 }

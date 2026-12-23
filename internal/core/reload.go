@@ -26,7 +26,7 @@ func (s *Sam) checkdisk() {
 		if s.stopped() {
 			s.abortstop()
 		}
-		if f == s.cmd || f.unread || f.rescuing || f.deleted ||
+		if f == s.cmd || f.isShell() || f.unread || f.rescuing || f.deleted ||
 			len(f.name) == 0 || !f.disk.known() || !s.options(f).Reload {
 			continue
 		}

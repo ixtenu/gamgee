@@ -1,0 +1,238 @@
+//go:build unix
+
+package pty
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func readUntil(t *testing.T, p *PTY, sub string, timeout time.Duration) string {
+	t.Helper()
+	ch := make(chan string, 16)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var buf [1024]byte
+		for {
+			n, err := p.Read(buf[:])
+			if n > 0 {
+				ch <- string(buf[:n])
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	var acc bytes.Buffer
+	deadline := time.After(timeout)
+	for {
+		if strings.Contains(acc.String(), sub) {
+			return acc.String()
+		}
+		select {
+		case s := <-ch:
+			acc.WriteString(s)
+		case <-done:
+			t.Fatalf("PTY EOF before seeing %q; got %q", sub, acc.String())
+		case <-deadline:
+			t.Fatalf("timeout waiting for %q; got %q", sub, acc.String())
+		}
+	}
+}
+
+func TestPTYBasicAndSize(t *testing.T) {
+	p, err := Start(StartConfig{
+		Path: "/bin/sh",
+		Args: []string{"sh", "-c", "stty size; echo hello"},
+		Env:  append(os.Environ(), "TERM=dumb"),
+		Cols: 95,
+		Rows: 33,
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer p.Close()
+
+	out, _ := io.ReadAll(p)
+	code, err := p.Wait()
+	if err != nil || code != 0 {
+		t.Fatalf("Wait = (%d, %v), out=%q", code, err, out)
+	}
+	got := string(out)
+	if !strings.Contains(got, "33 95") || !strings.Contains(got, "hello") {
+		t.Fatalf("unexpected output: %q", got)
+	}
+}
+
+func TestPTYEchoOffAndInterruptAndCWD(t *testing.T) {
+	dir := t.TempDir()
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		realDir = dir
+	}
+	sub := filepath.Join(realDir, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := Start(StartConfig{
+		Path: "/bin/sh",
+		Args: []string{"sh", "-i"},
+		Dir:  realDir,
+		Env:  []string{"PATH=" + os.Getenv("PATH"), "TERM=dumb", "PS1=READY> "},
+		Cols: 80,
+		Rows: 24,
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer p.Hangup()
+
+	san := NewSanitizer("localhost")
+	outCh := make(chan string, 64)
+	eofCh := make(chan struct{})
+	go func() {
+		defer close(eofCh)
+		var buf [1024]byte
+		for {
+			n, err := p.Read(buf[:])
+			if n > 0 {
+				outCh <- string(buf[:n])
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	var screen []rune
+	send := func(s string) {
+		t.Helper()
+		san.RecordSent([]byte(s))
+		if _, err := p.Write([]byte(s)); err != nil {
+			t.Fatalf("Write(%q): %v", s, err)
+		}
+	}
+	waitFor := func(want string) {
+		t.Helper()
+		deadline := time.After(5 * time.Second)
+		for {
+			s := string(screen)
+			if i := strings.Index(s, want); i >= 0 {
+				screen = []rune(s[i+len(want):])
+				return
+			}
+			select {
+			case chunk := <-outCh:
+				res := san.Feed([]byte(chunk))
+				screen = applyOps(screen, res.Ops)
+			case <-eofCh:
+				t.Fatalf("EOF before %q; got %q", want, string(screen))
+			case <-deadline:
+				t.Fatalf("timeout before %q; got %q", want, string(screen))
+			}
+		}
+	}
+
+	waitFor("READY> ")
+
+	// Even when /bin/sh is GNU bash with readline (which clears ICANON and
+	// ECHO at the prompt), PasswordMode(false) must be false.
+	if p.PasswordMode(false) {
+		t.Fatal("expected PasswordMode(false) == false at normal shell prompt")
+	}
+
+	// Change directory and check OS CWD lookup (on Linux/Darwin/FreeBSD).
+	send("cd sub && echo MOVED\n")
+	waitFor("MOVED")
+	waitFor("READY> ")
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" || runtime.GOOS == "freebsd" {
+		if got := p.CWD(); got != sub {
+			t.Fatalf("CWD = %q, want %q", got, sub)
+		}
+	}
+
+	// Standard canonical password prompt (ICANON on, ECHO off): PasswordMode(false) is true.
+	send("stty icanon -echo; printf 'PW? '; read pw; stty echo; echo GOT:$pw\n")
+	waitFor("PW? ")
+	if p.EchoEnabled() {
+		t.Fatal("expected EchoEnabled() == false during stty -echo read")
+	}
+	if !p.PasswordMode(false) {
+		t.Fatal("expected PasswordMode(false) == true during canonical -echo read")
+	}
+	// Password input is not echoed by the PTY, so do not call RecordSent.
+	if _, err := p.Write([]byte("secret123\n")); err != nil {
+		t.Fatalf("Write password: %v", err)
+	}
+	waitFor("GOT:secret123")
+	waitFor("READY> ")
+
+	// Interrupt a sleeping child without killing the shell.  Print SLEEPING
+	// from inside the child so it already owns the foreground process group
+	// before Interrupt runs.
+	send("/bin/sh -c 'echo SLEEPING; exec sleep 30'\n")
+	waitFor("SLEEPING")
+	san.ClearEcho()
+	if err := p.Interrupt(); err != nil {
+		t.Fatalf("Interrupt: %v", err)
+	}
+	waitFor("READY> ")
+
+	// Send EOF to exit the shell cleanly.  Run a quick no-op first so the
+	// shell is definitely back at its prompt with exit status 0.
+	send("true\n")
+	waitFor("READY> ")
+	if err := p.SendEOF(true); err != nil {
+		t.Fatalf("SendEOF: %v", err)
+	}
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case chunk := <-outCh:
+			res := san.Feed([]byte(chunk))
+			screen = applyOps(screen, res.Ops)
+		case <-eofCh:
+			goto Exited
+		case <-deadline:
+			t.Fatalf("shell did not exit after SendEOF; got %q", string(screen))
+		}
+	}
+Exited:
+	code, _ := p.Wait()
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+}
+
+func TestPTYHangupKillsChild(t *testing.T) {
+	p, err := Start(StartConfig{
+		Path: "/bin/sh",
+		Args: []string{"sh", "-c", "echo STARTED; sleep 30"},
+		Env:  append(os.Environ(), "TERM=dumb"),
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	readUntil(t, p, "STARTED", 5*time.Second)
+
+	if err := p.Hangup(); err != nil {
+		t.Fatalf("Hangup: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		_, _ = p.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("child process did not exit after Hangup")
+	}
+}

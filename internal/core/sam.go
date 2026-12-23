@@ -33,33 +33,37 @@ type Sam struct {
 	layoutsent  bool // L sent Hsetlayout; suppress cmdloop's trailing Hcurrent
 
 	// session settings (Config)
-	defaults     Options                    // options for a file that sets none of its own
-	flagOptions  OptionSet                  // options from -o and -a, kept for C
-	reloadConfig func() (HostConfig, error) // called by C to re-read the configuration file
-	shellprog    string                     // program that runs shell commands
-	savedir      string                     // where rescue saves files; "" for sam.save
-	norescue     []string                   // patterns naming files never saved (rescue.Excluded)
-	rescuemax    int64                      // max byte size of a file rescued by default; 0 for no limit
-	keeper       *rescue.Keeper             // saves files as one goes; nil if not (keep.go)
-	keepidle     time.Duration              // how long the terminal must be quiet before saving
-	keepin       deadliner                  // s.in, which can stop waiting for the terminal
-	kept         []rescue.Buffer            // what the last save as one goes was asked to hold, without the texts
-	keepsince    time.Time                  // when a change not yet saved was first seen; zero if none
-	keepfailed   bool                       // the last save as one goes failed
-	keepwarn     string                     // periodic-save warning deferred while LineReader is in raw mode
-	bufver       uint64                     // the last Buffer.ver given out
-	stop         <-chan struct{}            // closed when the terminal has gone or a fatal signal arrived
-	intr         <-chan struct{}            // signaled when the user interrupts a running command (SIGINT)
-	stopchecks   uint32                     // throttles stop/interrupt checks in hot loops
-	undoing      *undoGuard                 // active fileundo, for linear rollback on stop or interrupt
-	inupdate     bool                       // inside update() or undo(), tracking completed files in updated
-	updated      []*undoGuard               // files already committed in the current update() or undo() pass
-	prevQuitok   bool                       // quitok before the current update() or undo() pass
-	prevLoadok   bool                       // loadok before the current update() or undo() pass
-	shellwait    func() ([]string, func())  // called around each shell command
-	diskcheck    bool                       // a shell command ran: look for files changed on disk
-	termfeatures uint32                     // the protocol additions the terminal understands
-	tidies       []tidy                     // changes made by w, awaiting tidydone
+	defaults      Options                    // options for a file that sets none of its own
+	flagOptions   OptionSet                  // options from -o and -a, kept for C
+	reloadConfig  func() (HostConfig, error) // called by C to re-read the configuration file
+	shellprog     string                     // program that runs shell commands
+	winshell      string                     // interactive shell override for W
+	winscrollback int64                      // scrollback limit in bytes for W; 0 = unlimited
+	wakein        waker                      // s.in, if it can wake from idle waits
+	shellEv       chan shellEvent            // asynchronous PTY output/exit events from shell windows
+	savedir       string                     // where rescue saves files; "" for sam.save
+	norescue      []string                   // patterns naming files never saved (rescue.Excluded)
+	rescuemax     int64                      // max byte size of a file rescued by default; 0 for no limit
+	keeper        *rescue.Keeper             // saves files as one goes; nil if not (keep.go)
+	keepidle      time.Duration              // how long the terminal must be quiet before saving
+	keepin        deadliner                  // s.in, which can stop waiting for the terminal
+	kept          []rescue.Buffer            // what the last save as one goes was asked to hold, without the texts
+	keepsince     time.Time                  // when a change not yet saved was first seen; zero if none
+	keepfailed    bool                       // the last save as one goes failed
+	keepwarn      string                     // periodic-save warning deferred while LineReader is in raw mode
+	bufver        uint64                     // the last Buffer.ver given out
+	stop          <-chan struct{}            // closed when the terminal has gone or a fatal signal arrived
+	intr          <-chan struct{}            // signaled when the user interrupts a running command (SIGINT)
+	stopchecks    uint32                     // throttles stop/interrupt checks in hot loops
+	undoing       *undoGuard                 // active fileundo, for linear rollback on stop or interrupt
+	inupdate      bool                       // inside update() or undo(), tracking completed files in updated
+	updated       []*undoGuard               // files already committed in the current update() or undo() pass
+	prevQuitok    bool                       // quitok before the current update() or undo() pass
+	prevLoadok    bool                       // loadok before the current update() or undo() pass
+	shellwait     func() ([]string, func())  // called around each shell command
+	diskcheck     bool                       // a shell command ran: look for files changed on disk
+	termfeatures  uint32                     // the protocol additions the terminal understands
+	tidies        []tidy                     // changes made by w, awaiting tidydone
 
 	// compat makes error text match the C sam byte-for-byte (capitalized %r
 	// strings).  Off in ordinary use (Go's lowercase errors read better and
@@ -370,7 +374,7 @@ func (s *Sam) rescue() {
 	var save *os.File
 	nblank := 0
 	for _, f := range s.file {
-		if f == s.cmd || f.b.nc() == 0 || !fileisdirty(f) || !s.options(f).Rescue {
+		if f == s.cmd || f.isShell() || f.b.nc() == 0 || !fileisdirty(f) || !s.options(f).Rescue {
 			continue
 		}
 		if save == nil {
@@ -562,7 +566,7 @@ func (s *Sam) trytoquit() {
 	}
 	if !s.quitok {
 		for _, f := range s.file {
-			if f != s.cmd && fileisdirty(f) {
+			if f != s.cmd && !f.isShell() && fileisdirty(f) {
 				s.quitok = true
 				s.eof = false
 				s.error(Echanges)
@@ -975,7 +979,7 @@ func (s *Sam) cd(str []rune) {
 	}
 	if s.badwd {
 		for _, f := range s.file {
-			if f != s.cmd && len(f.name) != 0 && f.name[0] != '/' {
+			if f != s.cmd && !f.isShell() && len(f.name) != 0 && f.name[0] != '/' {
 				s.hiccough("?can't cd while relative files are open in a non-UTF-8 directory")
 			}
 		}
@@ -994,7 +998,7 @@ func (s *Sam) cd(str []rune) {
 	// Two passes so that if we have open /a/foo.c and /b/foo.c and cd from
 	// /b to /a, we don't ever have two foo.c simultaneously.
 	for _, f := range s.tempfile {
-		if f != s.cmd && len(f.name) != 0 && f.name[0] != '/' {
+		if f != s.cmd && !f.isShell() && len(f.name) != 0 && f.name[0] != '/' {
 			f.name = s.insertString(f.name, owd, 0)
 			f.name = s.fixname(f.name)
 			s.sortname(f)
@@ -1002,7 +1006,7 @@ func (s *Sam) cd(str []rune) {
 	}
 	if len(s.curwd) > 0 {
 		for _, f := range s.tempfile {
-			if f != s.cmd && runesHasPrefix(f.name, s.curwd) {
+			if f != s.cmd && !f.isShell() && runesHasPrefix(f.name, s.curwd) {
 				// untested: rescue/dead/menu edge not reached by the
 				// differential cases
 				f.name = s.fixname(f.name)

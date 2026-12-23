@@ -44,6 +44,9 @@ type Flayer struct {
 	centerSteps int  // remaining visual-row adjustments before giving up
 	jumpCheck   bool // hjumpto restored l.origin; center if jumpTarget does not fit
 	jumpTarget  int  // file offset that must be visible after hjumpto
+	follow      bool // shell window was at bottom before growth; scroll to bottom once loaded
+	followAt    int  // tx.rasp.nrunes when the last follow Torigin was sent, or -1
+	followSteps int  // remaining visual-row adjustments for wrapped trailing lines
 
 	visible vis
 	ready   bool            // the frame holds the text it should
@@ -66,6 +69,18 @@ func (l *Flayer) clearcenter() {
 func (l *Flayer) clearjump() {
 	l.jumpCheck = false
 	l.jumpTarget = 0
+}
+
+func (l *Flayer) clearfollow() {
+	l.follow = false
+	l.followAt = -1
+	l.followSteps = 0
+}
+
+func (l *Flayer) startfollow() {
+	l.follow = true
+	l.followAt = -1
+	l.followSteps = maxCenterSteps
 }
 
 // selanchor returns the fixed end of l's selection.
@@ -138,6 +153,7 @@ func (t *Term) flinit(l *Flayer, r image.Rectangle) {
 	l.scrollpend = 0
 	l.clearcenter()
 	l.clearjump()
+	l.clearfollow()
 	l.f.Init(t.flrect(l, r), t.m, t.tabwidth(l))
 	t.newvisibilities()
 }
@@ -152,6 +168,7 @@ func (t *Term) flclose(l *Flayer) {
 	l.ready = false
 	l.clearcenter()
 	l.clearjump()
+	l.clearfollow()
 	t.newvisibilities()
 }
 

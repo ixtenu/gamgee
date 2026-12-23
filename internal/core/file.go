@@ -68,10 +68,11 @@ type File struct {
 	hasOrigin bool    // torigin is valid for f's front window
 	mark      Range   // tagged spot in text
 
-	rasp    Rasp // map of what terminal's got (rasp.init false if no terminal)
-	tag     int  // for communicating with terminal
-	closeok bool // ok to close file?
-	deleted bool // delete at completion of command
+	rasp    Rasp      // map of what terminal's got (rasp.init false if no terminal)
+	tag     int       // for communicating with terminal
+	shell   *shellWin // non-nil for a shell window opened by W
+	closeok bool      // ok to close file?
+	deleted bool      // delete at completion of command
 
 	prevdot      Range // state before start of change
 	prevmark     Range
@@ -605,7 +606,7 @@ func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {
 	deltaStart := len(f.delta)
 	mod := f.mod
 	f.mod = f.prevmod
-	if f == s.cmd {
+	if f == s.cmd || f.isShell() {
 		notrans = true
 	} else {
 		s.fileunsetdot(f, &f.delta, f.prevdot)
@@ -619,7 +620,7 @@ func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {
 		f.seq = 0
 	}
 
-	if f == s.cmd {
+	if f == s.cmd || f.isShell() {
 		return false
 	}
 
@@ -669,7 +670,7 @@ func (s *Sam) fileundo1(f *File, isundo, canredo, flag, fromUpdate bool, deltaSt
 
 	var guard *undoGuard
 	completed := false
-	if canredo && len(*delta) > 0 && f != s.cmd && f != s.flist && (s.stop != nil || s.intr != nil || s.downloaded) {
+	if canredo && len(*delta) > 0 && f != s.cmd && !f.isShell() && f != s.flist && (s.stop != nil || s.intr != nil || s.downloaded) {
 		guard = &undoGuard{
 			f:            f,
 			isundo:       isundo,

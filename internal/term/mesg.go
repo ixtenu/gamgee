@@ -160,16 +160,25 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		}
 		t.text[i] = tx
 		t.text[i].tag = m
+		if meta := t.menuShell[i]; meta.shell {
+			tx.shell = true
+			tx.shellAlive = meta.alive
+			tx.shellPWD = meta.pwd
+			t.sendWinsize(tx)
+		}
 
 	case proto.Hcurrent:
-		if t.whichmenu(m) < 0 {
+		idx := t.whichmenu(m)
+		if idx < 0 {
 			break
 		}
+		wantFocus := t.menuShell[idx].focus
+		t.menuShell[idx].focus = false
 		tx := t.whichtext(m)
 		if tx == nil {
 			tx = t.pendingtext(m)
 		}
-		i := t.which != nil && t.which.text == &t.cmd && m != t.cmd.tag
+		i := t.which != nil && t.which.text == &t.cmd && m != t.cmd.tag && !wantFocus
 		if tx == nil {
 			// The file has no window, as after B.  samterm has the
 			// user sweep one; Gamgee opens one where a click would.
@@ -198,6 +207,14 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		if m < 0 {
 			break
 		}
+		meta := t.menuShell[m]
+		if meta.shell && meta.placed {
+			// Update a shell window's label (PWD or exit status) in
+			// place without reordering or disturbing menu-3's last hit.
+			mod := t.name[m][0]
+			t.name[m] = append([]byte{mod}, t.indata[2:]...)
+			break
+		}
 		tx := t.text[m]
 		tag := t.tag[m]
 		mod := t.name[m][0]
@@ -205,8 +222,17 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		t.menudel(m)
 		if tx == &t.cmd {
 			m = 0
+		} else if meta.shell {
+			m = cond(len(t.text) > 0 && t.text[0] == &t.cmd, 1, 0)
+			for m < len(t.menuShell) && t.menuShell[m].shell {
+				m++
+			}
+			meta.placed = true
 		} else {
 			m = cond(len(t.text) > 0 && t.text[0] == &t.cmd, 1, 0)
+			for m < len(t.menuShell) && t.menuShell[m].shell {
+				m++
+			}
 			for ; m < len(t.text); m++ {
 				if bytes.Compare(t.indata[2:], t.name[m][1:]) < 0 {
 					break
@@ -214,6 +240,7 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 			}
 		}
 		t.menuins(m, t.indata[2:], tx, mod, tag)
+		t.menuShell[m] = meta
 
 	case proto.Hgrow:
 		if t.whichmenu(m) >= 0 {
@@ -410,6 +437,30 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		if len(t.indata) >= 14 {
 			t.hcandidates(m, l, t.inlong(6), t.inshort(10), t.inshort(12), t.indata[14:])
 		}
+
+	case proto.Hshell:
+		if len(t.indata) < 4 {
+			break
+		}
+		flags := t.inshort(2)
+		pwd := string(t.indata[4:])
+		if i := t.whichmenu(m); i >= 0 {
+			meta := &t.menuShell[i]
+			meta.shell = true
+			meta.alive = flags&proto.ShellAlive != 0
+			if flags&proto.ShellFocus != 0 {
+				meta.focus = true
+			}
+			meta.pwd = pwd
+			if tx := t.text[i]; tx != nil {
+				tx.shell = true
+				tx.shellAlive = meta.alive
+				tx.shellPWD = pwd
+				if tx.shellAlive {
+					t.sendWinsize(tx)
+				}
+			}
+		}
 	}
 }
 
@@ -427,6 +478,57 @@ func (t *Term) checkscroll(m, l int) {
 			if lp.open {
 				t.center(lp, cond(l >= 0, l, lp.p1))
 			}
+		}
+		return
+	}
+	if t.havetext(m) {
+		if tx := t.whichtext(m); tx.shell {
+			t.checkShellScroll(tx)
+		}
+	}
+}
+
+// checkShellScroll scrolls any shell window of tx that was following the
+// bottom before new output arrived, keeping scrolled-up windows stationary.
+func (t *Term) checkShellScroll(tx *Text) {
+	if !tx.shell || tx.lock != 0 {
+		return
+	}
+	n := tx.rasp.nrunes
+	for i := range tx.l {
+		l := &tx.l[i]
+		if !l.open || !l.follow || l.visible == visNone || !l.ready {
+			continue
+		}
+		if hasOriginReq(tx, l) {
+			continue
+		}
+		end := l.origin + l.f.NumChars
+		if end >= n && !l.f.LastLineFull {
+			l.clearfollow()
+			continue
+		}
+		if l.followAt != n {
+			l.followAt = n
+			l.followSteps = maxCenterSteps
+			t.outorigin(l, n, max(l.f.MaxLines-1, 1))
+			continue
+		}
+		// Horigin has landed for n, but long wrapped lines above the
+		// end can still push it past the bottom of the frame.
+		if l.followSteps <= 0 || l.f.MaxLines <= 0 {
+			l.clearfollow()
+			continue
+		}
+		adv := l.f.LineStart(1)
+		if adv <= 0 || l.origin+adv > n {
+			l.clearfollow()
+			continue
+		}
+		l.followSteps--
+		t.setorigin(l, l.origin+adv)
+		if tx.lock != 0 {
+			return
 		}
 	}
 }
@@ -537,6 +639,68 @@ func (t *Term) outTsls(typ proto.Tmesg, s1, l1, s2 int) {
 	t.outsend()
 }
 
+func (t *Term) outShellType(tag, p0, flags int, s []rune) {
+	t.outstart(proto.Tshelltype)
+	t.outshort(tag)
+	t.outlong(p0)
+	t.outshort(flags)
+	var buf []byte
+	for _, r := range s {
+		buf = utf8.AppendRune(buf, r)
+	}
+	buf = append(buf, 0)
+	t.outcopy(buf)
+	t.outsend()
+}
+
+func (t *Term) outShellCut(tag, p0, p1, flags int) {
+	t.outstart(proto.Tshellcut)
+	t.outshort(tag)
+	t.outlong(p0)
+	t.outlong(p1)
+	t.outshort(flags)
+	t.outsend()
+}
+
+func (t *Term) outShellSig(tag, sig int) {
+	t.outstart(proto.Tshellsig)
+	t.outshort(tag)
+	t.outshort(sig)
+	t.outsend()
+}
+
+// sendWinsize reports tx's front window geometry (columns and rows) to the
+// host when tx is a live shell window and its dimensions have changed.
+func (t *Term) sendWinsize(tx *Text) {
+	if !tx.shell || !tx.shellAlive || tx.tag == Untagged || tx.nwin == 0 {
+		return
+	}
+	l := &tx.l[tx.front]
+	if !l.open {
+		return
+	}
+	cw := t.m.Advance(zeroCluster)
+	if cw <= 0 {
+		return
+	}
+	cols := l.f.R.Dx() / cw
+	rows := l.f.MaxLines
+	if cols <= 0 || rows <= 0 {
+		return
+	}
+	cols = min(cols, 65535)
+	rows = min(rows, 65535)
+	if cols == tx.cols && rows == tx.rows {
+		return
+	}
+	tx.cols, tx.rows = cols, rows
+	t.outstart(proto.Twinsize)
+	t.outshort(tx.tag)
+	t.outshort(cols)
+	t.outshort(rows)
+	t.outsend()
+}
+
 // outstart begins a message to the host.
 //
 // Text that has been typed is in the terminal's copy of the file at once but is
@@ -639,6 +803,11 @@ func (t *Term) hmoveto(m, p0 int) {
 		if p0 < l.origin || p0-l.origin > l.f.NumChars*9/10 {
 			t.outorigin(l, p0, 2)
 		}
+		return
+	}
+	if tx.shell && p0 >= tx.rasp.nrunes {
+		l.startfollow()
+		t.checkShellScroll(tx)
 		return
 	}
 	tx.reportedOrigin = -1
@@ -896,6 +1065,9 @@ func (t *Term) hcheck(m int) {
 				}
 			}
 		}
+		if tx.shell && tx.lock == 0 {
+			t.checkShellScroll(tx)
+		}
 	}
 }
 
@@ -915,6 +1087,15 @@ func (t *Term) hgrow(m, a, new int, req bool) {
 	}
 	tx := t.whichtext(m)
 	clearCenterReqs(tx)
+	if tx.shell {
+		oldN := tx.rasp.nrunes
+		for i := range tx.l {
+			l := &tx.l[i]
+			if l.open && l.ready && l.visible != visNone && (l.follow || l.origin+l.f.NumChars >= oldN) {
+				l.startfollow()
+			}
+		}
+	}
 	tx.rasp.resize(a, 0, new)
 	for i := range tx.l {
 		l := &tx.l[i]

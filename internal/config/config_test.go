@@ -75,9 +75,9 @@ func TestLoadEmpty(t *testing.T) {
 	if err != nil || len(warnings) != 0 {
 		t.Fatalf("Load = %v, %q; want no error or warnings", err, warnings)
 	}
-	if cfg.Shell != "" || cfg.Options.Tab != nil || cfg.RescueMaxSize != nil || cfg.DoubleClick != 0 || cfg.FocusFollowsMouse ||
+	if cfg.Shell != "" || cfg.Win.Shell != "" || cfg.Win.Scrollback != nil || cfg.Options.Tab != nil || cfg.RescueMaxSize != nil || cfg.DoubleClick != 0 || cfg.FocusFollowsMouse ||
 		cfg.Colors.Foreground != nil || len(cfg.Colors.Background) != 0 || cfg.Colors.Border != nil ||
-		cfg.Colors.Command != (ColorSet{}) || cfg.Colors.Menu != (ColorSet{}) {
+		cfg.Colors.Command != (ColorSet{}) || cfg.Colors.Menu != (ColorSet{}) || cfg.Colors.Shell != (ColorSet{}) {
 		t.Errorf("empty file set something: %+v", cfg)
 	}
 }
@@ -181,6 +181,11 @@ func TestLoadErrors(t *testing.T) {
 		{"tab too big", "[options]\ntab = 99\n", "tab width must be between 1 and 32"},
 		{"no such shell", `shell = "/no/such/shell"`, "shell:"},
 		{"empty shell", `shell = ""`, "shell:"},
+		{"no such win shell", "[win]\nshell = \"/no/such/shell\"\n", "win.shell:"},
+		{"win scrollback negative", "[win]\nscrollback = -1\n", "win.scrollback:"},
+		{"win scrollback bad", "[win]\nscrollback = \"bogus\"\n", "win.scrollback:"},
+		{"shell colour name", "[colors.shell]\nforeground = \"octarine\"\n", `colors.shell: foreground: unknown colour "octarine"`},
+		{"shell colour bg hex", "[colors.shell]\nbackground = \"#12\"\n", `colors.shell: background: bad colour "#12"`},
 		{"norescue relative", `norescue = ["Private"]`, `norescue: "Private" does not start with /, ~/ or **`},
 		{"norescue type", `norescue = "~/Private"`, "config.toml:"},
 		{"rescue_max_size negative", `rescue_max_size = -1`, "rescue_max_size: size -1 cannot be negative"},
@@ -530,6 +535,7 @@ func TestExampleFile(t *testing.T) {
 		o.Trim == nil || *o.Trim || o.Reload == nil || !*o.Reload ||
 		o.CRLF == nil || *o.CRLF || o.Rescue == nil || !*o.Rescue || len(cfg.NoRescue) != 0 ||
 		cfg.RescueMaxSize == nil || *cfg.RescueMaxSize != core.DefaultRescueMaxSize ||
+		cfg.Win.Shell != "" || cfg.Win.Scrollback == nil || *cfg.Win.Scrollback != core.DefaultWinScrollback ||
 		cfg.WheelLines != 3 || cfg.DoubleClick != 500 || cfg.FocusFollowsMouse {
 		t.Errorf("example file does not show the defaults: %+v", cfg)
 	}

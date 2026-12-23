@@ -52,6 +52,10 @@ const (
 	Tcmd         // n[4], then n bytes: run sam commands without inserting them into the command window
 	Tlayout      // n[4], then n bytes: the terminal's current window layout (in answer to Hgetlayout)
 	Tview        // tag[2] origin[4]: the file's front window scroll origin
+	Tshelltype   // tag[2] p0[4] flags[2] text[]: host-routed typing in a shell window
+	Tshellcut    // tag[2] p0[4] p1[4] flags[2]: host-routed cut/delete in a shell window
+	Tshellsig    // tag[2] sig[2]: send SIGINT or EOF to a shell window's PTY
+	Twinsize     // tag[2] cols[2] rows[2]: update a shell window's PTY size
 )
 
 // Bits of Tfeatures.
@@ -61,12 +65,37 @@ const (
 	FeatureLayout                   // understand Hgetlayout and Hsetlayout
 	FeatureJumpOrigin               // understand Hjumpto and send Tview
 	FeatureCompleteList             // send Hcandidates on ambiguous Tcomplete
+	FeatureShell                    // understand Hshell, shell Tsend tags, and shell T messages
 )
 
 // Bits of Tundo.
 const (
 	UndoPaste = 1 << iota // undo the file's last Tpaste
 	UndoCut               // then its last Tcut
+)
+
+// Bits of the flags of Tshelltype.
+const (
+	ShellTypeAtEnd  = 1 << iota // cursor was at end of buffer; insert at current end
+	ShellTypePasted             // text came from a bracketed paste; do not auto-execute on newline
+)
+
+// Bits of the flags of Tshellcut.
+const (
+	ShellCutPasswordBS = 1 << iota // empty-selection backspace: send erase in password mode
+	ShellCutSnarf                  // copy cut text into the snarf buffer
+)
+
+// Signal kinds for Tshellsig.
+const (
+	ShellSigIntr = 1 // interrupt (SIGINT)
+	ShellSigEOF  = 2 // end of file (VEOF)
+)
+
+// Bits of the flags of Hshell.
+const (
+	ShellAlive = 1 << iota // process is still running
+	ShellFocus             // focus this shell window on Hcurrent
 )
 
 var tname = [...]string{
@@ -104,6 +133,10 @@ var tname = [...]string{
 	Tcmd:          "Tcmd",
 	Tlayout:       "Tlayout",
 	Tview:         "Tview",
+	Tshelltype:    "Tshelltype",
+	Tshellcut:     "Tshellcut",
+	Tshellsig:     "Tshellsig",
+	Twinsize:      "Twinsize",
 }
 
 func (t Tmesg) String() string {
@@ -152,6 +185,7 @@ const (
 	Hsetlayout  // restore the window layout: n[4], then n bytes outside the frame
 	Hjumpto     // tag[2] p0[4] origin[4]: jump to p0, keeping origin if p0 is visible
 	Hcandidates // tag[2] p[4] total[4] flags[2] prefix[2] names[]: ambiguous completion candidates (\n-separated)
+	Hshell      // tag[2] flags[2] pwd[]: announce a shell window's state and working directory
 )
 
 // Bits of the flags of Hoptions.
@@ -200,6 +234,7 @@ var hname = [...]string{
 	Hsetlayout:  "Hsetlayout",
 	Hjumpto:     "Hjumpto",
 	Hcandidates: "Hcandidates",
+	Hshell:      "Hshell",
 }
 
 func (t Hmesg) String() string {
@@ -326,6 +361,12 @@ func (m *Hframe) String() string {
 		}
 		return fmt.Sprintf("%s tag=%v p=%v total=%v flags=%v prefix=%v %q",
 			name, short(d, 0), long(d, 2), long(d, 6), short(d, 10), short(d, 12), names)
+	case Hshell:
+		var pwd string
+		if len(d) >= 4 {
+			pwd = string(d[4:])
+		}
+		return fmt.Sprintf("%s tag=%v flags=%v %q", name, short(d, 0), short(d, 2), pwd)
 	case Hgrowdata:
 		return fmt.Sprintf("%s tag=%v p=%v n=%v %q", name, short(d, 0), long(d, 2), long(d, 6), string(d[10:]))
 	default:

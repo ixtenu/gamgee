@@ -19,9 +19,11 @@ const (
 	mLook
 	mOpen
 	mSearch
-	nmenu2  = mSearch // items before the search pattern, which may be absent
-	mSend   = mSearch // in the command window the last item is send
-	nmenu2c = mSearch + 1
+	nmenu2     = mSearch // items before the search pattern, which may be absent
+	mSend      = mSearch // in the command and shell windows this item is send
+	nmenu2c    = mSearch + 1
+	mInterrupt = mSend + 1 // in shell windows, send SIGINT
+	nmenu2s    = mInterrupt + 1
 )
 
 // Items of the button 3 menu; the files follow.
@@ -53,6 +55,9 @@ func (t *Term) menu2open(but int) {
 	if tx == &t.cmd {
 		items = t.genmenu2c()
 		lasthit = &t.lasthit2c
+	} else if tx.shell {
+		items = t.genmenu2s()
+		lasthit = &t.lasthit2s
 	} else {
 		items = t.genmenu2()
 	}
@@ -78,7 +83,15 @@ func (t *Term) menu2open(but int) {
 			t.setlock()
 		case mOpen:
 			t.open(t.which)
-		case mSearch: // mSend in the command window
+		case mSearch: // mSend in the command and shell windows
+			if tx.shell {
+				if tx.shellAlive {
+					t.outcmd()
+					t.outTsll(proto.Tsend, tx.tag, t.which.p0, t.which.p1)
+					t.setlock()
+				}
+				return
+			}
 			t.outcmd()
 			if tx == &t.cmd {
 				t.outTsll(proto.Tsend, 0, t.which.p0, t.which.p1)
@@ -86,6 +99,10 @@ func (t *Term) menu2open(but int) {
 				t.outT0(proto.Tsearch)
 			}
 			t.setlock()
+		case mInterrupt:
+			if tx.shell && tx.shellAlive {
+				t.outShellSig(tx.tag, proto.ShellSigIntr)
+			}
 		}
 	})
 }
@@ -139,7 +156,7 @@ func (t *Term) menu3open(but int) {
 		case m == mWrite:
 			if t.hostlock == 0 {
 				t.pick(kbd, func(l *Flayer, _ bool) {
-					if t.hostlock != 0 || l.text == &t.cmd || !t.bound(l) {
+					if t.hostlock != 0 || l.text == &t.cmd || l.text.shell || !t.bound(l) {
 						return
 					}
 					t.outTs(proto.Twrite, l.text.tag)
@@ -240,6 +257,11 @@ func (t *Term) newtext(r image.Rectangle, isnew bool, tag int) *Text {
 		t.startnewfile(proto.Tstartnewfile, tx)
 	} else {
 		tx.tag = tag
+		if idx := t.whichmenu(tag); idx >= 0 && t.menuShell[idx].shell {
+			tx.shell = true
+			tx.shellAlive = t.menuShell[idx].alive
+			tx.shellPWD = t.menuShell[idx].pwd
+		}
 		t.startfile(tx)
 	}
 	return tx
@@ -290,6 +312,7 @@ func (t *Term) menuins(n int, s []byte, text *Text, mod byte, tag int) {
 	t.name = slices.Insert(t.name, n, name)
 	t.text = slices.Insert(t.text, n, text)
 	t.tag = slices.Insert(t.tag, n, tag)
+	t.menuShell = slices.Insert(t.menuShell, n, shellMeta{})
 	t.lasthit3 = n + nmenu3
 }
 
@@ -300,6 +323,7 @@ func (t *Term) menudel(n int) {
 	t.name = slices.Delete(t.name, n, n+1)
 	t.text = slices.Delete(t.text, n, n+1)
 	t.tag = slices.Delete(t.tag, n, n+1)
+	t.menuShell = slices.Delete(t.menuShell, n, n+1)
 }
 
 func (t *Term) setpat(s string) {
@@ -340,6 +364,32 @@ func (t *Term) genmenu2c() []string {
 			p = "send"
 		}
 		if t.hostlock == 0 && tx.lock == 0 {
+			items[i] = p
+		} else {
+			items[i] = paren(p)
+		}
+	}
+	return items
+}
+
+func (t *Term) genmenu2s() []string {
+	tx := t.which.text
+	items := make([]string, nmenu2s)
+	for i := range items {
+		var p string
+		switch i {
+		case mSend:
+			p = "send"
+		case mInterrupt:
+			p = "interrupt"
+		default:
+			p = t.menu2str[i]
+		}
+		enabled := t.hostlock == 0 && tx.lock == 0
+		if i == mSend || i == mInterrupt {
+			enabled = enabled && tx.shellAlive
+		}
+		if enabled {
 			items[i] = p
 		} else {
 			items[i] = paren(p)

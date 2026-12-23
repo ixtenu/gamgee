@@ -1114,6 +1114,44 @@ itself is not undone, though changes applied while writing by
 or
 .Cm finalnl
 can be undone.
+.It Sy * Ic W Op Ar shell-command
+Open an interactive dumb-terminal shell window backed by a pseudo-terminal
+.Pq see Sx "Shell windows" .
+With no arguments, starts an interactive shell
+.Pq Fl i
+using
+.Cm shell
+under
+.Cm [win]
+in
+.Pa config.toml ,
+falling back to
+.Ev SHELL ,
+top-level
+.Cm shell ,
+and
+.Pa /bin/sh .
+With
+.Ar shell-command ,
+runs the command via
+.Ql "shell \-c command"
+using top-level
+.Cm shell
+with
+.Ev samfile ,
+.Ev % ,
+.Ev samline ,
+.Ev samcol ,
+.Ev samdot ,
+.Ev samword ,
+and
+.Ev sammod
+set.
+Not allowed in line-editor mode
+.Pq Fl d
+or stream-editor mode
+.Pq Fl S ,
+and not recorded for undo.
 .It Pq empty
 If an address is given, set dot to the range; in graphical mode, the resulting
 dot is selected and scrolled into view, while in line-editor mode it is
@@ -1556,7 +1594,7 @@ The snarf buffer is unaffected.
 Open the selected text, or the file name or URL around the cursor if dot is
 empty.
 Relative paths are resolved against the current file's directory
-.Pq or the working directory in the command window or a nameless file ,
+.Pq or the shell's current working directory in a shell window, or the editor's working directory in the command window or a nameless file ,
 and a leading
 .Li ~
 expands to
@@ -1579,10 +1617,17 @@ Errors are reported in the command window.
 .Pq File windows only, once a search pattern exists .
 Search forward for the next match of the last regular expression.
 .It Ic send
-.Pq Command window only .
+.Pq Command and shell windows only .
 Execute dot
 .Pq or the snarf buffer if dot is empty
-as if typed at the end of the command window, and save it in the snarf buffer.
+as if typed at the end of the command window or live shell window, and save it
+in the snarf buffer.
+.It Ic interrupt
+.Pq Shell windows only .
+Send
+.Dv SIGINT
+to the foreground process group of a live shell window and discard any
+uncommitted input after the output point.
 .El
 .It Sy "Button 3"
 Opens the window and file menu:
@@ -1611,7 +1656,9 @@ Pick a window with button 3 to write its file
 .El
 .Pp
 Below these items are
-.Li ~~sam~~
+.Li ~~sam~~ ,
+any open shell windows
+.Pq in creation order, showing Li "$ dir" No or Li "!cmd  dir" No and any exit status ,
 and the list of open files with their status marks.
 Choosing a file with open windows focuses its most recently active window, or
 cycles through its windows if it is already current.
@@ -1707,7 +1754,13 @@ Jump between the command window and the active file window.
 Jump backward or forward in the jump history
 .Pq Ic j No and Ic j\- .
 .It Li C\-x , C\-c , C\-v
-Cut, snarf, and paste.
+Cut, snarf
+.Pq or send Dv SIGINT No in a live shell window when nothing is selected ,
+and paste.
+.It Li C\-d
+Send end-of-file
+.Pq Dv VEOF
+in a live shell window.
 .It Li C\-q
 Exchange the snarf buffer with the system clipboard.
 .It Li C\-s
@@ -1814,8 +1867,9 @@ Nothing is inserted and no popup appears if no entry matches or if the cursor
 is not at the end of a name.
 In the command window, names follow command-line escaping rules and spaces,
 tabs, and backslashes in completed text are escaped with backslashes.
-In a file window, relative names resolve against that file's directory and may
-immediately follow
+In a file window, relative names resolve against that file's directory; in a
+shell window, they resolve against the shell's current working directory.
+In either case, a name may immediately follow
 .Li =
 or
 .Li : .
@@ -1823,6 +1877,123 @@ A leading
 .Li ~
 expands to
 .Ev HOME .
+.Ss Shell windows
+In graphical and text mode, the
+.Ic W Op Ar shell-command
+command opens an interactive dumb-terminal shell window backed by a Unix
+pseudo-terminal.
+The new window is placed automatically below the command window and receives
+keyboard focus immediately.
+Bare
+.Ic W
+starts an interactive shell
+.Pq Fl i
+using
+.Cm [win].shell
+.Pq falling back to Ev SHELL , No top-level Cm shell , No and Pa /bin/sh ;
+.Ic W Ar shell-command
+runs
+.Ar shell-command
+via top-level
+.Cm shell Fl c
+with the same
+.Ev samfile
+and dot environment variables as
+.Ic \&! .
+Both start in
+.Nm Ns 's
+current working directory
+.Pq as set by Ic cd
+and export
+.Ev TERM Ns Li =dumb ,
+.Ev CLICOLOR Ns Li =0 ,
+.Ev NO_COLOR Ns Li =1 ,
+.Ev PAGER Ns Li =cat ,
+.Ev GIT_PAGER Ns Li =cat ,
+.Ev MANPAGER Ns Li =cat ,
+and
+.Ev GAMGEE_SOCKET .
+.Pp
+A shell window's contents are ordinary editable text that can be searched,
+selected, edited, or addressed with commands.
+An internal output point separates program output from uncommitted typing at the
+prompt, so asynchronous output inserts ahead of text you are typing without
+disturbing it.
+Pressing
+.Li Return
+at or after the output point sends every complete line from the output point
+through the last newline to the pseudo-terminal; pasted text never auto-executes
+embedded newlines until
+.Li Return
+is pressed.
+When the child process disables terminal echo
+.Pq such as a password prompt ,
+typed characters and Backspace go directly to the pseudo-terminal without
+appearing in the window buffer.
+Echoed command lines are canceled, CR LF is normalized to LF, bare carriage
+returns overwrite the current line, backspaces erase back to the start of the
+line, and ANSI/OSC escape sequences are stripped.
+Output is capped at
+.Cm [win].scrollback
+.Pq default Qq 1MiB ; Li 0 No disables the cap ,
+trimming oldest lines on newline boundaries when exceeded.
+.Pp
+The window scrolls automatically as output arrives only when the bottom of the
+buffer is already visible; scrolling up holds your position.
+In a live shell window,
+.Li C\-c
+sends
+.Dv SIGINT
+when the selection is empty and snarfs when text is selected,
+.Li C\-d
+flushes pending input and sends
+.Dv VEOF ,
+and the button 2 menu adds
+.Ic send
+and
+.Ic interrupt
+.Pq parenthesized once the process exits .
+.Nm
+tracks each shell's live working directory via the operating system
+.Pq Linux, macOS, and FreeBSD
+and via OSC 7 and
+.Li ESC];...BEL
+directory announcements, using it for the button 3 menu label, button 2
+.Ic open ,
+and
+.Li C\-f
+file-name completion.
+.Pp
+When a shell process exits,
+.Nm
+appends
+.Li [exit]
+.Pq or Li "[exit status N]"
+and keeps the window open until closed.
+Closing a live shell window
+.Pq via Ic close , Ic D , No or quitting
+closes it immediately without warning about unwritten changes and sends
+.Dv SIGHUP
+to its process group.
+Shell windows are excluded from
+.Ic X ,
+.Ic Y ,
+.Ic j ,
+.Ic u ,
+.Pa .editorconfig ,
+automatic disk reload, and rescue saving.
+Nameless
+.Ic w ,
+.Li C\-s ,
+button 3
+.Ic write ,
+.Ic e ,
+and
+.Ic f Ar name
+are disallowed in shell windows, while
+.Ic w Ar path
+writes the transcript to
+.Ar path .
 .Ss Closing the window
 Clicking the window's close button acts like
 .Ic q :
@@ -1860,7 +2031,7 @@ in
 Instead, it uses the terminal's default foreground and background colors with
 reverse video for selections, bold double-line borders for the current window,
 and subtle 8-color ANSI accents
-.Pq cyan/teal on the command window, green on menus, and red on sweep outlines
+.Pq cyan/teal on the command window, green on shell windows and menus, and red on sweep outlines
 when the terminal supports at least 8 colors; if
 .Ev NO_COLOR
 is set or fewer than 8 colors are reported, it renders cleanly in monochrome.
@@ -2010,6 +2181,10 @@ flag at startup, restores a saved session.
 .Pp
 A session file records the working directory, open files
 .Pq including unread menu entries, explicit Ic o No options, dots, marks, and the last search pattern ,
+running interactive
+.Ic W
+shell windows
+.Pq saved by working directory and respawned fresh on restore; Ic W Ar command No and exited shell windows are omitted ,
 and, in graphical mode, the display size and every open window's rectangle,
 stacking order, scroll position, selection, zerox clones, color index, focus,
 active file window, and
@@ -2131,6 +2306,17 @@ Setting
 disables the limit.
 Default:
 .Qq 10MiB .
+.It Cm [win]
+Settings for shell windows
+.Pq Ic W :
+.Cm shell
+sets the interactive shell for bare
+.Ic W
+.Pq empty string falls back to Ev SHELL , No top-level Cm shell , No then Pa /bin/sh ;
+.Cm scrollback
+caps each shell window's buffer size using the same size syntax as
+.Cm rescue_max_size
+.Pq default Qq 1MiB ; Li 0 No means unlimited .
 .It Cm [options]
 Default file options:
 .Cm tab
@@ -2203,21 +2389,22 @@ nor
 .Cm background
 is set,
 .Nm
-uses pale yellow buffer windows, a pale blue command window, and green menus.
+uses pale yellow buffer windows, a pale blue command window, white shell windows
+with teal-green borders, and green menus.
 Setting
 .Cm foreground
 or
 .Cm background
-switches to a custom scheme where the command window and menus inherit those
-colors, with selection and menu highlights derived from them.
-.It Cm [colors.command] , [colors.menu]
+switches to a custom scheme where the command window, shell windows, and menus
+inherit those colors, with selection and menu highlights derived from them.
+.It Cm [colors.command] , [colors.shell] , [colors.menu]
 Optional sub-tables that override
 .Cm foreground ,
 .Cm background
 .Pq a single color ,
 and
 .Cm border
-for the command window and menus, respectively.
+for the command window, shell windows, and menus, respectively.
 Any unset key inherits from
 .Cm [colors] ,
 or keeps the default for that element when
@@ -2320,6 +2507,13 @@ Increase, decrease, or reset the font size
 Open the button 2 or button 3 menu from the keyboard.
 .It Cm nextwin , prevwin
 Cycle focus to the next or previous open window.
+.It Cm interrupt , eof
+Send
+.Dv SIGINT
+or end-of-file
+.Pq Dv VEOF
+to a live shell window
+.Pq no-op elsewhere .
 .El
 .It Cm [[chord]]
 Array of tables defining mouse chords.
@@ -2426,11 +2620,19 @@ When set to a non-empty value, disables ANSI color accents in text mode
 .It Ev PATH
 Searched when
 .Cm shell
+or
+.Cm [win].shell
 in
 .Pa config.toml
 is a bare command name, and used to find
 .Xr xdg-open 1
 .Pq or Xr open 1 No on macOS .
+.It Ev SHELL
+Fallback interactive shell for bare
+.Ic W
+when
+.Cm [win].shell
+is unset.
 .It Ev TERM
 When set to
 .Qq dumb ,

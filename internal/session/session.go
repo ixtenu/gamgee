@@ -53,7 +53,14 @@ type Session struct {
 	LastPattern string   `toml:"last_pattern,omitempty"`
 	Screen      *Screen  `toml:"screen,omitempty"`
 	Files       []File   `toml:"file,omitempty"`
+	Shells      []Shell  `toml:"shell,omitempty"`
 	Windows     []Window `toml:"window,omitempty"`
+}
+
+// Shell is one running interactive shell window (opened by W) in a saved
+// session.
+type Shell struct {
+	Dir string `toml:"dir,omitempty"`
 }
 
 // Screen is the terminal canvas size when the session was saved.
@@ -115,6 +122,7 @@ func (o Options) Empty() bool {
 type Window struct {
 	Command bool  `toml:"command,omitempty"`
 	File    *int  `toml:"file,omitempty"`
+	Shell   *int  `toml:"shell,omitempty"`
 	Rect    []int `toml:"rect"`
 	Origin  int   `toml:"origin,omitempty"`
 	Dot     []int `toml:"dot,omitempty"`
@@ -263,19 +271,37 @@ func validate(s *Session) error {
 			return fmt.Errorf("%s: tab=%d must be between 1 and %d", what, *f.Options.Tab, MaxTab)
 		}
 	}
+	for i, sh := range s.Shells {
+		what := fmt.Sprintf("shell %d", i+1)
+		if err := checkPath(what+" dir", sh.Dir); err != nil {
+			return err
+		}
+	}
 	for i, w := range s.Windows {
 		what := fmt.Sprintf("window %d", i+1)
+		kinds := 0
 		if w.Command {
-			if w.File != nil {
-				return fmt.Errorf("%s: command window cannot reference a file", what)
-			}
-		} else {
-			if w.File == nil {
-				return fmt.Errorf("%s: missing file index", what)
-			}
-			if *w.File < 0 || *w.File >= len(s.Files) {
-				return fmt.Errorf("%s: file index %d out of range", what, *w.File)
-			}
+			kinds++
+		}
+		if w.File != nil {
+			kinds++
+		}
+		if w.Shell != nil {
+			kinds++
+		}
+		switch {
+		case w.Command && w.File != nil:
+			return fmt.Errorf("%s: command window cannot reference a file", what)
+		case w.Command && w.Shell != nil:
+			return fmt.Errorf("%s: command window cannot reference a shell", what)
+		case kinds > 1:
+			return fmt.Errorf("%s: cannot reference both a file and a shell", what)
+		case kinds == 0:
+			return fmt.Errorf("%s: missing file index", what)
+		case w.File != nil && (*w.File < 0 || *w.File >= len(s.Files)):
+			return fmt.Errorf("%s: file index %d out of range", what, *w.File)
+		case w.Shell != nil && (*w.Shell < 0 || *w.Shell >= len(s.Shells)):
+			return fmt.Errorf("%s: shell index %d out of range", what, *w.Shell)
 		}
 		if len(w.Rect) != 4 || w.Rect[0] > w.Rect[2] || w.Rect[1] > w.Rect[3] {
 			return fmt.Errorf("%s: invalid rect %v", what, w.Rect)

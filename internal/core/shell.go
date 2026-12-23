@@ -17,6 +17,11 @@ import (
 // names another.
 const DefaultShell = "/bin/sh"
 
+// DefaultWinScrollback is the default byte-size scrollback limit for shell
+// windows (1 MiB, roughly 256 KiB of 4-byte runes or 1 MiB of ASCII/UTF-8).
+// Zero disables the limit.
+const DefaultWinScrollback int64 = 1 << 20
+
 // maxSamWord is the maximum length, in runes, exported in $samword so a large
 // selection or minified token cannot make execve fail with E2BIG.
 const maxSamWord = 1024

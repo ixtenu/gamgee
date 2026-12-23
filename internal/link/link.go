@@ -5,24 +5,31 @@
 package link
 
 import (
+	"errors"
 	"io"
 	"os"
 	"sync"
 	"time"
 )
 
+// ErrWake is returned by a wakeable host Read when Wake interrupts an idle
+// wait with no terminal bytes queued.
+var ErrWake = errors.New("wake")
+
 // A Link is a two-way byte stream between the host, which runs on its own
 // goroutine and blocks in Read, and a terminal, which never blocks.
 type Link struct {
 	notify func()
 
-	mu      sync.Mutex
-	cond    sync.Cond // signaled when toHost, reading, closed, or done changes
-	toHost  []byte    // sent by the terminal, not yet read by the host
-	toTerm  []byte    // written by the host, not yet received by the terminal
-	reading bool      // the host is blocked in Read
-	closed  bool      // the terminal has closed the link
-	done    bool      // the host has finished
+	mu       sync.Mutex
+	cond     sync.Cond // signaled when toHost, reading, closed, woken, or done changes
+	toHost   []byte    // sent by the terminal, not yet read by the host
+	toTerm   []byte    // written by the host, not yet received by the terminal
+	reading  bool      // the host is blocked in Read
+	closed   bool      // the terminal has closed the link
+	done     bool      // the host has finished
+	wakeable bool      // Read may return ErrWake when woken is set
+	woken    bool      // Wake was called since the last ErrWake
 
 	deadline time.Time   // when a Read that waits gives up; zero if never
 	timer    *time.Timer // wakes a Read that waits at the deadline
@@ -57,24 +64,31 @@ func (h host) Read(p []byte) (int, error) {
 		return 0, nil
 	}
 	l.mu.Lock()
-	for len(l.toHost) == 0 && !l.closed && !l.expired() {
+	for len(l.toHost) == 0 && !l.closed && !l.expired() && !(l.wakeable && l.woken) {
 		l.reading = true
 		l.cond.Broadcast()
 		l.mu.Unlock()
 		l.wake() // the host has become idle
 		l.mu.Lock()
-		for len(l.toHost) == 0 && !l.closed && !l.expired() {
+		for len(l.toHost) == 0 && !l.closed && !l.expired() && !(l.wakeable && l.woken) {
 			l.cond.Wait()
 		}
 		l.reading = false
 	}
 	if len(l.toHost) == 0 {
 		closed := l.closed
-		l.mu.Unlock()
-		if !closed {
-			return 0, os.ErrDeadlineExceeded
+		wake := l.wakeable && l.woken
+		if wake {
+			l.woken = false
 		}
-		return 0, io.EOF
+		l.mu.Unlock()
+		if closed {
+			return 0, io.EOF
+		}
+		if wake {
+			return 0, ErrWake
+		}
+		return 0, os.ErrDeadlineExceeded
 	}
 	n := copy(p, l.toHost)
 	l.toHost = l.toHost[n:]
@@ -104,6 +118,32 @@ func (h host) SetReadDeadline(t time.Time) error {
 		})
 	}
 	return nil
+}
+
+// SetWakeable enables or disables returning ErrWake from Read when Wake has
+// been called.  Pending wakes recorded while wakeable is false are retained
+// until the next wakeable Read.
+func (h host) SetWakeable(on bool) {
+	l := h.l
+	l.mu.Lock()
+	l.wakeable = on
+	if on && l.woken {
+		l.cond.Broadcast()
+	}
+	l.mu.Unlock()
+}
+
+// Wake interrupts an idle wakeable host Read (returning ErrWake) so the host
+// can process asynchronous events such as shell window output.  It may be
+// called from any goroutine and does not block.
+func (h host) Wake() { h.l.Wake() }
+
+// Wake interrupts an idle wakeable host Read.  It does not block.
+func (l *Link) Wake() {
+	l.mu.Lock()
+	l.woken = true
+	l.cond.Broadcast()
+	l.mu.Unlock()
 }
 
 // expired reports whether the deadline has passed.
@@ -174,7 +214,7 @@ func (l *Link) Idle() bool {
 }
 
 func (l *Link) idle() bool {
-	return l.done || l.reading && len(l.toHost) == 0
+	return l.done || l.reading && len(l.toHost) == 0 && !(l.wakeable && l.woken)
 }
 
 // WaitIdle blocks until Idle would report true.

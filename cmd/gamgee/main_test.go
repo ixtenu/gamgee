@@ -96,6 +96,10 @@ func TestStartsGUI(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "config", "gamgee", "config.toml"), `
 rescue_max_size = "20M"
 
+[win]
+shell = "/bin/sh"
+scrollback = "2MiB"
+
 [options]
 indent = true
 
@@ -105,6 +109,9 @@ size = 14
 
 [colors]
 background = "seashell"
+
+[colors.shell]
+border = "#336666"
 
 [mouse]
 double_click = 1000
@@ -125,6 +132,15 @@ focus_follows_mouse = true
 	}
 	if got.core.RescueMaxSize == nil || *got.core.RescueMaxSize != 20<<20 {
 		t.Errorf("RescueMaxSize = %v, want %d", got.core.RescueMaxSize, 20<<20)
+	}
+	if got.core.WinShell != "/bin/sh" {
+		t.Errorf("WinShell = %q, want /bin/sh", got.core.WinShell)
+	}
+	if got.core.WinScrollback == nil || *got.core.WinScrollback != 2<<20 {
+		t.Errorf("WinScrollback = %v, want %d", got.core.WinScrollback, 2<<20)
+	}
+	if got.file.Colors.Shell.Border == nil {
+		t.Errorf("Colors.Shell.Border = nil, want non-nil")
 	}
 	// Unwritten changes are saved in the state directory, as the window
 	// goes as well as at the end, and the window opens again what was saved

@@ -173,6 +173,25 @@ func TestReadHframeAdditions(t *testing.T) {
 			t.Errorf("String() = %q, want %q", got, want)
 		}
 	})
+
+	t.Run("Hshell", func(t *testing.T) {
+		data := make([]byte, 4)
+		binary.LittleEndian.PutUint16(data[0:], 4)
+		binary.LittleEndian.PutUint16(data[2:], ShellAlive|ShellFocus)
+		data = append(data, "/tmp/work"...)
+		wire := buildFrame(Hshell, data, nil)
+
+		m, err := ReadHframe(bytes.NewReader(wire))
+		if err != nil {
+			t.Fatalf("ReadHframe: %v", err)
+		}
+		if !bytes.Equal(m.Raw, wire) {
+			t.Errorf("Raw = %x, want %x", m.Raw, wire)
+		}
+		if got, want := m.String(), `Hshell tag=4 flags=3 "/tmp/work"`; got != want {
+			t.Errorf("String() = %q, want %q", got, want)
+		}
+	})
 }
 
 func TestReadHframeTruncated(t *testing.T) {

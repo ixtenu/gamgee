@@ -22,6 +22,7 @@ type Window struct {
 	Border  int  // width of the border, drawn inside R
 	Current bool // the window that the keyboard types into
 	Command bool // the command window
+	Shell   bool // a dumb-terminal shell window opened by W
 	Color   int  // counts up from 0 as windows are made, for varying their backgrounds
 
 	Scroll image.Rectangle // the scroll bar
@@ -68,6 +69,7 @@ func (t *Term) Scene() *Scene {
 			Border:  t.met.Border,
 			Current: l == t.which,
 			Command: l.text == &t.cmd,
+			Shell:   l.text.shell,
 			Color:   l.color,
 			Scroll:  l.scroll,
 			Thumb:   t.thumb(l),

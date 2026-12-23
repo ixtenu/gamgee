@@ -118,6 +118,7 @@ type Cell struct {
 	Width   uint8  // 1 normal, 2 leading half of a wide cluster, 0 trailing continuation cell
 	Style   Style
 	Command bool // belongs to the command window
+	Shell   bool // belongs to a shell window
 	Current bool // belongs to the current window
 	Tick    bool // an inactive window's empty-selection tick stands at this cell
 }
@@ -182,7 +183,7 @@ func (g *Grid) clearWide(x, y int) {
 	}
 }
 
-func (g *Grid) setCell(x, y int, r rune, s Style, cmd, cur bool) {
+func (g *Grid) setCell(x, y int, r rune, s Style, cmd, shell, cur bool) {
 	if !g.inBounds(x, y) {
 		return
 	}
@@ -192,11 +193,12 @@ func (g *Grid) setCell(x, y int, r rune, s Style, cmd, cur bool) {
 		Width:   1,
 		Style:   s,
 		Command: cmd,
+		Shell:   shell,
 		Current: cur,
 	}
 }
 
-func (g *Grid) putCluster(x, y int, r rune, cluster string, w int, s Style, cmd, cur bool, clip image.Rectangle) {
+func (g *Grid) putCluster(x, y int, r rune, cluster string, w int, s Style, cmd, shell, cur bool, clip image.Rectangle) {
 	if y < clip.Min.Y || y >= clip.Max.Y || x < clip.Min.X || x >= clip.Max.X {
 		return
 	}
@@ -206,7 +208,7 @@ func (g *Grid) putCluster(x, y int, r rune, cluster string, w int, s Style, cmd,
 	if w > 1 && x+w > clip.Max.X {
 		// A wide character at the last column of its clip rectangle
 		// would bleed into the border; substitute a single-width mark.
-		g.setCell(x, y, '…', s, cmd, cur)
+		g.setCell(x, y, '…', s, cmd, shell, cur)
 		return
 	}
 	if !g.inBounds(x, y) {
@@ -218,6 +220,7 @@ func (g *Grid) putCluster(x, y int, r rune, cluster string, w int, s Style, cmd,
 		Width:   uint8(w),
 		Style:   s,
 		Command: cmd,
+		Shell:   shell,
 		Current: cur,
 	}
 	if cluster != "" && (len(cluster) != utf8.RuneLen(r) || w > 1) {
@@ -234,39 +237,40 @@ func (g *Grid) putCluster(x, y int, r rune, cluster string, w int, s Style, cmd,
 			Width:   0,
 			Style:   s,
 			Command: cmd,
+			Shell:   shell,
 			Current: cur,
 		}
 	}
 }
 
-func (g *Grid) fill(r image.Rectangle, c rune, s Style, cmd, cur bool) {
+func (g *Grid) fill(r image.Rectangle, c rune, s Style, cmd, shell, cur bool) {
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		for x := r.Min.X; x < r.Max.X; x++ {
-			g.setCell(x, y, c, s, cmd, cur)
+			g.setCell(x, y, c, s, cmd, shell, cur)
 		}
 	}
 }
 
 // box draws the outline of r with the six runes of edges: horizontal, vertical,
 // and the corners from the top left clockwise.
-func (g *Grid) box(r image.Rectangle, edges string, s Style, cmd, cur bool) {
+func (g *Grid) box(r image.Rectangle, edges string, s Style, cmd, shell, cur bool) {
 	e := []rune(edges)
 	if r.Dx() < 1 || r.Dy() < 1 {
 		return
 	}
 	x0, y0, x1, y1 := r.Min.X, r.Min.Y, r.Max.X-1, r.Max.Y-1
 	for x := x0; x <= x1; x++ {
-		g.setCell(x, y0, e[0], s, cmd, cur)
-		g.setCell(x, y1, e[0], s, cmd, cur)
+		g.setCell(x, y0, e[0], s, cmd, shell, cur)
+		g.setCell(x, y1, e[0], s, cmd, shell, cur)
 	}
 	for y := y0; y <= y1; y++ {
-		g.setCell(x0, y, e[1], s, cmd, cur)
-		g.setCell(x1, y, e[1], s, cmd, cur)
+		g.setCell(x0, y, e[1], s, cmd, shell, cur)
+		g.setCell(x1, y, e[1], s, cmd, shell, cur)
 	}
-	g.setCell(x0, y0, e[2], s, cmd, cur)
-	g.setCell(x1, y0, e[3], s, cmd, cur)
-	g.setCell(x1, y1, e[4], s, cmd, cur)
-	g.setCell(x0, y1, e[5], s, cmd, cur)
+	g.setCell(x0, y0, e[2], s, cmd, shell, cur)
+	g.setCell(x1, y0, e[3], s, cmd, shell, cur)
+	g.setCell(x1, y1, e[4], s, cmd, shell, cur)
+	g.setCell(x0, y1, e[5], s, cmd, shell, cur)
 }
 
 const (
@@ -304,19 +308,19 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 	for _, w := range s.Windows {
 		r := w.R.Add(off)
 		textClip := w.Text.Add(off).Intersect(screenRect)
-		g.fill(r, ' ', Plain, w.Command, w.Current)
+		g.fill(r, ' ', Plain, w.Command, w.Shell, w.Current)
 		if g.CurrentTick != nil && g.CurrentTick.In(r) {
 			g.CurrentTick = nil
 		}
 		if w.Current {
-			g.box(r, thickBox, Border, w.Command, w.Current)
+			g.box(r, thickBox, Border, w.Command, w.Shell, w.Current)
 		} else {
-			g.box(r, thinBox, Border, w.Command, w.Current)
+			g.box(r, thinBox, Border, w.Command, w.Shell, w.Current)
 		}
-		g.fill(w.Scroll.Add(off), '░', Bar, w.Command, w.Current)
-		g.fill(w.Thumb.Add(off), '█', Thumb, w.Command, w.Current)
+		g.fill(w.Scroll.Add(off), '░', Bar, w.Command, w.Shell, w.Current)
+		g.fill(w.Thumb.Add(off), '█', Thumb, w.Command, w.Shell, w.Current)
 		if !w.Mark.Empty() {
-			g.fill(w.Mark.Add(off), '▒', Mark, w.Command, w.Current)
+			g.fill(w.Mark.Add(off), '▒', Mark, w.Command, w.Shell, w.Current)
 		}
 		for _, l := range w.Lines {
 			y := l.Y + off.Y
@@ -334,18 +338,18 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 						// Tabs occupy l.W[i] blank cells in the frame.
 						end := min(x+cw, textClip.Max.X)
 						for tx := max(x, textClip.Min.X); tx < end; tx++ {
-							g.setCell(tx, y, ' ', Text, w.Command, w.Current)
+							g.setCell(tx, y, ' ', Text, w.Command, w.Shell, w.Current)
 						}
 					} else if isWide {
 						str, dw := measureCluster(cluster, dwOpts)
 						r0, _ := utf8.DecodeRuneInString(str)
-						g.putCluster(x, y, r0, str, dw, Text, w.Command, w.Current, textClip)
+						g.putCluster(x, y, r0, str, dw, Text, w.Command, w.Shell, w.Current, textClip)
 					} else {
 						str := ""
 						if n > 1 {
 							str = string(cluster)
 						}
-						g.putCluster(x, y, c, str, cw, Text, w.Command, w.Current, textClip)
+						g.putCluster(x, y, c, str, cw, Text, w.Command, w.Shell, w.Current, textClip)
 					}
 				}
 				i += n
@@ -382,21 +386,21 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 	}
 	if mn := s.Menu; mn != nil {
 		r := mn.R.Add(off)
-		g.fill(r, ' ', MenuText, false, false)
-		g.box(r, thinBox, MenuBorder, false, false)
+		g.fill(r, ' ', MenuText, false, false, false)
+		g.box(r, thinBox, MenuBorder, false, false, false)
 		if g.CurrentTick != nil && (!mn.Popup || g.CurrentTick.In(r)) {
 			g.CurrentTick = nil
 		}
 		if !mn.Scroll.Empty() {
-			g.fill(mn.Scroll.Add(off), '░', Bar, false, false)
-			g.fill(mn.Thumb.Add(off), '█', Thumb, false, false)
+			g.fill(mn.Scroll.Add(off), '░', Bar, false, false, false)
+			g.fill(mn.Thumb.Add(off), '█', Thumb, false, false, false)
 		}
 		menuClip := r.Inset(mn.Border).Intersect(screenRect)
 		for _, it := range mn.Items {
 			style := MenuText
 			if it.Selected {
 				style = MenuSel
-				g.fill(it.R.Add(off).Intersect(menuClip), ' ', style, false, false)
+				g.fill(it.R.Add(off).Intersect(menuClip), ' ', style, false, false, false)
 			}
 			x := it.At.X + off.X
 			y := it.At.Y + off.Y
@@ -406,7 +410,7 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 				if isWide {
 					str, dw := measureCluster(cluster, dwOpts)
 					r0, _ := utf8.DecodeRuneInString(str)
-					g.putCluster(x, y, r0, str, dw, style, false, false, menuClip)
+					g.putCluster(x, y, r0, str, dw, style, false, false, false, menuClip)
 					x += dw
 				} else {
 					cw := max(m.Advance(cluster), 1)
@@ -414,7 +418,7 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 					if end-start > 1 {
 						str = string(cluster)
 					}
-					g.putCluster(x, y, cluster[0], str, cw, style, false, false, menuClip)
+					g.putCluster(x, y, cluster[0], str, cw, style, false, false, false, menuClip)
 					x += cw
 				}
 				return true
@@ -422,7 +426,7 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 		}
 	}
 	if s.Sweep != nil {
-		g.box(s.Sweep.Add(off), dotBox, SweepEdge, false, false)
+		g.box(s.Sweep.Add(off), dotBox, SweepEdge, false, false, false)
 	}
 	return g
 }

@@ -232,12 +232,13 @@ describe it in detail.  In brief:
   window.
 - **Button 2** (middle) opens the editing menu: cut, paste, snarf, look, open,
   and the last search pattern.  In the command window, `send` replaces the
-  search item.  Shift with the right button also acts as button 2.
+  search item; in shell windows (`W`), `send` and `interrupt` appear at the
+  bottom.  Shift with the right button also acts as button 2.
 - **Button 3** (right) opens the window and file menu: new, zerox, resize,
-  close, write, followed by the open files.  Choosing `new` or a file that has
-  no window changes the cursor to a crosshair: sweep out a rectangle for the
-  window with button 3, or simply click button 3 to fill the space below the
-  command window.
+  close, write, followed by `~~sam~~`, any open shell windows (in creation
+  order), and the open files.  Choosing `new` or a file that has no window
+  changes the cursor to a crosshair: sweep out a rectangle for the window with
+  button 3, or simply click button 3 to fill the space below the command window.
 - A menu opens with the last-chosen item under the pointer, so a quick click
   repeats it.  If shifting the menu to fit on screen moves that item away from
   the pointer, no item starts selected.
@@ -279,7 +280,8 @@ Default key bindings:
 | Escape | select what was just typed |
 | Control-K | jump between the command window and the file |
 | Alt-Left, Alt-Right | jump backward or forward through recent file and line positions (`j`, `j-`) |
-| Control-X, Control-C, Control-V | cut, snarf, paste |
+| Control-X, Control-C, Control-V | cut, snarf (or interrupt in a live shell window when nothing is selected), paste |
+| Control-D | send end-of-file (`EOF`) in a live shell window |
 | Control-Q | exchange the snarf buffer with the system clipboard |
 | Control-S | write the file |
 | Control-Z | undo the last edit (`u`) |
@@ -292,7 +294,7 @@ Default key bindings:
 
 Keys and chords can be rebound in the configuration file; additional commands
 without default bindings (such as `wordleft`, `wordright`, `delwordfwd`,
-`nextwin`, and `prevwin`) are listed in
+`nextwin`, `prevwin`, and `interrupt`) are listed in
 [doc/config.example.toml](doc/config.example.toml).
 
 **Keyboard access to menus and window layout.**  Both the graphical and
@@ -324,14 +326,14 @@ menus, and completion popups onto terminal cells, supporting both mouse input
 (including SGR mouse chording and scroll wheel where supported by the terminal)
 and the keyboard controls above.  It ignores `[font]` and `[colors]` in
 `config.toml`, instead using the terminal's default colors with subtle 8-color
-accents (teal for the command window, green for menus, and red for window sweep
-outlines) and degrading cleanly to monochrome when `NO_COLOR` is set or fewer
-than 8 colors are available.  There is no permanent status bar: a transient
-top-right badge (`[pick]`, `[sweep]`, `[busy]`, or `[wait]`) appears only when
-the editor is not in its normal arrow cursor state.  Bracketed paste inserts
-text verbatim without triggering `autoindent`, system clipboard access uses
-OSC 52 (falling back to Gamgee's internal snarf buffer if clipboard reads are
-unsupported or time out), and `-B`, `-E`, sessions (`S`/`L`/`-l`), periodic
+accents (teal for the command window, green for shell windows and menus, and red
+for window sweep outlines) and degrading cleanly to monochrome when `NO_COLOR`
+is set or fewer than 8 colors are available.  There is no permanent status bar:
+a transient top-right badge (`[pick]`, `[sweep]`, `[busy]`, or `[wait]`) appears
+only when the editor is not in its normal arrow cursor state.  Bracketed paste
+inserts text verbatim without triggering `autoindent`, system clipboard access
+uses OSC 52 (falling back to Gamgee's internal snarf buffer if clipboard reads
+are unsupported or time out), and `-B`, `-E`, sessions (`S`/`L`/`-l`), periodic
 saves, and signal rescue all work as in graphical mode.
 
 ## What differs from sam
@@ -538,7 +540,9 @@ TOML file—`$XDG_STATE_HOME/gamgee/session.toml`
 directory, open files (including unread menu entries, explicit `o` options,
 dots, marks, and the last search pattern), and, in graphical mode, every open
 window's position, size, stacking order, scroll position, selection, zerox
-clones, focus, and `C-k` jump target.  Modified and nameless buffers have their
+clones, focus, and `C-k` jump target, along with running interactive `W` shell
+windows (saved by working directory and respawned fresh on restore; `W cmd` and
+exited shell windows are omitted).  Modified and nameless buffers have their
 contents embedded in the session file; on restore, modified named files are
 reopened as a single undoable change against disk (so `u` reverts to disk and
 `w` warns if the file changed on disk in the meantime), while clean files are
@@ -582,7 +586,8 @@ end of a name.  Dotfiles (names beginning with `.`) are matched only when the
 prefix starts with `.`.  In the command window, the name is parsed using command
 file-name rules, and spaces, tabs, and backslashes in the completed text are
 escaped with backslashes.  In a file window, relative names are resolved against
-that file's directory (as with `open`), and a name can immediately follow `=` or
+that file's directory (as with `open`), and in a shell window against the
+shell's current working directory; in both, a name can immediately follow `=` or
 `:`.  A leading `~` expands to the home directory.
 
 **Jump history.**  The `j[n]` command moves backward (`j`, `j2`) or forward
@@ -596,6 +601,38 @@ Jumping back or forward restores the saved scroll position rather than
 re-centering, falling back to centering only if edits, resizing, or zooming
 pushed the target out of view.  Saved positions track subsequent edits in their
 files, and closing a file removes its entries.
+
+**Shell windows.**  In graphical and text mode, the `W` command opens an
+interactive dumb-terminal shell window backed by a Unix PTY (inspired by acme's
+`win`), automatically placed below `~~sam~~` and focused immediately.  Bare `W`
+launches an interactive shell (`[win].shell`, falling back to `$SHELL`, then
+`shell`, then `/bin/sh`); `W cmd...` runs `cmd...` via `shell -c` with
+`$samfile`, `$samline`, `$samcol`, `$samdot`, `$samword`, and `$sammod` set.
+Both start in Gamgee's current working directory (`cd`) and export `TERM=dumb`,
+`CLICOLOR=0`, `NO_COLOR=1`, `PAGER=cat`, `GIT_PAGER=cat`, `MANPAGER=cat`, and
+`GAMGEE_SOCKET`, so programs produce clean line-oriented output and `gamgee -B`
+works directly from the shell.
+
+A shell window's buffer is ordinary editable text—search, `look`, selections,
+and sam commands all work on it—with an output point tracking where PTY output
+inserts so incoming output does not clobber uncommitted typing at the prompt.
+Pressing Return at or after the output point sends the entered lines to the PTY;
+pasting never auto-executes newlines until you press Return.  When a program
+disables terminal echo (such as `sudo` or `ssh` password prompts), typed
+characters go straight to the PTY without appearing in the buffer.  In a live
+shell window, `Control-C` sends `SIGINT` when nothing is selected and snarfs
+when text is selected, `Control-D` sends `EOF`, and the button 2 menu offers
+`send` and `interrupt`.  The window auto-scrolls on output when you are at the
+bottom and stays put when scrolled up.  Gamgee tracks each shell's live working
+directory for menu 3 (`$ ~/dir` or `!cmd  ~/dir`), button 2 `open`, and
+`Control-F` completion.  Exited windows print `[exit]` (or `[exit status N]`)
+and remain open for reading or saving with `w path` until closed; closing a live
+shell window (`close`, `D`, or quitting) sends `SIGHUP` to its process group
+without warning about unwritten changes.  Shell windows are excluded from
+`X`/`Y`, `j`/`j-`, `u`, rescue saving, and disk reload, and cap scrollback at
+`[win].scrollback` (default `"1MiB"`, `0` for unlimited).  In the default
+graphical theme, shell windows have a white background and a soft teal-green
+border (customizable under `[colors.shell]`).
 
 **Shell command variables and output.**  Alongside `$samfile` and `$%`, shell
 commands (`!`, `<`, `>`, and `|`) receive `$samline` (1-based line of dot's
@@ -660,9 +697,9 @@ editing and restored on output (including for `p`, unless overridden with
 `o nocrlf` or `o crlf`); non-UTF-8 and NUL bytes are preserved with a warning on
 standard error; and rescue saving is disabled.
 
-**Configuration.**  Fonts, colors, key bindings, mouse chords, mouse settings
+**Configuration.** Fonts, colors, key bindings, mouse chords, mouse settings
 (scroll-wheel speed, double-click interval, and focus-follows-mouse), the shell,
-and default options can all be configured.  See
+shell window settings (`[win]`), and default options can all be configured.  See
 [doc/config.example.toml](doc/config.example.toml),
 which includes all the available settings with their default values, or see
 [config.toml](https://github.com/ixtenu/dotfiles/blob/master/dot_config/gamgee/config.toml)
@@ -829,6 +866,7 @@ with Gamgee (with Go/`gopls` and C/`clangd` examples), see
     internal/proto    the messages they exchange
     internal/keys     commands, key bindings, and chords
     internal/lineedit interactive line editor for -d mode
+    internal/pty      pure-Go Unix PTY, live CWD lookup, and output sanitizer
     internal/config   the configuration file
     internal/remote   the socket behind -B and -E
     internal/opener   what "open" does with a piece of text

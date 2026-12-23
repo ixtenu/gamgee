@@ -6,8 +6,9 @@
 # here are the built-in defaults, except for commented-out lines, which
 # illustrate settings that have no default.
 
-# The shell used to run !, <, >, and | commands, invoked as "shell -c command".
-# A bare command name is looked up in $PATH.
+# The shell used to run !, <, >, and | commands, invoked as "shell -c command",
+# and to execute explicit commands passed to W.  A bare command name is looked
+# up in $PATH.
 shell = "/bin/sh"
 
 # Files whose text must not be copied outside their original location, such as
@@ -32,6 +33,17 @@ norescue = []
 # limit.
 rescue_max_size = "10MiB"
 # rescue_max_size = 0
+
+# Settings for dumb-terminal shell windows opened with the W command.
+[win]
+# Interactive shell launched by W with no arguments.  When unset, Gamgee uses
+# $SHELL, falling back to the top-level shell setting (or /bin/sh).
+# shell = "/bin/bash"
+# Maximum buffer size kept in a shell window before older lines are trimmed
+# from the top.  Accepts the same size syntax as rescue_max_size; set to 0 for
+# no limit.
+scrollback = "1MiB"
+# scrollback = 0
 
 # Default editing options for every file.  These are the same options that the o
 # command sets for one file and the -o flag sets for one session.  In turn, -o,
@@ -76,12 +88,12 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 # background under [colors] may be a list.  Each new buffer window takes the
 # next color in the list, cycling back to the first once the list is exhausted.
 #
-# [colors.command] and [colors.menu] optionally override foreground, background
-# (a single color), and border for the command window and menus.  Any color
-# left unset inherits from [colors] (or keeps sam's default for that element if
-# [colors] sets neither foreground nor background), and an unset border is
-# derived from the element's foreground and background when [colors] does not
-# set border either.
+# [colors.command], [colors.menu], and [colors.shell] optionally override
+# foreground, background (a single color), and border for the command window,
+# menus, and shell windows.  Any color left unset inherits from [colors] (or
+# keeps sam's default for that element if [colors] sets neither foreground nor
+# background), and an unset border is derived from the element's foreground and
+# background when [colors] does not set border either.
 #
 # [colors]
 # foreground = "black"
@@ -97,6 +109,11 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 # foreground = "black"
 # background = "honeydew"
 # border = "seagreen"
+#
+# [colors.shell]
+# foreground = "black"
+# background = "white"
+# border = "cadetblue"
 
 # Key bindings.  A key is written as modifiers and a key name joined by "-": C
 # (Control), A (Alt), and S (Shift), followed by a letter, a digit, a
@@ -124,6 +141,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 #   zoomin zoomout zoomreset                     increase, decrease, or reset the font size
 #   menu2 menu3                                  open the button 2 or button 3 menu from the keyboard
 #   nextwin prevwin                              cycle focus to the next or previous open window
+#   interrupt eof                                send SIGINT or EOF to the current shell window
 #
 # or to one of these forms:
 #
@@ -175,6 +193,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 "C-0" = "zoomreset"
 "F2" = "menu2"
 "F3" = "menu3"
+"C-d" = "eof"
 # Return and Control-J insert a newline, and Control-Tab inserts a tab; those
 # built-in bindings cannot be expressed in this file.  Examples of non-default
 # bindings (including external tools using $samfile, $samline, $samcol,
@@ -182,7 +201,6 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 # "C-S-s" = { send = "X w" }
 # "C-n" = "search"
 # "A-n" = "scrolldownline"
-# "C-d" = "none"
 # "A-." = { cmd = '!tag-jump' }
 # "A-r" = { cmd = '!rg --vimgrep -F -- "$samword"' }
 # "A-b" = { cmd = '!git log -L "$samline,$samline:$samfile" -n 1' }

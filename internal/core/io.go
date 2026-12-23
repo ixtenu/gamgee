@@ -23,9 +23,12 @@ func (s *Sam) checkqid(f *File) {
 
 func (s *Sam) writef(f *File) {
 	newfile := false
-	samename := runesCompare(s.genstr, f.name) == 0
-	name := string(f.name)
-	di, ok := statfile(name)
+	samename := !f.isShell() && runesCompare(s.genstr, f.name) == 0
+	statName := string(f.name)
+	if f.isShell() {
+		statName = string(s.genstr)
+	}
+	di, ok := statfile(statName)
 	if !ok {
 		newfile = true
 	} else if samename && (f.disk.dev != di.dev || f.disk.qid != di.qid || f.disk.mtime.Before(di.mtime)) {

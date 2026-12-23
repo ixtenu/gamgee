@@ -29,6 +29,11 @@ type Theme struct {
 	CmdHigh   color.NRGBA // behind selected text; if transparent, worked out from CmdBack and CmdText
 	CmdBorder color.NRGBA
 
+	ShellText   color.NRGBA // shell windows; if transparent, Text is used
+	ShellBack   color.NRGBA
+	ShellHigh   color.NRGBA // behind selected text; if transparent, worked out from ShellBack and ShellText
+	ShellBorder color.NRGBA
+
 	MenuBack   color.NRGBA
 	MenuText   color.NRGBA
 	MenuHigh   color.NRGBA // behind the chosen item
@@ -46,33 +51,38 @@ func rgb(c uint32) color.NRGBA {
 // command window, and green menus.
 func DefaultTheme() Theme {
 	return Theme{
-		Screen:     rgb(0xFFFFFF),
-		Text:       rgb(0x000000),
-		Back:       []color.NRGBA{rgb(0xFFFFEA)},
-		High:       rgb(0xEEEE9E),
-		Border:     rgb(0x99994C),
-		CmdText:    rgb(0x000000),
-		CmdBack:    rgb(0xEAFFFF),
-		CmdHigh:    rgb(0x9EEEEE),
-		CmdBorder:  rgb(0x8888CC),
-		MenuBack:   rgb(0xEAFFEA),
-		MenuText:   rgb(0x000000),
-		MenuHigh:   rgb(0x448844),
-		MenuHText:  rgb(0xEAFFEA),
-		MenuBorder: rgb(0x88CC88),
-		Sweep:      rgb(0xBB5D5D),
+		Screen:      rgb(0xFFFFFF),
+		Text:        rgb(0x000000),
+		Back:        []color.NRGBA{rgb(0xFFFFEA)},
+		High:        rgb(0xEEEE9E),
+		Border:      rgb(0x99994C),
+		CmdText:     rgb(0x000000),
+		CmdBack:     rgb(0xEAFFFF),
+		CmdHigh:     rgb(0x9EEEEE),
+		CmdBorder:   rgb(0x8888CC),
+		ShellText:   rgb(0x000000),
+		ShellBack:   rgb(0xFFFFFF),
+		ShellHigh:   rgb(0xD2EFEF),
+		ShellBorder: rgb(0x55AAAA),
+		MenuBack:    rgb(0xEAFFEA),
+		MenuText:    rgb(0x000000),
+		MenuHigh:    rgb(0x448844),
+		MenuHText:   rgb(0xEAFFEA),
+		MenuBorder:  rgb(0x88CC88),
+		Sweep:       rgb(0xBB5D5D),
 	}
 }
 
 // ThemeFromColors returns the default theme with the given colors put in place
 // of its own.  Setting foreground or background in c switches to a custom
-// scheme where the command window and menus inherit those colors unless
-// overridden by c.Command or c.Menu.  When neither foreground nor background is
-// set in c, Gamgee keeps its default colors for any element not overridden.
+// scheme where the command window, shell windows, and menus inherit those
+// colors unless overridden by c.Command, c.Shell, or c.Menu.  When neither
+// foreground nor background is set in c, Gamgee keeps its default colors for
+// any element not overridden.
 func ThemeFromColors(c config.Colors) Theme {
 	th := DefaultTheme()
 	if c.Border != nil {
-		th.Border, th.CmdBorder, th.MenuBorder = *c.Border, *c.Border, *c.Border
+		th.Border, th.CmdBorder, th.ShellBorder, th.MenuBorder = *c.Border, *c.Border, *c.Border, *c.Border
 	}
 	if c.Foreground != nil || len(c.Background) > 0 {
 		if len(c.Background) > 0 {
@@ -94,6 +104,10 @@ func ThemeFromColors(c config.Colors) Theme {
 		th.CmdBack = th.Back[0]
 		th.CmdHigh = color.NRGBA{}
 		th.CmdBorder = th.Border
+		th.ShellText = th.Text
+		th.ShellBack = th.Back[0]
+		th.ShellHigh = color.NRGBA{}
+		th.ShellBorder = th.Border
 		th.MenuBack = th.Back[0]
 		th.MenuText = th.Text
 		th.MenuHigh = th.Text
@@ -119,6 +133,27 @@ func ThemeFromColors(c config.Colors) Theme {
 		th.CmdHigh = color.NRGBA{}
 		if c.Command.Border == nil && c.Border == nil {
 			th.CmdBorder = mix(th.CmdBack, th.CmdText, 0.5)
+		}
+	}
+
+	if c.Shell.Border != nil {
+		th.ShellBorder = *c.Shell.Border
+	}
+	if c.Shell.Foreground != nil || c.Shell.Background != nil {
+		if c.Shell.Background != nil {
+			th.ShellBack = *c.Shell.Background
+		}
+		switch {
+		case c.Shell.Foreground != nil:
+			th.ShellText = *c.Shell.Foreground
+		case c.Foreground != nil:
+			th.ShellText = *c.Foreground
+		default:
+			th.ShellText = autoText(th.ShellBack)
+		}
+		th.ShellHigh = color.NRGBA{}
+		if c.Shell.Border == nil && c.Border == nil {
+			th.ShellBorder = mix(th.ShellBack, th.ShellText, 0.5)
 		}
 	}
 
@@ -211,6 +246,11 @@ func (p *Painter) window(ops *op.Ops, w *term.Window) {
 	fg, back, high, bord := th.Text, th.Back[max(w.Color, 0)%len(th.Back)], th.High, th.Border
 	if w.Command {
 		fg, back, high, bord = th.CmdText, th.CmdBack, th.CmdHigh, th.CmdBorder
+		if fg.A == 0 {
+			fg = th.Text
+		}
+	} else if w.Shell {
+		fg, back, high, bord = th.ShellText, th.ShellBack, th.ShellHigh, th.ShellBorder
 		if fg.A == 0 {
 			fg = th.Text
 		}

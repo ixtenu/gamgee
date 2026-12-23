@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ixtenu/gamgee/internal/link"
 	"github.com/ixtenu/gamgee/internal/rescue"
 )
 
@@ -48,34 +49,73 @@ func (s *Sam) keepdeadline() (files []*File, bufs []rescue.Buffer, deadline time
 	return files, bufs, deadline, true
 }
 
-// keepwait is called when the host is about to wait for the terminal.  If the
-// files to save are not those saved last, it waits only until the terminal has
-// been quiet for long enough, and saves them.  It reports whether it saved; if
-// not, there is input to read, or the input has ended.
-func (s *Sam) keepwait() bool {
+// idlewait is called when the host is about to wait for the terminal.  It
+// drains pending shell window events and, when periodic saving or active shell
+// windows are present, waits for terminal input, a shell wakeup, or the next
+// save deadline.  It reports whether it handled a shell event or performed a
+// save (so the caller should flush output and loop); if false, terminal input
+// is ready or has ended.
+func (s *Sam) idlewait() bool {
+	if s.drainShells() {
+		return true
+	}
+	if s.checkShellPWDs() {
+		return true
+	}
 	if s.rcvn > 0 {
 		return false
 	}
 	files, bufs, deadline, due := s.keepdeadline()
-	if !due {
+	if due && !deadline.After(time.Now()) {
+		s.keep(files, bufs, false)
+		return true
+	}
+	cwdDeadline, cwdDue := s.shellCwdDeadline()
+	waitDeadline := deadline
+	hasDeadline := due
+	if cwdDue && (!hasDeadline || cwdDeadline.Before(waitDeadline)) {
+		waitDeadline = cwdDeadline
+		hasDeadline = true
+	}
+	watchShells := s.shellEv != nil && s.wakein != nil
+	if !hasDeadline && !watchShells {
 		return false
 	}
-	if deadline.After(time.Now()) {
-		if s.keepin.SetReadDeadline(deadline) != nil {
-			return false
-		}
-		n, err := s.in.Read(s.rcvbuf[:])
-		s.keepin.SetReadDeadline(time.Time{})
-		if n > 0 {
-			s.rcvn, s.rcvi = n, 0
-			return false
-		}
-		if !errors.Is(err, os.ErrDeadlineExceeded) {
-			return false // the end of the input, which rcv will find
+	if hasDeadline {
+		if s.keepin == nil || s.keepin.SetReadDeadline(waitDeadline) != nil {
+			hasDeadline = false
+			if !watchShells {
+				return false
+			}
 		}
 	}
-	s.keep(files, bufs, false)
-	return true
+	if watchShells {
+		s.wakein.SetWakeable(true)
+	}
+	n, err := s.in.Read(s.rcvbuf[:])
+	if watchShells {
+		s.wakein.SetWakeable(false)
+	}
+	if hasDeadline {
+		s.keepin.SetReadDeadline(time.Time{})
+	}
+	if n > 0 {
+		s.rcvn, s.rcvi = n, 0
+		return false
+	}
+	if watchShells && errors.Is(err, link.ErrWake) {
+		s.drainShells()
+		return true
+	}
+	if hasDeadline && errors.Is(err, os.ErrDeadlineExceeded) {
+		did := s.checkShellPWDs()
+		if due && !deadline.After(time.Now()) {
+			s.keep(files, bufs, false)
+			did = true
+		}
+		return did
+	}
+	return false
 }
 
 // keepstep drives periodic saving from an interactive LineReader's idle poll.
@@ -149,7 +189,7 @@ func (s *Sam) keepend(status string) {
 // of the text, but not the text.
 func (s *Sam) savelist() (files []*File, bufs []rescue.Buffer, unsaved int) {
 	for _, f := range s.file {
-		if f == s.cmd || f.b.nc() == 0 || !fileisdirty(f) {
+		if f == s.cmd || f.isShell() || f.b.nc() == 0 || !fileisdirty(f) {
 			continue
 		}
 		if !s.options(f).Rescue {

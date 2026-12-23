@@ -37,6 +37,9 @@ func (s *Sam) delfile(f *File) {
 		// untested
 		return
 	}
+	if f.isShell() {
+		s.closeShell(f)
+	}
 	if s.downloaded {
 		s.outTs(Hdelname, f.tag)
 	}
@@ -134,17 +137,40 @@ func (s *Sam) sortname(f *File) {
 	s.file = slices.Delete(s.file, w, w+1)
 	// The files are in the order of their names as shown, as they are in
 	// the terminal's menu.
-	name := s.tildeS(f.name)
+	name := f.name
+	if !f.isShell() {
+		name = s.tildeS(f.name)
+	}
 	var i int
 	if f == s.cmd {
 		i = 0
+	} else if f.isShell() {
+		if !f.shell.placed {
+			f.shell.placed = true
+			i = 0
+			if s.cmd != nil {
+				i = 1
+			}
+			for i < len(s.file) && s.file[i].isShell() {
+				i++
+			}
+		} else {
+			i = min(w, len(s.file))
+		}
 	} else {
-		for i = 0; i < len(s.file); i++ {
+		i = 0
+		if s.cmd != nil {
+			i = 1
+		}
+		for i < len(s.file) && s.file[i].isShell() {
+			i++
+		}
+		for ; i < len(s.file); i++ {
 			cmp := runesCompare(name, s.tildeS(s.file[i].name))
 			if cmp == 0 && !dupwarned {
 				dupwarned = true
 				s.warn_S(Wdupname, name)
-			} else if cmp < 0 && (i > 0 || s.cmd == nil) {
+			} else if cmp < 0 {
 				break
 			}
 		}
@@ -162,7 +188,7 @@ func (s *Sam) sortname(f *File) {
 }
 
 func (s *Sam) state(f *File, cleandirty int) {
-	if f == s.cmd {
+	if f == s.cmd || f.isShell() {
 		return
 	}
 	f.unread = false

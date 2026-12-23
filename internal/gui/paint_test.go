@@ -260,6 +260,39 @@ func TestPaint(t *testing.T) {
 	if !ink(img, sc.Menu.Items[0].R) {
 		t.Errorf("no candidate text drawn in %v", sc.Menu.Items[0].R)
 	}
+
+	// Shell window uses ShellBack, ShellBorder, and ShellText.
+	s.term.RunCommand("W printf 'shell %s\\n' ok")
+	deadline := time.Now().Add(5 * time.Second)
+	var sw term.Window
+	for time.Now().Before(deadline) {
+		s.settle()
+		sc = s.term.Scene()
+		found := false
+		for _, w := range sc.Windows {
+			if w.Shell {
+				sw = w
+				for _, ln := range w.Lines {
+					if string(ln.Runes) == "[exit]\n" {
+						found = true
+					}
+				}
+			}
+		}
+		if found {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !sw.Shell {
+		t.Fatal("no shell window opened")
+	}
+	img = shot("7-shell")
+	is(img, sw.R.Max.X-20, sw.R.Max.Y-20, th.ShellBack, "shell window")
+	is(img, sw.R.Min.X+1, sw.R.Min.Y+1, th.ShellBorder, "shell window's border")
+	if first := image.Rect(sw.Text.Min.X, sw.Text.Min.Y, sw.Text.Min.X+8*advX, sw.Text.Min.Y+f.LineHeight()); !ink(img, first) {
+		t.Errorf("no shell text drawn in %v", first)
+	}
 }
 
 func TestPaintNegativeWindowColor(t *testing.T) {
@@ -285,6 +318,9 @@ func TestThemeFromColors(t *testing.T) {
 	cmdBG := rgb(0x102030)
 	cmdFG := rgb(0xFFD080)
 	cmdBord := rgb(0x406080)
+	shellBG := rgb(0x182420)
+	shellFG := rgb(0xD8F8E8)
+	shellBord := rgb(0x387860)
 	menuBG := rgb(0x102818)
 	menuFG := rgb(0xC0F0C0)
 	menuBord := rgb(0x307040)
@@ -314,7 +350,7 @@ func TestThemeFromColors(t *testing.T) {
 			name: "base border only overrides all borders",
 			in:   config.Colors{Border: ptr(baseBord)},
 			want: with(func(th *Theme) {
-				th.Border, th.CmdBorder, th.MenuBorder = baseBord, baseBord, baseBord
+				th.Border, th.CmdBorder, th.ShellBorder, th.MenuBorder = baseBord, baseBord, baseBord, baseBord
 			}),
 		},
 		{
@@ -334,6 +370,10 @@ func TestThemeFromColors(t *testing.T) {
 				th.CmdBack = darkBG
 				th.CmdHigh = color.NRGBA{}
 				th.CmdBorder = b
+				th.ShellText = lightFG
+				th.ShellBack = darkBG
+				th.ShellHigh = color.NRGBA{}
+				th.ShellBorder = b
 				th.MenuBack = darkBG
 				th.MenuText = lightFG
 				th.MenuHigh = lightFG
@@ -355,6 +395,10 @@ func TestThemeFromColors(t *testing.T) {
 				th.CmdBack = darkBG
 				th.CmdHigh = color.NRGBA{}
 				th.CmdBorder = b
+				th.ShellText = white
+				th.ShellBack = darkBG
+				th.ShellHigh = color.NRGBA{}
+				th.ShellBorder = b
 				th.MenuBack = darkBG
 				th.MenuText = white
 				th.MenuHigh = white
@@ -376,6 +420,10 @@ func TestThemeFromColors(t *testing.T) {
 				th.CmdBack = white
 				th.CmdHigh = color.NRGBA{}
 				th.CmdBorder = b
+				th.ShellText = navy
+				th.ShellBack = white
+				th.ShellHigh = color.NRGBA{}
+				th.ShellBorder = b
 				th.MenuBack = white
 				th.MenuText = navy
 				th.MenuHigh = navy
@@ -384,12 +432,13 @@ func TestThemeFromColors(t *testing.T) {
 			}),
 		},
 		{
-			name: "base custom with distinct command and menu bg and border",
+			name: "base custom with distinct command, shell, and menu bg and border",
 			in: config.Colors{
 				Foreground: ptr(lightFG),
 				Background: []color.NRGBA{darkBG},
 				Border:     ptr(baseBord),
 				Command:    config.ColorSet{Background: ptr(cmdBG), Border: ptr(cmdBord)},
+				Shell:      config.ColorSet{Foreground: ptr(shellFG), Background: ptr(shellBG), Border: ptr(shellBord)},
 				Menu:       config.ColorSet{Background: ptr(menuBG), Border: ptr(menuBord)},
 			},
 			want: with(func(th *Theme) {
@@ -402,6 +451,10 @@ func TestThemeFromColors(t *testing.T) {
 				th.CmdBack = cmdBG
 				th.CmdHigh = color.NRGBA{}
 				th.CmdBorder = cmdBord
+				th.ShellText = shellFG
+				th.ShellBack = shellBG
+				th.ShellHigh = color.NRGBA{}
+				th.ShellBorder = shellBord
 				th.MenuBack = menuBG
 				th.MenuText = lightFG
 				th.MenuHigh = lightFG
@@ -427,6 +480,10 @@ func TestThemeFromColors(t *testing.T) {
 				th.CmdBack = cmdBG
 				th.CmdHigh = color.NRGBA{}
 				th.CmdBorder = mix(cmdBG, lightFG, 0.5)
+				th.ShellText = lightFG
+				th.ShellBack = darkBG
+				th.ShellHigh = color.NRGBA{}
+				th.ShellBorder = b
 				th.MenuBack = darkBG
 				th.MenuText = lightFG
 				th.MenuHigh = lightFG
@@ -452,6 +509,10 @@ func TestThemeFromColors(t *testing.T) {
 				th.CmdBack = cmdBG
 				th.CmdHigh = color.NRGBA{}
 				th.CmdBorder = baseBord
+				th.ShellText = lightFG
+				th.ShellBack = darkBG
+				th.ShellHigh = color.NRGBA{}
+				th.ShellBorder = baseBord
 				th.MenuBack = darkBG
 				th.MenuText = lightFG
 				th.MenuHigh = lightFG
@@ -476,6 +537,10 @@ func TestThemeFromColors(t *testing.T) {
 				th.CmdBack = lightCmdBG
 				th.CmdHigh = color.NRGBA{}
 				th.CmdBorder = mix(lightCmdBG, black, 0.5)
+				th.ShellText = white
+				th.ShellBack = darkBG
+				th.ShellHigh = color.NRGBA{}
+				th.ShellBorder = b
 				th.MenuBack = darkBG
 				th.MenuText = white
 				th.MenuHigh = white
@@ -501,11 +566,36 @@ func TestThemeFromColors(t *testing.T) {
 				th.CmdBack = darkBG
 				th.CmdHigh = color.NRGBA{}
 				th.CmdBorder = mix(darkBG, cmdFG, 0.5)
+				th.ShellText = lightFG
+				th.ShellBack = darkBG
+				th.ShellHigh = color.NRGBA{}
+				th.ShellBorder = b
 				th.MenuBack = darkBG
 				th.MenuText = lightFG
 				th.MenuHigh = lightFG
 				th.MenuHText = darkBG
 				th.MenuBorder = b
+			}),
+		},
+		{
+			name: "default theme with shell dark bg only keeps default buffer, command, and menu",
+			in: config.Colors{
+				Shell: config.ColorSet{Background: ptr(shellBG)},
+			},
+			want: with(func(th *Theme) {
+				th.ShellBack = shellBG
+				th.ShellText = white
+				th.ShellHigh = color.NRGBA{}
+				th.ShellBorder = mix(shellBG, white, 0.5)
+			}),
+		},
+		{
+			name: "default theme with shell border only keeps default shell bg and high",
+			in: config.Colors{
+				Shell: config.ColorSet{Border: ptr(shellBord)},
+			},
+			want: with(func(th *Theme) {
+				th.ShellBorder = shellBord
 			}),
 		},
 		{
@@ -571,6 +661,7 @@ func TestThemeFromColors(t *testing.T) {
 			want: with(func(th *Theme) {
 				th.Border = baseBord
 				th.CmdBorder = cmdBord
+				th.ShellBorder = baseBord
 				th.MenuBorder = baseBord
 			}),
 		},

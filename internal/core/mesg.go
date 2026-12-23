@@ -62,6 +62,10 @@ const (
 	Tcmd
 	Tlayout
 	Tview
+	Tshelltype
+	Tshellcut
+	Tshellsig
+	Twinsize
 	TMAX
 )
 
@@ -104,6 +108,7 @@ const (
 	Hsetlayout
 	Hjumpto
 	Hcandidates
+	Hshell
 	HMAX
 )
 
@@ -258,15 +263,22 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		if !f.rasp.init { // this might be a duplicate message
 			f.rasp = Rasp{p: []uint32{}, init: true}
 		}
-		if s.curfile != nil && s.curfile != f && s.curfile != s.cmd && !s.curfile.unread {
+		if s.curfile != nil && s.curfile != f && s.curfile != s.cmd && !s.curfile.isShell() && !s.curfile.unread {
 			s.recordjump(s.curfile, s.curfile.dot.r)
 			s.justSwitched = nil
 		}
 		s.current(f)
 		f.torigin = 0
-		f.hasOrigin = s.termfeatures&proto.FeatureJumpOrigin != 0
+		f.hasOrigin = !f.isShell() && s.termfeatures&proto.FeatureJumpOrigin != 0
 		s.outTsv(Hbindname, f.tag, s.invlong())
 		s.telloptions(f)
+		if f.isShell() {
+			flags := 0
+			if f.shell.alive {
+				flags |= proto.ShellAlive
+			}
+			s.tellshell(f, flags)
+		}
 		s.outTs(Hcurrent, f.tag)
 		if f.unread {
 			s.load(f)
@@ -285,7 +297,15 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		oldf := s.curfile
 		p1 := s.inposn()
 		p2 := s.inposn()
-		if oldf != nil && oldf != f && oldf != s.cmd && !oldf.unread {
+		if f.isShell() {
+			nc := f.b.nc()
+			p1 = min(p1, nc)
+			p2 = min(p2, nc)
+			if p2 < p1 {
+				p1 = p2
+			}
+		}
+		if oldf != nil && oldf != f && oldf != s.cmd && !oldf.isShell() && !oldf.unread {
 			s.recordjump(oldf, oldf.dot.r)
 		}
 		if f != s.justSwitched || p1 != f.dot.r.p1 || p2 != f.dot.r.p2 {
@@ -365,6 +385,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			s.justSwitched = nil
 		}
 		p0 := s.inposn()
+		if f.isShell() && p0 > f.b.nc() {
+			p0 = f.b.nc()
+		}
 		for l := Posn(0); l < s.snarfbuf.nc(); {
 			s.checkstop()
 			m := min(s.snarfbuf.nc()-l, BLOCKSIZE)
@@ -386,11 +409,20 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		i := s.inshort()
 		p0 := s.inposn()
 		p1 := s.inposn()
-		s.snarf(s.whichfile(i), p0, p1, &s.snarfbuf, false)
+		f := s.whichfile(i)
+		if f.isShell() {
+			nc := f.b.nc()
+			p0 = min(p0, nc)
+			p1 = min(p1, nc)
+			if p1 < p0 {
+				p0 = p1
+			}
+		}
+		s.snarf(f, p0, p1, &s.snarfbuf, false)
 
 	case Tstartnewfile:
 		v := s.invlong()
-		if s.curfile != nil && s.curfile != s.cmd && !s.curfile.unread {
+		if s.curfile != nil && s.curfile != s.cmd && !s.curfile.isShell() && !s.curfile.unread {
 			s.recordjump(s.curfile, s.curfile.dot.r)
 			s.justSwitched = nil
 		}
@@ -412,7 +444,7 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		f := s.whichfile(i)
 		s.addr.r.p1 = 0
 		s.addr.r.p2 = f.b.nc()
-		if len(f.name) == 0 {
+		if f.isShell() || len(f.name) == 0 {
 			s.error(Enoname)
 		}
 		s.genstr = slices.Clone(f.name)
@@ -440,6 +472,14 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.termlocked++
 		p0 := s.inposn()
 		p1 := s.inposn()
+		if f.isShell() {
+			nc := f.b.nc()
+			p0 = min(p0, nc)
+			p1 = min(p1, nc)
+			if p1 < p0 {
+				p0 = p1
+			}
+		}
 		s.setgenstr(f, p0, p1)
 		for l := Posn(0); l < Posn(len(s.genstr)); l++ {
 			if strings.ContainsRune(".*+?(|)\\[]^$", s.genstr[l]) {
@@ -475,9 +515,15 @@ func (s *Sam) inmesg(typ Tmesg) int {
 
 	case Tsend:
 		s.termlocked++
-		s.inshort() // ignored
+		tag := s.inshort()
 		p0 := s.inposn()
 		p1 := s.inposn()
+		if s.termfeatures&proto.FeatureShell != 0 {
+			if f := s.whichfile(tag); f.isShell() {
+				s.shellSend(f, p0, p1)
+				break
+			}
+		}
 		s.setgenstr(s.cmd, p0, p1)
 		bufreset(&s.snarfbuf)
 		s.bufinsert(&s.snarfbuf, 0, s.genstr)
@@ -495,6 +541,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 	case Tdclick:
 		f := s.whichfile(s.inshort())
 		p1 := s.inposn()
+		if f.isShell() && p1 > f.b.nc() {
+			p1 = f.b.nc()
+		}
 		s.doubleclick(f, p1)
 		f.tdot.p1 = p1
 		f.tdot.p2 = p1
@@ -603,6 +652,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.termlocked++
 		f := s.whichfile(s.inshort())
 		p := s.inposn()
+		if f.isShell() && p > f.b.nc() {
+			p = f.b.nc()
+		}
 		wantList := s.termfeatures&proto.FeatureCompleteList != 0
 		res := s.completion(f, p, wantList)
 		s.outstart(Hcomplete)
@@ -668,13 +720,40 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		origin := s.inposn()
 		for _, f := range s.file {
 			if f.tag == tag {
-				if f != s.cmd && !f.unread {
+				if f != s.cmd && !f.isShell() && !f.unread {
 					f.torigin = min(max(origin, 0), f.b.nc())
 					f.hasOrigin = true
 				}
 				break
 			}
 		}
+
+	case Tshelltype:
+		f := s.whichfile(s.inshort())
+		p0 := s.inposn()
+		flags := s.inshort()
+		str := []rune(s.indataString())
+		s.justSwitched = nil
+		s.shellType(f, p0, flags, str)
+
+	case Tshellcut:
+		f := s.whichfile(s.inshort())
+		p0 := s.inposn()
+		p1 := s.inposn()
+		flags := s.inshort()
+		s.justSwitched = nil
+		s.shellCut(f, p0, p1, flags)
+
+	case Tshellsig:
+		f := s.whichfile(s.inshort())
+		sig := s.inshort()
+		s.shellSig(f, sig)
+
+	case Twinsize:
+		f := s.whichfile(s.inshort())
+		cols := s.inshort()
+		rows := s.inshort()
+		s.shellWinsize(f, cols, rows)
 
 	case Tack:
 		s.waitack = false

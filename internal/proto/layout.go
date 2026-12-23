@@ -36,9 +36,12 @@ type SetLayout struct {
 // SetLayout.Windows.  Runes is the file's total length in runes, matching the
 // host's initialized rasp.
 type SetLayoutFile struct {
-	Tag    int  `json:"tag"`
-	Runes  int  `json:"runes"`
-	Tab    int  `json:"tab,omitempty"`
-	Expand bool `json:"expand,omitempty"`
-	Indent bool `json:"indent,omitempty"`
+	Tag        int    `json:"tag"`
+	Runes      int    `json:"runes"`
+	Tab        int    `json:"tab,omitempty"`
+	Expand     bool   `json:"expand,omitempty"`
+	Indent     bool   `json:"indent,omitempty"`
+	Shell      bool   `json:"shell,omitempty"`
+	ShellAlive bool   `json:"shell_alive,omitempty"`
+	ShellPWD   string `json:"shell_pwd,omitempty"`
 }

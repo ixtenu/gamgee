@@ -62,8 +62,12 @@ func cellStyle(c cells.Cell, useColor bool) tcell.Style {
 	case cells.Preedit:
 		st = st.Underline(true)
 	case cells.Border:
-		if c.Command && useColor {
-			st = st.Foreground(color.Teal)
+		if useColor {
+			if c.Command {
+				st = st.Foreground(color.Teal)
+			} else if c.Shell {
+				st = st.Foreground(color.Green)
+			}
 		}
 		if c.Current {
 			st = st.Bold(true)
@@ -72,12 +76,20 @@ func cellStyle(c cells.Cell, useColor bool) tcell.Style {
 		}
 	case cells.Bar:
 		st = st.Dim(true)
-		if c.Command && useColor {
-			st = st.Foreground(color.Teal)
+		if useColor {
+			if c.Command {
+				st = st.Foreground(color.Teal)
+			} else if c.Shell {
+				st = st.Foreground(color.Green)
+			}
 		}
 	case cells.Thumb:
-		if c.Command && useColor {
-			st = st.Foreground(color.Teal)
+		if useColor {
+			if c.Command {
+				st = st.Foreground(color.Teal)
+			} else if c.Shell {
+				st = st.Foreground(color.Green)
+			}
 		}
 	case cells.Mark:
 		st = st.Reverse(true)

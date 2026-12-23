@@ -38,7 +38,7 @@ func (s *Sam) recordjump(f *File, r Range) {
 }
 
 func (s *Sam) recordjumpOrigin(f *File, r Range, origin Posn, hasOrigin bool) {
-	if s.nest > 0 || s.stream || f == nil || f == s.cmd || f.unread {
+	if s.nest > 0 || s.stream || f == nil || f == s.cmd || f.isShell() || f.unread {
 		return
 	}
 	jp := makeJumpPos(f, r, origin, hasOrigin)
@@ -197,14 +197,14 @@ func (s *Sam) j_cmd(f *File, cp *Cmd) bool {
 			return true
 		}
 		if s.jumpIdx == len(s.jumps) {
-			if oldf != nil && oldf != s.cmd && !oldf.unread {
+			if oldf != nil && oldf != s.cmd && !oldf.isShell() && !oldf.unread {
 				s.jumps = append(s.jumps, makeJumpPos(oldf, oldf.dot.r, oldf.torigin, oldf.hasOrigin))
 				if len(s.jumps) > maxJumps+1 {
 					s.jumps = s.jumps[1:]
 					s.jumpIdx--
 				}
 			}
-		} else if oldf != nil && oldf != s.cmd && !oldf.unread {
+		} else if oldf != nil && oldf != s.cmd && !oldf.isShell() && !oldf.unread {
 			s.saveJumpSlot(s.jumpIdx, oldf)
 		}
 		if n >= s.jumpIdx {
@@ -216,7 +216,7 @@ func (s *Sam) j_cmd(f *File, cp *Cmd) bool {
 		if s.jumpIdx >= len(s.jumps)-1 {
 			return true
 		}
-		if oldf != nil && oldf != s.cmd && !oldf.unread {
+		if oldf != nil && oldf != s.cmd && !oldf.isShell() && !oldf.unread {
 			s.saveJumpSlot(s.jumpIdx, oldf)
 		}
 		rem := len(s.jumps) - 1 - s.jumpIdx

@@ -61,6 +61,8 @@ const (
 	Menu3     // open the button 3 window and file menu
 	NextWin   // focus the next open window
 	PrevWin   // focus the previous open window
+	Interrupt // send SIGINT to the current shell window
+	EOF       // send EOF to the current shell window
 	numCommands
 )
 
@@ -108,6 +110,8 @@ var commandNames = [numCommands]string{
 	Menu3:           "menu3",
 	NextWin:         "nextwin",
 	PrevWin:         "prevwin",
+	Interrupt:       "interrupt",
+	EOF:             "eof",
 }
 
 func (c Command) String() string {
@@ -434,6 +438,9 @@ func Default() *Table {
 	// Menus.
 	cmd("F2", Menu2)
 	cmd("F3", Menu3)
+
+	// Shell windows.
+	cmd("C-d", EOF)
 
 	t.BindChord(Chord{From: B1, To: B1 | B2, Action: Action{Command: Cut}})
 	t.BindChord(Chord{From: B1, To: B1 | B3, Action: Action{Command: Paste}})

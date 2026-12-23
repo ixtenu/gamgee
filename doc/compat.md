@@ -68,13 +68,34 @@ uses a different protocol version, so the protocol cases do not apply.
   A session records the working directory, open files (including unread files,
   explicit `o` options, dots, marks, and last search pattern), embedded contents
   for modified and nameless buffers (base64-encoded when non-UTF-8 or NUL bytes
-  are present), and, when attached to a terminal supporting `FeatureLayout`,
-  the display dimensions and all open windows (including resized or zeroxed
-  command windows and file clones) with proportional scaling on restore.  `L`
-  replaces the current session, warning `?changed files` once if any open file
-  is modified (repeating `L` for the same path with no intervening edits
-  discards them).  Files with `norescue` are included because saving a session
-  is explicit.  No recorded case uses `S` or `L`.
+  are present), running interactive `W` shell windows (by working directory,
+  respawned fresh on load; `W cmd` and exited shell windows are omitted), and,
+  when attached to a terminal supporting `FeatureLayout`, the display dimensions
+  and all open windows (including resized or zeroxed command windows, shell
+  windows, and file clones) with proportional scaling on restore.  `L` replaces
+  the current session, warning `?changed files` once if any open file is
+  modified (repeating `L` for the same path with no intervening edits discards
+  them).  Files with `norescue` are included because saving a session is
+  explicit.  No recorded case uses `S` or `L`.
+- The `W [cmd...]` command, which sam does not have, opens an interactive
+  dumb-terminal shell window backed by a Unix PTY (similar to acme's `win`).
+  Bare `W` launches an interactive shell (`-i`) using `[win].shell`, falling
+  back to `$SHELL`, then top-level `shell`, then `/bin/sh`; `W cmd...` runs
+  `cmd...` via top-level `shell -c` with `$samfile`, `$%`, `$samline`,
+  `$samcol`, `$samdot`, `$samword`, and `$sammod` set like `!cmd`.  Both start
+  in Gamgee's current working directory (`cd`) and export `TERM=dumb`,
+  `CLICOLOR=0`, `NO_COLOR=1`, `PAGER=cat`, `GIT_PAGER=cat`, `MANPAGER=cat`, and
+  `GAMGEE_SOCKET`.  `W` takes no address, requires no current file, and is
+  disallowed in `-d`, `-S`, and `-R` (or any terminal not advertising
+  `FeatureShell`).  Shell windows appear in menu 3 right after `~~sam~~` in
+  creation order (`$ ~/dir` or `!cmd  ~/dir`, plus `[exit]` / `[exit N]` once
+  terminated), track live PWD via OS process inspection (Linux, macOS, FreeBSD)
+  plus OSC 7 and plan9port `awd` escapes for menu labels, `open`, and `C-f`
+  completion, suppress password echo when PTY echo is disabled, cap scrollback
+  at `[win].scrollback` (default `1MiB`), stay open on exit until closed, send
+  `SIGHUP` to their process group when closed or when Gamgee exits, and are
+  excluded from `X`/`Y`, `j`/`j-`, `u`, dirty state, rescue saving, disk reload,
+  and `.editorconfig`.  No recorded case uses `W`.
 - The `j[n]` command, which sam does not have, steps backward (`j`, `j2`) or
   forward (`j-`, `j-2`) through the session's jump history, mirroring `u`'s
   signed-count syntax.  It takes no address, does not require a current file
@@ -537,7 +558,7 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Texportsnarf` | Send the whole snarf buffer.  Answered by `Hsnarf`. |
 | `Hsnarf` n[4], then n bytes | The snarf buffer. |
 | `Timportsnarf` n[4], then n bytes | Replace the snarf buffer.  Answered by `Hsnarflen`. |
-| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`.  Bit 2: handle `Hgetlayout` and `Hsetlayout`.  Bit 3: handle `Hjumpto` and send `Tview`.  Bit 4: send `Hcandidates` on ambiguous `Tcomplete`. |
+| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`.  Bit 2: handle `Hgetlayout` and `Hsetlayout`.  Bit 3: handle `Hjumpto` and send `Tview`.  Bit 4: send `Hcandidates` on ambiguous `Tcomplete`.  Bit 5: support shell windows (`W`, `Hshell`, `Tshelltype`, `Tshellcut`, `Tshellsig`, `Twinsize`, and `Tsend` targeting a shell tag). |
 | `Hoptions` tag[2] tab[2] flags[2] | A file's tab width, and whether it expands tabs (bit 0) and indents (bit 1). |
 | `Hconfig` | The configuration file has been reloaded via `C`; the front end should apply the updated display settings once no pointer gesture is in progress. |
 | `Tcheckdisk` | Check for files that have changed on disk.  The host unlocks the terminal after sending any updates from reloading them. |
@@ -553,6 +574,16 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Hsetlayout` n[4], then n bytes | JSON-encoded window layout and bound file lengths/options; the terminal replaces its open windows, scales rectangles proportionally to its current screen, and requests visible text for each window. |
 | `Tview` tag[2] origin[4] | Report the current scroll origin of the file's front window so the host can record it in the jump history. |
 | `Hjumpto` tag[2] p0[4] origin[4] | Jump to `p0` while restoring `origin` as the front window's scroll position; if `p0` no longer fits in view once loaded, fall back to centering `p0`. |
+| `Hshell` tag[2] flags[2] pwd[] | Mark `tag` as a shell window, reporting whether its process is alive (bit 0), whether opening it should take keyboard focus (bit 1), and its current working directory `pwd`. |
+| `Tshelltype` tag[2] p0[4] flags[2] text[] | Host-routed typing in a shell window (no optimistic local rasp edit), with flags for inserting at the live end of the buffer (bit 0) and bracketed paste that must not auto-execute newlines (bit 1).  In password mode, text is written directly to the PTY without echoing to the buffer; otherwise the host updates the buffer, moves dot, unlocks the file with `Hunlockfile`, and submits complete lines after the output point. |
+| `Tshellcut` tag[2] p0[4] p1[4] flags[2] | Host-routed deletion or cut in a shell window, with flags for Backspace in password mode (bit 0, sending the PTY's `VERASE` byte instead of cutting) and saving the cut text to the snarf buffer (bit 1).  The host updates the buffer, moves dot, and unlocks the file with `Hunlockfile`. |
+| `Tshellsig` tag[2] sig[2] | Deliver a terminal signal to a live shell window's PTY: `SIGINT` (0, also discarding uncommitted input after the output point) or `EOF` (1, flushing pending input and sending `VEOF`). |
+| `Twinsize` tag[2] cols[2] rows[2] | Update the PTY window size (`TIOCSWINSZ`) of a live shell window to `cols` by `rows`. |
+
+In addition, when bit 5 (`FeatureShell`) is enabled, `Tsend` uses its tag field
+to target a shell window (copying the selected text or snarf buffer to the end
+of the shell window and submitting it to the PTY), and `Hsetlayout` includes
+shell metadata (`shell`, `shell_alive`, `shell_pwd`) for restored shell windows.
 
 `Tstartsnarf` and `Tsetsnarf`, which transfer at most 32000 bytes, still work,
 but Gamgee's terminal does not use them.

@@ -122,3 +122,50 @@ func TestDeadline(t *testing.T) {
 		h.SetReadDeadline(time.Time{})
 	})
 }
+
+func TestWake(t *testing.T) {
+	l := New(nil)
+	h := l.Host().(interface {
+		io.Reader
+		SetWakeable(bool)
+		Wake()
+	})
+	buf := make([]byte, 8)
+
+	// A wake before SetWakeable(true) is retained until a wakeable Read.
+	h.Wake()
+	h.SetWakeable(true)
+	if n, err := h.Read(buf); n != 0 || !errors.Is(err, ErrWake) {
+		t.Fatalf("Read after prior Wake = %d, %v; want 0, ErrWake", n, err)
+	}
+
+	// Queued terminal bytes take precedence over Wake.
+	l.Send([]byte("hi"))
+	h.Wake()
+	if n, err := h.Read(buf); n != 2 || err != nil || string(buf[:n]) != "hi" {
+		t.Fatalf("Read with bytes+Wake = %d, %v, %q; want 2, nil, \"hi\"", n, err, buf[:n])
+	}
+	// The retained wake fires on the next idle Read.
+	if n, err := h.Read(buf); n != 0 || !errors.Is(err, ErrWake) {
+		t.Fatalf("Read for retained Wake = %d, %v; want 0, ErrWake", n, err)
+	}
+
+	// Wake unblocks a blocked wakeable Read.
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.Read(buf)
+		done <- err
+	}()
+	l.WaitIdle()
+	h.Wake()
+	if err := <-done; !errors.Is(err, ErrWake) {
+		t.Fatalf("blocked Read after Wake = %v; want ErrWake", err)
+	}
+
+	// Close takes precedence over Wake once closed.
+	h.Wake()
+	l.Close()
+	if n, err := h.Read(buf); n != 0 || err != io.EOF {
+		t.Fatalf("Read after Close = %d, %v; want 0, EOF", n, err)
+	}
+}

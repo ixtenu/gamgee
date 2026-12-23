@@ -29,6 +29,9 @@ type Config struct {
 	// It is empty if the file does not set one.
 	Shell string
 
+	// Win holds settings for interactive shell windows opened by W.
+	Win WinConfig
+
 	// Options are the default editing options for every file.
 	Options core.OptionSet
 
@@ -65,6 +68,17 @@ type Config struct {
 	FocusFollowsMouse bool
 }
 
+// WinConfig holds settings for shell windows opened by the W command.
+type WinConfig struct {
+	// Shell is the interactive shell program, as an absolute path.  Empty
+	// means $SHELL, falling back to Config.Shell or /bin/sh.
+	Shell string
+
+	// Scrollback is the maximum buffer size in bytes for a shell window;
+	// nil uses core.DefaultWinScrollback (1 MiB), and 0 disables the limit.
+	Scrollback *int64
+}
+
 // A Font names a font.
 type Font struct {
 	Family string  `toml:"family"` // typefaces in order of preference, separated by commas
@@ -78,6 +92,7 @@ type Colors struct {
 	Border     *color.NRGBA
 	Command    ColorSet // command window; unset fields inherit from above
 	Menu       ColorSet // menus; unset fields inherit from above
+	Shell      ColorSet // shell windows; unset fields inherit from above
 }
 
 // A ColorSet holds the optional colors for one element of the display, such as
@@ -97,7 +112,11 @@ type colorSetFile struct {
 
 // file is the configuration file as written.
 type file struct {
-	Shell         string         `toml:"shell"`
+	Shell string `toml:"shell"`
+	Win   struct {
+		Shell      string `toml:"shell"`
+		Scrollback any    `toml:"scrollback"`
+	} `toml:"win"`
 	NoRescue      []string       `toml:"norescue"`
 	RescueMaxSize any            `toml:"rescue_max_size"` // byte count or size string
 	Options       core.OptionSet `toml:"options"`
@@ -108,6 +127,7 @@ type file struct {
 		Border     *string      `toml:"border"`
 		Command    colorSetFile `toml:"command"`
 		Menu       colorSetFile `toml:"menu"`
+		Shell      colorSetFile `toml:"shell"`
 	} `toml:"colors"`
 	Mouse struct {
 		Wheel             int  `toml:"wheel"`
@@ -227,6 +247,22 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 			return fail("shell", err)
 		}
 	}
+	if md.IsDefined("win", "shell") {
+		shell, err := exec.LookPath(f.Win.Shell)
+		if err != nil {
+			return fail("win.shell", err)
+		}
+		if cfg.Win.Shell, err = filepath.Abs(shell); err != nil {
+			return fail("win.shell", err)
+		}
+	}
+	if f.Win.Scrollback != nil {
+		n, err := parseSize(f.Win.Scrollback)
+		if err != nil {
+			return fail("win.scrollback", err)
+		}
+		cfg.Win.Scrollback = &n
+	}
 	if md.IsDefined("font", "size") && !(cfg.Font.Size >= 4 && cfg.Font.Size <= 200) {
 		return fail("font", fmt.Errorf("size %v is not between 4 and 200", cfg.Font.Size))
 	}
@@ -291,6 +327,11 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 		return fail(what, err)
 	}
 	cfg.Colors.Menu = cs
+	cs, what, err = parseColorSet(f.Colors.Shell, "colors.shell")
+	if err != nil {
+		return fail(what, err)
+	}
+	cfg.Colors.Shell = cs
 
 	// In a fixed order, so that the same file always gives the same error.
 	for _, name := range slices.Sorted(maps.Keys(f.Keys)) {

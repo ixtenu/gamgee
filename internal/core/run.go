@@ -88,6 +88,14 @@ type Config struct {
 	// command".  The default is DefaultShell.
 	Shell string
 
+	// WinShell is the interactive shell program for bare W windows.  Empty
+	// falls back to $SHELL, then Shell / DefaultShell.
+	WinShell string
+
+	// WinScrollback is the scrollback cap in bytes for shell windows.  Nil
+	// uses DefaultWinScrollback; zero disables the limit.
+	WinScrollback *int64
+
 	// SaveDir is where files with unwritten changes are saved if the
 	// session ends without them being written, as package rescue describes.
 	// If it is empty they are saved as sam saves them, in a shell script,
@@ -157,6 +165,8 @@ type Config struct {
 // returned by Config.ReloadConfig when the C command runs.
 type HostConfig struct {
 	Shell         string    // empty resets to DefaultShell
+	WinShell      string    // empty falls back to $SHELL / Shell
+	WinScrollback *int64    // nil resets to DefaultWinScrollback; 0 disables the limit
 	Options       OptionSet // overrides built-in defaults, under -o and -a
 	NoRescue      []string
 	RescueMaxSize *int64 // nil resets to DefaultRescueMaxSize; 0 disables the limit
@@ -221,9 +231,10 @@ func newSam(in io.Reader, out, err io.Writer) *Sam {
 		quitok: true,
 		compat: compatMode,
 
-		defaults:  defaultOptions,
-		shellprog: DefaultShell,
-		rescuemax: DefaultRescueMaxSize,
+		defaults:      defaultOptions,
+		shellprog:     DefaultShell,
+		winscrollback: DefaultWinScrollback,
+		rescuemax:     DefaultRescueMaxSize,
 	}
 	s.inbr = bufio.NewReader(in)
 	s.line = make([]rune, BLOCKSIZE)
@@ -253,6 +264,7 @@ func Run(cfg Config, in io.Reader, out, err io.Writer) (status string) {
 // reachable during panic unwinding and mark freed heap memory).
 func (s *Sam) run(cfg *Config) (status string) {
 	defer func() {
+		s.closeAllShells()
 		if r := recover(); r != nil {
 			if e, ok := r.(samExit); ok {
 				status = e.status
@@ -282,6 +294,16 @@ func (s *Sam) run(cfg *Config) (status string) {
 	if cfg.Shell != "" {
 		s.shellprog = cfg.Shell
 	}
+	s.winshell = cfg.WinShell
+	if cfg.WinScrollback != nil {
+		s.winscrollback = max(*cfg.WinScrollback, 0)
+	}
+	if w, ok := s.in.(waker); ok {
+		s.wakein = w
+	}
+	if d, ok := s.in.(deadliner); ok {
+		s.keepin = d
+	}
 	if !cfg.Stream {
 		s.savedir = cfg.SaveDir
 		s.norescue = cfg.NoRescue
@@ -293,9 +315,8 @@ func (s *Sam) run(cfg *Config) (status string) {
 		s.shellwait = cfg.ShellWait
 		if cfg.SaveIdle > 0 && s.savedir != "" {
 			if !cfg.Line {
-				if d, ok := s.in.(deadliner); ok {
+				if s.keepin != nil {
 					s.keeper = rescue.NewKeeper(s.savedir, rescuePid())
-					s.keepin = d
 					s.keepidle = cfg.SaveIdle
 				}
 			} else if ilr, ok := s.liner.(IdleLineReader); ok {

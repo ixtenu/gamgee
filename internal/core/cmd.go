@@ -90,6 +90,7 @@ var cmdtabInit = []Cmdtab{
 	{'u', false, false, false, 0, aNo, 2, "", (*Sam).u_cmd},
 	{'v', false, true, false, 'p', aDot, 0, "", (*Sam).g_cmd},
 	{'w', false, false, false, 0, aAll, 0, wordx, (*Sam).w_cmd},
+	{'W', false, false, false, 0, aNo, 0, linex, (*Sam).W_cmd},
 	{'x', false, true, false, 'p', aDot, 0, "", (*Sam).x_cmd},
 	{'y', false, true, false, 'p', aDot, 0, "", (*Sam).x_cmd},
 	{'X', false, true, false, 'f', aNo, 0, "", (*Sam).X_cmd},
@@ -153,8 +154,8 @@ Again:
 				s.outT0(Hunlock)
 				s.termlocked--
 			}
-			if s.keepwait() {
-				continue // show what saving said, and wait again
+			if s.idlewait() {
+				continue // show what saving or shells produced, and wait again
 			}
 			if s.rcv() == 0 {
 				return -1

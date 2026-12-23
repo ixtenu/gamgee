@@ -47,12 +47,16 @@ type completeResult struct {
 // along with ambiguous candidate names when wantList is true and nothing can be
 // added.  Nothing is added unless p is at the end of the name.
 func (s *Sam) completion(f *File, p Posn, wantList bool) completeResult {
+	if f.isShell() {
+		s.refreshShellPWD(f)
+	}
 	text := f.b.c
 	if p < 0 || p > Posn(len(text)) {
 		return completeResult{}
 	}
+	cmdStyle := f == s.cmd || (f.isShell() && p >= f.shell.outpt)
 	var word []rune
-	if f == s.cmd {
+	if cmdStyle {
 		if p < Posn(len(text)) && text[p] != ' ' && text[p] != '\t' && text[p] != '\n' {
 			return completeResult{}
 		}
@@ -62,6 +66,9 @@ func (s *Sam) completion(f *File, p Posn, wantList bool) completeResult {
 				return completeResult{}
 			}
 			bol--
+		}
+		if f.isShell() && bol < f.shell.outpt {
+			bol = f.shell.outpt
 		}
 		start := bol
 		for i := bol; i < p; i++ {
@@ -93,14 +100,20 @@ func (s *Sam) completion(f *File, p Posn, wantList bool) completeResult {
 	}
 	dir, base := path.Split(string(word))
 	dir = expandname(dir, s.home())
-	if !path.IsAbs(dir) && f != s.cmd && len(f.name) > 0 {
-		dir = path.Join(path.Dir(string(f.name)), dir)
+	if !path.IsAbs(dir) {
+		if f.isShell() {
+			if f.shell.pwd != "" {
+				dir = path.Join(f.shell.pwd, dir)
+			}
+		} else if f != s.cmd && len(f.name) > 0 {
+			dir = path.Join(path.Dir(string(f.name)), dir)
+		}
 	}
 	if dir == "" {
 		dir = "."
 	}
 	add, cands, total := completename(dir, base, wantList)
-	if f == s.cmd {
+	if cmdStyle {
 		var b strings.Builder
 		for _, c := range add {
 			if quotedname(c) {
@@ -118,7 +131,7 @@ func (s *Sam) completion(f *File, p Posn, wantList bool) completeResult {
 		candidates: cands,
 		total:      total,
 		prefixLen:  len(base),
-		quote:      f == s.cmd,
+		quote:      cmdStyle,
 	}
 }
 

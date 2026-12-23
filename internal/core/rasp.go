@@ -78,6 +78,13 @@ func (s *Sam) raspdone(f *File, toterm bool) {
 	}
 	s.jumpClamp(f)
 	if !f.rasp.init {
+		if f.isShell() {
+			f.shell.outpt += f.shell.outptadv
+			f.shell.outptadv = 0
+			if f.shell.outpt > f.b.nc() {
+				f.shell.outpt = f.b.nc()
+			}
+		}
 		return
 	}
 	if s.grown != 0 {
@@ -93,6 +100,12 @@ func (s *Sam) raspdone(f *File, toterm bool) {
 	if f == s.cmd {
 		s.cmdpt += s.cmdptadv
 		s.cmdptadv = 0
+	} else if f.isShell() {
+		f.shell.outpt += f.shell.outptadv
+		f.shell.outptadv = 0
+		if f.shell.outpt > f.b.nc() {
+			f.shell.outpt = f.b.nc()
+		}
 	}
 }
 
@@ -132,6 +145,13 @@ func (s *Sam) raspdelete(f *File, p1, p2 Posn, toterm bool) {
 	}
 	s.jumpDelete(f, p1, p2)
 
+	if f.isShell() && p1 < f.shell.outpt {
+		if p2 <= f.shell.outpt {
+			f.shell.outpt -= n
+		} else {
+			f.shell.outpt = p1
+		}
+	}
 	if !f.rasp.init {
 		return
 	}
@@ -180,6 +200,9 @@ func (s *Sam) raspinsert(f *File, p1 Posn, buf []rune, toterm bool) {
 	}
 	s.jumpInsert(f, p1, n)
 
+	if f.isShell() && p1 < f.shell.outpt {
+		f.shell.outpt += n
+	}
 	if !f.rasp.init {
 		return
 	}

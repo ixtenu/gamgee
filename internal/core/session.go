@@ -29,7 +29,7 @@ func (s *Sam) S_cmd(f *File, cp *Cmd) bool {
 	path, isDefault := s.sessionPath(cp.ctext)
 	if s.badwd {
 		for _, g := range s.file {
-			if g != s.cmd && len(g.name) > 0 && g.name[0] != '/' {
+			if g != s.cmd && !g.isShell() && len(g.name) > 0 && g.name[0] != '/' {
 				s.hiccough("?can't save session while relative files are open in a non-UTF-8 directory")
 			}
 		}
@@ -146,8 +146,19 @@ func (s *Sam) buildSession(layout *proto.Layout) *session.Session {
 	}
 
 	tagToIdx := make(map[int]int, len(s.file))
+	shellTagToIdx := make(map[int]int)
 	for _, g := range s.file {
 		if g == s.cmd {
+			continue
+		}
+		if g.isShell() {
+			// Save only running interactive W shells; skip W cmd and exited windows.
+			if g.shell.interactive && g.shell.alive {
+				s.refreshShellPWD(g)
+				sidx := len(sess.Shells)
+				shellTagToIdx[g.tag] = sidx
+				sess.Shells = append(sess.Shells, session.Shell{Dir: g.shell.pwd})
+			}
 			continue
 		}
 		idx := len(sess.Files)
@@ -210,6 +221,19 @@ func (s *Sam) buildSession(layout *proto.Layout) *session.Session {
 					Command: true,
 					Rect:    []int{w.Rect[0], w.Rect[1], w.Rect[2], w.Rect[3]},
 					Current: w.Current,
+					Front:   w.Front,
+				})
+				continue
+			}
+			if sidx, ok := shellTagToIdx[w.Tag]; ok {
+				i := sidx
+				sess.Windows = append(sess.Windows, session.Window{
+					Shell:   &i,
+					Rect:    []int{w.Rect[0], w.Rect[1], w.Rect[2], w.Rect[3]},
+					Color:   w.Color,
+					Current: w.Current,
+					Work:    w.Work,
+					Jump:    w.Jump,
 					Front:   w.Front,
 				})
 				continue
@@ -321,11 +345,46 @@ func (s *Sam) loadSession(sess *session.Session, warnings []string, startup bool
 	}
 	s.quitok = !anyDirty
 
+	loadedShells := make([]*File, len(sess.Shells))
+	if s.downloaded && s.termfeatures&proto.FeatureShell != 0 {
+		fallbackDir := ""
+		if len(s.curwd) > 0 {
+			fallbackDir = cleanname(string(s.curwd))
+		}
+		for i, sh := range sess.Shells {
+			if s.stopped() {
+				s.abortstop()
+			}
+			dir := fallbackDir
+			if sh.Dir != "" {
+				cand := expandname(sh.Dir, s.home())
+				if fi, err := os.Stat(cand); err == nil && fi.IsDir() {
+					dir = cleanname(cand)
+				} else {
+					s.dprint("?warning: shell dir %q unavailable; using %q\n", s.tilde(cand), s.tilde(fallbackDir))
+				}
+			}
+			wf, err := s.startShell("", dir, nil, false)
+			if err != nil {
+				s.dprint("?warning: starting shell: %v\n", err)
+				continue
+			}
+			loadedShells[i] = wf
+		}
+	}
+
 	var curFile *File
 	if sendLayout {
 		for _, w := range sess.Windows {
-			if w.Work && !w.Command && w.File != nil {
+			if !w.Work || w.Command {
+				continue
+			}
+			if w.File != nil {
 				curFile = loaded[*w.File]
+				break
+			}
+			if w.Shell != nil && loadedShells[*w.Shell] != nil {
+				curFile = loadedShells[*w.Shell]
 				break
 			}
 		}
@@ -339,7 +398,7 @@ func (s *Sam) loadSession(sess *session.Session, warnings []string, startup bool
 	s.current(curFile)
 
 	if sendLayout {
-		s.sendSetLayout(sess, loaded)
+		s.sendSetLayout(sess, loaded, loadedShells)
 	}
 }
 
@@ -454,9 +513,9 @@ func (s *Sam) restoreSessionDirty(f *File, name []rune, sf session.File) {
 	}
 }
 
-// sendSetLayout initializes rasps for every file with windows in sess and sends
-// Hsetlayout to the terminal.
-func (s *Sam) sendSetLayout(sess *session.Session, loaded []*File) {
+// sendSetLayout initializes rasps for every file and shell with windows in sess
+// and sends Hsetlayout to the terminal.
+func (s *Sam) sendSetLayout(sess *session.Session, loaded, loadedShells []*File) {
 	payload := proto.SetLayout{
 		Screen: [2]int{sess.Screen.Width, sess.Screen.Height},
 	}
@@ -472,6 +531,53 @@ func (s *Sam) sendSetLayout(sess *session.Session, loaded []*File) {
 				Tag:     s.cmd.tag,
 				Rect:    [4]int{w.Rect[0], w.Rect[1], w.Rect[2], w.Rect[3]},
 				Current: w.Current,
+				Front:   w.Front,
+			})
+			continue
+		}
+		if w.Shell != nil {
+			f := loadedShells[*w.Shell]
+			if f == nil {
+				continue
+			}
+			nc := int(f.b.nc())
+			if !bound[f] {
+				bound[f] = true
+				f.rasp = Rasp{p: []uint32{}, init: true}
+				if f.b.nc() > 0 {
+					s.rgrow(&f.rasp, 0, f.b.nc())
+				}
+				o := s.options(f)
+				o.Expand = false
+				o.Indent = false
+				f.toldopts = &o
+				payload.Files = append(payload.Files, proto.SetLayoutFile{
+					Tag:        f.tag,
+					Runes:      nc,
+					Tab:        o.Tab,
+					Shell:      true,
+					ShellAlive: f.shell.alive,
+					ShellPWD:   f.shell.pwd,
+				})
+			}
+			r := Range{f.b.nc(), f.b.nc()}
+			if w.Front {
+				frontDot[f] = r
+				frontOrigin[f] = 0
+			} else if _, seen := frontDot[f]; !seen {
+				frontDot[f] = r
+				frontOrigin[f] = 0
+			}
+			payload.Windows = append(payload.Windows, proto.WindowLayout{
+				Tag:     f.tag,
+				Rect:    [4]int{w.Rect[0], w.Rect[1], w.Rect[2], w.Rect[3]},
+				Origin:  0,
+				P0:      nc,
+				P1:      nc,
+				Color:   w.Color,
+				Current: w.Current,
+				Work:    w.Work,
+				Jump:    w.Jump,
 				Front:   w.Front,
 			})
 			continue
@@ -534,7 +640,7 @@ func (s *Sam) sendSetLayout(sess *session.Session, loaded []*File) {
 		f.ndot.r = r
 		f.tdot = r
 		f.torigin = frontOrigin[f]
-		f.hasOrigin = s.termfeatures&proto.FeatureJumpOrigin != 0
+		f.hasOrigin = !f.isShell() && s.termfeatures&proto.FeatureJumpOrigin != 0
 	}
 	data, err := json.Marshal(&payload)
 	if err != nil {

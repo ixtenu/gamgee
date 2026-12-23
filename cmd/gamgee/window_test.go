@@ -2231,3 +2231,50 @@ func TestWindowResizeNoMITSHMX11(t *testing.T) {
 		t.Fatalf("gamgee exited with status %d, want 0; output:\n%s", code, e.output.String())
 	}
 }
+
+// TestWindowShell checks that shell windows (W) run inside the full graphical
+// program, save interactive shells in sessions, and exit cleanly on quit
+// without treating shell windows as unwritten files.
+func TestWindowShell(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "config", "gamgee", "config.toml"),
+		"[win]\nshell = \"/bin/sh\"\n")
+	sessPath := filepath.Join(home, "sess.toml")
+	marker := filepath.Join(home, "ran.txt")
+
+	e := startEditor(t, home, onWayland(wl))
+	e.send(
+		"W",
+		"W sh -c 'echo SHELL_OK > "+marker+"'",
+		"S "+sessPath,
+	)
+	e.waitFor("shell command output file", func() bool {
+		b, err := os.ReadFile(marker)
+		return err == nil && strings.Contains(string(b), "SHELL_OK")
+	})
+	e.sync()
+
+	sess, warnings, err := session.Read(sessPath)
+	if err != nil {
+		t.Fatalf("session.Read: %v", err)
+	}
+	if len(warnings) > 0 {
+		t.Errorf("unexpected session warnings: %v", warnings)
+	}
+	if len(sess.Shells) != 1 {
+		t.Fatalf("len(sess.Shells) = %d, want 1", len(sess.Shells))
+	}
+
+	// Quitting with a live shell window must succeed immediately (status 0)
+	// and create no rescue save.
+	e.send("q")
+	if code := e.wait(); code != 0 {
+		t.Fatalf("gamgee exited with status %d, want 0; output:\n%s", code, e.output.String())
+	}
+	saved, _ := saves(t, home)
+	if len(saved) != 0 {
+		t.Errorf("expected no rescue saves for shell windows, got %q", saved)
+	}
+}

@@ -78,10 +78,14 @@ func TestRoundTrip(t *testing.T) {
 				Unread: true,
 			},
 		},
+		Shells: []Shell{
+			{Dir: "/home/u/project/sub"},
+		},
 		Windows: []Window{
 			{Command: true, Rect: []int{0, 0, 1200, 160}, Current: true},
 			{File: intPtr(0), Rect: []int{0, 160, 600, 800}, Origin: 50, Dot: []int{60, 70}, SelBack: true, Color: 0, Work: true, Jump: true, Front: true},
 			{File: intPtr(0), Rect: []int{600, 160, 1200, 800}, Origin: 200, Dot: []int{210, 210}, Color: 1},
+			{Shell: intPtr(0), Rect: []int{0, 500, 1200, 800}, Front: true},
 		},
 	}
 
@@ -135,8 +139,14 @@ func TestRoundTrip(t *testing.T) {
 	if !got.Files[3].Unread || got.Files[3].HasText() {
 		t.Errorf("file 3 = %+v", got.Files[3])
 	}
+	if len(got.Shells) != 1 || got.Shells[0].Dir != "/home/u/project/sub" {
+		t.Fatalf("Shells = %+v, want [/home/u/project/sub]", got.Shells)
+	}
 	if len(got.Windows) != len(want.Windows) {
 		t.Fatalf("len(Windows) = %d, want %d", len(got.Windows), len(want.Windows))
+	}
+	if got.Windows[3].Shell == nil || *got.Windows[3].Shell != 0 || got.Windows[3].File != nil || got.Windows[3].Command {
+		t.Errorf("window 3 = %+v", got.Windows[3])
 	}
 	if !got.Windows[0].Command || got.Windows[0].File != nil || !got.Windows[0].Current {
 		t.Errorf("window 0 = %+v", got.Windows[0])
@@ -193,6 +203,10 @@ func TestReadErrorsAndWarnings(t *testing.T) {
 		{"baddot", "version = 1\n[[file]]\ndot = [5, 2]\n", "invalid range"},
 		{"badwinfile", "version = 1\n[[window]]\nfile = 0\nrect = [0, 0, 10, 10]\n", "out of range"},
 		{"badcmdfile", "version = 1\n[[file]]\nname = \"/a\"\n[[window]]\ncommand = true\nfile = 0\nrect = [0, 0, 10, 10]\n", "command window cannot reference a file"},
+		{"badcmdshell", "version = 1\n[[shell]]\ndir = \"/tmp\"\n[[window]]\ncommand = true\nshell = 0\nrect = [0, 0, 10, 10]\n", "command window cannot reference a shell"},
+		{"badfileshell", "version = 1\n[[file]]\nname = \"/a\"\n[[shell]]\ndir = \"/tmp\"\n[[window]]\nfile = 0\nshell = 0\nrect = [0, 0, 10, 10]\n", "both a file and a shell"},
+		{"badwinshell", "version = 1\n[[window]]\nshell = 0\nrect = [0, 0, 10, 10]\n", "shell index 0 out of range"},
+		{"newlineshell", "version = 1\n[[shell]]\ndir = \"/a\\nb\"\n", "NUL or newline"},
 		{"badrect", "version = 1\n[[window]]\ncommand = true\nrect = [10, 0, 5, 10]\n", "invalid rect"},
 		{"badcolor", "version = 1\n[[window]]\ncommand = true\nrect = [0, 0, 10, 10]\ncolor = -1\n", "negative color"},
 		{"baddpnan", "version = 1\n[screen]\nwidth = 100\nheight = 100\ndp_width = nan\n", "invalid dp size"},

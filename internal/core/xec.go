@@ -21,7 +21,7 @@ func (s *Sam) cmdexec(f *File, cp *Cmd) bool {
 		s.load(f)
 	}
 	if f == nil && (cp.addr == nil || cp.addr.typ != '"') &&
-		!strings.ContainsRune("bBCLjnqSUXY!", cp.cmdc) &&
+		!strings.ContainsRune("bBCLjnqSUXYW!", cp.cmdc) &&
 		cp.cmdc != ('c'|0x100) && !(cp.cmdc == 'D' && cp.ctext != nil) {
 		s.error(Enofile)
 	}
@@ -166,7 +166,7 @@ func (s *Sam) C_cmd(f *File, cp *Cmd) bool {
 		}
 		wasRescued = make(map[*File]bool, len(s.file))
 		for _, g := range s.file {
-			if g != s.cmd && !g.unread {
+			if g != s.cmd && !g.isShell() && !g.unread {
 				wasRescued[g] = s.options(g).Rescue
 			}
 		}
@@ -177,6 +177,12 @@ func (s *Sam) C_cmd(f *File, cp *Cmd) bool {
 			s.shellprog = hc.Shell
 		} else {
 			s.shellprog = DefaultShell
+		}
+		s.winshell = hc.WinShell
+		if hc.WinScrollback != nil {
+			s.winscrollback = max(*hc.WinScrollback, 0)
+		} else {
+			s.winscrollback = DefaultWinScrollback
 		}
 		if !s.stream {
 			s.norescue = hc.NoRescue
@@ -220,6 +226,9 @@ func (s *Sam) D_cmd(f *File, cp *Cmd) bool {
 }
 
 func (s *Sam) e_cmd(f *File, cp *Cmd) bool {
+	if cp.cmdc == 'e' && f.isShell() {
+		s.hiccough("?e is not allowed in a shell window")
+	}
 	n, line, hasline := s.getname1(f, cp.ctext, cp.cmdc == 'e', cp.cmdc == 'e')
 	if n == 0 {
 		s.error(Enoname)
@@ -239,6 +248,14 @@ func (s *Sam) e_cmd(f *File, cp *Cmd) bool {
 }
 
 func (s *Sam) f_cmd(f *File, cp *Cmd) bool {
+	if f.isShell() {
+		if len(strings.TrimSpace(string(cp.ctext))) > 0 {
+			s.hiccough("?f cannot rename a shell window")
+		}
+		s.genstr = slices.Clone(f.name)
+		s.filename(f)
+		return true
+	}
 	s.getname(f, cp.ctext, true)
 	s.filename(f)
 	return true
@@ -429,7 +446,14 @@ func (s *Sam) u_cmd(f *File, cp *Cmd) bool {
 
 func (s *Sam) w_cmd(f *File, cp *Cmd) bool {
 	fseq := f.seq
-	if s.getname(f, cp.ctext, false) == 0 {
+	if f.isShell() {
+		if len(strings.TrimSpace(string(cp.ctext))) == 0 {
+			s.error(Enoname)
+		}
+		if s.getname(nil, cp.ctext, false) == 0 {
+			s.error(Enoname)
+		}
+	} else if s.getname(f, cp.ctext, false) == 0 {
 		s.error(Enoname)
 	}
 	if fseq == s.seq {
@@ -640,7 +664,7 @@ func (s *Sam) filelooper(cp *Cmd, XY bool) {
 	for i := 0; i < len(s.tempfile); i++ {
 		s.checkstop()
 		f := s.tempfile[i]
-		if f == s.cmd {
+		if f == s.cmd || f.isShell() {
 			continue
 		}
 		if cp.re == nil || s.filematch(f, cp.re) == XY {

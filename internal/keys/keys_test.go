@@ -136,6 +136,7 @@ func TestTable(t *testing.T) {
 		"C-0":     ZoomReset,
 		"F2":      Menu2,
 		"F3":      Menu3,
+		"C-d":     EOF,
 	} {
 		sk, _ := ParseKey(name)
 		if a, ok := tab.Lookup(sk); !ok || a.Command != want {

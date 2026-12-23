@@ -93,3 +93,11 @@ simple.  [doc/compat.md](compat.md) lists intentional differences from sam, and
   and falls back to Gamgee's internal snarf buffer.  Font sizing (`zoomin`,
   `zoomout`, `zoomreset`) and `[font]`/`[colors]` settings are not supported in
   text mode.
+- **Shell windows (`W`) are dumb terminals, not VT100/xterm emulators.**  Full-
+  screen curses/TUI programs (such as `vim`, `less`, or `top`) are not
+  supported; Gamgee sets `TERM=dumb`, `CLICOLOR=0`, `NO_COLOR=1`, and
+  `PAGER=cat`, strips ANSI/OSC escape sequences, and supports line-oriented
+  interactive tools.  Automatic OS-level live PWD tracking is implemented on
+  Linux, macOS, and FreeBSD; on other Unix systems (such as OpenBSD and NetBSD),
+  live PWD updates rely on the shell emitting OSC 7 or plan9port's `awd` escape
+  sequence (`ESC];...BEL`).

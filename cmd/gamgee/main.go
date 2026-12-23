@@ -313,6 +313,8 @@ func (s configSource) reload() (*config.Config, []string, error) {
 func hostConfig(f *config.Config, warnings []string) core.HostConfig {
 	return core.HostConfig{
 		Shell:         f.Shell,
+		WinShell:      f.Win.Shell,
+		WinScrollback: f.Win.Scrollback,
 		Options:       f.Options,
 		NoRescue:      f.NoRescue,
 		RescueMaxSize: f.RescueMaxSize,
@@ -371,6 +373,8 @@ func loadConfig(path string, cfg *core.Config) (*config.Config, configSource, er
 	cfg.NoRescue = file.NoRescue
 	cfg.RescueMaxSize = file.RescueMaxSize
 	cfg.Shell = file.Shell
+	cfg.WinShell = file.Win.Shell
+	cfg.WinScrollback = file.Win.Scrollback
 	return file, src, nil
 }
 

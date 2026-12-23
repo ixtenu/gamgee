@@ -255,6 +255,19 @@ func (t *Term) typing(l *Flayer) {
 		}
 	}
 	if len(buf) > 0 {
+		if tx.shell {
+			flags := 0
+			if a == tx.rasp.nrunes {
+				flags |= proto.ShellTypeAtEnd
+				l.startfollow()
+			}
+			if pasted {
+				flags |= proto.ShellTypePasted
+			}
+			tx.lock++
+			t.outShellType(tx.tag, a, flags, buf)
+			return
+		}
 		if t.typestart < 0 {
 			t.typestart = a
 		}
@@ -777,7 +790,10 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		p0 := max(l.p0-k.delBefore, 0)
 		p1 := min(l.p1+k.delAfter, r.nrunes)
 		if p0 < p1 {
-			if t.typestart >= 0 && t.typestart <= p0 && p1 == t.typeend {
+			if tx.shell {
+				tx.lock++
+				t.outShellCut(tx.tag, p0, p1, 0)
+			} else if t.typestart >= 0 && t.typestart <= p0 && p1 == t.typeend {
 				l.p0, l.p1 = p0, p1
 				t.hcut(tx.tag, p0, p1-p0)
 				// Shrink the typing run before hcheck: deleting
@@ -944,6 +960,16 @@ func (t *Term) command(l *Flayer, k keystroke) {
 				p0 = t.ctlu(r, l.origin, a)
 			}
 		}
+		if tx.shell {
+			if k.cmd == keys.DelBS {
+				tx.lock++
+				t.outShellCut(tx.tag, p0, p1, proto.ShellCutPasswordBS)
+			} else if p0 < p1 {
+				tx.lock++
+				t.outShellCut(tx.tag, p0, p1, 0)
+			}
+			break
+		}
 		l.p0, l.p1 = p0, p1
 		if p0 != p1 {
 			// cut locally if possible
@@ -966,7 +992,23 @@ func (t *Term) command(l *Flayer, k keystroke) {
 
 	case keys.Snarf:
 		t.flushtyping(false)
-		t.snarf(tx, w, export)
+		if tx.shell && tx.shellAlive && l.p0 == l.p1 {
+			t.outShellSig(tx.tag, proto.ShellSigIntr)
+		} else {
+			t.snarf(tx, w, export)
+		}
+
+	case keys.Interrupt:
+		t.flushtyping(false)
+		if tx.shell && tx.shellAlive {
+			t.outShellSig(tx.tag, proto.ShellSigIntr)
+		}
+
+	case keys.EOF:
+		t.flushtyping(false)
+		if tx.shell && tx.shellAlive {
+			t.outShellSig(tx.tag, proto.ShellSigEOF)
+		}
 
 	case keys.Cut, keys.Paste:
 		t.flushtyping(false)
@@ -1014,7 +1056,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 
 	case keys.Write:
 		t.flushtyping(false)
-		if tx != &t.cmd {
+		if tx != &t.cmd && !tx.shell {
 			t.outTs(proto.Twrite, tx.tag)
 			t.setlock()
 		}

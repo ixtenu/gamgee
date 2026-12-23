@@ -16,6 +16,7 @@ package term
 import (
 	"image"
 	"math"
+	"strings"
 
 	"github.com/ixtenu/gamgee/internal/frame"
 	"github.com/ixtenu/gamgee/internal/keys"
@@ -161,6 +162,11 @@ type Text struct {
 	expand bool
 	indent bool
 
+	shell      bool   // dumb-terminal shell window opened by W
+	shellAlive bool   // shell process is still running
+	shellPWD   string // shell's tracked absolute working directory
+	cols, rows int    // last Twinsize sent to host
+
 	// origins are the requests to the host for a new origin that have not
 	// been answered, in the order made; each Horigin answers the first.
 	origins []originReq
@@ -218,6 +224,16 @@ const (
 	CursorWait         // exchanging the snarf buffer
 )
 
+// shellMeta records shell-window metadata for one menu slot, even before a
+// Text window is bound to it.
+type shellMeta struct {
+	shell  bool
+	alive  bool
+	focus  bool
+	placed bool
+	pwd    string
+}
+
 // Term holds all of a terminal's state.
 type Term struct {
 	m                 frame.Measurer
@@ -257,11 +273,13 @@ type Term struct {
 	name      [][]byte // first byte is ' ' or '\'': modified state
 	text      []*Text
 	tag       []int
+	menuShell []shellMeta
 	mw        int
 	menu2str  []string
 	menu3str  []string
 	lasthit2  int
 	lasthit2c int
+	lasthit2s int
 	lasthit3  int
 
 	// flayer.c
@@ -374,7 +392,7 @@ func New(cfg Config) *Term {
 	t.cmd.tag = Untagged
 	t.outTs(proto.Tversion, VERSION)
 	t.outstart(proto.Tfeatures)
-	t.outlong(proto.FeatureOptions | proto.FeatureConfig | proto.FeatureLayout | proto.FeatureJumpOrigin | proto.FeatureCompleteList)
+	t.outlong(proto.FeatureOptions | proto.FeatureConfig | proto.FeatureLayout | proto.FeatureJumpOrigin | proto.FeatureCompleteList | proto.FeatureShell)
 	t.outsend()
 	t.startnewfile(proto.Tstartcmdfile, &t.cmd)
 	return t
@@ -688,6 +706,7 @@ func (t *Term) resize(r image.Rectangle) {
 	for _, tx := range t.text {
 		if tx != nil {
 			t.hcheck(tx.tag)
+			t.sendWinsize(tx)
 		}
 	}
 }
@@ -708,6 +727,9 @@ func (t *Term) current(nw *Flayer) {
 		tx.front = t.windex(tx, nw)
 		if tx != &t.cmd {
 			t.work = nw
+		}
+		if tx.shell {
+			t.sendWinsize(tx)
 		}
 	}
 	t.which = nw
@@ -737,6 +759,9 @@ func (t *Term) focus(nw *Flayer) {
 	tx.front = t.windex(tx, nw)
 	if tx != &t.cmd {
 		t.work = nw
+	}
+	if tx.shell {
+		t.sendWinsize(tx)
 	}
 	t.which = nw
 }
@@ -782,6 +807,9 @@ func (t *Term) close(l *Flayer) {
 		for i := range tx.l { // find one; any one will do
 			if tx.l[i].open {
 				tx.front = i
+				if tx.shell {
+					t.sendWinsize(tx)
+				}
 				return
 			}
 		}
@@ -829,6 +857,7 @@ func (t *Term) duplicate(l *Flayer, r image.Rectangle, closeit bool) {
 		}
 		t.current(nl)
 		t.hcheck(tx.tag)
+		t.sendWinsize(tx)
 	}
 	t.setcursor(t.cursor)
 }
@@ -903,7 +932,7 @@ func (c chordEdit) follows(k keystroke) bool {
 
 // chorded records an edit that a chord in gesture made in window w of tx.
 func (t *Term) chorded(gesture int, tx *Text, w int, cmd keys.Command, cut, pasted bool) {
-	if gesture != 0 && tx != &t.cmd { // the host keeps no undo for the command window
+	if gesture != 0 && tx != &t.cmd && !tx.shell { // the host keeps no undo for the command or shell windows
 		t.chordedit = chordEdit{gesture, &tx.l[w], cmd, cut, pasted}
 	}
 }
@@ -942,6 +971,18 @@ func (t *Term) cut(tx *Text, w int, save saveKind, check bool) bool {
 	p1 := l.p1
 	if p0 >= p1 || p0 < 0 {
 		return false
+	}
+	if tx.shell {
+		flags := 0
+		if save != discard {
+			flags |= proto.ShellCutSnarf
+		}
+		tx.lock++
+		t.outShellCut(tx.tag, p0, p1, flags)
+		if save == export {
+			t.exportSnarf()
+		}
+		return true
 	}
 	if save != discard {
 		t.snarf(tx, w, save)
@@ -1004,7 +1045,14 @@ func (t *Term) open(l *Flayer) {
 	}
 	text := string(t.load(r, p0, p1))
 	file := ""
-	if tx != &t.cmd {
+	if tx.shell {
+		if tx.shellPWD != "" {
+			file = tx.shellPWD
+			if !strings.HasSuffix(file, "/") {
+				file += "/"
+			}
+		}
+	} else if tx != &t.cmd {
 		if m := t.whichmenu(tx.tag); m >= 0 {
 			file = string(t.name[m][1:])
 		}
@@ -1013,6 +1061,7 @@ func (t *Term) open(l *Flayer) {
 }
 
 func (t *Term) scrorigin(l *Flayer, but, p0 int) {
+	l.clearfollow()
 	switch but {
 	case 1:
 		t.outorigin(l, l.origin, p0)
@@ -1085,6 +1134,7 @@ func clearCenterReqs(tx *Text) {
 func (t *Term) scrollby(l *Flayer, n int) {
 	l.clearcenter()
 	l.clearjump()
+	l.clearfollow()
 	if l.scrolling {
 		l.scrollpend += n
 		return
@@ -1292,7 +1342,7 @@ func (t *Term) flushtyping(clearesc bool) {
 // settled origin differs from what the host last knew.
 func (t *Term) flushOrigins() {
 	for _, tx := range t.text {
-		if tx == nil || tx == &t.cmd || tx.tag == Untagged || tx.nwin == 0 {
+		if tx == nil || tx == &t.cmd || tx.shell || tx.tag == Untagged || tx.nwin == 0 {
 			continue
 		}
 		l := &tx.l[tx.front]

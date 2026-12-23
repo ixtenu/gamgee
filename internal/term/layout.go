@@ -136,6 +136,17 @@ func (t *Term) hsetlayout(data []byte) {
 		}
 		tx.expand = lf.Expand
 		tx.indent = lf.Indent
+		tx.shell = lf.Shell
+		tx.shellAlive = lf.ShellAlive
+		tx.shellPWD = lf.ShellPWD
+		if lf.Shell {
+			t.menuShell[m] = shellMeta{
+				shell:  true,
+				alive:  lf.ShellAlive,
+				placed: true,
+				pwd:    lf.ShellPWD,
+			}
+		}
 		tx.rasp.init()
 		if lf.Runes > 0 {
 			tx.rasp.resize(0, 0, lf.Runes)
@@ -186,10 +197,11 @@ func (t *Term) hsetlayout(data []byte) {
 		l.cleargoal()
 		l.clearcenter()
 		l.clearjump()
+		l.clearfollow()
 		l.f.Init(t.flrect(l, r), t.m, t.tabwidth(l))
 
-		if tx == &t.cmd {
-			end := t.cmd.rasp.nrunes
+		if tx == &t.cmd || tx.shell {
+			end := tx.rasp.nrunes
 			l.origin = 0
 			l.p0 = end
 			l.p1 = end
@@ -281,6 +293,11 @@ func (t *Term) hsetlayout(data []byte) {
 	}
 
 	t.newvisibilities()
+	for _, tx := range t.text {
+		if tx != nil && tx.shell {
+			t.sendWinsize(tx)
+		}
+	}
 	for i := range t.cmd.l {
 		if lp := &t.cmd.l[i]; lp.open && lp.visible != visNone {
 			t.center(lp, t.cmd.rasp.nrunes)

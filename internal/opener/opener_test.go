@@ -82,6 +82,10 @@ func TestResolve(t *testing.T) {
 		{text: "../../main.go", base: in("src/lib/other.c"), cmds: []string{B("main.go")}},
 		// The editor shows a file in the home directory with ~.
 		{text: "util.c:3", base: "~/src/lib/other.c", cmds: []string{B("src/lib/util.c"), "3"}},
+		// Shell windows pass their working directory with a trailing slash.
+		{text: "util.c:3", base: in("src/lib") + "/", cmds: []string{B("src/lib/util.c"), "3"}},
+		{text: "main.go", base: in("") + "/", cmds: []string{B("main.go")}},
+		{text: "nonexistent-root-check", base: "/", err: "nonexistent-root-check: no such file"},
 		{text: "util.c", base: "./~/src/lib/other.c", err: "util.c: no such file"}, // a directory called ~
 		{text: "main.go.", cmds: []string{B("main.go")}},
 		{text: "main.go:7),", cmds: []string{B("main.go"), "7"}},

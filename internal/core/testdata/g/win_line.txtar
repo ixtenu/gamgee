@@ -1,0 +1,12 @@
+W requires terminal mode and is rejected in line-editor mode (-d).
+
+-- args --
+-d
+-- stdin --
+W
+W echo hi
+q
+-- stderr --
+ -. ^J
+?W requires terminal mode
+?W requires terminal mode
