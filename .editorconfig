@@ -8,6 +8,6 @@ trim_trailing_whitespace = true
 indent_style = tab
 tab_width = 8
 
-[*.{md,nix,toml}]
+[*.{lua,md,nix,toml}]
 indent_style = space
 indent_size = 2

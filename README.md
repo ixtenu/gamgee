@@ -15,9 +15,11 @@ to the bottom to see the [Screenshots](#screenshots).
 
 ## sam documentation
 
-Gamgee uses the same command language as sam and its GUI is nearly identical.
-Hence, most documentation written for sam is applicable to Gamgee also.  For
-those not already familiar with sam, the following is recommended reading:
+For Gamgee's own complete reference, see the
+[gamgee(1) man page](doc/gamgee.1.md) ([mdoc source](doc/gamgee.1)).  Gamgee
+uses the same command language as sam and its GUI is nearly identical.  Hence,
+most documentation written for sam is applicable to Gamgee also.  For those not
+already familiar with sam, the following is recommended reading:
 
 - [The Text Editor `sam`](https://research.swtch.com/sam.pdf) by Rob Pike: the
   original white paper.
@@ -172,6 +174,15 @@ FreeBSD, run `pkg install plan9port`; on OpenBSD, run `pkg_add plan9port`.
 Ubuntu, Debian, and Fedora do not package plan9port, but it can be built from
 [source](https://github.com/9fans/plan9port).
 
+### Regenerating the Markdown man page
+
+[Pandoc](https://pandoc.org/) 3.6 or later (also provided by
+[shell.nix](shell.nix)) is an optional dependency used only to regenerate
+[doc/gamgee.1.md](doc/gamgee.1.md) from [doc/gamgee.1](doc/gamgee.1) after
+editing the man page (earlier versions do not include the `mdoc` reader):
+
+    pandoc --from=mdoc --to=gfm-raw_html --lua-filter=doc/mdoc-gfm.lua doc/gamgee.1 -o doc/gamgee.1.md
+
 ## Building and running
 
 To build, run either `make` or:
@@ -205,13 +216,14 @@ creating a shell alias with a shorter name (e.g., `gg`, `gam`, or `sam`, and
     sudo make install                   # or for everyone, under /usr/local
     make uninstall PREFIX=...           # use the same PREFIX used for install
 
-This installs the program, its man page ([doc/gamgee.1](doc/gamgee.1)), its
-icon, and a desktop entry that adds Gamgee to the desktop's application menu and
-registers it for text files.  The desktop entry invokes the program by its full
-path, so `PREFIX/bin` need not be in the desktop's `PATH`.  Setting `DESTDIR`
-installs the files into a staging directory, as when building a package.
-`make install` builds nothing if `./gamgee` is up to date, so you can run `make`
-inside the nix shell and then run `make install` outside it.
+This installs the program, its man page ([doc/gamgee.1](doc/gamgee.1), rendered
+for GitHub in [doc/gamgee.1.md](doc/gamgee.1.md)), its icon, and a desktop entry
+that adds Gamgee to the desktop's application menu and registers it for text
+files.  The desktop entry invokes the program by its full path, so `PREFIX/bin`
+need not be in the desktop's `PATH`.  Setting `DESTDIR` installs the files into
+a staging directory, as when building a package.  `make install` builds nothing
+if `./gamgee` is up to date, so you can run `make` inside the nix shell and then
+run `make install` outside it.
 
 On Wayland, the window's icon comes from the desktop entry, so an uninstalled
 `gamgee` has no icon.  On X11 and macOS, the window sets its own icon.

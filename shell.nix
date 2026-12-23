@@ -25,6 +25,9 @@ pkgs.mkShell {
 
     # desktop-file-validate, which checks the desktop entry.
     desktop-file-utils
+
+    # Converts doc/gamgee.1 to GitHub-readable Markdown (doc/gamgee.1.md).
+    pandoc
   ];
 
   # Runtime libraries loaded by Gio and the GUI.

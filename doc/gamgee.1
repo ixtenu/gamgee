@@ -107,7 +107,7 @@ Open the named files in an already-running graphical or text-mode
 instance, as with
 .Fl B ,
 and wait until all of them have been closed
-.Pq with Ic D , by closing their last window, or by quitting .
+.Pq with Ic D , No by closing their last window, or by quitting .
 This makes
 .Li EDITOR='gamgee \-E'
 suitable for programs that wait for an editor to finish.
@@ -294,7 +294,7 @@ other style
 .Nm
 prints a warning when reading the file.
 Text read from or sent to shell commands
-.Pq Ic < , Ic > , Ic |
+.Pq Ic < , Ic > , Ic \&|
 is not converted.
 .Pp
 In graphical mode, text is segmented into Unicode extended grapheme clusters
@@ -374,11 +374,11 @@ and in
 and
 .Ic e ,
 a file name may end in
-.Li : Ns Ar line ,
-.Li : Ns Ar line Ns Li : ,
-.Li : Ns Ar line Ns Li : Ns Ar col ,
+.Li \&: Ns Ar line ,
+.Li \&: Ns Ar line Ns Li \&: ,
+.Li \&: Ns Ar line Ns Li \&: Ns Ar col ,
 or
-.Li : Ns Ar line Ns Li : Ns Ar col Ns Li : ,
+.Li \&: Ns Ar line Ns Li \&: Ns Ar col Ns Li \&: ,
 as compilers and
 .Xr grep 1
 format locations.
@@ -452,11 +452,11 @@ and
 .Ar r2
 are regular expressions:
 .Bl -tag -width Ds
-.It Li ( Ns Ar r1 Ns Li )
+.It Li \&( Ns Ar r1 Ns Li \&)
 Match what
 .Ar r1
 matches.
-.It Ar r1 Ns Li | Ns Ar r2
+.It Ar r1 Ns Li \&| Ns Ar r2
 Match what
 .Ar r1
 or
@@ -479,7 +479,7 @@ The operators
 and
 .Li \&?
 have highest precedence, then concatenation, and
-.Li |
+.Li \&|
 has lowest precedence.
 An empty regular expression stands for the last complete regular expression
 encountered.
@@ -558,7 +558,7 @@ The address
 .Ar a2
 evaluated in the reverse direction starting at the beginning of
 .Ar a1 .
-.It Ar a1 Ns Li , Ns Ar a2
+.It Ar a1 Ns Li \&, Ns Ar a2
 The substring from the beginning of
 .Ar a1
 to the end of
@@ -573,9 +573,9 @@ If
 is omitted,
 .Li $
 is assumed.
-.It Ar a1 Ns Li ; Ns Ar a2
+.It Ar a1 Ns Li \&; Ns Ar a2
 Like
-.Ar a1 Ns Li , Ns Ar a2 ,
+.Ar a1 Ns Li \&, Ns Ar a2 ,
 except that
 .Ar a2
 is evaluated at the end of, and dot is set to,
@@ -587,9 +587,9 @@ The operators
 and
 .Li \-
 have higher precedence than
-.Li ,
+.Li \&,
 and
-.Li ; .
+.Li \&; .
 In both
 .Li +
 and
@@ -766,7 +766,7 @@ then selects the first open file whose displayed name contains the name as a
 substring
 .Pq skipping the command window and nameless files .
 Trailing
-.Li : Ns Ar line
+.Li \&: Ns Ar line
 references are supported on both exact and fuzzy matches.
 An empty argument
 .Pq Ic b No followed by a space
@@ -785,7 +785,7 @@ With no arguments, creates a new empty nameless file.
 Supports
 .Ic < Ns Ar shell-command
 and
-.Li : Ns Ar line .
+.Li \&: Ns Ar line .
 .It Sy * Ic n
 Print the menu of files.
 Each line has three status columns, a space, and the displayed file name:
@@ -815,7 +815,7 @@ Replace the file with the contents of the external file and set dot to the
 beginning of the file.
 Always sets the file's name.
 Supports
-.Li : Ns Ar line .
+.Li \&: Ns Ar line .
 .It Ic r Op Ar filename
 Replace the range with the contents of the external file and set dot to the
 inserted text.
@@ -861,7 +861,7 @@ Replace the range with the standard output of
 .It Ic > Ar shell-command
 Send the range to the standard input of
 .Ar shell-command .
-.It Ic | Ar shell-command
+.It Ic \&| Ar shell-command
 Send the range to the standard input of
 .Ar shell-command
 and replace the range with its standard output.
@@ -878,7 +878,7 @@ and update the displayed paths of open files accordingly.
 In
 .Ic < ,
 .Ic > ,
-.Ic | ,
+.Ic \&| ,
 and
 .Ic \&! ,
 if
@@ -1063,7 +1063,7 @@ Set the current file's mark to the range without changing dot.
 .It Sy * Ic L Op Ar file
 Replace the current session with the session saved in
 .Ar file
-.Pq default Pa ~/.local/state/gamgee/session.toml ; see Sx Sessions .
+.Pq default Pa ~/.local/state/gamgee/session.toml ; No see Sx Sessions .
 If
 .Ar file
 cannot be read or is invalid, the current session is left unchanged.
@@ -1087,7 +1087,7 @@ succeeds and discards unwritten changes.
 .It Sy * Ic S Op Ar file
 Save the current session to
 .Ar file
-.Pq default Pa ~/.local/state/gamgee/session.toml ; see Sx Sessions
+.Pq default Pa ~/.local/state/gamgee/session.toml ; No see Sx Sessions
 and print the path written.
 Not allowed in stream-editor mode and not recorded for undo.
 .It Sy * Ic u Op Ar n
@@ -1427,7 +1427,7 @@ Otherwise, the named files are read and concatenated in order; an argument of
 .Li \-
 reads from standard input.
 File names are treated literally without stripping
-.Li : Ns Ar line
+.Li \&: Ns Ar line
 suffixes.
 .Pp
 Commands are collected from all
@@ -1527,7 +1527,7 @@ leaving keyboard focus in the command window.
 Jumping to a line or match in a file window
 .Po
 via
-.Li : Ns Ar line ,
+.Li \&: Ns Ar line ,
 addresses, regular expression searches, or
 .Ic look
 .Pc
@@ -1872,7 +1872,7 @@ shell window, they resolve against the shell's current working directory.
 In either case, a name may immediately follow
 .Li =
 or
-.Li : .
+.Li \&: .
 A leading
 .Li ~
 expands to
@@ -1935,7 +1935,12 @@ returns overwrite the current line, backspaces erase back to the start of the
 line, and ANSI/OSC escape sequences are stripped.
 Output is capped at
 .Cm [win].scrollback
-.Pq default Qq 1MiB ; Li 0 No disables the cap ,
+.Po
+default
+.Qq 1MiB ;
+.Li 0
+disables the cap
+.Pc ,
 trimming oldest lines on newline boundaries when exceeded.
 .Pp
 The window scrolls automatically as output arrives only when the bottom of the
@@ -2273,7 +2278,7 @@ Shell program used for
 .Ic < ,
 .Ic > ,
 and
-.Ic |
+.Ic \&|
 commands, invoked as
 .Ql "shell \-c command" .
 A bare command name is searched in
@@ -2307,10 +2312,10 @@ with a warning when opened, though
 can still enable saving for them.
 Accepts a non-negative integer in bytes or a string with unit suffix
 .Li B ,
-.Li K / Li KiB ,
-.Li M / Li MiB ,
-.Li G / Li GiB ,
-.Li T / Li TiB
+.Li K No / Li KiB ,
+.Li M No / Li MiB ,
+.Li G No / Li GiB ,
+.Li T No / Li TiB
 .Pq powers of 1024 ,
 or
 .Li KB ,
@@ -2334,7 +2339,12 @@ sets the interactive shell for bare
 .Cm scrollback
 caps each shell window's buffer size using the same size syntax as
 .Cm rescue_max_size
-.Pq default Qq 1MiB ; Li 0 No means unlimited .
+.Po
+default
+.Qq 1MiB ;
+.Li 0
+means unlimited
+.Pc .
 .It Cm [options]
 Default file options:
 .Cm tab
@@ -2544,7 +2554,7 @@ Each entry specifies an optional
 .Cm modifiers
 string of keyboard modifiers joined by
 .Li \-
-.Pq Li C , A , S ; default Li \(dq\(dq ,
+.Pq Li C , A , S ; No default Li \(dq\(dq ,
 .Cm from
 and
 .Cm to
@@ -2686,18 +2696,18 @@ session file
 .Pq defaults to Pa ~/.local/state .
 .It Ev samfile , Ev %
 Set in the environment of shell commands
-.Pq Ic \&! , < , > , |
+.Pq Ic \&! , < , > , \&|
 to the current file's path.
 .It Ev samline , Ev samcol , Ev samdot , Ev samword , Ev sammod
 Set in the environment of shell commands
-.Pq Ic \&! , < , > , |
+.Pq Ic \&! , < , > , \&|
 to describe dot and the modified state of the current file
 .Po
 always reflecting dot even when
 .Ic < ,
 .Ic > ,
 or
-.Ic |
+.Ic \&|
 addresses another range, such as
 .Li ,>
 .Pc :
