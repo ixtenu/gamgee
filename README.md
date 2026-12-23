@@ -894,3 +894,8 @@ Default colors and font (Go Mono):
 Customized dark colors and a custom font (Cascadia Mono):
 
 ![Gamgee with dark colors and Cascadia Mono](doc/img/gamgee-dark.png)
+
+Text mode, as shown by the [Alacritty](https://alacritty.org/) terminal
+emulator, using Alacritty's configured colors (defaults) and font (Hack):
+
+![Gamgee in text mode](doc/img/gamgee-tui.png)
