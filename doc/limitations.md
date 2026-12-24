@@ -61,6 +61,17 @@ simple.  [doc/compat.md](compat.md) lists intentional differences from sam, and
   need generated Wayland bindings, a separate event queue, and shared-memory
   buffers, and is not supported by all compositors—is not worth the complexity
   just for uninstalled runs.
+- **On Wayland, the mouse cursor ignores desktop settings unless `XCURSOR_THEME`
+  and `XCURSOR_SIZE` are set.**  Gio does not implement the Wayland
+  `cursor-shape-v1` protocol; instead, it loads cursor bitmaps through
+  `libwayland-cursor` using `XCURSOR_THEME` (defaulting to the `default` theme)
+  and `XCURSOR_SIZE` (defaulting to 32).  On Wayland desktops that rely on
+  `cursor-shape-v1` rather than exporting those variables—such as KDE Plasma 6,
+  whose default cursor size is 24—the cursor can revert to the fallback theme or
+  change size when entering Gamgee's client area.  Set `XCURSOR_THEME` and
+  `XCURSOR_SIZE` in the environment (for example, in `~/.config/environment.d/`)
+  to match the desktop; supporting `cursor-shape-v1` would require patching Gio,
+  which is out of scope.
 - **On macOS, Command-Q exits immediately rather than warning about unwritten
   changes.**  Gio binds Command-Q directly to `[NSApp terminate:]` without a
   confirmation delegate; Gamgee catches the termination notification and writes
