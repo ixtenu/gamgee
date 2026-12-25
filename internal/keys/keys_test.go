@@ -104,7 +104,7 @@ func TestParseButtons(t *testing.T) {
 func TestParseCommand(t *testing.T) {
 	for c := Command(0); c < numCommands; c++ {
 		got, ok := ParseCommand(c.String())
-		if c == Send || c == Cmd {
+		if c == SendText || c == Cmd {
 			if ok {
 				t.Errorf("ParseCommand(%q) succeeded; %v needs an argument", c.String(), c)
 			}
@@ -156,8 +156,13 @@ func TestTable(t *testing.T) {
 		}
 	}
 	for k := range tab.Keys() {
-		if a, _ := tab.Lookup(k); a.Command == Suspend {
-			t.Errorf("Suspend should not be bound by default (bound to %s)", k)
+		if a, _ := tab.Lookup(k); a.Command == Suspend || a.Command == Send {
+			t.Errorf("%v should not be bound by default (bound to %s)", a.Command, k)
+		}
+	}
+	for c := range tab.Chords() {
+		if c.Action.Command == Send {
+			t.Errorf("send should not be bound to a default chord (%+v)", c)
 		}
 	}
 	tab.Bind(k, Action{Command: Eol})

@@ -1460,6 +1460,18 @@ Toggle focus between the command window and the active file window.
 `look`, `search`  
 Find the selection literally; repeat the last regular expression search.
 
+`send`  
+Append the selection (or, when nothing is selected, the surrounding
+non-whitespace token) to the command window and run it, or submit it to
+the PTY when invoked in a live shell window (no-op in an exited shell
+window or on blank space), without modifying the snarf buffer or
+doubling a trailing newline. In a `[[chord]]` with `target = "mouse"`,
+`send` resolves the pointer position in the hovered window (sending its
+existing selection if the pointer falls inside it, or expanding the
+token under the pointer otherwise) without changing focus or the active
+work file, allowing commands to be run from an unfocused scratch buffer
+against the currently edited file.
+
 `write`  
 Write the current file.
 

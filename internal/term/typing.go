@@ -2,6 +2,7 @@ package term
 
 import (
 	"image"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/ixtenu/gamgee/internal/frame"
@@ -118,7 +119,7 @@ func (t *Term) PasteText(s string) {
 func (t *Term) Command(text string) {
 	t.dismissPopup()
 	t.ClearPreedit()
-	t.kbdq = append(t.kbdq, keystroke{iscmd: true, cmd: keys.Send, arg: text})
+	t.kbdq = append(t.kbdq, keystroke{iscmd: true, cmd: keys.SendText, arg: text})
 	t.pump()
 }
 
@@ -784,10 +785,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 	}
 	if k.say {
 		t.flushtyping(false)
-		t.outstart(proto.Tmessage)
-		t.outcopy(append([]byte(k.arg), 0))
-		t.outsend()
-		t.setlock()
+		t.sendMessage(k.arg)
 		return
 	}
 	if k.delBefore > 0 || k.delAfter > 0 || k.delSel {
@@ -1038,6 +1036,10 @@ func (t *Term) command(l *Flayer, k keystroke) {
 
 	case keys.Send:
 		t.flushtyping(false)
+		t.sendsel(l, k)
+
+	case keys.SendText:
+		t.flushtyping(false)
 		t.sendcmd(k.arg)
 
 	case keys.Cmd:
@@ -1185,6 +1187,146 @@ func (t *Term) show(l *Flayer, a int) {
 // trailing NUL byte.
 const maxTypeBytes = DATASIZE - hsize - 7
 
+// maxShellTypeBytes is the most UTF-8 text bytes a single Tshelltype message
+// can carry: DATASIZE minus the 3-byte frame header, 2-byte tag, 4-byte offset,
+// 2-byte flags, and trailing NUL byte.
+const maxShellTypeBytes = DATASIZE - hsize - 9
+
+// sendSpace reports whether c separates tokens for bare send expansion.
+func sendSpace(c rune) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// sendToken expands [p0, p1) left and right across contiguous loaded
+// non-whitespace runes in r.  hole reports whether expansion stopped at
+// unloaded text.
+func (t *Term) sendToken(r *Rasp, p0, p1 int) (int, int, bool) {
+	hole := false
+	for p0 > 0 {
+		if !t.have(r, p0-1) {
+			hole = true
+			break
+		}
+		if sendSpace(t.raspc(r, p0-1)) {
+			break
+		}
+		p0--
+	}
+	for p1 < r.nrunes {
+		if !t.have(r, p1) {
+			hole = true
+			break
+		}
+		if sendSpace(t.raspc(r, p1)) {
+			break
+		}
+		p1++
+	}
+	return p0, p1, hole
+}
+
+// sendMessage sends a one-line message to the command window via Tmessage.
+func (t *Term) sendMessage(text string) {
+	if t.cmd.tag == Untagged {
+		return
+	}
+	t.outstart(proto.Tmessage)
+	t.outcopy(append([]byte(text), 0))
+	t.outsend()
+	t.setlock()
+}
+
+// sendsel sends the selection (or surrounding non-whitespace token when empty)
+// in l to the command window, or to l's PTY when l is a live shell window.
+// When invoked by a mouse-targeted chord, it resolves the pointer position in
+// l: sending l's selection if the pointer lands inside it, or expanding the
+// token under the pointer otherwise, without changing focus or the work file.
+func (t *Term) sendsel(l *Flayer, k keystroke) {
+	tx := l.text
+	if tx.shell {
+		if !tx.shellAlive || tx.tag == Untagged {
+			return
+		}
+	} else if t.cmd.tag == Untagged {
+		return
+	}
+	r := &tx.rasp
+	var p0, p1 int
+	hole := false
+	if k.target == keys.Mouse {
+		if !t.flprepare(l) || !k.pt.In(l.f.R) {
+			return
+		}
+		q := l.f.CharOf(k.pt)
+		p := l.origin + q
+		if l.p0 < l.p1 && l.p0 <= p && p < l.p1 {
+			p0, p1 = l.p0, l.p1
+		} else if q < l.f.NumChars && p < r.nrunes && t.have(r, p) && !sendSpace(t.raspc(r, p)) {
+			p0, p1, hole = t.sendToken(r, p, p+1)
+		} else {
+			return
+		}
+	} else {
+		p0, p1 = l.p0, l.p1
+		if p0 == p1 {
+			p0, p1, hole = t.sendToken(r, p0, p1)
+		}
+	}
+	if hole || (p0 < p1 && r.contig(p0, p1, true) < p1-p0) {
+		t.sendMessage("?send: text not loaded")
+		return
+	}
+	if p0 == p1 {
+		return
+	}
+	text := string(t.load(r, p0, p1))
+	if tx.shell {
+		t.sendshell(l, text)
+		return
+	}
+	t.sendcmd(strings.TrimSuffix(text, "\n"))
+}
+
+// sendshell appends text (ensuring a trailing newline) at the end of live shell
+// window l and submits it to the shell's PTY via Tshelltype.
+func (t *Term) sendshell(l *Flayer, text string) {
+	tx := l.text
+	if !tx.shell || !tx.shellAlive || tx.tag == Untagged {
+		return
+	}
+	r := make([]rune, 0, len(text)+1)
+	for _, c := range text {
+		if c != 0 {
+			r = append(r, c)
+		}
+	}
+	if len(r) == 0 || r[len(r)-1] != '\n' {
+		r = append(r, '\n')
+	}
+	l.startfollow()
+	for off := 0; off < len(r); {
+		end, n := off, 0
+		for end < len(r) {
+			w := utf8.RuneLen(r[end])
+			if w < 0 {
+				w = utf8.RuneLen(utf8.RuneError)
+			}
+			if n+w > maxShellTypeBytes {
+				break
+			}
+			n += w
+			end++
+		}
+		flags := proto.ShellTypeAtEnd
+		if end < len(r) {
+			flags |= proto.ShellTypePasted
+		}
+		tx.lock++
+		t.outShellType(tx.tag, tx.rasp.nrunes, flags, r[off:end])
+		off = end
+	}
+}
+
 // splitTypeChunks splits r (which ends with '\n') into chunks that each fit in
 // one Ttype message.  No chunk before the last ends in '\n', so the host runs
 // termcommand only once per sendcmd; if a full chunk of newlines forces an
@@ -1241,7 +1383,7 @@ func (t *Term) sendcmd(text string) {
 		r = r[:len(r)-len(rest)]
 		t.kbdq = append([]keystroke{{
 			iscmd: true,
-			cmd:   keys.Send,
+			cmd:   keys.SendText,
 			arg:   string(rest[:len(rest)-1]),
 		}}, t.kbdq...)
 	}

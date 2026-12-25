@@ -408,7 +408,7 @@ func parseAction(v any) (keys.Action, error) {
 				}
 				switch name {
 				case "send":
-					return keys.Action{Command: keys.Send, Arg: text}, nil
+					return keys.Action{Command: keys.SendText, Arg: text}, nil
 				case "cmd":
 					return keys.Action{Command: keys.Cmd, Arg: text}, nil
 				}

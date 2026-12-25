@@ -46,11 +46,12 @@ const (
 	Exchange // exchange the snarf buffer with the system clipboard
 	Eol
 	Bol
-	Tab    // insert a tab, or spaces if the file expands tabs
-	Send   // type the argument in the command window
-	Cmd    // run the argument as a command without showing it
-	Look   // search for the selected text
-	Search // search for the last regular expression
+	Tab      // insert a tab, or spaces if the file expands tabs
+	Send     // send the selection (or token around cursor) to the command or shell window
+	SendText // type the argument in the command window
+	Cmd      // run the argument as a command without showing it
+	Look     // search for the selected text
+	Search   // search for the last regular expression
 	Write
 	Open      // open the file or address that the selection names
 	Complete  // complete the file name before the cursor
@@ -98,6 +99,7 @@ var commandNames = [numCommands]string{
 	Bol:             "bol",
 	Tab:             "tab",
 	Send:            "send",
+	SendText:        "sendtext",
 	Cmd:             "cmd",
 	Look:            "look",
 	Search:          "search",
@@ -123,11 +125,11 @@ func (c Command) String() string {
 	return fmt.Sprintf("Command(%d)", int(c))
 }
 
-// ParseCommand returns the command with the given name.  Send and Cmd take an
-// argument and are not accepted here; see Action.
+// ParseCommand returns the command with the given name.  SendText and Cmd take
+// an argument and are not accepted here; see Action.
 func ParseCommand(name string) (Command, bool) {
 	for c, n := range commandNames {
-		if n == name && Command(c) != Send && Command(c) != Cmd {
+		if n == name && Command(c) != SendText && Command(c) != Cmd {
 			return Command(c), true
 		}
 	}
@@ -137,7 +139,7 @@ func ParseCommand(name string) (Command, bool) {
 // An Action is what a binding does: run a command, or insert a rune.
 type Action struct {
 	Command Command
-	Arg     string // the text for Send and Cmd
+	Arg     string // the text for SendText and Cmd
 	Raw     rune   // if not zero, insert this rune instead of running Command
 }
 

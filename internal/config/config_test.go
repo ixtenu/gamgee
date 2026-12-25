@@ -226,7 +226,8 @@ func TestLoadErrors(t *testing.T) {
 		{"key name", `keys = { "C-bogus" = "bol" }`, `unknown key name "bogus"`},
 		{"key modifier", `keys = { "X-a" = "bol" }`, `unknown modifier "X"`},
 		{"key command", `keys = { "C-a" = "fly" }`, `keys: C-a: unknown command "fly"`},
-		{"key send needs text", `keys = { "C-a" = "send" }`, `unknown command "send"`},
+		{"key cmd needs text", `keys = { "C-a" = "cmd" }`, `unknown command "cmd"`},
+		{"key sendtext rejected", `keys = { "C-a" = "sendtext" }`, `unknown command "sendtext"`},
 		{"key table", `keys = { "C-a" = { type = "x" } }`, "want { send"},
 		{"key value", `keys = { "C-a" = 3 }`, "3 is not a command"},
 		{"chord modifiers", "[[chord]]\nmodifiers = \"X\"\nfrom = \"4\"\nto = \"\"\ncommand = \"zoomin\"\n", `unknown modifier "X"`},
@@ -281,6 +282,7 @@ focus_follows_mouse = true
 "C-Right" = "wordright"
 "C-Delete" = "delwordfwd"
 "C-S-s" = { send = "X w" }
+"A-Return" = "send"
 "A-x" = { cmd = "u" }
 "C-e" = "unbound"
 "F5" = "none"
@@ -302,6 +304,13 @@ modifiers = "C-S"
 from = "4"
 to = ""
 command = "scrollup"
+target = "mouse"
+
+[[chord]]
+modifiers = "A"
+from = ""
+to = "2"
+command = "send"
 target = "mouse"
 
 [[chord]]
@@ -364,7 +373,8 @@ command = "unbound"
 		"C-Left":   {Command: keys.WordLeft},
 		"C-Right":  {Command: keys.WordRight},
 		"C-Delete": {Command: keys.DelWordFwd},
-		"C-S-s":    {Command: keys.Send, Arg: "X w"},
+		"C-S-s":    {Command: keys.SendText, Arg: "X w"},
+		"A-Return": {Command: keys.Send},
 		"A-x":      {Command: keys.Cmd, Arg: "u"},
 		"F5":       {Command: keys.None},
 		"A-z":      {Command: keys.Suspend},
@@ -381,8 +391,11 @@ command = "unbound"
 	if c, ok := cfg.Keys.Chord(0, keys.B1, keys.B1|keys.B2); !ok || c.Action.Command != keys.Snarf || c.Target != keys.Current {
 		t.Errorf("chord 1 -> 12 = %+v, %v; want snarf in the current window", c, ok)
 	}
-	if c, ok := cfg.Keys.Chord(0, keys.B3, 0); !ok || c.Action != (keys.Action{Command: keys.Send, Arg: "w"}) || c.Target != keys.Mouse {
+	if c, ok := cfg.Keys.Chord(0, keys.B3, 0); !ok || c.Action != (keys.Action{Command: keys.SendText, Arg: "w"}) || c.Target != keys.Mouse {
 		t.Errorf("chord 3 -> none = %+v, %v; want send w under the pointer", c, ok)
+	}
+	if c, ok := cfg.Keys.Chord(keys.Alt, 0, keys.B2); !ok || c.Action != (keys.Action{Command: keys.Send}) || c.Target != keys.Mouse {
+		t.Errorf("chord A + none -> 2 = %+v, %v; want bare send under the pointer", c, ok)
 	}
 	if c, ok := cfg.Keys.Chord(0, keys.B1, keys.B1|keys.B3); !ok || c.Action.Command != keys.Paste {
 		t.Errorf("default chord 1 -> 13 = %+v, %v; want paste", c, ok)

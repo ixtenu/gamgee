@@ -6,6 +6,7 @@ import (
 	"image"
 	"math/rand/v2"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,7 +40,7 @@ func TestRandomInput(t *testing.T) {
 		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-h",
 		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab", "C-f",
 		"C-z", "C-y", "C-S-z",
-		"C-+", "C-=", "C--", "C-0", "A-Left", "A-Right",
+		"C-+", "C-=", "C--", "C-0", "A-Left", "A-Right", "A-Return",
 		"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
 		"Return", "Space", "S-Tab", "A-Up", "A-Down", "C-Up", "C-Down",
 	}
@@ -48,6 +49,7 @@ func TestRandomInput(t *testing.T) {
 		"C-Left":   keys.WordLeft,
 		"C-Right":  keys.WordRight,
 		"C-Delete": keys.DelWordFwd,
+		"A-Return": keys.Send,
 		"F9":       keys.Menu2,
 		"F10":      keys.Menu3,
 		"F11":      keys.NextWin,
@@ -59,6 +61,13 @@ func TestRandomInput(t *testing.T) {
 		}
 		tab.Bind(k, keys.Action{Command: cmd})
 	}
+	tab.BindChord(keys.Chord{
+		Mods:   keys.Alt,
+		From:   0,
+		To:     keys.B2,
+		Action: keys.Action{Command: keys.Send},
+		Target: keys.Mouse,
+	})
 	for name, cmd := range map[string]string{
 		"F1": "u",
 		"F2": "=",
@@ -124,7 +133,7 @@ func TestRandomInput(t *testing.T) {
 			})
 			defer func() {
 				if r := recover(); r != nil {
-					t.Errorf("panic: %v", r)
+					t.Errorf("panic: %v\n%s", r, debug.Stack())
 				}
 			}()
 			s.start([]string{"a.txt", "b.txt"})

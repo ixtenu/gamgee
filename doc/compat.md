@@ -373,6 +373,15 @@ Intentional differences from samterm:
   newline when directly on one, or skipping non-word characters up to a newline
   and then deleting one word.  Neither plan9port's nor deadpixi's sam has these
   commands.
+- A bindable `send` command (unbound by default, distinct from `{ send = "..." }`
+  and menu 2's `send`) executes the current selection or, when nothing is
+  selected, the surrounding non-whitespace token in `~~sam~~` (or in a live
+  shell window's PTY, and a no-op in an exited shell window or on blank space)
+  without modifying the snarf buffer or doubling a trailing newline.  When bound
+  to a mouse chord with `target = "mouse"`, it resolves the pointer position in
+  the hovered window (sending its selection if the pointer falls inside it, or
+  expanding the token under the pointer otherwise) without changing focus or the
+  active work file.  Neither plan9port's nor deadpixi's sam has this command.
 - Moving the cursor with a key ends the current typing run (which Escape
   selects).  In samterm and deadpixi's sam, Left and Right do not end the run,
   so typing, moving left past where typing began, and pressing Escape produces a

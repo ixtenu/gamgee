@@ -402,7 +402,7 @@ func runScenario(t *testing.T, script string) string {
 				afterKey = strings.TrimLeft(afterKey, " ")
 				kind, arg, hasArg := strings.Cut(afterKey, " ")
 				switch kind {
-				case "cmd", "send":
+				case "cmd":
 					text := ""
 					if hasArg {
 						text, err = strconv.Unquote(`"` + strings.ReplaceAll(arg, `"`, `\"`) + `"`)
@@ -410,11 +410,17 @@ func runScenario(t *testing.T, script string) string {
 							t.Fatalf("%q: %v", line, err)
 						}
 					}
-					c := keys.Cmd
-					if kind == "send" {
-						c = keys.Send
+					s.keys.Bind(k, keys.Action{Command: keys.Cmd, Arg: text})
+				case "send":
+					if !hasArg {
+						s.keys.Bind(k, keys.Action{Command: keys.Send})
+					} else {
+						text, err := strconv.Unquote(`"` + strings.ReplaceAll(arg, `"`, `\"`) + `"`)
+						if err != nil {
+							t.Fatalf("%q: %v", line, err)
+						}
+						s.keys.Bind(k, keys.Action{Command: keys.SendText, Arg: text})
 					}
-					s.keys.Bind(k, keys.Action{Command: c, Arg: text})
 				default:
 					c, ok := keys.ParseCommand(kind)
 					if !ok {

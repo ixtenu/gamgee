@@ -134,6 +134,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 #   escape                                       select what was just typed
 #   jump                                         jump between the command window and the file
 #   look search                                  find the selection; repeat the last search pattern
+#   send                                         execute the selection (or token around cursor) in the command or shell window
 #   write                                        write the file
 #   open                                         open what the selection names
 #   tab                                          insert a tab, or spaces if expand is enabled
@@ -200,6 +201,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 # bindings (including external tools using $samfile, $samline, $samcol,
 # $samword, $samdot, $sammod, and gamgee -B -q):
 # "C-S-s" = { send = "X w" }
+# "A-Return" = "send"
 # "C-n" = "search"
 # "A-n" = "scrolldownline"
 # "A-z" = "suspend"
@@ -256,3 +258,13 @@ from = "5"
 to = ""
 command = "zoomout"
 target = "current"
+
+# Example acme-style chord: Alt+Button 2 executes the hovered selection or
+# non-whitespace token (such as from an unfocused scratch buffer) without
+# changing focus or the active file:
+# [[chord]]
+# modifiers = "A"
+# from = ""
+# to = "2"
+# command = "send"
+# target = "mouse"

@@ -1,0 +1,137 @@
+Bare send (unbound by default) executes the current selection or, when nothing
+is selected, the surrounding non-whitespace token in the command window without
+modifying the snarf buffer or doubling a trailing newline.
+
+-- script --
+size 44 26
+args f.txt
+bind F4 send
+# Open f.txt in the default window.
+menu 3 20 10 f.txt
+click 3 20 10
+# Cursor is at offset 0 on token "1s/foo/bar/" (empty selection): send expands
+# the token and runs it.
+trace on
+key F4
+trace off
+show
+# Select the multi-word command on line 2 (including trailing newline) and send
+# it: no extra blank-line command runs.
+command 2
+key F4
+show
+# Cursor on whitespace on line 3: send is a no-op (nothing sent to host).
+command 3-#0
+key Right
+trace on
+key F4
+trace off
+-- f.txt --
+1s/foo/bar/ foo
+1,2 s/bar/baz/g
+   ^J
+-- want --
+	-> Tworkfile 00 00 00 00 00 00 00 00 00 00
+	-> Ttype 01 00 0a 00 00 00 31 73 2f 66 6f 6f 2f 62 61 72 2f 0a 00
+	<- Hdirty tag=0
+	<- Hgrowdata tag=0 p=6 n=3 "bar"
+	<- Hcut tag=0 p=3 n=3
+	<- Hcheck0 tag=0
+	<- Hack
+	-> Tcheck 00 00
+	-> Tack ^J
+	<- Hcheck tag=0
+	<- Hsetdot tag=0 p=0 n=16
+	<- Hsetpat "foo"
+	<- Hunlock
+   0         1         2         3         4
+   01234567890123456789012345678901234567890123
+ 0 ┌──────────────────────────────────────────┐
+ 1 │█ +. f.txt                                │
+ 2 │█1s/foo/bar/                              │
+ 3 │█                                         │
+     ^
+ 4 └──────────────────────────────────────────┘
+ 5 ╔══════════════════════════════════════════╗
+ 6 ║█1s/bar/bar/ foo                          ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 7 ║█1,2 s/bar/baz/g                          ║
+ 8 ║█                                         ║
+ 9 ║█                                         ║
+10 ║█                                         ║
+11 ║█                                         ║
+12 ║█                                         ║
+13 ║█                                         ║
+14 ║█                                         ║
+15 ║█                                         ║
+16 ║█                                         ║
+17 ║█                                         ║
+18 ║█                                         ║
+19 ║█                                         ║
+20 ║█                                         ║
+21 ║█                                         ║
+22 ║█                                         ║
+23 ║█                                         ║
+24 ║█                                         ║
+25 ╚══════════════════════════════════════════╝
+   0         1         2         3         4
+   01234567890123456789012345678901234567890123
+ 0 ┌──────────────────────────────────────────┐
+ 1 │░1,2 s/bar/baz/g                          │
+ 2 │█                                         │
+     ^
+ 3 │█                                         │
+ 4 └──────────────────────────────────────────┘
+ 5 ╔══════════════════════════════════════════╗
+ 6 ║█1s/baz/baz/ foo                          ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 7 ║█1,2 s/baz/baz/g                          ║
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 8 ║█                                         ║
+ 9 ║█                                         ║
+10 ║█                                         ║
+11 ║█                                         ║
+12 ║█                                         ║
+13 ║█                                         ║
+14 ║█                                         ║
+15 ║█                                         ║
+16 ║█                                         ║
+17 ║█                                         ║
+18 ║█                                         ║
+19 ║█                                         ║
+20 ║█                                         ║
+21 ║█                                         ║
+22 ║█                                         ║
+23 ║█                                         ║
+24 ║█                                         ║
+25 ╚══════════════════════════════════════════╝
+   0         1         2         3         4
+   01234567890123456789012345678901234567890123
+ 0 ┌──────────────────────────────────────────┐
+ 1 │░1,2 s/bar/baz/g                          │
+ 2 │█3-#0                                     │
+ 3 │█                                         │
+     ^
+ 4 └──────────────────────────────────────────┘
+ 5 ╔══════════════════════════════════════════╗
+ 6 ║█1s/baz/baz/ foo                          ║
+ 7 ║█1,2 s/baz/baz/g                          ║
+ 8 ║█                                         ║
+      ^
+ 9 ║█                                         ║
+10 ║█                                         ║
+11 ║█                                         ║
+12 ║█                                         ║
+13 ║█                                         ║
+14 ║█                                         ║
+15 ║█                                         ║
+16 ║█                                         ║
+17 ║█                                         ║
+18 ║█                                         ║
+19 ║█                                         ║
+20 ║█                                         ║
+21 ║█                                         ║
+22 ║█                                         ║
+23 ║█                                         ║
+24 ║█                                         ║
+25 ╚══════════════════════════════════════════╝

@@ -305,9 +305,14 @@ Default key bindings:
 | F2, F3 | open the button 2 or button 3 menu from the keyboard |
 
 Keys and chords can be rebound in the configuration file; additional commands
-without default bindings (such as `wordleft`, `wordright`, `delwordfwd`,
+without default bindings (such as `send`, `wordleft`, `wordright`, `delwordfwd`,
 `nextwin`, `prevwin`, `interrupt`, and `suspend`) are listed in
-[doc/config.example.toml](doc/config.example.toml).
+[doc/config.example.toml](doc/config.example.toml).  In particular, binding
+bare `"send"` to a key or a `target = "mouse"` chord (such as `Alt` + button 2)
+executes the selection or surrounding non-whitespace token in the command
+window (or in a live shell window's PTY) without changing the snarf buffer—and
+with `target = "mouse"`, without moving focus or the active file away from what
+you are editing, enabling acme-style command scratch buffers.
 
 **Keyboard access to menus and window layout.**  Both the graphical and
 text-mode interfaces allow menus, window picking, and window sweeping to be

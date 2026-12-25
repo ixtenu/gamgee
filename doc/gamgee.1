@@ -2518,6 +2518,22 @@ Select recently typed text.
 Toggle focus between the command window and the active file window.
 .It Cm look , search
 Find the selection literally; repeat the last regular expression search.
+.It Cm send
+Append the selection
+.Pq or, when nothing is selected, the surrounding non-whitespace token
+to the command window and run it, or submit it to the PTY when invoked in a
+live shell window
+.Pq no-op in an exited shell window or on blank space ,
+without modifying the snarf buffer or doubling a trailing newline.
+In a
+.Cm [[chord]]
+with
+.Cm target = \(dqmouse\(dq ,
+.Cm send
+resolves the pointer position in the hovered window
+.Pq sending its existing selection if the pointer falls inside it, or expanding the token under the pointer otherwise
+without changing focus or the active work file, allowing commands to be run
+from an unfocused scratch buffer against the currently edited file.
 .It Cm write
 Write the current file.
 .It Cm open
