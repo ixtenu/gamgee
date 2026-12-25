@@ -892,6 +892,15 @@ away from the pointer, no item starts selected until the pointer moves.
 Long menus display a scrollbar along their left edge. While the editor
 is busy, unavailable menu items appear in parentheses.
 
+Dragging one or more local files from a file manager onto the graphical
+window opens each file with an echoed `B` command (opening a window for
+each file, with the last on top) and raises the window. Directories,
+non-local URIs, non-regular files, and paths containing invalid UTF-8 or
+newlines are skipped with a `?drop:` message in the command window while
+valid files in the same drop still open. Drag-and-drop file opening is
+supported on Windows, macOS, and X11; it is not supported on Wayland or
+in text mode (`-t`).
+
 ## Mouse controls
 
 **Button 1**  
@@ -1743,6 +1752,10 @@ The `Insert`, `Super`, `Command`, `F13` and higher, and non-ASCII keys
 cannot be bound in `config.toml`. On Wayland, dead keys and Compose
 sequences require an active input method; on X11, input methods work
 only via IBus.
+
+On Wayland, drag-and-drop file opening is not supported (it works on
+Windows, macOS, and X11, and text mode `-t` relies on the hosting
+terminal emulator).
 
 In line-editor mode (`-d`), non-interactive piped or redirected runs do
 not intercept termination signals or write periodic live saves, and

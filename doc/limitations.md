@@ -53,6 +53,21 @@ simple.  [doc/compat.md](compat.md) lists intentional differences from sam, and
   would split sam's typing undo steps and break local backspace editing, and
   coordinating a flush from the signal handler would complicate shutdown for too
   little gain.
+- **Drag-and-drop file opening is not supported on Wayland (or directly in text
+  mode `-t`).**  Gio has no built-in OS drag-and-drop API, so Gamgee hooks each
+  platform's native window handle instead: `WM_DROPFILES` on Windows,
+  `NSDraggingDestination` on macOS, and `XdndProxy` on X11.  On Wayland, Gio
+  creates its own `wl_data_device` without exposing it, actively destroys
+  incoming non-clipboard `wl_data_offer`s on `enter`, and calls
+  `wl_display_disconnect` during window close before delivering the invalid
+  `WaylandViewEvent`; binding a second `wl_data_device` on the shared display is
+  also unsupported by compositors that route drag-and-drop only to a client's
+  first data device (such as Weston and KWin prior to Plasma 6.7.5).  Supporting
+  Wayland drag-and-drop reliably would require patching Gio, which is out of
+  scope.  Under Xwayland, Wayland-to-X11 `XdndProxy` forwarding depends on the
+  Wayland compositor, and in text mode (`-t`) terminal emulators convert OS file
+  drops into bracketed-pasted path text that Gamgee cannot reliably distinguish
+  from normal pastes.
 - **On Wayland, the window has an icon only when the desktop entry is
   installed.**  The compositor looks up the icon via the desktop entry matching
   the window's `app_id` (on X11, Gamgee sets `_NET_WM_ICON` directly; on macOS

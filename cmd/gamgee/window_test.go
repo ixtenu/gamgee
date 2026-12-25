@@ -2278,3 +2278,240 @@ func TestWindowShell(t *testing.T) {
 		t.Errorf("expected no rescue saves for shell windows, got %q", saved)
 	}
 }
+
+// TestWindowDropX11 exercises the full XDND v5 drag-and-drop protocol over X11
+// via XdndProxy: verifying XdndAware and XdndProxy properties, rejecting a
+// non-file text/plain drag, opening multiple files (including spaces) while
+// skipping a directory and non-local URI in a normal drop, and receiving a
+// file via XdndTypeList (>3 types) and INCR incremental transfer.
+func TestWindowDropX11(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	display := startXwayland(t, wl).display
+	home := t.TempDir()
+
+	f1 := filepath.Join(home, "one.txt")
+	f2 := filepath.Join(home, "two words.txt")
+	f3 := filepath.Join(home, "three.txt")
+	sub := filepath.Join(home, "adir")
+	writeFile(t, f1, "first\n")
+	writeFile(t, f2, "second\n")
+	writeFile(t, f3, "third\n")
+	if err := os.Mkdir(sub, 0o777); err != nil {
+		t.Fatal(err)
+	}
+
+	e := startEditor(t, home, onX11(display))
+	e.sync()
+
+	x, w := e.x11Window(display)
+	defer x.Close()
+
+	mustAtom := func(name string) uint32 {
+		t.Helper()
+		a, err := x.atom(name)
+		if err != nil {
+			t.Fatalf("atom(%q): %v", name, err)
+		}
+		return a
+	}
+	xdndAware := mustAtom("XdndAware")
+	xdndProxy := mustAtom("XdndProxy")
+	xdndEnter := mustAtom("XdndEnter")
+	xdndPosition := mustAtom("XdndPosition")
+	xdndStatus := mustAtom("XdndStatus")
+	xdndLeave := mustAtom("XdndLeave")
+	xdndDrop := mustAtom("XdndDrop")
+	xdndFinished := mustAtom("XdndFinished")
+	xdndSelection := mustAtom("XdndSelection")
+	xdndTypeList := mustAtom("XdndTypeList")
+	xdndActionCopy := mustAtom("XdndActionCopy")
+	uriList := mustAtom("text/uri-list")
+	plainText := mustAtom("text/plain")
+	incrAtom := mustAtom("INCR")
+
+	var aware, proxyVals []uint32
+	var propErr error
+	e.waitFor("XdndAware and XdndProxy", func() bool {
+		aware, propErr = x.cardinals(w, xdndAware, x11Atom, 4)
+		if propErr != nil || len(aware) == 0 {
+			return propErr != nil
+		}
+		proxyVals, propErr = x.cardinals(w, xdndProxy, x11Window, 4)
+		return propErr != nil || len(proxyVals) > 0
+	})
+	if propErr != nil {
+		t.Fatalf("waiting for XDND properties: %v", propErr)
+	}
+	if len(aware) != 1 || aware[0] != 5 {
+		t.Fatalf("XdndAware on window = %v, want [5]", aware)
+	}
+	proxy := proxyVals[0]
+	if proxy == 0 || proxy == w {
+		t.Fatalf("XdndProxy = %#x, want distinct proxy window", proxy)
+	}
+	// Per XDND spec, the proxy window must also carry XdndAware and XdndProxy=proxy.
+	pAware, err := x.cardinals(proxy, xdndAware, x11Atom, 4)
+	if err != nil || len(pAware) != 1 || pAware[0] != 5 {
+		t.Fatalf("XdndAware on proxy = %v, %v; want [5]", pAware, err)
+	}
+	pProxy, err := x.cardinals(proxy, xdndProxy, x11Window, 4)
+	if err != nil || len(pProxy) != 1 || pProxy[0] != proxy {
+		t.Fatalf("XdndProxy on proxy = %v, %v; want [%#x]", pProxy, err, proxy)
+	}
+
+	src, err := x.createWindow()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := x.setSelectionOwner(src, xdndSelection); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. A non-file drag offering only text/plain must be rejected in XdndStatus.
+	if err := x.sendClientMessage(proxy, w, xdndEnter, [5]uint32{src, 5 << 24, plainText, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.sendClientMessage(proxy, w, xdndPosition, [5]uint32{src, 0, 0, 0, xdndActionCopy}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := x.waitClientMessage(xdndStatus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st[0] != w || st[1]&1 != 0 || st[4] != 0 {
+		t.Fatalf("XdndStatus for text/plain = %#x, want target=%#x reject (flags&1==0, action==0)", st, w)
+	}
+	if err := x.sendClientMessage(proxy, w, xdndLeave, [5]uint32{src}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Inline text/uri-list drop with two regular files, a directory, and a
+	// non-local URI.
+	payload1 := "# dragged files\r\n" +
+		"file://" + f1 + "\r\n" +
+		"file://" + sub + "\r\n" +
+		"https://example.com/ignored\r\n" +
+		"file://" + strings.ReplaceAll(f2, " ", "%20") + "\r\n"
+	if err := x.sendClientMessage(proxy, w, xdndEnter, [5]uint32{src, 5 << 24, uriList, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.sendClientMessage(proxy, w, xdndPosition, [5]uint32{src, 0, 0, 0, xdndActionCopy}); err != nil {
+		t.Fatal(err)
+	}
+	st, err = x.waitClientMessage(xdndStatus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st[0] != w || st[1]&1 != 1 || st[4] != xdndActionCopy {
+		t.Fatalf("XdndStatus for uri-list = %#x, want target=%#x accept copy (%#x)", st, w, xdndActionCopy)
+	}
+	if err := x.sendClientMessage(proxy, w, xdndDrop, [5]uint32{src, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	reqWin, target, prop, ts, err := x.waitSelectionRequest(xdndSelection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reqWin != proxy || target != uriList || prop == 0 {
+		t.Fatalf("SelectionRequest = (req=%#x target=%#x prop=%#x), want req=%#x target=%#x", reqWin, target, prop, proxy, uriList)
+	}
+	if err := x.changeProperty(reqWin, prop, uriList, 8, []byte(payload1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.sendSelectionNotify(reqWin, xdndSelection, target, prop, ts); err != nil {
+		t.Fatal(err)
+	}
+	fin, err := x.waitClientMessage(xdndFinished)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fin[0] != w || fin[1] != 1 || fin[2] != xdndActionCopy {
+		t.Fatalf("XdndFinished = %#x, want target=%#x accepted=1 action=%#x", fin, w, xdndActionCopy)
+	}
+
+	// 3. XdndTypeList (>3 MIME types) combined with an INCR chunked transfer.
+	typeListBytes := make([]byte, 16)
+	le.PutUint32(typeListBytes[0:], plainText)
+	le.PutUint32(typeListBytes[4:], mustAtom("UTF8_STRING"))
+	le.PutUint32(typeListBytes[8:], mustAtom("text/html"))
+	le.PutUint32(typeListBytes[12:], uriList)
+	if err := x.changeProperty(src, xdndTypeList, x11Atom, 32, typeListBytes); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.changeEventMask(proxy, x11PropertyChangeMask); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.sendClientMessage(proxy, w, xdndEnter, [5]uint32{src, (5 << 24) | 1, plainText, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.sendClientMessage(proxy, w, xdndPosition, [5]uint32{src, 0, 0, 0, xdndActionCopy}); err != nil {
+		t.Fatal(err)
+	}
+	st, err = x.waitClientMessage(xdndStatus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st[0] != w || st[1]&1 != 1 || st[4] != xdndActionCopy {
+		t.Fatalf("XdndStatus for XdndTypeList = %#x, want target=%#x accept copy", st, w)
+	}
+	if err := x.sendClientMessage(proxy, w, xdndDrop, [5]uint32{src, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	reqWin, target, prop, ts, err = x.waitSelectionRequest(xdndSelection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload2 := "file://" + f3 + "\r\n"
+	incrSize := make([]byte, 4)
+	le.PutUint32(incrSize, uint32(len(payload2)))
+	if err := x.changeProperty(reqWin, prop, incrAtom, 32, incrSize); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.sendSelectionNotify(reqWin, xdndSelection, target, prop, ts); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.waitPropertyDelete(reqWin, prop); err != nil {
+		t.Fatal(err)
+	}
+	mid := len(payload2) / 2
+	if err := x.changeProperty(reqWin, prop, uriList, 8, []byte(payload2[:mid])); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.waitPropertyDelete(reqWin, prop); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.changeProperty(reqWin, prop, uriList, 8, []byte(payload2[mid:])); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.waitPropertyDelete(reqWin, prop); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.changeProperty(reqWin, prop, uriList, 8, nil); err != nil {
+		t.Fatal(err)
+	}
+	fin, err = x.waitClientMessage(xdndFinished)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fin[0] != w || fin[1] != 1 || fin[2] != xdndActionCopy {
+		t.Fatalf("XdndFinished (INCR) = %#x, want target=%#x accepted=1 action=%#x", fin, w, xdndActionCopy)
+	}
+
+	// Verify all three dropped files opened and the directory did not.
+	e.waitOpen("one.txt")
+	e.waitOpen("two words.txt")
+	e.waitOpen("three.txt")
+
+	dirMark := filepath.Join(home, "dir-opened")
+	e.send(fmt.Sprintf("X/ adir$/ !touch %s", dirMark))
+	e.sync()
+	if _, err := os.Stat(dirMark); err == nil {
+		t.Errorf("dropped directory adir should not have been opened as a buffer")
+	}
+
+	e.send("q")
+	if code := e.wait(); code != 0 {
+		t.Fatalf("gamgee exited with status %d, want 0; output:\n%s", code, e.output.String())
+	}
+}
