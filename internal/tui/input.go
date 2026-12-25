@@ -17,8 +17,16 @@ func (u *ui) handleEvent(ev tcell.Event, stopClipTimer func()) {
 	}
 	switch e := ev.(type) {
 	case *tcell.EventResize:
+		// Prefer the TTY's current size when available: tcell posts
+		// EventResize asynchronously, so older resize events (or a
+		// stale CSI 18t reply after Resume) can arrive out of order.
 		w, h := e.Size()
 		sz := image.Pt(max(w, 1), max(h, 1))
+		if tty, ok := u.screen.Tty(); ok && tty != nil {
+			if ws, err := tty.WindowSize(); err == nil && ws.Width > 0 && ws.Height > 0 {
+				sz = image.Pt(ws.Width, ws.Height)
+			}
+		}
 		if sz != u.size {
 			u.size = sz
 			u.term.Resize(image.Rectangle{Max: sz})
