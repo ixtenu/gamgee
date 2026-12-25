@@ -168,6 +168,9 @@ func TestOpenDropItem(t *testing.T) {
 
 func TestDropFilesInUI(t *testing.T) {
 	dir := t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 

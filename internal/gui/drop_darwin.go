@@ -10,6 +10,7 @@ package gui
 #import <objc/runtime.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern void gamgeeOnDropFiles(uintptr_t viewPtr, char *buf, size_t len);
@@ -104,12 +105,85 @@ static void gamgeeAttachDropView(CFTypeRef viewRef) {
 		[view registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
 	}
 }
+
+@interface GamgeeTestDropView : NSView
+@end
+
+@implementation GamgeeTestDropView
+@end
+
+@interface GamgeeTestDragInfo : NSObject
+@property (nonatomic, strong) NSPasteboard *pb;
+@property (nonatomic, assign) NSDragOperation mask;
+@end
+
+@implementation GamgeeTestDragInfo
+- (NSPasteboard *)draggingPasteboard {
+	return self.pb;
+}
+- (NSDragOperation)draggingSourceOperationMask {
+	return self.mask;
+}
+@end
+
+static CFTypeRef gamgeeNewTestDropView(void) {
+	@autoreleasepool {
+		GamgeeTestDropView *v = [[GamgeeTestDropView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+		return CFBridgingRetain(v);
+	}
+}
+
+static void gamgeeReleaseTestDropView(CFTypeRef ref) {
+	if (ref != NULL) {
+		CFRelease(ref);
+	}
+}
+
+static NSUInteger gamgeeTestDragTextOnly(CFTypeRef viewRef) {
+	@autoreleasepool {
+		NSView *v = (__bridge NSView *)viewRef;
+		NSPasteboard *pb = [NSPasteboard pasteboardWithUniqueName];
+		[pb clearContents];
+		[pb setString:@"hello" forType:NSPasteboardTypeString];
+		GamgeeTestDragInfo *info = [[GamgeeTestDragInfo alloc] init];
+		info.pb = pb;
+		info.mask = NSDragOperationCopy;
+		id<NSDraggingDestination> dest = (id<NSDraggingDestination>)v;
+		NSDragOperation op = [dest draggingEntered:(id<NSDraggingInfo>)info];
+		[pb releaseGlobally];
+		return (NSUInteger)op;
+	}
+}
+
+static int gamgeeTestDragFiles(CFTypeRef viewRef, const char *p1, const char *p2) {
+	@autoreleasepool {
+		NSView *v = (__bridge NSView *)viewRef;
+		NSPasteboard *pb = [NSPasteboard pasteboardWithUniqueName];
+		[pb clearContents];
+		NSURL *u1 = [NSURL fileURLWithPath:[NSString stringWithUTF8String:p1]];
+		NSURL *u2 = [NSURL fileURLWithPath:[NSString stringWithUTF8String:p2]];
+		[pb writeObjects:@[u1, u2]];
+		GamgeeTestDragInfo *info = [[GamgeeTestDragInfo alloc] init];
+		info.pb = pb;
+		info.mask = NSDragOperationCopy | NSDragOperationMove;
+		id<NSDraggingDestination> dest = (id<NSDraggingDestination>)v;
+		NSDragOperation op = [dest draggingEntered:(id<NSDraggingInfo>)info];
+		BOOL prep = [dest prepareForDragOperation:(id<NSDraggingInfo>)info];
+		BOOL perf = [dest performDragOperation:(id<NSDraggingInfo>)info];
+		[pb releaseGlobally];
+		if (op != NSDragOperationCopy || !prep || !perf) {
+			return 0;
+		}
+		return 1;
+	}
+}
 */
 import "C"
 
 import (
 	"bytes"
 	"sync"
+	"unsafe"
 
 	"gioui.org/app"
 	"gioui.org/io/event"
@@ -200,4 +274,24 @@ func dispatchDarwinDrop(viewPtr uintptr, raw []byte) {
 	if len(items) > 0 {
 		d.onDrop(items)
 	}
+}
+
+func newTestDropView() uintptr {
+	return uintptr(C.gamgeeNewTestDropView())
+}
+
+func releaseTestDropView(view uintptr) {
+	C.gamgeeReleaseTestDropView(C.CFTypeRef(view))
+}
+
+func testDragTextOnly(view uintptr) uint64 {
+	return uint64(C.gamgeeTestDragTextOnly(C.CFTypeRef(view)))
+}
+
+func testDragFiles(view uintptr, p1, p2 string) bool {
+	c1 := C.CString(p1)
+	defer C.free(unsafe.Pointer(c1))
+	c2 := C.CString(p2)
+	defer C.free(unsafe.Pointer(c2))
+	return C.gamgeeTestDragFiles(C.CFTypeRef(view), c1, c2) != 0
 }
