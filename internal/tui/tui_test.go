@@ -643,8 +643,23 @@ func TestRunSuspendResume(t *testing.T) {
 			suspends, resumes, stillSuspended)
 	}
 
-	// Verify normal input still works after resume, then quit cleanly.
+	// A stale out-of-order EventResize carrying the old size must not shrink
+	// the layout while the TTY is at W2xH2.  Type 'q' right after it so
+	// waiting for 'q' guarantees the stale resize has been processed.
+	scr.EventQ() <- tcell.NewEventResize(W, H)
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone)
+	waitForScreen(t, mt, W2, H2, "q")
+
+	var afterStale strings.Builder
+	for x := range W2 {
+		s, _, _ := scr.Get(x, 0)
+		afterStale.WriteString(s)
+	}
+	if row := afterStale.String(); len([]rune(row)) != W2 || !strings.HasPrefix(row, "╔") || !strings.HasSuffix(row, "╗") {
+		t.Fatalf("stale EventResize shrank top row to %q", row)
+	}
+
+	// Verify normal input still works after resume, then quit cleanly.
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)
 	select {
 	case code := <-done:

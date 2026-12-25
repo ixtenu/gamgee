@@ -588,11 +588,22 @@ func screenSize(s tcell.Screen) image.Point {
 }
 
 func (u *ui) redraw() {
-	paint(u.screen, u.term.Scene(), u.measurer)
 	if u.needSync {
 		u.needSync = false
+		// Sync before painting when tcell's buffer still has the old
+		// size so cells in newly exposed rows or columns are not
+		// clipped.
+		if w, h := u.screen.Size(); image.Pt(w, h) != u.size {
+			u.screen.Clear()
+			u.screen.Sync()
+			paint(u.screen, u.term.Scene(), u.measurer)
+			u.screen.Show()
+			return
+		}
+		paint(u.screen, u.term.Scene(), u.measurer)
 		u.screen.Sync()
-	} else {
-		u.screen.Show()
+		return
 	}
+	paint(u.screen, u.term.Scene(), u.measurer)
+	u.screen.Show()
 }
