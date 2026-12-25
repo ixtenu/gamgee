@@ -46,6 +46,35 @@ func TestBuiltInGoFontsFreeType(t *testing.T) {
 	}
 }
 
+func TestPureGoRasterizeOutline(t *testing.T) {
+	col := gofont.Collection()
+	shaper := NewShaper(false, col)
+	atlas := newGlyphAtlas()
+	for _, ff := range col {
+		f := NewFont(shaper, ff.Font, fixed.I(16))
+		g := f.lookup([]rune{'M'})
+		if len(g.gs) != 1 {
+			t.Fatalf("%+v: lookup('M') produced %d glyphs, want 1", ff.Font, len(g.gs))
+		}
+		ag := atlas.rasterizeOutline(g.gs[0])
+		if ag.fallback || ag.page == nil || ag.rect.Empty() || ag.top <= 0 {
+			t.Errorf("%+v: rasterizeOutline('M') = %+v, want non-empty glyph above baseline", ff.Font, ag)
+			continue
+		}
+		nonzero := 0
+		for y := ag.rect.Min.Y; y < ag.rect.Max.Y; y++ {
+			for x := ag.rect.Min.X; x < ag.rect.Max.X; x++ {
+				if ag.page.img.AlphaAt(x, y).A > 0 {
+					nonzero++
+				}
+			}
+		}
+		if nonzero == 0 {
+			t.Errorf("%+v: rasterizeOutline('M') produced an all-zero bitmap", ff.Font)
+		}
+	}
+}
+
 func TestColorLUT(t *testing.T) {
 	black := color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0xFF}
 	white := color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}

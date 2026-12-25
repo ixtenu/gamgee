@@ -7,6 +7,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -93,6 +94,9 @@ func TestScenario(t *testing.T) {
 	for _, file := range files {
 		name := strings.TrimSuffix(filepath.Base(file), ".txtar")
 		t.Run(name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && name == "cmdshell" {
+				t.Skip("scenario runs POSIX shell commands")
+			}
 			path, err := filepath.Abs(file)
 			if err != nil {
 				t.Fatal(err)
@@ -121,7 +125,11 @@ func TestScenario(t *testing.T) {
 			t.Setenv("HOME", dir)
 			user := fmt.Sprintf("gamgee-term-%d", os.Getpid())
 			t.Setenv("USER", user)
-			t.Cleanup(func() { os.Remove(filepath.Join("/tmp", "sam."+user+".err")) })
+			errDir := "/tmp"
+			if runtime.GOOS == "windows" {
+				errDir = os.TempDir()
+			}
+			t.Cleanup(func() { os.Remove(filepath.Join(errDir, "sam."+user+".err")) })
 
 			got := runScenario(t, string(ar.ReadFile("script")))
 			if *updateScenarios {

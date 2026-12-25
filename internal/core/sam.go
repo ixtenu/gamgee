@@ -829,7 +829,7 @@ func quotedname(c rune) bool {
 // with ./ before a ~ that the command would take for the home directory.  A
 // name with a newline in it cannot be given at all.
 func QuoteName(name string) string {
-	if name == "~" || strings.HasPrefix(name, "~/") {
+	if isTildeRel(name) {
 		name = "./" + name
 	}
 	if !strings.ContainsAny(name, " \t\\") {
@@ -979,7 +979,7 @@ func (s *Sam) cd(str []rune) {
 	}
 	if s.badwd {
 		for _, f := range s.file {
-			if f != s.cmd && !f.isShell() && len(f.name) != 0 && f.name[0] != '/' {
+			if f != s.cmd && !f.isShell() && len(f.name) != 0 && !isAbsRunes(f.name) {
 				s.hiccough("?can't cd while relative files are open in a non-UTF-8 directory")
 			}
 		}
@@ -998,7 +998,7 @@ func (s *Sam) cd(str []rune) {
 	// Two passes so that if we have open /a/foo.c and /b/foo.c and cd from
 	// /b to /a, we don't ever have two foo.c simultaneously.
 	for _, f := range s.tempfile {
-		if f != s.cmd && !f.isShell() && len(f.name) != 0 && f.name[0] != '/' {
+		if f != s.cmd && !f.isShell() && len(f.name) != 0 && !isAbsRunes(f.name) {
 			f.name = s.insertString(f.name, owd, 0)
 			f.name = s.fixname(f.name)
 			s.sortname(f)
@@ -1006,7 +1006,7 @@ func (s *Sam) cd(str []rune) {
 	}
 	if len(s.curwd) > 0 {
 		for _, f := range s.tempfile {
-			if f != s.cmd && !f.isShell() && runesHasPrefix(f.name, s.curwd) {
+			if f != s.cmd && !f.isShell() && runesPathHasPrefix(f.name, s.curwd) {
 				// untested: rescue/dead/menu edge not reached by the
 				// differential cases
 				f.name = s.fixname(f.name)
@@ -1393,13 +1393,4 @@ func (s *Sam) settempfile() {
 
 func (s *Sam) home() string {
 	return homedir()
-}
-
-func homedir() string {
-	h := os.Getenv("HOME")
-	if h == "" {
-		// untested
-		h = "/"
-	}
-	return h
 }

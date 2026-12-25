@@ -49,10 +49,19 @@ func (s *Sam) delfile(f *File) {
 }
 
 func (s *Sam) fullname(name []rune) []rune {
-	if len(name) > 0 && name[0] != '/' {
-		name = s.insertString(name, s.curwd, 0)
+	if len(name) == 0 || isAbsRunes(name) {
+		return name
 	}
-	return name
+	if isRootRelRunes(name) {
+		if pre := drivePrefix(s.curwd); len(pre) > 0 {
+			return s.insertString(name, pre, 0)
+		}
+		return name
+	}
+	if isDriveRelRunes(name) {
+		return s.resolveDriveRel(name)
+	}
+	return s.insertString(name, s.curwd, 0)
 }
 
 func (s *Sam) fixname(name []rune) []rune {
@@ -63,15 +72,10 @@ func (s *Sam) fixname(name []rune) []rune {
 	}
 	name = []rune(str)
 
-	if len(s.curwd) > 0 && runesHasPrefix(name, s.curwd) {
+	if len(s.curwd) > 0 && runesPathHasPrefix(name, s.curwd) {
 		name = slices.Delete(name, 0, len(s.curwd))
 	}
 	return name
-}
-
-// cleanname is plan9's cleanname; path.Clean matches it for the paths sam sees.
-func cleanname(p string) string {
-	return path.Clean(p)
 }
 
 // ExpandName returns name as a command that takes file names reads it: a ~ that
@@ -82,8 +86,8 @@ func ExpandName(name string) string {
 }
 
 func expandname(name, home string) string {
-	if name == "~" || strings.HasPrefix(name, "~/") {
-		return path.Join(home, name[1:])
+	if isTildeRel(name) {
+		return joinTildeHome(home, name[1:])
 	}
 	return name
 }
@@ -108,14 +112,14 @@ func (s *Sam) expandS(name []rune) ([]rune, bool) {
 // with ./ before it, so that every name shown names its file when it is given
 // back to a command.
 func tildename(name, home string) string {
-	if name == "~" || strings.HasPrefix(name, "~/") {
+	if isTildeRel(name) {
 		return "./" + name
 	}
-	home = path.Clean(home)
-	if home == "/" || !path.IsAbs(home) {
+	home = cleanname(home)
+	if home == "" || isRootPath(home) || !isAbsPath(home) {
 		return name
 	}
-	if rest, ok := strings.CutPrefix(name, home); ok && (rest == "" || rest[0] == '/') {
+	if rest, ok := cutPathPrefix(name, home); ok && (rest == "" || rest[0] == '/') {
 		return "~" + rest
 	}
 	return name
@@ -208,7 +212,7 @@ func (s *Sam) state(f *File, cleandirty int) {
 
 func (s *Sam) lookfile(str []rune) *File {
 	for _, f := range s.file {
-		if runesCompare(f.name, str) == 0 {
+		if runesPathEqual(f.name, str) {
 			return f
 		}
 	}
@@ -229,11 +233,11 @@ func (s *Sam) lookfileFuzzy(query string, baseOnly bool) *File {
 		}
 		disp := s.tilde(string(f.name))
 		if baseOnly {
-			if path.Base(disp) == query {
+			if pathEqual(path.Base(disp), query) {
 				return f
 			}
 		} else {
-			if strings.Contains(disp, query) {
+			if pathContains(disp, query) {
 				return f
 			}
 		}
@@ -269,7 +273,7 @@ func SplitLine(s string) []LineRef {
 // the colon is non-empty and the digits fit in a 31-bit non-negative integer.
 func splitNumSuffix(s string) (base string, n int, ok bool) {
 	i := strings.LastIndexByte(s, ':')
-	if i <= 0 || s[i-1] == '/' || i == len(s)-1 {
+	if i <= 0 || invalidLineColon(s, i) || i == len(s)-1 {
 		return "", 0, false
 	}
 	digits := s[i+1:]

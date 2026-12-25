@@ -3,6 +3,7 @@ package rescue
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -41,6 +42,8 @@ func TestWriteRead(t *testing.T) {
 		{Text: []byte("scratch\n")},
 		{Text: []byte("more scratch\n")},
 		{Name: "/home/u/αβγ", Text: []byte("ünïcode\n")},
+		{Name: "C:/Users/u/win.txt", Text: []byte("windows\n")},
+		{Name: "//srv/share/unc.txt", Text: []byte("unc\n")},
 	}
 	dir, err := Write(base, when, 4711, bufs)
 	if err != nil {
@@ -50,21 +53,27 @@ func TestWriteRead(t *testing.T) {
 		t.Fatalf("dir = %q, want %q", dir, want)
 	}
 	for path, want := range map[string]string{
-		"files/home/u/notes.txt": "---/home/u/notes.txt\nlast",
-		"nameless/1":             "scratch\n",
-		"nameless/2":             "more scratch\n",
-		"files/home/u/αβγ":       "ünïcode\n",
+		"files/home/u/notes.txt":      "---/home/u/notes.txt\nlast",
+		"nameless/1":                  "scratch\n",
+		"nameless/2":                  "more scratch\n",
+		"files/home/u/αβγ":            "ünïcode\n",
+		"files/C/Users/u/win.txt":     "windows\n",
+		"files/unc/srv/share/unc.txt": "unc\n",
 	} {
 		if got := readFile(t, filepath.Join(dir, path)); got != want {
 			t.Errorf("%s = %q, want %q", path, got, want)
 		}
-		if p := perm(t, filepath.Join(dir, path)); p != 0600 {
-			t.Errorf("%s has mode %v, want 0600", path, p)
+		if runtime.GOOS != "windows" {
+			if p := perm(t, filepath.Join(dir, path)); p != 0600 {
+				t.Errorf("%s has mode %v, want 0600", path, p)
+			}
 		}
 	}
-	for _, d := range []string{base, filepath.Join(base, "saved"), dir} {
-		if p := perm(t, d); p != 0700 {
-			t.Errorf("%s has mode %v, want 0700", d, p)
+	if runtime.GOOS != "windows" {
+		for _, d := range []string{base, filepath.Join(base, "saved"), dir} {
+			if p := perm(t, d); p != 0700 {
+				t.Errorf("%s has mode %v, want 0700", d, p)
+			}
 		}
 	}
 
@@ -218,6 +227,18 @@ func TestPrune(t *testing.T) {
 }
 
 func TestDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Setenv("LOCALAPPDATA", `C:\Users\u\AppData\Local`)
+		t.Setenv("XDG_STATE_HOME", `C:\state`)
+		if dir, _ := Dir(); dir != `C:\state\gamgee` {
+			t.Errorf("Dir = %q, want %q", dir, `C:\state\gamgee`)
+		}
+		t.Setenv("XDG_STATE_HOME", "state")
+		if dir, _ := Dir(); dir != `C:\Users\u\AppData\Local\gamgee` {
+			t.Errorf("Dir = %q, want %q", dir, `C:\Users\u\AppData\Local\gamgee`)
+		}
+		return
+	}
 	t.Setenv("HOME", "/home/u")
 	t.Setenv("XDG_STATE_HOME", "/state")
 	if dir, _ := Dir(); dir != "/state/gamgee" {

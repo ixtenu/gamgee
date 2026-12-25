@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -101,6 +102,60 @@ var replacedCases = map[string]bool{
 	"shelltrunc": true,
 }
 
+// unixOnlyCases lists golden cases that depend on POSIX shell utilities
+// (cat, printf, touch, ln, seq, tr, rm, true, false), Unix strerror wording,
+// or NTFS-illegal filenames (such as colons or tabs in filenames), and are
+// therefore skipped on Windows.
+var unixOnlyCases = map[string]bool{
+	// testdata/d
+	"bigpipe":    true,
+	"cderr":      true,
+	"datechange": true,
+	"dupinode":   true,
+	"editfail":   true,
+	"menu2":      true,
+	"menucmds":   true,
+	"nofilearg":  true,
+	"readcmd2":   true,
+	"shell":      true,
+	"shellerr":   true,
+	"wcreate":    true,
+	"writenew":   true,
+	// testdata/r
+	"shellwrite": true,
+	// testdata/g
+	"bfuzzy":         true,
+	"checkdisk":      true,
+	"cmdshell":       true,
+	"crlfoption":     true,
+	"crlfread":       true,
+	"crlfreload":     true,
+	"crlfreloadundo": true,
+	"lineref":        true,
+	"opendir":        true,
+	"rawcmd":         true,
+	"rawreload":      true,
+	"readpartial":    true,
+	"reload":         true,
+	"reloadbig":      true,
+	"reloadconfig":   true,
+	"reloaddirty":    true,
+	"reloaddot":      true,
+	"reloadgone":     true,
+	"reloadinside":   true,
+	"reloadmulti":    true,
+	"reloadoff":      true,
+	"reloadredo":     true,
+	"reloadrename":   true,
+	"reloadsame":     true,
+	"reloadterm":     true,
+	"reloadtouch":    true,
+	"shellenv":       true,
+	"shelltrunc":     true,
+	"spacename":      true,
+	"tilde":          true,
+}
+
 func runScripts(t *testing.T, glob string, imported bool) {
 	files, err := filepath.Glob(glob)
 	if err != nil {
@@ -119,6 +174,9 @@ func runScripts(t *testing.T, glob string, imported bool) {
 			}
 		}
 		t.Run(name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && unixOnlyCases[name] {
+				t.Skip("case relies on POSIX shell commands, Unix errno text, or Unix filenames")
+			}
 			dir := t.TempDir()
 			if real, err := filepath.EvalSymlinks(dir); err == nil {
 				dir = real
@@ -240,6 +298,7 @@ func runScript(t *testing.T, dir, file string, run func(t *testing.T, dir string
 			return err
 		}
 		name, _ := filepath.Rel(dir, path)
+		name = filepath.ToSlash(name)
 		if !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".sam.") {
 			return nil
 		}

@@ -23,6 +23,7 @@ func TestWheelLines(t *testing.T) {
 		name     string
 		x11      bool
 		darwin   bool
+		windows  bool
 		discrete bool
 		lines    int       // the WheelLines option
 		events   []float32 // what Gio reports
@@ -87,6 +88,19 @@ func TestWheelLines(t *testing.T) {
 			want:   []int{int(100 / h)},
 		},
 		{
+			name:    "Windows 120-unit notches",
+			windows: true,
+			events:  []float32{120, 120, -120, 240, -360},
+			want:    []int{3, 3, -3, 6, -9},
+		},
+		{
+			name:    "Windows high-resolution fractional wheel",
+			windows: true,
+			lines:   3,
+			events:  []float32{40, 40, 40, -60, -60},
+			want:    []int{1, 1, 1, -1, -2},
+		},
+		{
 			name: "touch pad",
 			// A third of a line, twice, then the rest of it; then
 			// back.
@@ -96,7 +110,7 @@ func TestWheelLines(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			u := &ui{font: f, x11: tt.x11, darwin: tt.darwin}
+			u := &ui{font: f, x11: tt.x11, darwin: tt.darwin, windows: tt.windows}
 			u.o.WheelLines = tt.lines
 			for i, dy := range tt.events {
 				got := u.wheelLines(dy, tt.discrete)
@@ -116,6 +130,7 @@ func TestWheelNotches(t *testing.T) {
 		name     string
 		x11      bool
 		darwin   bool
+		windows  bool
 		discrete bool
 		scale    float32
 		events   []float32
@@ -145,6 +160,12 @@ func TestWheelNotches(t *testing.T) {
 			want:     []int{-1, -1, 1, 1},
 		},
 		{
+			name:    "Windows 120 per notch",
+			windows: true,
+			events:  []float32{-120, 120, -240, 60, 60},
+			want:    []int{-1, 1, -2, 0, 1},
+		},
+		{
 			name:   "touch pad 1x",
 			scale:  1,
 			events: []float32{-20, -20, -20, 48, 48},
@@ -159,7 +180,7 @@ func TestWheelNotches(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			u := &ui{x11: tt.x11, darwin: tt.darwin}
+			u := &ui{x11: tt.x11, darwin: tt.darwin, windows: tt.windows}
 			u.o.WheelLines = 7 // must not affect discrete notch count
 			if tt.scale > 0 {
 				u.metric = unit.Metric{PxPerDp: tt.scale, PxPerSp: tt.scale}

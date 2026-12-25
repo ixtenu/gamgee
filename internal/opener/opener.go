@@ -30,7 +30,7 @@ type Action struct {
 	External string
 }
 
-var urlRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:(//|[^/0-9])`)
+var urlRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]+:(//|[^/0-9])`)
 
 // Resolve works out what text refers to.  A relative file name is taken to be
 // relative to the directory of base, the name of the file the text was found
@@ -90,7 +90,11 @@ func Resolve(text, base string) (Action, error) {
 		// A command ends at a newline, and no quoting gets past one.
 		return Action{}, fmt.Errorf("%q: cannot open a file whose name contains a newline", path)
 	}
-	a := Action{Commands: []string{"B " + core.QuoteName(path)}}
+	cmdPath := path
+	if runtime.GOOS == "windows" {
+		cmdPath = filepath.ToSlash(path)
+	}
+	a := Action{Commands: []string{"B " + core.QuoteName(cmdPath)}}
 	if line != "" {
 		a.Commands = append(a.Commands, line)
 	}
@@ -105,7 +109,7 @@ func Resolve(text, base string) (Action, error) {
 func splitLinePrefix(s string) []core.LineRef {
 	var refs []core.LineRef
 	for i := range len(s) {
-		if s[i] != ':' || i == 0 || s[i-1] == '/' {
+		if s[i] != ':' || i == 0 || s[i-1] == '/' || (runtime.GOOS == "windows" && s[i-1] == '\\') {
 			continue
 		}
 		j := i + 1

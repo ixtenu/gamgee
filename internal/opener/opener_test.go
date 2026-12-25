@@ -29,19 +29,23 @@ func TestResolve(t *testing.T) {
 	}
 	write("main.go", []byte("package main\n"))
 	write("src/lib/util.c", []byte("int x;\n"))
-	write("odd:12", []byte("a file whose name looks like a line reference\n"))
-	write("18:37:29.log", []byte("timestamped log\n"))
+	if runtime.GOOS != "windows" {
+		write("odd:12", []byte("a file whose name looks like a line reference\n"))
+		write("18:37:29.log", []byte("timestamped log\n"))
+		write(`back\slash`, []byte("text\n"))
+		write("two\nlines/x.txt", []byte("text\n"))
+	}
 	write("pic.png", []byte{0x89, 'P', 'N', 'G', 0, 0, 0})
 	write("latin1.txt", []byte{'c', 'a', 'f', 0xE9, '\n'})
 	write("my file.txt", []byte("text\n"))
-	write(`back\slash`, []byte("text\n"))
-	write("two\nlines/x.txt", []byte("text\n"))
-	nonUTF8 := true
-	if err := os.MkdirAll("caf\xe9", 0o777); err != nil {
-		if errors.Is(err, syscall.EILSEQ) {
-			nonUTF8 = false
-		} else {
-			t.Fatal(err)
+	nonUTF8 := runtime.GOOS != "windows"
+	if nonUTF8 {
+		if err := os.MkdirAll("caf\xe9", 0o777); err != nil {
+			if errors.Is(err, syscall.EILSEQ) {
+				nonUTF8 = false
+			} else {
+				t.Fatal(err)
+			}
 		}
 	}
 	if nonUTF8 {
@@ -55,7 +59,13 @@ func TestResolve(t *testing.T) {
 	in := func(name string) string { return filepath.Join(dir, name) }
 	// B is the command that opens the file name in dir, whose name may have
 	// spaces in it as well.
-	B := func(name string) string { return "B " + core.QuoteName(in(name)) }
+	B := func(name string) string {
+		p := in(name)
+		if runtime.GOOS == "windows" {
+			p = filepath.ToSlash(p)
+		}
+		return "B " + core.QuoteName(p)
+	}
 
 	tests := []struct {
 		text, base string
@@ -89,12 +99,6 @@ func TestResolve(t *testing.T) {
 		{text: "util.c", base: "./~/src/lib/other.c", err: "util.c: no such file"}, // a directory called ~
 		{text: "main.go.", cmds: []string{B("main.go")}},
 		{text: "main.go:7),", cmds: []string{B("main.go"), "7"}},
-		{text: "odd:12", cmds: []string{B("odd:12")}},
-		{text: "odd:12:5", cmds: []string{B("odd:12"), "5"}},
-		{text: "odd:12:5:hello", cmds: []string{B("odd:12"), "5"}},
-		{text: "odd:12:5:3:hello", cmds: []string{B("odd:12"), "5"}},
-		{text: "18:37:29.log", cmds: []string{B("18:37:29.log")}},
-		{text: "18:37:29.log:42:hello", cmds: []string{B("18:37:29.log"), "42"}},
 		{text: "empty", cmds: []string{B("empty")}},
 		{text: "long.txt", cmds: []string{B("long.txt")}},
 		{text: "pic.png", external: in("pic.png")},
@@ -116,10 +120,87 @@ func TestResolve(t *testing.T) {
 		{text: "my file.txt", cmds: []string{B("my file.txt")}},
 		{text: "my file.txt:3", cmds: []string{B("my file.txt"), "3"}},
 		{text: "my file.txt:3:1:text here\n", cmds: []string{B("my file.txt"), "3"}},
-		{text: `back\slash`, cmds: []string{B(`back\slash`)}},
-		{text: "x.txt", base: in("two\nlines/other.txt"), err: "contains a newline"},
 		{text: "   ", err: "nothing to open"},
 		{text: "a\nb", err: "spans lines"},
+	}
+	if runtime.GOOS != "windows" {
+		tests = append(tests,
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: "odd:12", cmds: []string{B("odd:12")}},
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: "odd:12:5", cmds: []string{B("odd:12"), "5"}},
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: "odd:12:5:hello", cmds: []string{B("odd:12"), "5"}},
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: "odd:12:5:3:hello", cmds: []string{B("odd:12"), "5"}},
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: "18:37:29.log", cmds: []string{B("18:37:29.log")}},
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: "18:37:29.log:42:hello", cmds: []string{B("18:37:29.log"), "42"}},
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: `back\slash`, cmds: []string{B(`back\slash`)}},
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: "x.txt", base: in("two\nlines/other.txt"), err: "contains a newline"},
+		)
+	} else {
+		tests = append(tests,
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: in("main.go") + ":7:3", cmds: []string{B("main.go"), "7"}},
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: in("main.go") + ":7:package", cmds: []string{B("main.go"), "7"}},
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: `src\lib\util.c:3`, cmds: []string{B("src/lib/util.c"), "3"}},
+			struct {
+				text, base string
+				cmds       []string
+				external   string
+				err        string
+			}{text: `C:\definitely\not\a\url.txt`, err: "no such file"},
+		)
 	}
 	if nonUTF8 {
 		tests = append(tests,

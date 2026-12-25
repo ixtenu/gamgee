@@ -5,6 +5,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -383,7 +384,11 @@ func TestRunRemoteOpen(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
-	runDir, err := os.MkdirTemp("/tmp", "ggtui")
+	base := "/tmp"
+	if runtime.GOOS == "windows" {
+		base = ""
+	}
+	runDir, err := os.MkdirTemp(base, "ggtui")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +419,11 @@ func TestRunRemoteOpen(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	if err := remote.Send([]string{"B " + core.QuoteName(filepath.Join(dir, "remote.txt"))}); err != nil {
+	remotePath := filepath.Join(dir, "remote.txt")
+	if runtime.GOOS == "windows" {
+		remotePath = filepath.ToSlash(remotePath)
+	}
+	if err := remote.Send([]string{"B " + core.QuoteName(remotePath)}); err != nil {
 		t.Fatalf("remote.Send: %v", err)
 	}
 	waitForScreen(t, mt, W, H, "opened remotely")

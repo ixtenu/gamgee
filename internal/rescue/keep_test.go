@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -60,6 +61,7 @@ func entries(t *testing.T, dir string) []string {
 func TestKeeperUpdate(t *testing.T) {
 	base := t.TempDir()
 	k := NewKeeper(base, 4711)
+	defer k.Close()
 	if entries(t, base) != nil {
 		t.Fatalf("NewKeeper made %q", entries(t, base))
 	}
@@ -71,18 +73,26 @@ func TestKeeperUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(base, "running", "20261202-143005-4711")
-	want := map[string]string{"lock": "", "index": files(t, dir)["index"], "1/files/home/u/a": "a1\n", "1/nameless/1": "scratch\n"}
+	want := map[string]string{"index": files(t, dir)["index"], "1/files/home/u/a": "a1\n", "1/nameless/1": "scratch\n"}
+	if lockInsideDir {
+		want["lock"] = ""
+	}
 	if got := files(t, dir); !maps(got, want) {
 		t.Errorf("after the first update: %q, want %q", got, want)
 	}
-	for _, p := range []string{filepath.Join(base, "running"), dir} {
-		if perm(t, p) != 0700 {
-			t.Errorf("%s has mode %v, want 0700", p, perm(t, p))
-		}
+	if _, err := os.Stat(lockPathFor(dir)); err != nil {
+		t.Errorf("lock file missing at %s: %v", lockPathFor(dir), err)
 	}
-	for _, p := range []string{"index", "lock", "1/files/home/u/a"} {
-		if perm(t, filepath.Join(dir, p)) != 0600 {
-			t.Errorf("%s has mode %v, want 0600", p, perm(t, filepath.Join(dir, p)))
+	if runtime.GOOS != "windows" {
+		for _, p := range []string{filepath.Join(base, "running"), dir} {
+			if perm(t, p) != 0700 {
+				t.Errorf("%s has mode %v, want 0700", p, perm(t, p))
+			}
+		}
+		for _, p := range []string{"index", "lock", "1/files/home/u/a"} {
+			if perm(t, filepath.Join(dir, p)) != 0600 {
+				t.Errorf("%s has mode %v, want 0600", p, perm(t, filepath.Join(dir, p)))
+			}
 		}
 	}
 	if !k.Has(1) || !k.Has(2) || k.Has(3) || k.Has(0) {
@@ -101,7 +111,10 @@ func TestKeeperUpdate(t *testing.T) {
 	}
 	got := files(t, dir)
 	delete(got, "index")
-	want = map[string]string{"lock": "", "1/files/home/u/a": "a1\n", "2/files/home/u/b": "b1\n", "2/nameless/1": "scratch 2\n"}
+	want = map[string]string{"1/files/home/u/a": "a1\n", "2/files/home/u/b": "b1\n", "2/nameless/1": "scratch 2\n"}
+	if lockInsideDir {
+		want["lock"] = ""
+	}
 	if !maps(got, want) {
 		t.Errorf("after the second update: %q, want %q", got, want)
 	}
@@ -120,8 +133,12 @@ func TestKeeperUpdate(t *testing.T) {
 	if err := k.Update(later, []Buffer{{Name: "/home/u/b", Version: 4}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := entries(t, dir); !slices.Equal(got, []string{"2", "index", "lock"}) {
-		t.Errorf("after the third update: %q", got)
+	wantEntries := []string{"2", "index"}
+	if lockInsideDir {
+		wantEntries = append(wantEntries, "lock")
+	}
+	if got := entries(t, dir); !slices.Equal(got, wantEntries) {
+		t.Errorf("after the third update: %q, want %q", got, wantEntries)
 	}
 	if got := texts(t, dir); !slices.Equal(got, []string{"/home/u/b=b1\n"}) {
 		t.Errorf("texts = %q", got)
@@ -162,6 +179,7 @@ func maps(a, b map[string]string) bool {
 func TestKeeperClash(t *testing.T) {
 	base := t.TempDir()
 	k := NewKeeper(base, 1)
+	defer k.Close()
 	if err := k.Update(when, []Buffer{
 		{Name: "/a/b", Text: []byte("first\n"), Version: 1},
 		{Name: "/a/b", Text: []byte("second\n"), Version: 2},
@@ -186,11 +204,15 @@ func TestKeeperClash(t *testing.T) {
 // the text the save held, and that when the index cannot be written, the save
 // stays as it was.
 func TestKeeperFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("os.Chmod does not make directories read-only on Windows")
+	}
 	if os.Getuid() == 0 {
 		t.Skip("root writes where the test forbids it")
 	}
 	base := t.TempDir()
 	k := NewKeeper(base, 1)
+	defer k.Close()
 	if err := k.Update(when, []Buffer{{Name: "/a", Text: []byte("a1\n"), Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +293,7 @@ func TestClaimLeftovers(t *testing.T) {
 			t.Fatal(err)
 		}
 		if d.lock {
-			writeFile(t, filepath.Join(dir, lockName), "")
+			writeFile(t, lockPathFor(dir), "")
 		}
 		if d.old {
 			os.Chtimes(dir, old, old)

@@ -1,14 +1,18 @@
 # Example configuration for Gamgee.
 #
 # Gamgee reads $XDG_CONFIG_HOME/gamgee/config.toml (~/.config/gamgee/config.toml
-# if XDG_CONFIG_HOME is unset), or the file specified by -config, at startup and
-# whenever the C command is run.  Every setting is optional.  The values shown
-# here are the built-in defaults, except for commented-out lines, which
-# illustrate settings that have no default.
+# on Unix, or %APPDATA%\gamgee\config.toml on Windows if XDG_CONFIG_HOME is
+# unset), or the file specified by -config, at startup and whenever the C
+# command is run.  Every setting is optional.  The values shown here are the
+# built-in defaults, except for commented-out lines, which illustrate settings
+# that have no default.
 
-# The shell used to run !, <, >, and | commands, invoked as "shell -c command",
-# and to execute explicit commands passed to W.  A bare command name is looked
-# up in $PATH.
+# The shell used to run !, <, >, and | commands, and to execute explicit
+# commands passed to W.  On Unix, this defaults to "/bin/sh" and runs as
+# "shell -c command".  On Windows, it defaults to %COMSPEC% (falling back to
+# "cmd.exe"), using "/s /c" for cmd.exe, "-NoProfile -Command" for PowerShell
+# (powershell.exe/pwsh.exe), and "-c" for POSIX shells such as Git Bash.  A bare
+# command name is looked up in PATH.
 shell = "/bin/sh"
 
 # Files whose text must not be copied outside their original location, such as
@@ -16,13 +20,15 @@ shell = "/bin/sh"
 # state directory for the next Gamgee session, either periodically while running
 # or at shutdown, regardless of the rescue option below.  Patterns use
 # .editorconfig glob syntax (*, **, ?, [...], {a,b}) and must start with /, ~
-# (for the home directory), or **.  Each pattern is matched against a file's
-# full path and every ancestor directory, so naming a directory covers
-# everything inside it.  Symbolic links are followed.  An error elsewhere in
-# this file does not prevent these patterns from taking effect, and if they
-# cannot be read, Gamgee saves no unwritten changes for that session.
+# (for the home directory), **, or a Windows drive letter (such as C:/).  Each
+# pattern is matched against a file's full path and every ancestor directory
+# (case-insensitively on Windows), so naming a directory covers everything
+# inside it.  Symbolic links are followed.  An error elsewhere in this file does
+# not prevent these patterns from taking effect, and if they cannot be read,
+# Gamgee saves no unwritten changes for that session.
 norescue = []
 # norescue = ["~/Private", "/dev/shm", "/media/*/vault"]
+# norescue = ["C:/Users/alice/Private", "V:/"]
 
 # Maximum size of a file that gets rescue enabled by default when opened, to
 # avoid large copies and save stalls when editing huge files.  Files larger than
@@ -34,7 +40,8 @@ norescue = []
 rescue_max_size = "10MiB"
 # rescue_max_size = 0
 
-# Settings for dumb-terminal shell windows opened with the W command.
+# Settings for dumb-terminal shell windows opened with the W command (Unix only;
+# unsupported on Windows).
 [win]
 # Interactive shell launched by W with no arguments.  When unset, Gamgee uses
 # $SHELL, falling back to the top-level shell setting (or /bin/sh).
@@ -143,7 +150,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 #   menu2 menu3                                  open the button 2 or button 3 menu from the keyboard
 #   nextwin prevwin                              cycle focus to the next or previous open window
 #   interrupt eof                                send SIGINT or EOF to the current shell window
-#   suspend                                      suspend the editor in text mode (SIGTSTP)
+#   suspend                                      suspend the editor in text mode (SIGTSTP, Unix only)
 #
 # or to one of these forms:
 #

@@ -36,10 +36,10 @@ const iconLargest = 128
 //
 // Gio has had Xlib made safe for threads, and calls it on this goroutine in any
 // case.
-func setIcon(e event.Event) {
+func setIcon(_ *app.Window, e event.Event) bool {
 	v, ok := e.(app.X11ViewEvent)
 	if !ok || !v.Valid() {
-		return
+		return false
 	}
 	dpy := (*C.Display)(v.Display)
 	name := C.CString("_NET_WM_ICON")
@@ -55,6 +55,7 @@ func setIcon(e event.Event) {
 	C.XChangeProperty(dpy, C.Window(v.Window), prop, C.XA_CARDINAL, 32, C.PropModeReplace,
 		(*C.uchar)(unsafe.Pointer(&data[0])), C.int(len(data)))
 	C.XFlush(dpy)
+	return true
 }
 
 // netWMIcon returns images as _NET_WM_ICON holds them: for each, its width and

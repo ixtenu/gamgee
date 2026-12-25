@@ -50,14 +50,6 @@ const EnvShellToken = "GAMGEE_SHELL_TOKEN"
 // maxLine is the longest command accepted.
 const maxLine = 64 << 10
 
-// Dir returns the directory that holds the sockets of running editors.
-func Dir() string {
-	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
-		return filepath.Join(dir, "gamgee")
-	}
-	return filepath.Join(os.TempDir(), fmt.Sprintf("gamgee-%d", os.Getuid()))
-}
-
 // A Server receives commands for one editor.
 type Server struct {
 	Path string // the socket
@@ -95,14 +87,8 @@ func Listen(notify func()) (*Server, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	// The directory may be in a place others can write to; make sure it is
-	// ours alone before trusting what connects.
-	fi, err := os.Lstat(dir)
-	if err != nil {
+	if err := checkDir(dir); err != nil {
 		return nil, err
-	}
-	if !fi.IsDir() || fi.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("%s is not a private directory", dir)
 	}
 	path := filepath.Join(dir, fmt.Sprintf("%d.sock", os.Getpid()))
 	os.Remove(path) // left by an earlier process with our number
@@ -382,7 +368,7 @@ func send(cmds, wait []string, quiet bool) error {
 func sockets() []string {
 	paths, _ := filepath.Glob(filepath.Join(Dir(), "*.sock"))
 	mtime := func(p string) time.Time {
-		fi, err := os.Stat(p)
+		fi, err := os.Lstat(p)
 		if err != nil {
 			return time.Time{}
 		}

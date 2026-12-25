@@ -180,7 +180,7 @@ func TestKeep(t *testing.T) {
 	writeFile(t, "a", "alpha\nbeta\n")
 	writeFile(t, "b", "one\n")
 	writeFile(t, "c", "secret\n")
-	a, b, c := filepath.Join(dir, "a"), filepath.Join(dir, "b"), filepath.Join(dir, "c")
+	a, b, c := cleanname(filepath.Join(dir, "a")), cleanname(filepath.Join(dir, "b")), cleanname(filepath.Join(dir, "c"))
 	synctest.Test(t, func(t *testing.T) {
 		k := startKeep(t, base, "a", "b", "c")
 
@@ -224,7 +224,7 @@ func TestKeep(t *testing.T) {
 		k.want("with b written", map[string]string{a: "beta\n in 1"})
 
 		k.end()
-		if want := "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/" + keepName + "\n" +
+		if want := savedNotice(keepName) +
 			"gamgee: unwritten changes to 1 file not saved (norescue)\n"; k.stderr.String() != want {
 			t.Errorf("stderr = %q, want %q", k.stderr.String(), want)
 		}
@@ -309,7 +309,7 @@ func TestKeepBusy(t *testing.T) {
 		if d := time.Since(start); d != 20*time.Second {
 			t.Errorf("saved after %v, want 20s", d)
 		}
-		k.want("while busy", map[string]string{filepath.Join(dir, "a"): "beta\n in 1"})
+		k.want("while busy", map[string]string{cleanname(filepath.Join(dir, "a")): "beta\n in 1"})
 		k.end()
 	})
 }
@@ -318,7 +318,7 @@ func TestKeepBusy(t *testing.T) {
 // saved as it goes, as other changes are.
 func TestKeepRestored(t *testing.T) {
 	dir, base := saveDir(t)
-	a := filepath.Join(dir, "a")
+	a := cleanname(filepath.Join(dir, "a"))
 	writeFile(t, "a", "alpha\nbeta\n")
 	if _, err := rescue.Write(base, rescueTime().Add(-time.Hour), 1, []rescue.Buffer{{Name: a, Text: []byte("ALPHA\n")}}); err != nil {
 		t.Fatal(err)
@@ -367,7 +367,7 @@ func TestKeepRescueMaxSize(t *testing.T) {
 	dir, base := saveDir(t)
 	writeFile(t, "small", "tiny\n")
 	writeFile(t, "big", "0123456789abcdef\n")
-	small, big := filepath.Join(dir, "small"), filepath.Join(dir, "big")
+	small, big := cleanname(filepath.Join(dir, "small")), cleanname(filepath.Join(dir, "big"))
 
 	limit := int64(10)
 	reloadLimit := int64(2)
@@ -407,7 +407,7 @@ func TestKeepRescueMaxSize(t *testing.T) {
 		})
 
 		k.end()
-		if want := "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/" + keepName + "\n" +
+		if want := savedNotice(keepName) +
 			"gamgee: unwritten changes to 1 file not saved (norescue)\n"; k.stderr.String() != want {
 			t.Errorf("stderr = %q, want %q", k.stderr.String(), want)
 		}
@@ -500,7 +500,7 @@ func TestKeepLineReader(t *testing.T) {
 	t.Run("idle_busy_and_stop", func(t *testing.T) {
 		dir, base := saveDir(t)
 		writeFile(t, "a", "alpha\nbeta\n")
-		a := filepath.Join(dir, "a")
+		a := cleanname(filepath.Join(dir, "a"))
 		synctest.Test(t, func(t *testing.T) {
 			lr := &syncIdleLineReader{
 				events:  make(chan idleLineEvent, 1),

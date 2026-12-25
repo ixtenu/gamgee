@@ -55,12 +55,13 @@ simple.  [doc/compat.md](compat.md) lists intentional differences from sam, and
   little gain.
 - **On Wayland, the window has an icon only when the desktop entry is
   installed.**  The compositor looks up the icon via the desktop entry matching
-  the window's `app_id` (on X11, Gamgee sets `_NET_WM_ICON` directly, and on
-  macOS it sets the Dock icon directly).  Because Gamgee is normally installed,
-  implementing the staging `xdg-toplevel-icon-v1` protocol directly—which would
-  need generated Wayland bindings, a separate event queue, and shared-memory
-  buffers, and is not supported by all compositors—is not worth the complexity
-  just for uninstalled runs.
+  the window's `app_id` (on X11, Gamgee sets `_NET_WM_ICON` directly; on macOS
+  it sets the Dock icon directly; and on Windows it sets `WM_SETICON` directly).
+  Because Gamgee is normally installed, implementing the staging
+  `xdg-toplevel-icon-v1` protocol directly—which would need generated Wayland
+  bindings, a separate event queue, and shared-memory buffers, and is not
+  supported by all compositors—is not worth the complexity just for uninstalled
+  runs.
 - **On Wayland, the mouse cursor ignores desktop settings unless `XCURSOR_THEME`
   and `XCURSOR_SIZE` are set.**  Gio does not implement the Wayland
   `cursor-shape-v1` protocol; instead, it loads cursor bitmaps through
@@ -104,11 +105,25 @@ simple.  [doc/compat.md](compat.md) lists intentional differences from sam, and
   and falls back to Gamgee's internal snarf buffer.  Font sizing (`zoomin`,
   `zoomout`, `zoomreset`) and `[font]`/`[colors]` settings are not supported in
   text mode.
-- **Shell windows (`W`) are dumb terminals, not VT100/xterm emulators.**  Full-
-  screen curses/TUI programs (such as `vim`, `less`, or `top`) are not
-  supported; Gamgee sets `TERM=dumb`, `CLICOLOR=0`, `NO_COLOR=1`, and
-  `PAGER=cat`, strips ANSI/OSC escape sequences, and supports line-oriented
+- **Shell windows (`W`) are dumb terminals, not VT100/xterm emulators, and are
+  Unix-only.**  Full-screen curses/TUI programs (such as `vim`, `less`, or
+  `top`) are not supported; Gamgee sets `TERM=dumb`, `CLICOLOR=0`, `NO_COLOR=1`,
+  and `PAGER=cat`, strips ANSI/OSC escape sequences, and supports line-oriented
   interactive tools.  Automatic OS-level live PWD tracking is implemented on
   Linux, macOS, and FreeBSD; on other Unix systems (such as OpenBSD and NetBSD),
   live PWD updates rely on the shell emitting OSC 7 or plan9port's `awd` escape
   sequence (`ESC];...BEL`).
+- **Windows omits Unix-terminal features and uses unhinted pure-Go glyph
+  rasterization.**  Interactive shell windows (`W`, which require a Unix PTY
+  rather than ConPTY), built-in raw-mode line editing in `-d` (which reads
+  directly from the console or stdin on Windows), and TUI `suspend` (`SIGTSTP`)
+  are not supported on Windows.  To keep Windows builds 100% pure Go
+  (`CGO_ENABLED=0`, with no C compiler or FreeType dependency), graphical mode
+  rasterizes glyph outlines with `golang.org/x/image/vector` rather than
+  FreeType, so text at small sizes lacks FreeType hinting and can look slightly
+  softer than on Unix.  Because Windows executables declare a single subsystem,
+  `gamgee.exe` (console subsystem) supports `-d`, `-S`, `-t`, `-B`, `-E`, and
+  the GUI, whereas `gamgeew.exe` (`-ldflags="-H=windowsgui"`) avoids flashing a
+  console window when launched from Explorer or a shortcut.  For text mode
+  (`-t`) on Windows, Windows Terminal is recommended over the legacy console
+  host (`conhost.exe`) for full mouse, Unicode, and clipboard support.

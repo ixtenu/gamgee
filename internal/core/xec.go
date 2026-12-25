@@ -176,7 +176,7 @@ func (s *Sam) C_cmd(f *File, cp *Cmd) bool {
 		if hc.Shell != "" {
 			s.shellprog = hc.Shell
 		} else {
-			s.shellprog = DefaultShell
+			s.shellprog = defaultShell()
 		}
 		s.winshell = hc.WinShell
 		if hc.WinScrollback != nil {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -50,11 +51,35 @@ func gamgee(t *testing.T, dir, stdin string, args ...string) (code int, stdout, 
 	t.Helper()
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
+	t.Setenv("LOCALAPPDATA", dir)
+	t.Setenv("APPDATA", filepath.Join(dir, "config"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	t.Setenv("XDG_STATE_HOME", "")
 	var out, errb bytes.Buffer
 	code = run(args, strings.NewReader(stdin), &out, &errb)
 	return code, out.String(), errb.String()
+}
+
+func testRuntimeDir(t *testing.T) string {
+	t.Helper()
+	base := "/tmp"
+	if runtime.GOOS == "windows" {
+		base = ""
+	}
+	dir, err := os.MkdirTemp(base, "gg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+func testOpenCmd(dir, name string) string {
+	p := filepath.Join(dir, name)
+	if runtime.GOOS == "windows" {
+		p = filepath.ToSlash(p)
+	}
+	return "B " + core.QuoteName(p)
 }
 
 func writeFile(t *testing.T, path, text string) {
@@ -100,11 +125,15 @@ func TestStartsGUI(t *testing.T) {
 	}()
 
 	dir := t.TempDir()
+	winShell := "/bin/sh"
+	if runtime.GOOS == "windows" {
+		winShell = filepath.ToSlash(core.DefaultShell)
+	}
 	writeFile(t, filepath.Join(dir, "config", "gamgee", "config.toml"), `
 rescue_max_size = "20M"
 
 [win]
-shell = "/bin/sh"
+shell = "`+winShell+`"
 scrollback = "2MiB"
 
 [options]
@@ -140,8 +169,12 @@ focus_follows_mouse = true
 	if got.core.RescueMaxSize == nil || *got.core.RescueMaxSize != 20<<20 {
 		t.Errorf("RescueMaxSize = %v, want %d", got.core.RescueMaxSize, 20<<20)
 	}
-	if got.core.WinShell != "/bin/sh" {
-		t.Errorf("WinShell = %q, want /bin/sh", got.core.WinShell)
+	if runtime.GOOS == "windows" {
+		if !filepath.IsAbs(got.core.WinShell) || !strings.EqualFold(filepath.Base(got.core.WinShell), filepath.Base(winShell)) {
+			t.Errorf("WinShell = %q, want absolute path to %s", got.core.WinShell, winShell)
+		}
+	} else if got.core.WinShell != winShell {
+		t.Errorf("WinShell = %q, want %s", got.core.WinShell, winShell)
 	}
 	if got.core.WinScrollback == nil || *got.core.WinScrollback != 2<<20 {
 		t.Errorf("WinScrollback = %v, want %d", got.core.WinScrollback, 2<<20)
@@ -152,8 +185,12 @@ focus_follows_mouse = true
 	// Unwritten changes are saved in the state directory, as the window
 	// goes as well as at the end, and the window opens again what was saved
 	// there.
-	if want := filepath.Join(dir, ".local", "state", "gamgee"); got.core.SaveDir != want || !got.core.Restore || got.core.SaveIdle <= 0 {
-		t.Errorf("SaveDir, Restore, SaveIdle = %q, %v, %v; want %q, true, more than 0", got.core.SaveDir, got.core.Restore, got.core.SaveIdle, want)
+	wantSaveDir := filepath.Join(dir, ".local", "state", "gamgee")
+	if runtime.GOOS == "windows" {
+		wantSaveDir = filepath.Join(dir, "gamgee")
+	}
+	if got.core.SaveDir != wantSaveDir || !got.core.Restore || got.core.SaveIdle <= 0 {
+		t.Errorf("SaveDir, Restore, SaveIdle = %q, %v, %v; want %q, true, more than 0", got.core.SaveDir, got.core.Restore, got.core.SaveIdle, wantSaveDir)
 	}
 	if got.file.Font.Family != "Go" || got.file.Font.Size != 14 {
 		t.Errorf("font = %+v", got.file.Font)
@@ -196,16 +233,14 @@ focus_follows_mouse = true
 func TestRemoteOpen(t *testing.T) {
 	dir := t.TempDir()
 	// A socket's path must be short; the test's directory may not be.
-	run, err := os.MkdirTemp("/tmp", "gg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(run)
+	run := testRuntimeDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", run)
 	t.Setenv(remote.EnvSocket, "")
 	t.Setenv(remote.EnvShellToken, "")
 	writeFile(t, filepath.Join(dir, "a.go"), "package a\n")
-	writeFile(t, filepath.Join(dir, "odd:7"), "named like a line reference\n")
+	if runtime.GOOS != "windows" {
+		writeFile(t, filepath.Join(dir, "odd:7"), "named like a line reference\n")
+	}
 
 	code, _, stderr := gamgee(t, dir, "", "-B", "a.go")
 	if code != 1 || !strings.Contains(stderr, "no running gamgee") {
@@ -217,20 +252,29 @@ func TestRemoteOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	code, _, stderr = gamgee(t, dir, "", "-B", "a.go:12", "a.go:12:3:", "new.txt", "odd:7", "odd:7:3", "my file.txt:3", `back\slash`)
-	if code != 0 || stderr != "" {
-		t.Fatalf("gamgee -B = %d, %q; want 0 and no complaint", code, stderr)
-	}
-	// The directory's name may have spaces in it too.
-	B := func(name string) string { return "B " + core.QuoteName(filepath.Join(dir, name)) }
+	B := func(name string) string { return testOpenCmd(dir, name) }
+	args := []string{"-B", "a.go:12", "a.go:12:3:", "new.txt", "my file.txt:3"}
 	want := []string{
 		B("a.go"), "12",
 		B("a.go"), "12",
 		B("new.txt"),
-		B("odd:7"),
-		B("odd:7"), "3",
 		B("my file.txt"), "3",
-		B(`back\slash`),
+	}
+	if runtime.GOOS != "windows" {
+		args = []string{"-B", "a.go:12", "a.go:12:3:", "new.txt", "odd:7", "odd:7:3", "my file.txt:3", `back\slash`}
+		want = []string{
+			B("a.go"), "12",
+			B("a.go"), "12",
+			B("new.txt"),
+			B("odd:7"),
+			B("odd:7"), "3",
+			B("my file.txt"), "3",
+			B(`back\slash`),
+		}
+	}
+	code, _, stderr = gamgee(t, dir, "", args...)
+	if code != 0 || stderr != "" {
+		t.Fatalf("gamgee -B = %d, %q; want 0 and no complaint", code, stderr)
 	}
 	var got []string
 	for {
@@ -273,13 +317,15 @@ func TestRemoteOpen(t *testing.T) {
 	if err := os.Mkdir(subDir, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("sub", filepath.Join(dir, "sublink")); err != nil {
+	dirArgs := [][]string{
+		{"-B", "sub"}, {"-B", "sub/"}, {"-B", "a.go", "sub/"}, {"-E", "sub/"},
+	}
+	if err := os.Symlink("sub", filepath.Join(dir, "sublink")); err == nil {
+		dirArgs = append(dirArgs, []string{"-B", "sublink"}, []string{"-E", "sublink"})
+	} else if runtime.GOOS != "windows" {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{
-		{"-B", "sub"}, {"-B", "sub/"}, {"-B", "sublink"}, {"-B", "a.go", "sub/"},
-		{"-E", "sub/"}, {"-E", "sublink"},
-	} {
+	for _, args := range dirArgs {
 		code, _, stderr := gamgee(t, dir, "", args...)
 		if code != 1 || !strings.Contains(stderr, "is a directory") {
 			t.Errorf("gamgee %q = %d, %q; want 1 and directory complaint", args, code, stderr)
@@ -298,17 +344,19 @@ func TestRemoteOpen(t *testing.T) {
 
 	// A non-UTF-8 working directory also makes -B and -E fail, because the
 	// absolute path sent to the running editor is not valid UTF-8.
-	badDir := filepath.Join(dir, "caf\xe9")
-	if err := os.MkdirAll(badDir, 0o777); err == nil {
-		writeFile(t, filepath.Join(badDir, "ok.txt"), "hi\n")
-		for _, flag := range []string{"-B", "-E"} {
-			code, _, stderr := gamgee(t, badDir, "", flag, "ok.txt")
-			if code != 1 || !strings.Contains(stderr, "not valid UTF-8") {
-				t.Errorf("gamgee %s ok.txt in non-UTF-8 cwd = %d, %q; want 1 and UTF-8 complaint", flag, code, stderr)
+	if runtime.GOOS != "windows" {
+		badDir := filepath.Join(dir, "caf\xe9")
+		if err := os.MkdirAll(badDir, 0o777); err == nil {
+			writeFile(t, filepath.Join(badDir, "ok.txt"), "hi\n")
+			for _, flag := range []string{"-B", "-E"} {
+				code, _, stderr := gamgee(t, badDir, "", flag, "ok.txt")
+				if code != 1 || !strings.Contains(stderr, "not valid UTF-8") {
+					t.Errorf("gamgee %s ok.txt in non-UTF-8 cwd = %d, %q; want 1 and UTF-8 complaint", flag, code, stderr)
+				}
 			}
+		} else if !errors.Is(err, syscall.EILSEQ) {
+			t.Fatal(err)
 		}
-	} else if !errors.Is(err, syscall.EILSEQ) {
-		t.Fatal(err)
 	}
 }
 
@@ -318,15 +366,11 @@ func TestRemoteOpen(t *testing.T) {
 // commands.
 func TestWaitOpen(t *testing.T) {
 	dir := t.TempDir()
-	runtime, err := os.MkdirTemp("/tmp", "gg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(runtime)
-	t.Setenv("XDG_RUNTIME_DIR", runtime)
+	runDir := testRuntimeDir(t)
+	t.Setenv("XDG_RUNTIME_DIR", runDir)
 	t.Setenv(remote.EnvSocket, "")
 	t.Setenv(remote.EnvShellToken, "")
-	B := func(name string) string { return "B " + core.QuoteName(filepath.Join(dir, name)) }
+	B := func(name string) string { return testOpenCmd(dir, name) }
 
 	// No editor: start one.
 	var got uiConfig
@@ -564,16 +608,25 @@ func TestStreamMode(t *testing.T) {
 	// Config file shell setting applies in stream mode, and rescue state is
 	// never created.
 	shell := filepath.Join(dir, "myshell")
-	writeFile(t, shell, "#!/bin/sh\necho from-myshell\n")
-	if err := os.Chmod(shell, 0o777); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS == "windows" {
+		shell = filepath.Join(dir, "myshell.cmd")
+		writeFile(t, shell, "@echo off\r\necho from-myshell\r\n")
+	} else {
+		writeFile(t, shell, "#!/bin/sh\necho from-myshell\n")
+		if err := os.Chmod(shell, 0o777); err != nil {
+			t.Fatal(err)
+		}
 	}
-	writeFile(t, filepath.Join(dir, "c.toml"), "shell = \""+shell+"\"\n")
+	writeFile(t, filepath.Join(dir, "c.toml"), "shell = \""+filepath.ToSlash(shell)+"\"\n")
 	code, stdout, stderr = gamgee(t, dir, "in\n", "-config", "c.toml", "-S", ",| ignored")
 	if code != 0 || stdout != "from-myshell\n" || stderr != "" {
 		t.Errorf("-config shell in stream = %d, %q, %q", code, stdout, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".local", "state", "gamgee")); !os.IsNotExist(err) {
+	stateDir := filepath.Join(dir, ".local", "state", "gamgee")
+	if runtime.GOOS == "windows" {
+		stateDir = filepath.Join(dir, "gamgee")
+	}
+	if _, err := os.Stat(stateDir); !os.IsNotExist(err) {
 		t.Errorf("stream mode created rescue state directory")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "sam.save")); !os.IsNotExist(err) {
@@ -600,11 +653,16 @@ func TestConfigLayers(t *testing.T) {
 func TestConfigShell(t *testing.T) {
 	dir := t.TempDir()
 	shell := filepath.Join(dir, "myshell")
-	writeFile(t, shell, "#!/bin/sh\necho ran by myshell: \"$2\"\n")
-	if err := os.Chmod(shell, 0777); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS == "windows" {
+		shell = filepath.Join(dir, "myshell.cmd")
+		writeFile(t, shell, "@echo off\r\necho ran by myshell: %~2\r\n")
+	} else {
+		writeFile(t, shell, "#!/bin/sh\necho ran by myshell: \"$2\"\n")
+		if err := os.Chmod(shell, 0777); err != nil {
+			t.Fatal(err)
+		}
 	}
-	writeFile(t, filepath.Join(dir, "c.toml"), "shell = \""+shell+"\"\n")
+	writeFile(t, filepath.Join(dir, "c.toml"), "shell = \""+filepath.ToSlash(shell)+"\"\n")
 	_, stdout, _ := gamgee(t, dir, "!some command\n", "-d", "-config", "c.toml")
 	if want := "ran by myshell: some command\n"; stdout != want {
 		t.Errorf("stdout = %q, want %q", stdout, want)
@@ -687,6 +745,9 @@ func TestConfigProblems(t *testing.T) {
 }
 
 func TestConfigReload(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("script uses POSIX shell commands")
+	}
 	dir := t.TempDir()
 	shell := filepath.Join(dir, "myshell")
 	writeFile(t, shell, "#!/bin/sh\ncase \"$2\" in\nhi|still-myshell) echo \"from-myshell: $2\" ;;\n*) exec /bin/sh -c \"$2\" ;;\nesac\n")
@@ -928,11 +989,7 @@ func TestStartsTUI(t *testing.T) {
 	}
 
 	// -E -t with no running editor starts TUI with open commands even when GUI exists.
-	runDir, err := os.MkdirTemp("/tmp", "gg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(runDir)
+	runDir := testRuntimeDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", runDir)
 	t.Setenv(remote.EnvSocket, "")
 	t.Setenv(remote.EnvShellToken, "")
@@ -941,7 +998,7 @@ func TestStartsTUI(t *testing.T) {
 	if code != 0 || stderr != "" || tuiStarted != 3 || guiStarted != 0 {
 		t.Fatalf("gamgee -E -t = %d, %q, tui=%d gui=%d; want 0, empty, 3, 0", code, stderr, tuiStarted, guiStarted)
 	}
-	wantCmds := []string{"B " + core.QuoteName(filepath.Join(dir, "a.txt")), "1"}
+	wantCmds := []string{testOpenCmd(dir, "a.txt"), "1"}
 	if !slices.Equal(got.commands, wantCmds) {
 		t.Errorf("-E -t commands = %q, want %q", got.commands, wantCmds)
 	}

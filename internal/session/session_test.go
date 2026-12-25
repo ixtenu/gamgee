@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -19,12 +20,16 @@ func strPtr(s string) *string { return &s }
 func TestPath(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
+	t.Setenv("LOCALAPPDATA", dir)
 	t.Setenv("XDG_STATE_HOME", "")
 	got, err := Path()
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := filepath.Join(dir, ".local", "state", "gamgee", "session.toml")
+	if runtime.GOOS == "windows" {
+		want = filepath.Join(dir, "gamgee", "session.toml")
+	}
 	if got != want {
 		t.Errorf("Path() = %q, want %q", got, want)
 	}
@@ -96,7 +101,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Mode().Perm() != 0600 {
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0600 {
 		t.Errorf("mode = %o, want 0600", fi.Mode().Perm())
 	}
 
@@ -175,7 +180,7 @@ func TestWritePreservesModeAndNoCreateDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Mode().Perm() != 0644 {
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0644 {
 		t.Errorf("mode = %o, want 0644 preserved", fi.Mode().Perm())
 	}
 }

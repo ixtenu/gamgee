@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -15,7 +14,7 @@ import (
 
 // DefaultShell is the program that runs shell commands unless the configuration
 // names another.
-const DefaultShell = "/bin/sh"
+var DefaultShell = defaultShell()
 
 // DefaultWinScrollback is the default byte-size scrollback limit for shell
 // windows (1 MiB, roughly 256 KiB of 4-byte runes or 1 MiB of ASCII/UTF-8).
@@ -30,6 +29,9 @@ func (s *Sam) setname(c *exec.Cmd, f *File) {
 	var name, line, col, dot, word, mod string
 	if f != nil {
 		name = string(f.name)
+		if isCmdExe(s.shellprog) {
+			name = filepath.FromSlash(name)
+		}
 		if f != s.flist && !f.unread {
 			nc := f.b.nc()
 			p1 := min(max(f.dot.r.p1, 0), nc)
@@ -111,23 +113,13 @@ func dotword(f *File, p1, p2 Posn) string {
 // getuser is unix.c getuser(): $USER if set, else the login name, else
 // "nobody".
 func getuser() string {
-	if u := os.Getenv("USER"); u != "" {
-		return u
-	}
-	// untested: $USER is always set in the harness, so the fallbacks are
-	// unused
-	if u, err := user.Current(); err == nil && u.Username != "" {
-		// untested
-		return u.Username
-	}
-	// untested
-	return "nobody"
+	return defaultUser()
 }
 
 // samerr is unix.c samerr(): the per-user file where a downloaded sam collects
 // a shell command's diagnostic output for checkerrs to display.
 func (s *Sam) samerr() string {
-	return filepath.Join("/tmp", "sam."+getuser()+".err")
+	return filepath.Join(samErrDir(), "sam."+getuser()+".err")
 }
 
 func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
@@ -164,10 +156,8 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 	}
 
 	cmdline := string(s.shellcmd)
-	c := &exec.Cmd{Path: s.shellprog, Args: []string{filepath.Base(s.shellprog), "-c", cmdline}}
-	if s.stop != nil || s.intr != nil {
-		setShellPgid(c)
-	}
+	c, sp := newShellCmd(s.shellprog, cmdline, s.stop != nil || s.intr != nil)
+	defer sp.close()
 	s.setname(c, f)
 	if s.shellwait != nil {
 		extra, done := s.shellwait()
@@ -184,26 +174,47 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 	var retcode int
 	var stopped, interrupted bool
 	var cstderr bytes.Buffer
+	var outStrip, errStrip *crlfStripWriter
+	flushStripped := func() {
+		if outStrip != nil {
+			_ = outStrip.Flush()
+		}
+		if errStrip != nil {
+			_ = errStrip.Flush()
+		}
+	}
 	switch typ {
 	case '!':
 		if s.downloaded {
 			c.Stdout = errf
 			c.Stderr = errf
+		} else if stripCRLFOnShell {
+			outStrip = &crlfStripWriter{w: s.out}
+			errStrip = &crlfStripWriter{w: s.err}
+			c.Stdout = outStrip
+			c.Stderr = errStrip
 		} else {
 			c.Stdout = s.out
 			c.Stderr = s.err
 		}
 		if c.Start() == nil {
-			finish := s.watchshell(c)
+			sp.afterStart()
+			finish := s.watchshell(sp)
 			_ = c.Wait()
 			stopped, interrupted = finish()
 		}
+		flushStripped()
 		retcode = exitcode(c)
 
 	case '>':
 		if s.downloaded {
 			c.Stdout = errf
 			c.Stderr = errf
+		} else if stripCRLFOnShell {
+			outStrip = &crlfStripWriter{w: s.out}
+			errStrip = &crlfStripWriter{w: s.err}
+			c.Stdout = outStrip
+			c.Stderr = errStrip
 		} else {
 			c.Stdout = s.out
 			c.Stderr = s.err
@@ -216,7 +227,8 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			// untested: fork/exec of /bin/sh does not fail in tests
 			s.error(Efork)
 		}
-		finish := s.watchshell(c, stdin)
+		sp.afterStart()
+		finish := s.watchshell(sp, stdin)
 		finished := false
 		endWatch := func() {
 			if !finished {
@@ -231,7 +243,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			stdin.Close()
 			s.ioW = nil
 			if !waited {
-				killShell(c)
+				sp.kill()
 				_ = c.Wait()
 			}
 		}()
@@ -244,6 +256,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		s.ioW = nil
 		_ = c.Wait()
 		waited = true
+		flushStripped()
 		endWatch()
 		retcode = exitcode(c)
 
@@ -294,6 +307,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			// untested: fork/exec of /bin/sh does not fail in tests
 			s.error(Efork)
 		}
+		sp.afterStart()
 		if stderrPipe != nil {
 			stderrDone = make(chan struct{})
 			go func() {
@@ -301,7 +315,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 				close(stderrDone)
 			}()
 		}
-		finish := s.watchshell(c, closers...)
+		finish := s.watchshell(sp, closers...)
 		finished := false
 		endWatch := func() {
 			if !finished {
@@ -314,7 +328,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		defer func() {
 			s.ioR = nil
 			if !waited {
-				killShell(c)
+				sp.kill()
 				for _, cl := range closers {
 					cl.Close()
 				}
@@ -338,7 +352,11 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		s.ioR = stdout
 		s.ioC = nil
 		f.tdot.p1 = -1
-		f.ndot.r.p2 = s.addr.r.p2 + s.readio(f, false, false, nil)
+		var ends *lineends
+		if stripCRLFOnShell {
+			ends = new(lineends)
+		}
+		f.ndot.r.p2 = s.addr.r.p2 + s.readio(f, false, false, ends)
 		f.ndot.r.p1 = s.addr.r.p2
 		s.ioR = nil
 		if stderrDone != nil {
@@ -348,7 +366,11 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		waited = true
 		endWatch()
 		if !s.downloaded && !stopped && !interrupted {
-			s.err.Write(cstderr.Bytes())
+			eb := cstderr.Bytes()
+			if stripCRLFOnShell {
+				eb = bytes.ReplaceAll(eb, []byte("\r\n"), []byte("\n"))
+			}
+			s.err.Write(eb)
 		}
 		retcode = exitcode(c)
 	}
@@ -418,7 +440,14 @@ func (s *Sam) checkerrs(errfile string) {
 		p = trimPartialUTF8(buf[:p])
 	}
 	// Insert in chunks smaller than STRSIZE so loginsert never overflows.
-	for chunk := buf[:p]; len(chunk) > 0; {
+	shown := buf[:p]
+	if stripCRLFOnShell {
+		shown = bytes.ReplaceAll(shown, []byte("\r\n"), []byte("\n"))
+		if int64(p) < fi.Size() {
+			shown = bytes.TrimSuffix(shown, []byte("\r"))
+		}
+	}
+	for chunk := shown; len(chunk) > 0; {
 		m := min(len(chunk), BLOCKSIZE-1)
 		if m < len(chunk) {
 			m = trimPartialUTF8(chunk[:m])
@@ -427,7 +456,7 @@ func (s *Sam) checkerrs(errfile string) {
 		chunk = chunk[m:]
 	}
 	if int64(p) < fi.Size() {
-		if p > 0 && buf[p-1] != '\n' {
+		if len(shown) > 0 && shown[len(shown)-1] != '\n' {
 			s.termwrite("\n")
 		}
 		s.dprint("(sam: more in %s)\n", errfile)
@@ -467,7 +496,7 @@ func (s *Sam) pipeplan9buf(w io.Writer) {
 // closes the host's ends of the pipes to it, which a process that c started may
 // still hold.  The returned function stops the watcher, waits for it to exit,
 // and reports whether stop or interrupt fired.
-func (s *Sam) watchshell(c *exec.Cmd, pipes ...io.Closer) func() (stopped, interrupted bool) {
+func (s *Sam) watchshell(sp *shellProc, pipes ...io.Closer) func() (stopped, interrupted bool) {
 	if s.stop == nil && s.intr == nil {
 		return func() (bool, bool) { return false, false }
 	}
@@ -487,7 +516,7 @@ func (s *Sam) watchshell(c *exec.Cmd, pipes ...io.Closer) func() (stopped, inter
 		select {
 		case <-done:
 		default:
-			killcmd(c, pipes)
+			killcmd(sp, pipes)
 		}
 	}()
 	return func() (bool, bool) {
@@ -497,8 +526,8 @@ func (s *Sam) watchshell(c *exec.Cmd, pipes ...io.Closer) func() (stopped, inter
 	}
 }
 
-func killcmd(c *exec.Cmd, pipes []io.Closer) {
-	killShell(c)
+func killcmd(sp *shellProc, pipes []io.Closer) {
+	sp.kill()
 	for _, p := range pipes {
 		_ = p.Close()
 	}
@@ -513,4 +542,48 @@ func exitcode(c *exec.Cmd) int {
 		return 0
 	}
 	return c.ProcessState.ExitCode()
+}
+
+// crlfStripWriter converts CR LF line endings to LF while writing to w,
+// holding a trailing CR across writes until the next byte is seen or Flush is
+// called.
+type crlfStripWriter struct {
+	w         io.Writer
+	pendingCR bool
+	buf       []byte
+}
+
+func (cw *crlfStripWriter) Write(p []byte) (int, error) {
+	cw.buf = cw.buf[:0]
+	for _, b := range p {
+		if cw.pendingCR {
+			if b == '\n' {
+				cw.pendingCR = false
+				cw.buf = append(cw.buf, '\n')
+				continue
+			}
+			cw.buf = append(cw.buf, '\r')
+			cw.pendingCR = false
+		}
+		if b == '\r' {
+			cw.pendingCR = true
+			continue
+		}
+		cw.buf = append(cw.buf, b)
+	}
+	if len(cw.buf) > 0 {
+		if _, err := cw.w.Write(cw.buf); err != nil {
+			return 0, err
+		}
+	}
+	return len(p), nil
+}
+
+func (cw *crlfStripWriter) Flush() error {
+	if !cw.pendingCR {
+		return nil
+	}
+	cw.pendingCR = false
+	_, err := cw.w.Write([]byte{'\r'})
+	return err
 }

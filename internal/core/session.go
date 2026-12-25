@@ -29,7 +29,7 @@ func (s *Sam) S_cmd(f *File, cp *Cmd) bool {
 	path, isDefault := s.sessionPath(cp.ctext)
 	if s.badwd {
 		for _, g := range s.file {
-			if g != s.cmd && !g.isShell() && len(g.name) > 0 && g.name[0] != '/' {
+			if g != s.cmd && !g.isShell() && len(g.name) > 0 && !isAbsRunes(g.name) {
 				s.hiccough("?can't save session while relative files are open in a non-UTF-8 directory")
 			}
 		}
@@ -105,7 +105,7 @@ func (s *Sam) sessionPath(ctext []rune) (path string, isDefault bool) {
 	if len(s.curwd) > 0 {
 		p = cleanname(string(s.fullname(slices.Clone(s.genstr))))
 	} else if abs, err := filepath.Abs(p); err == nil {
-		p = abs
+		p = cleanname(abs)
 	}
 	return p, false
 }

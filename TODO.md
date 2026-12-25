@@ -9,5 +9,3 @@ be changed.
   `internal/desktop/mkicon.go`.  Replacing it requires supplying a real
   `gamgee.svg` and sized `gamgee-N.png` files, then removing `mkicon.go` and its
   `go:generate` directive.
-- **Windows is not supported.**  The host's file I/O targets Unix
-  (`internal/core/io_unix.go`), and the GUI code has not been ported to Windows.

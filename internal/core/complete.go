@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
@@ -91,6 +92,7 @@ func (s *Sam) completion(f *File, p Posn, wantList bool) completeResult {
 			}
 			start--
 		}
+		start = extendDrivePrefix(text, start, p)
 		word = text[start:p]
 	}
 	for _, c := range word {
@@ -98,15 +100,19 @@ func (s *Sam) completion(f *File, p Posn, wantList bool) completeResult {
 			return completeResult{} // no name that is not UTF-8 is offered
 		}
 	}
-	dir, base := path.Split(string(word))
+	dir, base := path.Split(normalizeCompleteWord(string(word)))
 	dir = expandname(dir, s.home())
-	if !path.IsAbs(dir) {
+	if isRootRelRunes([]rune(dir)) {
+		if pre := drivePrefix(s.curwd); len(pre) > 0 {
+			dir = string(pre) + dir
+		}
+	} else if !isAbsPath(dir) {
 		if f.isShell() {
 			if f.shell.pwd != "" {
-				dir = path.Join(f.shell.pwd, dir)
+				dir = joinDir(f.shell.pwd, dir)
 			}
 		} else if f != s.cmd && len(f.name) > 0 {
-			dir = path.Join(path.Dir(string(f.name)), dir)
+			dir = joinDir(parentDir(string(f.name)), dir)
 		}
 	}
 	if dir == "" {
@@ -140,7 +146,7 @@ func (s *Sam) completion(f *File, p Posn, wantList bool) completeResult {
 // made of, but for : and =, which more often join a name to what is before it,
 // as in PATH=/bin:/usr/bin or --file=name, than appear in one.
 func namerune(c rune) bool {
-	return alnum(c) || strings.ContainsRune("_-./~+@%#?&,", c)
+	return alnum(c) || strings.ContainsRune("_-./~+@%#?&,", c) || isCompleteNameRune(c)
 }
 
 // completename returns what to add to base, the start of a name in directory
@@ -157,7 +163,7 @@ func completename(dir, base string, wantList bool) (add string, cands []string, 
 	var match []os.DirEntry
 	for _, e := range ents {
 		n := e.Name()
-		if !strings.HasPrefix(n, base) || strings.HasPrefix(n, ".") && !strings.HasPrefix(base, ".") {
+		if !hasCompletePrefix(n, base) || strings.HasPrefix(n, ".") && !strings.HasPrefix(base, ".") {
 			continue
 		}
 		if !utf8.ValidString(n) || strings.ContainsRune(n, '\n') {
@@ -201,25 +207,12 @@ func completename(dir, base string, wantList bool) (add string, cands []string, 
 	return "", cands, len(match)
 }
 
-// commonprefix returns the longest prefix of a, made of whole characters, that
-// b starts with too.
-func commonprefix(a, b string) string {
-	i := 0
-	for i < len(a) && i < len(b) && a[i] == b[i] {
-		i++
-	}
-	for i > 0 && i < len(a) && !utf8.RuneStart(a[i]) {
-		i--
-	}
-	return a[:i]
-}
-
 // isdir reports whether e, an entry of dir, is a directory or a symbolic link
 // to one.
 func isdir(dir string, e os.DirEntry) bool {
 	if e.Type()&os.ModeSymlink == 0 {
 		return e.IsDir()
 	}
-	fi, err := os.Stat(path.Join(dir, e.Name()))
+	fi, err := os.Stat(filepath.Join(dir, e.Name()))
 	return err == nil && fi.IsDir()
 }

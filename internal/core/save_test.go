@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -33,12 +34,24 @@ func saveDir(t *testing.T) (dir, base string) {
 	}
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
+	t.Setenv("LOCALAPPDATA", dir)
 	t.Setenv("XDG_STATE_HOME", "")
 	base, err := rescue.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return dir, base
+}
+
+func stateDirTilde() string {
+	if runtime.GOOS == "windows" {
+		return "~/gamgee"
+	}
+	return "~/.local/state/gamgee"
+}
+
+func savedNotice(name string) string {
+	return "gamgee: unwritten changes saved in " + stateDirTilde() + "/saved/" + name + "\n"
 }
 
 func writeFile(t *testing.T, name, text string) {
@@ -110,8 +123,12 @@ func checkSave(t *testing.T, base string, names, texts []string) *rescue.Save {
 		t.Fatalf("saved %+v, want %q", s.Files, names)
 	}
 	for i, f := range s.Files {
-		if f.Name != names[i] {
-			t.Errorf("file %d is named %q, want %q", i, f.Name, names[i])
+		want := names[i]
+		if want != "" {
+			want = cleanname(want)
+		}
+		if f.Name != want {
+			t.Errorf("file %d is named %q, want %q", i, f.Name, want)
 		}
 		if got := readFile(t, s.TextPath(f)); got != texts[i] {
 			t.Errorf("text of %q = %q, want %q", f.Name, got, texts[i])
@@ -126,7 +143,7 @@ func TestSaveOnEOF(t *testing.T) {
 	dir, base := saveDir(t)
 	stderr, _ := replay(t, "r/rescuesave", Config{SaveDir: base})
 
-	if want := "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/20261202-143005-4711\n"; stderr != want {
+	if want := savedNotice("20261202-143005-4711"); stderr != want {
 		t.Errorf("stderr = %q, want %q", stderr, want)
 	}
 	// The text exactly, where sam.save adds a newline.
@@ -224,7 +241,7 @@ func TestSaveRaw(t *testing.T) {
 // it names no file.
 func TestSaveNoRescue(t *testing.T) {
 	off := false
-	saved := "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/20261202-143005-4711\n"
+	saved := savedNotice("20261202-143005-4711")
 	for _, c := range []struct {
 		name     string
 		defaults OptionSet
@@ -289,7 +306,7 @@ func TestSaveNoRescuePattern(t *testing.T) {
 	}
 	stderr.Reset()
 	s.rescue()
-	if got, want := stderr.String(), "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/20261202-143005-4711\n"+
+	if got, want := stderr.String(), savedNotice("20261202-143005-4711")+
 		"gamgee: unwritten changes to 1 file not saved (norescue)\n"; got != want {
 		t.Errorf("stderr = %q, want %q", got, want)
 	}
@@ -622,7 +639,7 @@ func TestSaveRescueMaxSize(t *testing.T) {
 		}
 		stderr.Reset()
 		s.rescue()
-		wantSave := "gamgee: unwritten changes saved in ~/.local/state/gamgee/saved/20261202-143005-4711\n" +
+		wantSave := savedNotice("20261202-143005-4711") +
 			"gamgee: unwritten changes to 1 file not saved (norescue)\n"
 		if got := stderr.String(); got != wantSave {
 			t.Errorf("rescue stderr = %q, want %q", got, wantSave)
@@ -784,7 +801,7 @@ func TestNotifySaves(t *testing.T) {
 	}
 	errb.Reset()
 	Run(Config{Line: true, Files: []string{"a"}, SaveDir: base, NotifySaves: true}, strings.NewReader("q\n"), io.Discard, &errb)
-	wantOne := "gamgee: unwritten changes from an earlier session in ~/.local/state/gamgee/saved/20261202-143005-1\n -. a\n"
+	wantOne := "gamgee: unwritten changes from an earlier session in " + stateDirTilde() + "/saved/20261202-143005-1\n -. a\n"
 	if errb.String() != wantOne {
 		t.Errorf("one save stderr = %q, want %q", errb.String(), wantOne)
 	}
@@ -808,7 +825,7 @@ func TestNotifySaves(t *testing.T) {
 	dead.Close()
 	errb.Reset()
 	Run(Config{Line: true, Files: []string{"a"}, SaveDir: base, NotifySaves: true}, strings.NewReader("q\n"), io.Discard, &errb)
-	wantTwo := "gamgee: unwritten changes from 2 earlier sessions in ~/.local/state/gamgee\n -. a\n"
+	wantTwo := "gamgee: unwritten changes from 2 earlier sessions in " + stateDirTilde() + "\n -. a\n"
 	if errb.String() != wantTwo {
 		t.Errorf("two saves stderr = %q, want %q", errb.String(), wantTwo)
 	}
@@ -850,8 +867,12 @@ func TestStopLineMode(t *testing.T) {
 		time.AfterFunc(200*time.Millisecond, func() { close(stop) })
 		var errb bytes.Buffer
 		start := time.Now()
+		pipeCmd := ",|sh -c 'echo partial; sleep 20'\n"
+		if runtime.GOOS == "windows" {
+			pipeCmd = ",|cmd /c \"echo partial & ping -n 20 127.0.0.1 >nul\"\n"
+		}
 		status := Run(Config{Line: true, Files: []string{"a"}, SaveDir: base, Stop: stop},
-			strings.NewReader("$a/edit\\n/\n,|sh -c 'echo partial; sleep 20'\n"), io.Discard, &errb)
+			strings.NewReader("$a/edit\\n/\n"+pipeCmd), io.Discard, &errb)
 		if d := time.Since(start); d > 10*time.Second {
 			t.Fatalf("pipe command waited too long: %v", d)
 		}
@@ -887,7 +908,7 @@ func (r *intrOnceReader) Read(p []byte) (int, error) {
 }
 
 func TestInterruptLineMode(t *testing.T) {
-	for _, tc := range []struct {
+	cases := []struct {
 		name string
 		cmd  string
 	}{
@@ -897,7 +918,21 @@ func TestInterruptLineMode(t *testing.T) {
 		{"gt_child", ",>sh -c 'sleep 20; echo after'"},
 		{"lt", ",<sh -c 'echo partial; sleep 20'"},
 		{"pipe", ",|sh -c 'echo partial; sleep 20'"},
-	} {
+	}
+	if runtime.GOOS == "windows" {
+		cases = []struct {
+			name string
+			cmd  string
+		}{
+			{"bang", "!ping -n 20 127.0.0.1 >nul"},
+			{"bang_child", `!cmd /c "ping -n 20 127.0.0.1 >nul & echo after"`},
+			{"gt", ",>ping -n 20 127.0.0.1 >nul"},
+			{"gt_child", `,>cmd /c "ping -n 20 127.0.0.1 >nul & echo after"`},
+			{"lt", `,<cmd /c "echo partial & ping -n 20 127.0.0.1 >nul"`},
+			{"pipe", `,|cmd /c "echo partial & ping -n 20 127.0.0.1 >nul"`},
+		}
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			saveDir(t)
 			writeFile(t, "input", "alpha\n")
@@ -933,8 +968,12 @@ func TestInterruptLineMode(t *testing.T) {
 		})
 		var out, errb bytes.Buffer
 		start := time.Now()
+		sleepCmd := "!sleep 20"
+		if runtime.GOOS == "windows" {
+			sleepCmd = "!ping -n 20 127.0.0.1 >nul"
+		}
 		status := Run(Config{Line: true, Files: []string{"input"}, Interrupt: intr},
-			strings.NewReader("{\n1d\n!sleep 20\n!echo never\n}\n,p\nq\n"), &out, &errb)
+			strings.NewReader("{\n1d\n"+sleepCmd+"\n!echo never\n}\n,p\nq\n"), &out, &errb)
 		if d := time.Since(start); d > 10*time.Second {
 			t.Fatalf("brace group waited too long: %v", d)
 		}
@@ -1088,12 +1127,16 @@ func TestStopBusyNonShell(t *testing.T) {
 		stop := make(chan struct{})
 		time.AfterFunc(150*time.Millisecond, func() { close(stop) })
 		var errb bytes.Buffer
+		pipeCmd := ",|sh -c 'sleep 20'\n"
+		if runtime.GOOS == "windows" {
+			pipeCmd = ",|cmd /c \"ping -n 20 127.0.0.1 >nul\"\n"
+		}
 		status := Run(Config{
 			Line:    true,
 			Files:   []string{"clean"},
 			SaveDir: base,
 			Stop:    stop,
-		}, strings.NewReader(",|sh -c 'sleep 20'\n"), io.Discard, &errb)
+		}, strings.NewReader(pipeCmd), io.Discard, &errb)
 		if status != "stop" {
 			t.Fatalf("status = %q, stderr = %q", status, errb.String())
 		}

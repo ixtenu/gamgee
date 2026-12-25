@@ -322,6 +322,24 @@ uses a different protocol version, so the protocol cases do not apply.
   lock is released (and interactive `-d` notes its presence at startup).  sam
   saves only on exit.  Non-interactive `-d`, `TERM=dumb`, and `-R` do not
   perform periodic saves.
+- On Microsoft Windows, Gamgee normalizes file paths internally to native drive
+  letters with forward slashes (`C:/dir/file.txt`) and UNC roots
+  (`//server/share/file.txt`), accepting both `\` and `/` on input and matching
+  paths, open buffers, completion prefixes, and `norescue` globs
+  case-insensitively while preserving on-disk casing.  Shell commands default to
+  `%COMSPEC%` (falling back to `cmd.exe`), dispatch flags automatically based on
+  the configured shell (`/s /c` for `cmd.exe`, `-NoProfile -Command` for
+  `powershell.exe`/`pwsh.exe`, and `-c` for POSIX shells such as Git Bash),
+  export `$samfile` and `$%` with native backslashes for `cmd.exe` and forward
+  slashes for other shells, run in a Windows Job Object
+  (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) with `CREATE_NO_WINDOW`, and convert
+  CR LF to LF on all shell command output (`!`, `<`, `>`, `|`, `B <`) as well as
+  `-d` and `-f` command input.  Configuration, state, and runtime `AF_UNIX`
+  socket directories honor `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, and
+  `XDG_RUNTIME_DIR` when set, falling back to `%APPDATA%\gamgee`,
+  `%LOCALAPPDATA%\gamgee`, and `%LOCALAPPDATA%\gamgee\run`.  Interactive shell
+  windows (`W`), built-in raw-mode line editing in `-d`, and TUI `suspend` are
+  unsupported on Windows.
 
 ## Other differences from plan9port's C sam
 

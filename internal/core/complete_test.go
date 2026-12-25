@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"syscall"
 	"testing"
@@ -12,10 +13,11 @@ import (
 
 func TestCompletename(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{
-		"alpha.txt", "alphabet.txt", "beta", "café", "cafë", ".profile",
-		"new\nline", "bad\xffname",
-	} {
+	names := []string{"alpha.txt", "alphabet.txt", "beta", "café", "cafë", ".profile"}
+	if runtime.GOOS != "windows" {
+		names = append(names, "new\nline", "bad\xffname")
+	}
+	for _, name := range names {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o666); err != nil {
 			if name == "bad\xffname" && errors.Is(err, syscall.EILSEQ) {
 				continue
@@ -28,11 +30,26 @@ func TestCompletename(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	hasSymlinks := true
 	if err := os.Symlink("src", filepath.Join(dir, "srclink")); err != nil {
-		t.Fatal(err)
+		if runtime.GOOS == "windows" {
+			hasSymlinks = false
+		} else {
+			t.Fatal(err)
+		}
 	}
-	if err := os.Symlink("nowhere", filepath.Join(dir, "dangling")); err != nil {
-		t.Fatal(err)
+	if hasSymlinks {
+		if err := os.Symlink("nowhere", filepath.Join(dir, "dangling")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	allCands := []string{"alpha.txt", "alphabet.txt", "beta", "café", "cafë", "src/"}
+	if hasSymlinks {
+		allCands = []string{"alpha.txt", "alphabet.txt", "beta", "café", "cafë", "dangling", "src/", "srclink/"}
+	}
+	alpUpperWant := ""
+	if runtime.GOOS == "windows" {
+		alpUpperWant = "ha"
 	}
 	tests := []struct {
 		base      string
@@ -44,20 +61,57 @@ func TestCompletename(t *testing.T) {
 		{"alphab", "et.txt", nil},                            // one name
 		{"alpha.txt", "", nil},                               // already whole
 		{"be", "ta", nil},                                    // a file has nothing after it
-		{"s", "rc", nil},                                     // a directory and a link to it
-		{"src", "", []string{"src/", "srclink/"}},            // directory and symlink to directory
-		{"srcl", "ink/", nil},                                // a link to a directory is a directory
-		{"srclink", "/", nil},                                // whole, it still gets its slash
-		{"d", "angling", nil},                                // a link to nothing is a file
 		{"caf", "", []string{"café", "cafë"}},                // é and ë share a first byte, but not a character
-		{"", "", []string{"alpha.txt", "alphabet.txt", "beta", "café", "cafë", "dangling", "src/", "srclink/"}},
+		{"", "", allCands},
 		{".", "", []string{".config/", ".profile"}}, // every name with a leading dot
-		{".c", "onfig/", nil}, //
-		{"n", "", nil},        // a name with a newline cannot be typed
-		{"b", "eta", nil},     // nor can one that is not UTF-8
-		{"x", "", nil},        // nothing matches
-		{"ALP", "", nil},      // case counts
-		{"alp*", "", nil},     // not a pattern
+		{".c", "onfig/", nil},
+		{"n", "", nil},    // a name with a newline cannot be typed
+		{"b", "eta", nil}, // nor can one that is not UTF-8
+		{"x", "", nil},    // nothing matches
+		{"ALP", alpUpperWant, nil},
+		{"alp*", "", nil}, // not a pattern
+	}
+	if hasSymlinks {
+		tests = append(tests,
+			struct {
+				base      string
+				want      string
+				wantCands []string
+			}{"s", "rc", nil}, // a directory and a link to it
+			struct {
+				base      string
+				want      string
+				wantCands []string
+			}{"src", "", []string{"src/", "srclink/"}}, // directory and symlink to directory
+			struct {
+				base      string
+				want      string
+				wantCands []string
+			}{"srcl", "ink/", nil}, // a link to a directory is a directory
+			struct {
+				base      string
+				want      string
+				wantCands []string
+			}{"srclink", "/", nil}, // whole, it still gets its slash
+			struct {
+				base      string
+				want      string
+				wantCands []string
+			}{"d", "angling", nil}, // a link to nothing is a file
+		)
+	} else {
+		tests = append(tests,
+			struct {
+				base      string
+				want      string
+				wantCands []string
+			}{"s", "rc/", nil},
+			struct {
+				base      string
+				want      string
+				wantCands []string
+			}{"src", "/", nil},
+		)
 	}
 	for _, tt := range tests {
 		got, cands, total := completename(dir, tt.base, true)

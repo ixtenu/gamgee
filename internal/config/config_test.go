@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -26,8 +27,12 @@ func write(t *testing.T, text string) string {
 }
 
 func TestLoad(t *testing.T) {
+	shell := "/bin/sh"
+	if runtime.GOOS == "windows" {
+		shell = filepath.ToSlash(core.DefaultShell)
+	}
 	cfg, warnings, err := Load(write(t, `
-shell = "/bin/sh"
+shell = "`+shell+`"
 norescue = ["~/Private", "/dev/shm"]
 rescue_max_size = "25MiB"
 
@@ -49,8 +54,12 @@ reload = false
 	if cfg.RescueMaxSize == nil || *cfg.RescueMaxSize != 25<<20 {
 		t.Errorf("RescueMaxSize = %v, want %d", cfg.RescueMaxSize, 25<<20)
 	}
-	if cfg.Shell != "/bin/sh" {
-		t.Errorf("Shell = %q, want /bin/sh", cfg.Shell)
+	if runtime.GOOS == "windows" {
+		if !filepath.IsAbs(cfg.Shell) || !strings.EqualFold(filepath.Base(cfg.Shell), filepath.Base(shell)) {
+			t.Errorf("Shell = %q, want absolute path to %s", cfg.Shell, shell)
+		}
+	} else if cfg.Shell != shell {
+		t.Errorf("Shell = %q, want %s", cfg.Shell, shell)
 	}
 	o := cfg.Options
 	if o.Tab == nil || *o.Tab != 4 {
@@ -126,12 +135,16 @@ func TestLoadRescueMaxSize(t *testing.T) {
 }
 
 func TestLoadShellFromPath(t *testing.T) {
-	cfg, _, err := Load(write(t, `shell = "sh"`))
+	name, wantBase := "sh", "sh"
+	if runtime.GOOS == "windows" {
+		name, wantBase = "cmd", "cmd.exe"
+	}
+	cfg, _, err := Load(write(t, `shell = "`+name+`"`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !filepath.IsAbs(cfg.Shell) || filepath.Base(cfg.Shell) != "sh" {
-		t.Errorf("Shell = %q, want the absolute path of sh", cfg.Shell)
+	if !filepath.IsAbs(cfg.Shell) || !strings.EqualFold(filepath.Base(cfg.Shell), wantBase) {
+		t.Errorf("Shell = %q, want the absolute path of %s", cfg.Shell, wantBase)
 	}
 }
 
@@ -186,7 +199,7 @@ func TestLoadErrors(t *testing.T) {
 		{"win scrollback bad", "[win]\nscrollback = \"bogus\"\n", "win.scrollback:"},
 		{"shell colour name", "[colors.shell]\nforeground = \"octarine\"\n", `colors.shell: foreground: unknown colour "octarine"`},
 		{"shell colour bg hex", "[colors.shell]\nbackground = \"#12\"\n", `colors.shell: background: bad colour "#12"`},
-		{"norescue relative", `norescue = ["Private"]`, `norescue: "Private" does not start with /, ~/ or **`},
+		{"norescue relative", `norescue = ["Private"]`, `norescue: "Private" does not start with`},
 		{"norescue type", `norescue = "~/Private"`, "config.toml:"},
 		{"rescue_max_size negative", `rescue_max_size = -1`, "rescue_max_size: size -1 cannot be negative"},
 		{"rescue_max_size empty", `rescue_max_size = ""`, `rescue_max_size: bad size ""`},
@@ -512,6 +525,28 @@ func TestRescue(t *testing.T) {
 }
 
 func TestPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Setenv("APPDATA", `C:\Users\u\AppData\Roaming`)
+		t.Setenv("XDG_CONFIG_HOME", `C:\somewhere`)
+		path, err := Path()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `C:\somewhere\gamgee\config.toml`; path != want {
+			t.Errorf("Path = %q, want %q", path, want)
+		}
+		for _, v := range []string{"relative", ""} {
+			t.Setenv("XDG_CONFIG_HOME", v)
+			path, err = Path()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := `C:\Users\u\AppData\Roaming\gamgee\config.toml`; path != want {
+				t.Errorf("Path with XDG_CONFIG_HOME=%q = %q, want %q", v, path, want)
+			}
+		}
+		return
+	}
 	t.Setenv("HOME", "/home/u")
 	t.Setenv("XDG_CONFIG_HOME", "/somewhere")
 	path, err := Path()
@@ -537,7 +572,16 @@ func TestPath(t *testing.T) {
 // The example file must stay loadable, set nothing unknown, and show the
 // built-in defaults.
 func TestExampleFile(t *testing.T) {
-	cfg, warnings, err := Load("../../doc/config.example.toml")
+	examplePath := "../../doc/config.example.toml"
+	if runtime.GOOS == "windows" {
+		data, err := os.ReadFile(examplePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		adjusted := strings.Replace(string(data), `shell = "/bin/sh"`, `shell = "cmd.exe"`, 1)
+		examplePath = write(t, adjusted)
+	}
+	cfg, warnings, err := Load(examplePath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +589,11 @@ func TestExampleFile(t *testing.T) {
 		t.Errorf("warnings = %q, want none", warnings)
 	}
 	o := cfg.Options
-	if cfg.Shell != "/bin/sh" || o.Tab == nil || *o.Tab != 8 ||
+	shellOK := cfg.Shell == "/bin/sh"
+	if runtime.GOOS == "windows" {
+		shellOK = filepath.IsAbs(cfg.Shell) && strings.EqualFold(filepath.Base(cfg.Shell), "cmd.exe")
+	}
+	if !shellOK || o.Tab == nil || *o.Tab != 8 ||
 		o.Expand == nil || *o.Expand || o.Indent == nil || *o.Indent ||
 		o.Trim == nil || *o.Trim || o.Reload == nil || !*o.Reload ||
 		o.CRLF == nil || *o.CRLF || o.Rescue == nil || !*o.Rescue || len(cfg.NoRescue) != 0 ||

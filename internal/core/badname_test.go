@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -17,6 +18,9 @@ import (
 // valid UTF-8 are warned about and skipped rather than opened under a mangled
 // name, while valid arguments (including a literal U+FFFD) still open.
 func TestBadNameStartup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows filenames are UTF-16 and cannot hold arbitrary non-UTF-8 bytes")
+	}
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
@@ -63,6 +67,9 @@ func TestBadNameStartup(t *testing.T) {
 // TestBadNameReadflist checks that B <cmd, b <cmd, and D <cmd warn and skip
 // non-UTF-8 (and NUL-containing) names without leaving mangled buffers behind.
 func TestBadNameReadflist(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell and raw byte filenames")
+	}
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
@@ -259,6 +266,9 @@ func TestBadNameTcmd(t *testing.T) {
 
 // TestBadNameHome checks that ~ expansion against a non-UTF-8 HOME is rejected.
 func TestBadNameHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows environment variables are UTF-16")
+	}
 	dir := t.TempDir()
 	badHome := filepath.Join(dir, "home\xe9")
 	if err := os.Mkdir(badHome, 0o777); err != nil && !errors.Is(err, syscall.EILSEQ) {
@@ -285,6 +295,9 @@ func TestBadNameHome(t *testing.T) {
 // disabled (while absolute and nameless files are still rescued), and cd is
 // refused while relative files are open and allowed once they are closed.
 func TestBadCWD(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows paths are UTF-16")
+	}
 	outer := t.TempDir()
 	if real, err := filepath.EvalSymlinks(outer); err == nil {
 		outer = real
@@ -385,6 +398,9 @@ func TestBadCWD(t *testing.T) {
 // directory preserves open files as absolute UTF-8 paths and marks newly
 // opened relative files as unrescuable.
 func TestCdIntoBadCWD(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows paths are UTF-16")
+	}
 	outer := t.TempDir()
 	goodDir := filepath.Join(outer, "good")
 	badDir := filepath.Join(outer, "caf\xe9")
