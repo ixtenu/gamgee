@@ -182,6 +182,13 @@ func (p *PTY) PasswordMode(promptHint bool) bool {
 	return promptHint
 }
 
+// ccDisabled reports whether c is a disabled termios c_cc entry: 0 on Linux or
+// _POSIX_VDISABLE (0xff) on BSD and macOS (for example, FreeBSD sh's libedit
+// sets VEOF to 0xff while waiting at an interactive prompt).
+func ccDisabled(c byte) bool {
+	return c == 0 || c == 0xff
+}
+
 // EraseByte returns the PTY's configured VERASE character (defaulting to DEL).
 func (p *PTY) EraseByte() byte {
 	p.mu.Lock()
@@ -190,7 +197,7 @@ func (p *PTY) EraseByte() byte {
 		return 0x7f
 	}
 	t, err := getTermios(int(p.master.Fd()))
-	if err != nil || t.Cc[unix.VERASE] == 0 {
+	if err != nil || ccDisabled(t.Cc[unix.VERASE]) {
 		return 0x7f
 	}
 	return t.Cc[unix.VERASE]
@@ -238,7 +245,7 @@ func (p *PTY) Interrupt() error {
 		fg = pg
 	}
 	p.mu.Unlock()
-	if err == nil && t.Lflag&unix.ISIG != 0 && t.Cc[unix.VINTR] != 0 {
+	if err == nil && t.Lflag&unix.ISIG != 0 && !ccDisabled(t.Cc[unix.VINTR]) {
 		_, werr := p.Write([]byte{t.Cc[unix.VINTR]})
 		return werr
 	}
@@ -254,7 +261,7 @@ func (p *PTY) SendEOF(atLineStart bool) error {
 		return os.ErrClosed
 	}
 	veof := byte(0x04)
-	if t, err := getTermios(int(p.master.Fd())); err == nil && t.Cc[unix.VEOF] != 0 {
+	if t, err := getTermios(int(p.master.Fd())); err == nil && !ccDisabled(t.Cc[unix.VEOF]) {
 		veof = t.Cc[unix.VEOF]
 	}
 	p.mu.Unlock()
