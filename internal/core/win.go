@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -31,11 +32,24 @@ type shellEvent struct {
 	code int
 }
 
+// shellWriteOp is one queued PTY input operation drained by writeShellLoop so
+// the host goroutine never blocks on a full kernel PTY input buffer while
+// readShellLoop is waiting for the host to drain shellEv.
+type shellWriteOp struct {
+	data    []byte
+	eof     bool
+	atStart bool
+}
+
 // shellWin holds the live PTY and prompt state for a shell window File.
 type shellWin struct {
 	pty         *pty.PTY
 	san         *pty.Sanitizer
 	stopCh      chan struct{}
+	writeMu     sync.Mutex
+	writeCond   *sync.Cond
+	writeQ      []shellWriteOp
+	writeClosed bool
 	alive       bool
 	interactive bool   // true for bare W, false for W cmd
 	cmd         string // command text for W cmd (empty for bare W)
@@ -139,6 +153,7 @@ func (s *Sam) startShell(cmdline, dir string, ctxFile *File, focus bool) (*File,
 		cmd:         cmdline,
 		pwd:         dir,
 	}
+	sh.writeCond = sync.NewCond(&sh.writeMu)
 
 	wf := s.newfile()
 	wf.unread = false
@@ -156,6 +171,7 @@ func (s *Sam) startShell(cmdline, dir string, ctxFile *File, focus bool) (*File,
 	if s.shellEv == nil {
 		s.shellEv = make(chan shellEvent, shellEventCap)
 	}
+	go writeShellLoop(sh)
 	go s.readShellLoop(wf, sh)
 	return wf, nil
 }
@@ -247,6 +263,54 @@ func (s *Sam) tellshell(f *File, flags int) {
 	s.outshort(flags)
 	s.outS(pwd)
 	s.outsend()
+}
+
+func (sh *shellWin) enqueueWrite(op shellWriteOp) {
+	sh.writeMu.Lock()
+	if !sh.writeClosed {
+		sh.writeQ = append(sh.writeQ, op)
+		sh.writeCond.Signal()
+	}
+	sh.writeMu.Unlock()
+}
+
+func (sh *shellWin) clearWrites() {
+	sh.writeMu.Lock()
+	sh.writeQ = nil
+	sh.writeMu.Unlock()
+}
+
+func (sh *shellWin) closeWrites() {
+	sh.writeMu.Lock()
+	sh.writeClosed = true
+	sh.writeQ = nil
+	sh.writeCond.Broadcast()
+	sh.writeMu.Unlock()
+}
+
+func writeShellLoop(sh *shellWin) {
+	for {
+		sh.writeMu.Lock()
+		for !sh.writeClosed && len(sh.writeQ) == 0 {
+			sh.writeCond.Wait()
+		}
+		if sh.writeClosed {
+			sh.writeMu.Unlock()
+			return
+		}
+		op := sh.writeQ[0]
+		sh.writeQ = sh.writeQ[1:]
+		if len(sh.writeQ) == 0 {
+			sh.writeQ = nil
+		}
+		sh.writeMu.Unlock()
+
+		if op.eof {
+			_ = sh.pty.SendEOF(op.atStart)
+		} else if len(op.data) > 0 {
+			_, _ = sh.pty.Write(op.data)
+		}
+	}
 }
 
 func (s *Sam) readShellLoop(f *File, sh *shellWin) {
@@ -399,6 +463,7 @@ func (s *Sam) handleShellExit(f *File, sh *shellWin, code int) {
 	sh.exited = true
 	sh.exitCode = code
 	sh.pwdCheckDue = time.Time{}
+	sh.closeWrites()
 	sh.pty.Close()
 
 	var msg string
@@ -534,7 +599,7 @@ func (s *Sam) shellType(f *File, p0 Posn, flags int, str []rune) {
 	}
 	if sh.alive && p0 >= sh.outpt && s.shellPasswordMode(f, sh) {
 		if len(str) > 0 {
-			_, _ = sh.pty.Write([]byte(string(str)))
+			sh.enqueueWrite(shellWriteOp{data: []byte(string(str))})
 		}
 		s.outTs(Hunlockfile, f.tag)
 		return
@@ -579,7 +644,7 @@ func (s *Sam) submitShellInput(f *File, sh *shellWin) {
 	raw := []byte(string(runes))
 	sh.outpt = end
 	sh.san.RecordSent(raw)
-	_, _ = sh.pty.Write(raw)
+	sh.enqueueWrite(shellWriteOp{data: raw})
 	// Poll on the next non-echo output (such as the prompt after cd) and
 	// schedule a one-shot settle check in case the command produces none.
 	sh.lastCwdPoll = time.Time{}
@@ -604,7 +669,7 @@ func (s *Sam) shellCut(f *File, p0, p1 Posn, flags int) {
 		p0, p1 = p1, p0
 	}
 	if flags&proto.ShellCutPasswordBS != 0 && sh.alive && p1 >= sh.outpt && s.shellPasswordMode(f, sh) {
-		_, _ = sh.pty.Write([]byte{sh.pty.EraseByte()})
+		sh.enqueueWrite(shellWriteOp{data: []byte{sh.pty.EraseByte()}})
 		s.outTs(Hunlockfile, f.tag)
 		return
 	}
@@ -672,6 +737,7 @@ func (s *Sam) shellSig(f *File, sig int) {
 			f.tdot.p1 = -1
 			s.telldot(f)
 		}
+		sh.clearWrites()
 		_ = sh.pty.Interrupt()
 
 	case proto.ShellSigEOF:
@@ -682,10 +748,10 @@ func (s *Sam) shellSig(f *File, sig int) {
 			raw := []byte(string(runes))
 			sh.outpt = nc
 			sh.san.RecordSent(raw)
-			_, _ = sh.pty.Write(raw)
+			sh.enqueueWrite(shellWriteOp{data: raw})
 			atStart = runes[len(runes)-1] == '\n'
 		}
-		_ = sh.pty.SendEOF(atStart)
+		sh.enqueueWrite(shellWriteOp{eof: true, atStart: atStart})
 	}
 }
 
@@ -704,6 +770,7 @@ func (s *Sam) closeShell(f *File) {
 	sh.closed = true
 	sh.alive = false
 	sh.pwdCheckDue = time.Time{}
+	sh.closeWrites()
 	close(sh.stopCh)
 	_ = sh.pty.Hangup()
 }
