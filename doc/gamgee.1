@@ -1588,6 +1588,20 @@ If shifting a menu to fit within the display moves that item away from the
 pointer, no item starts selected until the pointer moves.
 Long menus display a scrollbar along their left edge.
 While the editor is busy, unavailable menu items appear in parentheses.
+.Pp
+Dragging one or more local files from a file manager onto the graphical window
+opens each file with an echoed
+.Ic B
+command
+.Pq opening a window for each file, with the last on top
+and raises the window.
+Directories, non-local URIs, non-regular files, and paths containing invalid
+UTF-8 or newlines are skipped with a
+.Li ?drop:
+message in the command window while valid files in the same drop still open.
+Drag-and-drop file opening is supported on Windows, macOS, and X11; it is not
+supported on Wayland or in text mode
+.Pq Fl t .
 .Ss Mouse controls
 .Bl -tag -width Ds
 .It Sy "Button 1"
@@ -3009,6 +3023,9 @@ and higher, and non-ASCII keys cannot be bound in
 .Pa config.toml .
 On Wayland, dead keys and Compose sequences require an active input method; on
 X11, input methods work only via IBus.
+.Pp
+On Wayland, drag-and-drop file opening is not supported
+.Pq it works on Windows, macOS, and X11, and text mode Fl t No relies on the hosting terminal emulator .
 .Pp
 In line-editor mode
 .Pq Fl d ,

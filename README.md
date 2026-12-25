@@ -291,6 +291,13 @@ describe it in detail.  In brief:
   command window) as the pointer moves into it, without clicking or raising it;
   moving into blank space or outside the editor leaves the current window
   unchanged.
+- **Drag and drop** (graphical mode on Windows, macOS, and X11): dragging one or
+  more local files from a file manager onto the Gamgee window opens each file
+  with `B` (echoed in the command window, opening a window for each file) and
+  raises the editor window.  Directories, non-local URIs, and paths that cannot
+  be opened are skipped with a `?drop:` message in the command window without
+  preventing valid files in the same drop from opening.  Not supported on
+  Wayland or in text mode (`-t`); see [doc/limitations.md](doc/limitations.md).
 - Commands are typed in the command window at the top.  When a command (such as
   `B`) makes a file current and that file has no window, Gamgee automatically
   opens one below the command window so subsequent commands apply to it; in sam,

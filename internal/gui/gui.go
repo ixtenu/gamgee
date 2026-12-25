@@ -170,6 +170,11 @@ type ui struct {
 	clipRead  bool
 	clipAsked time.Time // when the clipboard was asked for; zero if not waiting
 
+	// External file drops delivered by platform hooks until serve drains them.
+	dropMu sync.Mutex
+	drops  [][]dropItem
+	drop   *fileDropper
+
 	tickAt time.Time // when the terminal is next to be told that time has passed; zero if it does not ask
 }
 
@@ -212,6 +217,8 @@ func run(o Options) int {
 	u.w.Option(opts...)
 	u.kick = make(chan struct{}, 1)
 	go u.kicker()
+	u.drop = newFileDropper(u.queueDrop)
+	defer u.drop.close()
 	u.bridge = frontend.New(u.wake)
 	u.bridge.ListenRemote(os.Stderr)
 	defer u.bridge.CloseRemote()
@@ -306,6 +313,9 @@ func run(o Options) int {
 		default:
 			onPlatformViewEvent(u.w, e)
 			handled := setIcon(u.w, e)
+			if u.drop != nil && u.drop.viewEvent(u.w, e) {
+				handled = true
+			}
 			if x11, ok := isX11(e); ok {
 				u.x11 = x11
 				handled = true
@@ -371,6 +381,11 @@ func (u *ui) kicker() {
 func (u *ui) serve() bool {
 	u.pending.Store(false)
 	busy, raised := u.bridge.Serve(u.term)
+	if batches := u.takeDrops(); len(batches) > 0 {
+		u.applyDrops(batches)
+		busy = true
+		raised = true
+	}
 	if u.reloadReady > 0 {
 		u.applyReloads()
 		busy = true

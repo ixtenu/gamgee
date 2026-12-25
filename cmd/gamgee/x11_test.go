@@ -20,8 +20,12 @@ import (
 // window manager reads, the window's properties.  The tests run with no window
 // manager, and cannot use Xlib, since a test cannot use cgo.
 type x11 struct {
-	conn net.Conn
-	root uint32 // the first screen's root window
+	conn    net.Conn
+	root    uint32 // the first screen's root window
+	resBase uint32 // base for client-allocated XIDs
+	resMask uint32
+	nextID  uint32
+	events  [][]byte // events read while waiting for a reply
 }
 
 var le = binary.LittleEndian
@@ -87,12 +91,19 @@ func (x *x11) setup() error {
 	if len(data) < 32 {
 		return errors.New("X server sent too short a setup")
 	}
+	x.resBase = le.Uint32(data[4:])
+	x.resMask = le.Uint32(data[8:])
 	off := 32 + pad4(int(le.Uint16(data[16:]))) + 8*int(data[21])
 	if len(data) < off+4 {
 		return errors.New("X server sent too short a setup")
 	}
 	x.root = le.Uint32(data[off:])
 	return nil
+}
+
+func (x *x11) newID() uint32 {
+	x.nextID++
+	return x.resBase | (x.nextID & x.resMask)
 }
 
 func pad4(n int) int { return (n + 3) &^ 3 }
@@ -119,8 +130,9 @@ func (x *x11) request(req []byte, reply bool) ([]byte, error) {
 				return nil, err
 			}
 			return append(buf, more...), nil
+		default:
+			x.events = append(x.events, buf)
 		}
-		// An event, though none were asked for.
 	}
 }
 
@@ -160,6 +172,7 @@ const (
 	x11Atom     = 4
 	x11Cardinal = 6
 	x11String   = 31
+	x11Window   = 33
 )
 
 // property returns the value of property prop of window w if it is of the given
@@ -404,3 +417,154 @@ func (p *x11Pointer) fake(kind, detail byte, pt image.Point) error {
 func (p *x11Pointer) move(pt image.Point) error { return p.fake(x11MotionNotify, 0, pt) }
 func (p *x11Pointer) press(b byte) error        { return p.fake(x11ButtonPress, b, image.Point{}) }
 func (p *x11Pointer) release(b byte) error      { return p.fake(x11ButtonRelease, b, image.Point{}) }
+
+// X11 event codes and masks used by the XDND test client.
+const (
+	x11PropertyNotify   = 28
+	x11SelectionRequest = 30
+	x11SelectionNotify  = 31
+	x11ClientMessage    = 33
+
+	x11PropertyDelete     = 1
+	x11PropertyChangeMask = 1 << 22
+)
+
+func (x *x11) createWindow() (uint32, error) {
+	wid := x.newID()
+	req := make([]byte, 32)
+	req[0] = 1 // CreateWindow
+	le.PutUint16(req[2:], 8)
+	le.PutUint32(req[4:], wid)
+	le.PutUint32(req[8:], x.root)
+	le.PutUint16(req[16:], 1) // width
+	le.PutUint16(req[18:], 1) // height
+	le.PutUint16(req[22:], 2) // InputOnly
+	if _, err := x.request(req, false); err != nil {
+		return 0, err
+	}
+	return wid, nil
+}
+
+func (x *x11) changeEventMask(w, mask uint32) error {
+	req := make([]byte, 16)
+	req[0] = 2 // ChangeWindowAttributes
+	le.PutUint16(req[2:], 4)
+	le.PutUint32(req[4:], w)
+	le.PutUint32(req[8:], 1<<11) // CWEventMask
+	le.PutUint32(req[12:], mask)
+	_, err := x.request(req, false)
+	return err
+}
+
+func (x *x11) changeProperty(w, prop, typ uint32, format byte, data []byte) error {
+	req := make([]byte, 24+pad4(len(data)))
+	req[0] = 18 // ChangeProperty, Replace
+	le.PutUint16(req[2:], uint16(len(req)/4))
+	le.PutUint32(req[4:], w)
+	le.PutUint32(req[8:], prop)
+	le.PutUint32(req[12:], typ)
+	req[16] = format
+	le.PutUint32(req[20:], uint32(len(data)/(int(format)/8)))
+	copy(req[24:], data)
+	_, err := x.request(req, false)
+	return err
+}
+
+func (x *x11) setSelectionOwner(owner, selection uint32) error {
+	req := make([]byte, 16)
+	req[0] = 22 // SetSelectionOwner
+	le.PutUint16(req[2:], 4)
+	le.PutUint32(req[4:], owner)
+	le.PutUint32(req[8:], selection)
+	_, err := x.request(req, false)
+	return err
+}
+
+func (x *x11) sendEvent(dest uint32, ev []byte) error {
+	req := make([]byte, 44)
+	req[0] = 25 // SendEvent, not propagated
+	le.PutUint16(req[2:], 11)
+	le.PutUint32(req[4:], dest)
+	copy(req[12:], ev[:32])
+	_, err := x.request(req, false)
+	return err
+}
+
+func (x *x11) sendClientMessage(dest, evWin, msgType uint32, d [5]uint32) error {
+	ev := make([]byte, 32)
+	ev[0] = x11ClientMessage
+	ev[1] = 32
+	le.PutUint32(ev[4:], evWin)
+	le.PutUint32(ev[8:], msgType)
+	for i, v := range d {
+		le.PutUint32(ev[12+4*i:], v)
+	}
+	return x.sendEvent(dest, ev)
+}
+
+func (x *x11) sendSelectionNotify(requestor, selection, target, prop, ts uint32) error {
+	ev := make([]byte, 32)
+	ev[0] = x11SelectionNotify
+	le.PutUint32(ev[4:], ts)
+	le.PutUint32(ev[8:], requestor)
+	le.PutUint32(ev[12:], selection)
+	le.PutUint32(ev[16:], target)
+	le.PutUint32(ev[20:], prop)
+	return x.sendEvent(requestor, ev)
+}
+
+func (x *x11) nextEvent() ([]byte, error) {
+	if len(x.events) > 0 {
+		ev := x.events[0]
+		x.events = x.events[1:]
+		return ev, nil
+	}
+	buf := make([]byte, 32)
+	if _, err := io.ReadFull(x.conn, buf); err != nil {
+		return nil, err
+	}
+	if buf[0] == 0 {
+		return nil, &x11Error{code: buf[1], major: buf[10]}
+	}
+	return buf, nil
+}
+
+func (x *x11) waitClientMessage(msgType uint32) ([5]uint32, error) {
+	for {
+		ev, err := x.nextEvent()
+		if err != nil {
+			return [5]uint32{}, err
+		}
+		if ev[0]&0x7f == x11ClientMessage && le.Uint32(ev[8:]) == msgType {
+			var d [5]uint32
+			for i := range d {
+				d[i] = le.Uint32(ev[12+4*i:])
+			}
+			return d, nil
+		}
+	}
+}
+
+func (x *x11) waitSelectionRequest(selection uint32) (requestor, target, prop, ts uint32, err error) {
+	for {
+		ev, err := x.nextEvent()
+		if err != nil {
+			return 0, 0, 0, 0, err
+		}
+		if ev[0]&0x7f == x11SelectionRequest && le.Uint32(ev[16:]) == selection {
+			return le.Uint32(ev[12:]), le.Uint32(ev[20:]), le.Uint32(ev[24:]), le.Uint32(ev[4:]), nil
+		}
+	}
+}
+
+func (x *x11) waitPropertyDelete(w, prop uint32) error {
+	for {
+		ev, err := x.nextEvent()
+		if err != nil {
+			return err
+		}
+		if ev[0]&0x7f == x11PropertyNotify && le.Uint32(ev[4:]) == w && le.Uint32(ev[8:]) == prop && ev[16] == x11PropertyDelete {
+			return nil
+		}
+	}
+}

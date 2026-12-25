@@ -558,6 +558,13 @@ Intentional differences from samterm:
   the command window falls back to the active file window if no file window has
   been focused yet.  Bracketed paste in text mode inserts pasted text verbatim
   without triggering key bindings or `autoindent`.
+- In graphical mode on Windows, macOS, and X11, dragging one or more local files
+  from a file manager onto the window opens each valid file with an echoed `B`
+  command (matching `gamgee -B`, including binary files) and raises the window.
+  Directories, non-local URIs, non-regular files, and paths with invalid UTF-8
+  or newlines are skipped with a `?drop:` message in the command window without
+  preventing valid files in the same drop from opening.  samterm does not
+  support drag-and-drop.
 - Clicking the window's close button asks the host to exit like `q` and warns
   about unwritten changes in the same way.  Whereas a second `q` discards
   unwritten changes, a second close saves them in Gamgee's state directory (just
