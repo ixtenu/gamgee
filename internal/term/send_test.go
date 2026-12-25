@@ -543,7 +543,7 @@ func TestBareSendShellWindow(t *testing.T) {
 		t.Skip("interactive shell windows (W) are not supported on Windows")
 	}
 	t.Run("live shell sends selection, token, multi-chunk, and mouse-target to PTY", func(t *testing.T) {
-		s := newSendSession(t, image.Pt(70, 24), map[string]string{"f.txt": "hello\n"}, []string{"f.txt"})
+		s := newSendSession(t, image.Pt(80, 44), map[string]string{"f.txt": "hello\n"}, []string{"f.txt"})
 		s.term.Command("W")
 		s.settle()
 
@@ -585,11 +585,12 @@ func TestBareSendShellWindow(t *testing.T) {
 		}
 
 		// Multi-chunk send (> maxShellTypeBytes) in a live shell window submits
-		// once: 800 3-byte runes (2400 UTF-8 bytes) fit on screen so the rasp
+		// once: five pure-ASCII lines (~2300 bytes total, each well under the
+		// 1024-byte BSD/macOS MAX_CANON line limit) fit on screen so the rasp
 		// holds all of them while exceeding a single Tshelltype frame.
-		s.term.Type("printf 'true %s && printf %%s_%%s\\\\n LONG SENT\\nLONG_READY\\n' \"$(awk 'BEGIN{for(i=0;i<800;i++)printf \"世\"}')\"\n")
+		s.term.Type("awk 'BEGIN{for(i=0;i<4;i++){printf \"true \";for(j=0;j<450;j++)printf \"a\";printf \" &&\\n\"}printf \"true \";for(j=0;j<450;j++)printf \"a\";printf \" && printf %%s_%%s\\\\n LONG SENT\\nLONG_READY\\n\"}'\n")
 		s.waitScreen("LONG_READY ")
-		s.term.Command("/^true 世+ && printf %s_%s\\\\n LONG SENT$/")
+		s.term.Command("/^true a+ &&$/,/&& printf %s_%s\\\\n LONG SENT$/")
 		s.settle()
 		s.press("A-Return")
 		s.waitScreen("LONG_SENT")
