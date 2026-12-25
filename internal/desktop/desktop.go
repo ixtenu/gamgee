@@ -26,6 +26,16 @@ const ID = "gamgee"
 //go:embed gamgee-*.png
 var pngs embed.FS
 
+// IconPNG returns the raw PNG bytes for the icon at the given square pixel
+// size, or nil if that size is not embedded.
+func IconPNG(size int) []byte {
+	b, err := pngs.ReadFile(fmt.Sprintf("gamgee-%d.png", size))
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
 // Icons returns the icon at each size it is drawn at, smallest first, up to
 // largest pixels square.
 func Icons(largest int) []image.Image {

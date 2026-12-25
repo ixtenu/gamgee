@@ -128,6 +128,7 @@ func TestSessionLayoutSaveAndRestore(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
+	t.Setenv("LOCALAPPDATA", dir)
 	t.Setenv("XDG_STATE_HOME", "")
 
 	var aLines strings.Builder
@@ -276,6 +277,7 @@ func TestSessionShrunkenFileClampsOrigin(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
+	t.Setenv("LOCALAPPDATA", dir)
 	t.Setenv("XDG_STATE_HOME", "")
 
 	var lines strings.Builder
@@ -320,6 +322,7 @@ func TestSessionDirtyNamelessRestoreAndClose(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
+	t.Setenv("LOCALAPPDATA", dir)
 	t.Setenv("XDG_STATE_HOME", "")
 
 	sub := filepath.Join(dir, "gone-dir")
@@ -351,7 +354,9 @@ func TestSessionDirtyNamelessRestoreAndClose(t *testing.T) {
 	h1.cmd("S ../sess.toml")
 	h1.stop()
 
-	t.Chdir(dir)
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
 	// Remove gone-dir (warning before the dirty nameless file) and gone.txt
 	// (warning after it) so loadSession emits warnings across s.seq++.
 	if err := os.RemoveAll(sub); err != nil {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -57,7 +58,11 @@ func TestSessionLineSaveLoad(t *testing.T) {
 	if status != "0" {
 		t.Fatalf("save status = %q, stderr = %q", status, stderr)
 	}
-	if !strings.Contains(stderr, "~/.local/state/gamgee/session.toml\n") {
+	wantSessPath := "~/.local/state/gamgee/session.toml\n"
+	if runtime.GOOS == "windows" {
+		wantSessPath = "~/gamgee/session.toml\n"
+	}
+	if !strings.Contains(stderr, wantSessPath) {
 		t.Errorf("stderr did not report saved session path: %q", stderr)
 	}
 	defPath, err := session.Path()
@@ -71,8 +76,8 @@ func TestSessionLineSaveLoad(t *testing.T) {
 	if len(warnings) != 0 {
 		t.Errorf("unexpected warnings: %v", warnings)
 	}
-	if sess.Cwd != sub {
-		t.Errorf("Cwd = %q, want %q", sess.Cwd, sub)
+	if sess.Cwd != cleanname(sub) {
+		t.Errorf("Cwd = %q, want %q", sess.Cwd, cleanname(sub))
 	}
 	if sess.LastPattern != "beta" {
 		t.Errorf("LastPattern = %q, want %q", sess.LastPattern, "beta")
@@ -85,10 +90,16 @@ func TestSessionLineSaveLoad(t *testing.T) {
 	}
 
 	// Start in a different directory with no files and run L with no args.
-	t.Chdir(dir)
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	pwdCmd := "!pwd"
+	if runtime.GOOS == "windows" {
+		pwdCmd = "!cd"
+	}
 	loadCmds := strings.Join([]string{
 		"L",
-		"!pwd",
+		pwdCmd,
 		"n",
 		"P",
 		"o",
@@ -259,7 +270,9 @@ func TestSessionMissingCwdAndMissingFileWarn(t *testing.T) {
 	sessPath := filepath.Join(dir, "s.toml")
 
 	runLine(t, Config{}, "cd gone\nB vanish.txt ../stay.txt\nb vanish.txt\nS ../s.toml\nq\n")
-	t.Chdir(dir)
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.RemoveAll(sub); err != nil {
 		t.Fatal(err)
 	}
@@ -543,8 +556,8 @@ func TestSessionLoadWarningsThenCloseDirtyNameless(t *testing.T) {
 func TestSessionLoadWarningsAcrossDirtyThenClose(t *testing.T) {
 	dir, _ := saveDir(t)
 	sessPath := filepath.Join(dir, "multiwarn.toml")
-	gone1 := filepath.Join(dir, "gone1.txt")
-	gone2 := filepath.Join(dir, "gone2.txt")
+	gone1 := cleanname(filepath.Join(dir, "gone1.txt"))
+	gone2 := cleanname(filepath.Join(dir, "gone2.txt"))
 	writeFile(t, sessPath, strings.Join([]string{
 		"version = 1",
 		"",
@@ -566,7 +579,7 @@ func TestSessionLoadWarningsAcrossDirtyThenClose(t *testing.T) {
 		ps.send(proto.Tstartcmdfile, uint64(CmdFile))
 		ps.readUntilUnlock()
 
-		ps.typeCmd("L " + sessPath + "\n")
+		ps.typeCmd("L " + cleanname(sessPath) + "\n")
 		ps.readUntilUnlock()
 
 		tag := ps.findNamelessTag()
@@ -598,7 +611,7 @@ func TestSessionStartupWithRescueSave(t *testing.T) {
 		"version = 1",
 		"",
 		"[[file]]",
-		`name = "` + filepath.Join(dir, "a.txt") + `"`,
+		`name = "` + cleanname(filepath.Join(dir, "a.txt")) + `"`,
 	}, "\n")+"\n")
 
 	if _, err := rescue.Write(base, rescueTime(), rescuePid(), []rescue.Buffer{

@@ -156,6 +156,7 @@ type ui struct {
 
 	x11           bool              // the window system is X11 rather than Wayland
 	darwin        bool              // running on macOS
+	windows       bool              // running on Windows
 	textBeforeKey bool              // macOS delivers EditEvent before key.Event
 	renderer      *fallbackRenderer // non-nil when using a custom renderer (macOS software GL or X11 without MIT-SHM)
 	wheel         float32           // lines of scrolling not yet passed on
@@ -195,6 +196,7 @@ func run(o Options) int {
 		w:             new(app.Window),
 		systemFonts:   true,
 		darwin:        runtime.GOOS == "darwin",
+		windows:       runtime.GOOS == "windows",
 		textBeforeKey: runtime.GOOS == "darwin",
 		renderer:      newFallbackRenderer(),
 	}
@@ -303,10 +305,9 @@ func run(o Options) int {
 			e.Frame(gtx.Ops)
 		default:
 			onPlatformViewEvent(u.w, e)
-			handled := false
+			handled := setIcon(u.w, e)
 			if x11, ok := isX11(e); ok {
 				u.x11 = x11
-				setIcon(e)
 				handled = true
 			}
 			if u.renderer != nil && u.renderer.viewEvent(u.w, e) {
@@ -948,6 +949,11 @@ func (u *ui) wheelLines(dy float32, discrete bool) int {
 		// X11 has only wheel "buttons".  Gio reports ten units when one
 		// goes down and ten more when it comes up: twenty to the notch.
 		u.wheel += dy / 20 * perNotch
+	case u.windows:
+		// Windows reports raw WM_POINTERWHEEL deltas: 120 units per
+		// notch (or fractional multiples for high-resolution wheels and
+		// precision touchpads).
+		u.wheel += dy / 120 * perNotch
 	case !u.darwin && mag >= 100 && float32(int(mag/50))*50 == mag:
 		// On Wayland a notch arrives as a round number that depends on
 		// the compositor: 100 from some and 150 from others.  The
@@ -985,6 +991,9 @@ func (u *ui) wheelNotches(dy float32, discrete bool) int {
 		// X11 reports ten units on press and ten on release: twenty to
 		// the notch.
 		u.wheelNotch += dy / 20
+	case u.windows:
+		// Windows reports 120 units per notch.
+		u.wheelNotch += dy / 120
 	case !u.darwin && mag >= 100 && float32(int(mag/50))*50 == mag:
 		if u.notch == 0 || mag < u.notch {
 			u.notch = mag

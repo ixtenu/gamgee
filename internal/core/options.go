@@ -261,7 +261,7 @@ func formatSize(n int64) string {
 // rescue because its full path cannot be represented in UTF-8: the name is
 // relative and the working directory is not valid UTF-8 (or unknown).
 func (s *Sam) unrescuable(name []rune) bool {
-	return len(name) > 0 && name[0] != '/' && len(s.curwd) == 0
+	return len(name) > 0 && !isAbsRunes(name) && len(s.curwd) == 0
 }
 
 // norescued reports whether the configuration file's norescue patterns name f
@@ -276,7 +276,7 @@ func (s *Sam) norescued(f *File, name []rune) bool {
 	path := cleanname(string(s.fullname(slices.Clone(name))))
 	if path != f.nrpath {
 		f.nrpath = path
-		f.nr = !filepath.IsAbs(path) || rescue.Excluded(s.norescue, s.home(), path)
+		f.nr = !isAbsPath(path) || rescue.Excluded(s.norescue, s.home(), path)
 	}
 	return f.nr
 }
@@ -288,12 +288,14 @@ func (s *Sam) editorconfig(f *File, name []rune) OptionSet {
 		return OptionSet{}
 	}
 	path := string(name)
-	if !filepath.IsAbs(path) {
+	if !isAbsPath(path) {
 		wd, err := Getwd()
 		if err != nil {
 			return OptionSet{}
 		}
 		path = filepath.Join(wd, path)
+	} else {
+		path = filepath.FromSlash(path)
 	}
 	if path != f.ecpath {
 		f.ecpath = path

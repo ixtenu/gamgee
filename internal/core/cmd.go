@@ -265,6 +265,10 @@ func (s *Sam) inputline() int {
 		s.line[i] = c
 		i++
 		if c == '\n' {
+			if stripCRLFOnCmdInput && !s.downloaded && s.cmdin == nil && i >= s.linep+2 && s.line[i-2] == '\r' {
+				s.line[i-2] = '\n'
+				i--
+			}
 			break
 		}
 	}

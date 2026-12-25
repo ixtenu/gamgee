@@ -232,7 +232,7 @@ func newSam(in io.Reader, out, err io.Writer) *Sam {
 		compat: compatMode,
 
 		defaults:      defaultOptions,
-		shellprog:     DefaultShell,
+		shellprog:     defaultShell(),
 		winscrollback: DefaultWinScrollback,
 		rescuemax:     DefaultRescueMaxSize,
 	}

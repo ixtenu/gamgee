@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"syscall"
 )
 
 func (s *Sam) resetsys() {
@@ -29,7 +28,7 @@ func (s *Sam) syserror(a string, e error) {
 func (s *Sam) Write(w io.Writer, p []byte) int {
 	m, err := w.Write(p)
 	if m != len(p) {
-		if s.bpipeok && (errors.Is(err, syscall.EPIPE) || errors.Is(err, os.ErrClosed)) {
+		if s.bpipeok && (isBrokenPipe(err) || errors.Is(err, os.ErrClosed)) {
 			return m
 		}
 		s.syserror("write", err)

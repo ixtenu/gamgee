@@ -10,12 +10,60 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
+	"unicode/utf8"
 )
 
 // errIsDir is the OS error reported when attempting to open a directory for
 // editing or reading.
 var errIsDir error = syscall.EISDIR
+
+const (
+	stripCRLFOnShell    = false
+	stripCRLFOnCmdInput = false
+)
+
+func defaultShell() string {
+	return "/bin/sh"
+}
+
+func samErrDir() string {
+	return "/tmp"
+}
+
+func defaultUser() string {
+	if u := os.Getenv("USER"); u != "" {
+		return u
+	}
+	// untested: $USER is always set in the harness, so the fallbacks are
+	// unused
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		// untested
+		return u.Username
+	}
+	// untested
+	return "nobody"
+}
+
+func isCmdExe(string) bool { return false }
+
+func isBrokenPipe(err error) bool {
+	return errors.Is(err, syscall.EPIPE)
+}
+
+func homedir() string {
+	h := os.Getenv("HOME")
+	if h == "" {
+		// untested
+		h = "/"
+	}
+	return h
+}
 
 // Getwd returns the physical path of the current working directory, bypassing
 // $PWD.  Using the physical path consistently keeps cd from mixing a logical
@@ -87,6 +135,23 @@ func killedBySIGINT(c *exec.Cmd) bool {
 	return ok && ws.Signaled() && ws.Signal() == syscall.SIGINT
 }
 
+// shellProc tracks a running Unix shell command and its process group.
+type shellProc struct {
+	cmd *exec.Cmd
+}
+
+func newShellCmd(prog, cmdline string, needGroup bool) (*exec.Cmd, *shellProc) {
+	c := &exec.Cmd{Path: prog, Args: []string{filepath.Base(prog), "-c", cmdline}}
+	if needGroup {
+		setShellPgid(c)
+	}
+	return c, &shellProc{cmd: c}
+}
+
+func (*shellProc) afterStart() {}
+func (sp *shellProc) kill()    { killShell(sp.cmd) }
+func (*shellProc) close()      {}
+
 // setShellPgid puts c into its own process group so killShell can terminate the
 // shell together with any child processes it forks (which some /bin/sh
 // implementations, such as OpenBSD's pdksh, do even for a single command).
@@ -105,4 +170,76 @@ func killShell(c *exec.Cmd) {
 		_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
 	}
 	_ = c.Process.Kill()
+}
+
+func isAbsPath(p string) bool {
+	return len(p) > 0 && p[0] == '/'
+}
+
+func isAbsRunes(r []rune) bool {
+	return len(r) > 0 && r[0] == '/'
+}
+
+func isRootRelRunes([]rune) bool                  { return false }
+func isDriveRelRunes([]rune) bool                 { return false }
+func drivePrefix([]rune) []rune                   { return nil }
+func (s *Sam) resolveDriveRel(name []rune) []rune { return name }
+
+// cleanname is plan9's cleanname; path.Clean matches it for the paths sam sees.
+func cleanname(p string) string {
+	return path.Clean(p)
+}
+
+func pathEqual(a, b string) bool {
+	return a == b
+}
+
+func runesPathEqual(a, b []rune) bool {
+	return runesCompare(a, b) == 0
+}
+
+func runesPathHasPrefix(s, pre []rune) bool {
+	return len(s) >= len(pre) && slices.Equal(s[:len(pre)], pre)
+}
+
+func cutPathPrefix(s, prefix string) (string, bool) {
+	return strings.CutPrefix(s, prefix)
+}
+
+func pathContains(s, sub string) bool {
+	return strings.Contains(s, sub)
+}
+
+func isRootPath(p string) bool {
+	return p == "/"
+}
+
+func isTildeRel(p string) bool {
+	return p == "~" || strings.HasPrefix(p, "~/")
+}
+
+func joinTildeHome(home, rest string) string {
+	return path.Join(home, rest)
+}
+
+func invalidLineColon(s string, i int) bool {
+	return s[i-1] == '/'
+}
+
+func isCompleteNameRune(rune) bool               { return false }
+func extendDrivePrefix(_ []rune, s, _ Posn) Posn { return s }
+func normalizeCompleteWord(w string) string      { return w }
+func parentDir(p string) string                  { return path.Dir(p) }
+func joinDir(base, rel string) string            { return path.Join(base, rel) }
+func hasCompletePrefix(n, base string) bool      { return strings.HasPrefix(n, base) }
+
+func commonprefix(a, b string) string {
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	for i > 0 && i < len(a) && !utf8.RuneStart(a[i]) {
+		i--
+	}
+	return a[:i]
 }

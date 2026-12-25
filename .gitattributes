@@ -1,0 +1,3 @@
+# Keep golden test archives with their exact byte-for-byte line endings on
+# every platform, even when Git is configured with core.autocrlf=true.
+**/testdata/** -text

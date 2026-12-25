@@ -1,4 +1,4 @@
-.Dd December 23, 2026
+.Dd December 25, 2026
 .Dt GAMGEE 1
 .Os
 .Sh NAME
@@ -84,7 +84,12 @@ or stream-editor flags
 Read configuration from
 .Ar file
 instead of the default location
-.Pq Pa ~/.config/gamgee/config.toml .
+.Po
+.Pa ~/.config/gamgee/config.toml
+on Unix, or
+.Pa %APPDATA%\egamgee\econfig.toml
+on Windows
+.Pc .
 If
 .Ar file
 cannot be read or contains an error,
@@ -240,7 +245,7 @@ unset on Linux and BSD,
 .Ev SSH_TTY
 or
 .Ev SSH_CONNECTION
-set on macOS, or when built without the graphical interface
+set on macOS or Windows, or when built without the graphical interface
 .Pc .
 Refuses to start when
 .Ev TERM
@@ -293,9 +298,11 @@ other style
 .Pc ,
 .Nm
 prints a warning when reading the file.
-Text read from or sent to shell commands
+On Unix, text read from or sent to shell commands
 .Pq Ic < , Ic > , Ic \&|
-is not converted.
+is not converted; on Windows, CR LF in shell command output
+.Pq and in Fl d No and Fl f No command input
+is converted to LF.
 .Pp
 In graphical mode, text is segmented into Unicode extended grapheme clusters
 .Pq UAX #29 .
@@ -347,7 +354,7 @@ In file-name commands, a leading
 .Li ~
 .Pq alone or followed by Li /
 expands to the user's home directory
-.Pq Ev HOME .
+.Pq Ev HOME , No or Ev USERPROFILE No on Windows if Ev HOME No is unset .
 The form
 .Li ~user
 is not expanded.
@@ -365,6 +372,13 @@ Files are sorted in menu order by their displayed names, and
 and fuzzy
 .Ic b
 match against displayed names.
+On Windows, file paths are normalized internally to forward slashes with native
+drive letters
+.Pq Pa C:/dir/file.txt
+and UNC roots
+.Pq Pa //server/share/file.txt ;
+both backslashes and forward slashes are accepted on input, and path comparisons
+are case-insensitive while preserving on-disk casing.
 .Pp
 In command-line arguments
 .Pq including Fl B No and Fl E
@@ -884,15 +898,29 @@ and
 if
 .Ar shell-command
 is omitted, the last shell command of any type is repeated.
-Shell commands are run via the configured shell
-.Pq default Pa /bin/sh
-as
-.Ql "shell \-c command" ,
+Shell commands are run via the configured shell: on Unix, this defaults to
+.Pa /bin/sh
+and runs as
+.Ql "shell \-c command" ;
+on Windows, it defaults to
+.Ev COMSPEC
+.Pq falling back to Pa cmd.exe ,
+invoking
+.Pa cmd.exe
 with
+.Ql "/s /c" ,
+PowerShell
+.Pq Pa powershell.exe No or Pa pwsh.exe
+with
+.Ql "\-NoProfile \-Command" ,
+and POSIX shells with
+.Ql "\-c" .
+Commands receive
 .Ev samfile
 and
 .Ev %
-set to the current file's path,
+set to the current file's path
+.Pq using backslashes for Pa cmd.exe No on Windows ,
 .Ev samline ,
 .Ev samcol ,
 .Ev samdot ,
@@ -910,12 +938,14 @@ Standard input for
 .Ic \&!
 and
 .Ic <
-is
-.Pa /dev/null .
+is the null device
+.Pq Pa /dev/null No on Unix .
 In graphical mode, unassigned output
 .Pq stdout for Ic \&! No and Ic > , No stderr for all four
 is written to
-.Pa /tmp/sam. Ns Ar user Ns Pa .err
+.Pa sam. Ns Ar user Ns Pa .err
+in the system temporary directory
+.Pq Pa /tmp No on Unix
 and the first 200 lines
 .Pq up to 32 KiB
 are displayed in the command window, with a notice if more output remains in
@@ -1151,7 +1181,7 @@ Not allowed in line-editor mode
 .Pq Fl d
 or stream-editor mode
 .Pq Fl S ,
-and not recorded for undo.
+unsupported on Windows, and not recorded for undo.
 .It Pq empty
 If an address is given, set dot to the range; in graphical mode, the resulting
 dot is selected and scrolled into view, while in line-editor mode it is
@@ -1292,7 +1322,7 @@ are ignored.
 .Ss Line-editor mode
 In line-editor mode
 .Pq Fl d ,
-when standard input is a terminal,
+on Unix when standard input is a terminal,
 .Ev TERM
 is not
 .Qq dumb ,
@@ -1306,11 +1336,11 @@ and the terminal is restored to cooked mode before each command runs and
 whenever
 .Nm
 suspends or exits.
-When standard input is not a terminal or
+When standard input is not a terminal,
 .Ev TERM
 is
 .Qq dumb ,
-lines are read directly without interactive editing.
+or on Windows, lines are read directly without interactive editing.
 .Pp
 Interactive line-editing keys
 .Pq Li C\- No is Control and Li A\- No is Alt :
@@ -1611,7 +1641,12 @@ UTF-8 text files open in
 and jump to any specified line; directories, binary files, and URLs open in the
 desktop's default application via
 .Xr xdg-open 1
-.Pq or Xr open 1 No on macOS .
+.Po
+.Xr open 1
+on macOS, or
+.Ql "cmd /c start"
+on Windows
+.Pc .
 Errors are reported in the command window.
 .It Ic / Ns Ar regexp
 .Pq File windows only, once a search pattern exists .
@@ -1878,10 +1913,11 @@ A leading
 expands to
 .Ev HOME .
 .Ss Shell windows
-In graphical and text mode, the
+In graphical and text mode on Unix, the
 .Ic W Op Ar shell-command
 command opens an interactive dumb-terminal shell window backed by a Unix
-pseudo-terminal.
+pseudo-terminal
+.Pq unsupported on Windows .
 The new window is placed automatically below the command window and receives
 keyboard focus immediately.
 Bare
@@ -2057,7 +2093,7 @@ command
 .Po
 unbound by default, since
 .Li C\-z
-is bound to undo; a no-op in graphical mode
+is bound to undo; Unix text mode only, and a no-op elsewhere
 .Pc
 restores the terminal and suspends the editor's process group with
 .Dv SIGTSTP ,
@@ -2101,7 +2137,13 @@ from receiving
 losing the controlling terminal, or encountering an internal error\(emit saves
 every modified non-empty file in full under
 .Pa $XDG_STATE_HOME/gamgee/saved/
-.Pq default Pa ~/.local/state/gamgee/saved/
+.Po
+default
+.Pa ~/.local/state/gamgee/saved/
+on Unix, or
+.Pa %LOCALAPPDATA%\egamgee\esaved\e
+on Windows
+.Pc
 and prints the save directory path to standard error.
 Each save is its own directory containing an index and the files stored under
 their full paths.
@@ -2193,7 +2235,13 @@ command writes the current session as a TOML file to
 .Ar file ,
 or to
 .Pa $XDG_STATE_HOME/gamgee/session.toml
-.Pq default Pa ~/.local/state/gamgee/session.toml
+.Po
+default
+.Pa ~/.local/state/gamgee/session.toml
+on Unix, or
+.Pa %LOCALAPPDATA%\egamgee\esession.toml
+on Windows
+.Pc
 when omitted, using an atomic write with mode 0600 for newly created files
 .Pq preserving existing permissions when overwriting .
 The
@@ -2253,7 +2301,14 @@ At startup,
 .Nm
 reads a TOML configuration file from
 .Pa $XDG_CONFIG_HOME/gamgee/config.toml
-.Pq Pa ~/.config/gamgee/config.toml No if Ev XDG_CONFIG_HOME No is unset ,
+.Po
+.Pa ~/.config/gamgee/config.toml
+on Unix, or
+.Pa %APPDATA%\egamgee\econfig.toml
+on Windows if
+.Ev XDG_CONFIG_HOME
+is unset
+.Pc ,
 or from the path given to
 .Fl config .
 Every setting is optional.
@@ -2279,12 +2334,18 @@ Shell program used for
 .Ic > ,
 and
 .Ic \&|
-commands, invoked as
-.Ql "shell \-c command" .
+commands.
+On Unix, invoked as
+.Ql "shell \-c command"
+.Pq default Qq /bin/sh .
+On Windows, defaults to
+.Ev COMSPEC
+.Pq falling back to Qq cmd.exe
+and chooses flags automatically for
+.Pa cmd.exe ,
+PowerShell, and POSIX shells.
 A bare command name is searched in
 .Ev PATH .
-Default:
-.Qq /bin/sh .
 .It Cm norescue = Op Ar pattern , ...
 List of path patterns for files that must never be saved in the state
 directory.
@@ -2295,9 +2356,11 @@ glob syntax
 and must start with
 .Li / ,
 .Li ~ ,
-or
-.Li ** .
-Each pattern matches against a file's full path and every ancestor directory,
+.Li ** ,
+or a Windows drive letter
+.Pq such as Li C:/ .
+Each pattern matches against a file's full path and every ancestor directory
+.Pq case-insensitively on Windows ,
 following symbolic links, so naming a directory covers everything inside it.
 Default:
 .Li [] .
@@ -2561,8 +2624,8 @@ to a live shell window
 .It Cm suspend
 Suspend the editor with
 .Dv SIGTSTP
-in text mode
-.Pq no-op in graphical mode .
+in text mode on Unix
+.Pq no-op elsewhere .
 .El
 .It Cm [[chord]]
 Array of tables defining mouse chords.
@@ -2641,6 +2704,18 @@ to
 .El
 .Sh ENVIRONMENT
 .Bl -tag -width "GAMGEE_SHELL_TOKEN"
+.It Ev APPDATA
+Default base directory on Windows for
+.Pa gamgee\econfig.toml
+when
+.Ev XDG_CONFIG_HOME
+is unset.
+.It Ev COMSPEC
+Default shell on Windows when
+.Cm shell
+is unset in
+.Pa config.toml
+.Pq falls back to Pa cmd.exe .
 .It Ev GAMGEE_SOCKET
 Path of the Unix domain socket for a running graphical
 .Nm
@@ -2662,7 +2737,20 @@ User's home directory, used for
 .Li ~
 expansion,
 .Ic cd
-without arguments, and default configuration and state paths.
+without arguments, and default Unix configuration and state paths
+.Pq falls back to Ev USERPROFILE No on Windows .
+.It Ev LOCALAPPDATA
+Default base directory on Windows for
+.Pa gamgee\e
+saved unwritten changes,
+.Pa gamgee\esession.toml ,
+and
+.Pa gamgee\erun\e
+control sockets when
+.Ev XDG_STATE_HOME
+or
+.Ev XDG_RUNTIME_DIR
+is unset.
 .It Ev NO_COLOR
 When set to a non-empty value, disables ANSI color accents in text mode
 .Pq Fl t .
@@ -2675,7 +2763,12 @@ in
 .Pa config.toml
 is a bare command name, and used to find
 .Xr xdg-open 1
-.Pq or Xr open 1 No on macOS .
+.Po
+.Xr open 1
+on macOS, or
+.Pa cmd.exe
+on Windows
+.Pc .
 .It Ev SHELL
 Fallback interactive shell for bare
 .Ic W
@@ -2697,19 +2790,29 @@ Used to name the shell diagnostic output file
 .It Ev XDG_CONFIG_HOME
 Base directory for
 .Pa gamgee/config.toml
-.Pq defaults to Pa ~/.config .
+.Pq defaults to Pa ~/.config No on Unix, or Ev APPDATA No on Windows .
 .It Ev XDG_RUNTIME_DIR
 Base directory for
 .Pa gamgee/ Ns Ar pid Ns Pa .sock
 control sockets
-.Pq defaults to Pa gamgee\- Ns Ar uid No under Ev TMPDIR No or Pa /tmp .
+.Po
+defaults to
+.Pa gamgee\- Ns Ar uid
+under
+.Ev TMPDIR
+or
+.Pa /tmp
+on Unix, or
+.Pa %LOCALAPPDATA%\egamgee\erun
+on Windows
+.Pc .
 .It Ev XDG_STATE_HOME
 Base directory for
 .Pa gamgee/
 saved unwritten changes and the default
 .Pa gamgee/session.toml
 session file
-.Pq defaults to Pa ~/.local/state .
+.Pq defaults to Pa ~/.local/state No on Unix, or Ev LOCALAPPDATA No on Windows .
 .It Ev samfile , Ev %
 Set in the environment of shell commands
 .Pq Ic \&! , < , > , \&|
@@ -2753,11 +2856,11 @@ All five are empty when no loaded current file is active
 .Sh FILES
 .Bl -tag -width Ds
 .It Pa ~/.config/gamgee/config.toml
-Default configuration file
-.Pq under Ev XDG_CONFIG_HOME No when set .
+Default configuration file on Unix
+.Pq Pa %APPDATA%\egamgee\econfig.toml No on Windows; under Ev XDG_CONFIG_HOME No when set .
 .It Pa ~/.local/state/gamgee/
-State directory for unwritten changes
-.Pq under Ev XDG_STATE_HOME No when set ,
+State directory for unwritten changes on Unix
+.Pq Pa %LOCALAPPDATA%\egamgee\e No on Windows; under Ev XDG_STATE_HOME No when set ,
 containing
 .Pa saved/ ,
 .Pa running/ ,
@@ -2768,14 +2871,17 @@ Default session file for
 .Ic S
 and
 .Ic L
-.Pq under Ev XDG_STATE_HOME No when set .
+on Unix
+.Pq Pa %LOCALAPPDATA%\egamgee\esession.toml No on Windows; under Ev XDG_STATE_HOME No when set .
 .It Pa $XDG_RUNTIME_DIR/gamgee/ Ns Ar pid Ns Pa .sock
-Control socket for a running graphical instance, used by
+Control socket for a running graphical or text-mode instance, used by
 .Fl B
 and
-.Fl E .
+.Fl E
+.Pq Pa %LOCALAPPDATA%\egamgee\erun\e Ns Ar pid Ns Pa .sock No on Windows when Ev XDG_RUNTIME_DIR No is unset .
 .It Pa /tmp/sam. Ns Ar user Ns Pa .err
-Collected diagnostic and unassigned output of shell commands in graphical mode.
+Collected diagnostic and unassigned output of shell commands in graphical mode
+.Pq in the system temporary directory on Windows .
 .It Pa .editorconfig
 Per-directory editing options consulted for opened files.
 .El
@@ -2928,6 +3034,15 @@ for native selection
 and terminals that disable OSC 52 clipboard reads fall back to
 .Nm Ns 's
 internal snarf buffer.
+.Pp
+On Windows, interactive shell windows
+.Pq Ic W ,
+built-in raw-mode line editing in
+.Fl d ,
+and text-mode
+.Cm suspend
+are not supported, and graphical text uses a pure-Go unhinted outline rasterizer
+rather than FreeType.
 .Sh SEE ALSO
 .Xr ed 1 ,
 .Xr grep 1 ,

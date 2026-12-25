@@ -16,6 +16,7 @@ package term
 import (
 	"image"
 	"math"
+	"runtime"
 	"strings"
 
 	"github.com/ixtenu/gamgee/internal/frame"
@@ -1029,6 +1030,8 @@ func pathrune(c rune) bool {
 	switch c {
 	case '_', '-', '.', '/', '~', '+', ':', '@', '%', '#', '=', '?', '&', ',':
 		return true
+	case '\\':
+		return runtime.GOOS == "windows"
 	}
 	return false
 }

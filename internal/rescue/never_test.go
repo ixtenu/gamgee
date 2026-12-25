@@ -3,11 +3,17 @@ package rescue
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
 func TestCheckPattern(t *testing.T) {
-	for _, p := range []string{"/dev/shm", "~", "~/Private", "~/Private/**", "**/secret", "/media/*/vault", "/a/{b,c}"} {
+	valid := []string{"/dev/shm", "~", "~/Private", "~/Private/**", "**/secret", "/media/*/vault", "/a/{b,c}"}
+	if runtime.GOOS == "windows" {
+		valid = append(valid, "C:/Private", `C:\Private\**`, "d:/vault")
+	}
+	for _, p := range valid {
 		if err := CheckPattern(p); err != nil {
 			t.Errorf("CheckPattern(%q) = %v, want nil", p, err)
 		}
@@ -67,6 +73,24 @@ func TestExcluded(t *testing.T) {
 	} {
 		if got := Excluded(c.patterns, c.home, c.path); got != c.want {
 			t.Errorf("Excluded(%q, %s, %s) = %v, want %v", c.patterns, c.home, c.path, got, c.want)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		drive := filepath.ToSlash(home)
+		winCases := []struct {
+			patterns []string
+			path     string
+			want     bool
+		}{
+			{[]string{strings.ToLower(drive) + "/private"}, drive + "/Private/a.txt", true},
+			{[]string{filepath.FromSlash(drive + "/Private/**")}, drive + "/PRIVATE/sub/a.txt", true},
+			{[]string{"~/PRIVATE"}, drive + "/private/a.txt", true},
+			{[]string{"~/Private"}, drive + "/Public/a.txt", false},
+		}
+		for _, c := range winCases {
+			if got := Excluded(c.patterns, home, c.path); got != c.want {
+				t.Errorf("Windows Excluded(%q, %s, %s) = %v, want %v", c.patterns, home, c.path, got, c.want)
+			}
 		}
 	}
 }

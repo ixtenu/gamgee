@@ -141,8 +141,8 @@ func TestKeepReloadNoRescue(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, "Private/secret", "top secret\n")
-	a := filepath.Join(dir, "a")
-	secret := filepath.Join(dir, "Private", "secret")
+	a := cleanname(filepath.Join(dir, "a"))
+	secret := cleanname(filepath.Join(dir, "Private", "secret"))
 
 	var next HostConfig
 	synctest.Test(t, func(t *testing.T) {

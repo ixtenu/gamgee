@@ -14,7 +14,7 @@ import (
 
 func defaultHasGUI() bool {
 	switch runtime.GOOS {
-	case "darwin":
+	case "darwin", "windows":
 		return os.Getenv("SSH_TTY") == "" && os.Getenv("SSH_CONNECTION") == ""
 	case "linux", "freebsd", "openbsd", "netbsd", "dragonfly":
 		return os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("DISPLAY") != ""

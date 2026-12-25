@@ -180,6 +180,9 @@ func (s *Sam) shellEnv(f *File, withSamVars bool) []string {
 	env := make([]string, 0, len(base)+len(overrides))
 	for _, kv := range base {
 		k, _, _ := strings.Cut(kv, "=")
+		if _, drop := overrides[strings.ToUpper(k)]; drop && stripCRLFOnShell {
+			continue
+		}
 		if _, drop := overrides[k]; drop {
 			continue
 		}

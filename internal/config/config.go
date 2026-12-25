@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -145,9 +146,17 @@ type file struct {
 }
 
 // Path returns the default location of the configuration file:
-// $XDG_CONFIG_HOME/gamgee/config.toml, or ~/.config/gamgee/config.toml.
+// $XDG_CONFIG_HOME/gamgee/config.toml, or on Windows
+// %APPDATA%\gamgee\config.toml, or ~/.config/gamgee/config.toml.
 func Path() (string, error) {
 	if dir := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, "gamgee", "config.toml"), nil
+	}
+	if runtime.GOOS == "windows" {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
 		return filepath.Join(dir, "gamgee", "config.toml"), nil
 	}
 	home, err := os.UserHomeDir()

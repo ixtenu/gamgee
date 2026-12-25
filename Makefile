@@ -38,6 +38,12 @@ all: gamgee
 gamgee: $(SRC)
 	$(GO) build -o $@ ./cmd/gamgee
 
+gamgee.exe: $(SRC)
+	GOOS=windows CGO_ENABLED=0 $(GO) build -o $@ ./cmd/gamgee
+
+gamgeew.exe: $(SRC)
+	GOOS=windows CGO_ENABLED=0 $(GO) build -ldflags="-H=windowsgui" -o $@ ./cmd/gamgee
+
 # The desktop entry starts the program by its full path, since the desktop's
 # PATH may not have BINDIR in it.
 install: gamgee

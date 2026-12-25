@@ -42,8 +42,9 @@ stream-editor flags (`-S`, `-e`, `-f`, `-n`).
 
 `-config` *file*  
 Read configuration from *file* instead of the default location
-(`~/.config/gamgee/config.toml`). If *file* cannot be read or contains
-an error, `gamgee` exits without starting.
+(`~/.config/gamgee/config.toml` on Unix, or
+`%APPDATA%\gamgee\config.toml` on Windows). If *file* cannot be read or
+contains an error, `gamgee` exits without starting.
 
 `-d`  
 Line-editor mode (see [Line-editor mode](#line-editor-mode)). Run
@@ -111,9 +112,9 @@ Run the multi-window editor directly inside the terminal rather than
 opening a graphical window. Without `-t`, `gamgee` also falls back to
 text mode automatically when no graphical display is available
 (`WAYLAND_DISPLAY` and `DISPLAY` unset on Linux and BSD, `SSH_TTY` or
-`SSH_CONNECTION` set on macOS, or when built without the graphical
-interface). Refuses to start when `TERM` is "dumb". Cannot be combined
-with `-B`, `-d`, or stream-editor flags.
+`SSH_CONNECTION` set on macOS or Windows, or when built without the
+graphical interface). Refuses to start when `TERM` is "dumb". Cannot be
+combined with `-B`, `-d`, or stream-editor flags.
 
 `-version`  
 Print the version to standard output and exit.
@@ -143,8 +144,9 @@ newline back to CR LF. Any CR not followed by a newline is preserved
 literally. If writing a file will change some of its line endings
 (either because the file mixes LF and CR LF or because an option
 specifies the other style), `gamgee` prints a warning when reading the
-file. Text read from or sent to shell commands (`<`, `>`, `|`) is not
-converted.
+file. On Unix, text read from or sent to shell commands (`<`, `>`, `|`)
+is not converted; on Windows, CR LF in shell command output (and in `-d`
+and `-f` command input) is converted to LF.
 
 In graphical mode, text is segmented into Unicode extended grapheme
 clusters (UAX \#29). Combining marks and multi-codepoint emoji sequences
@@ -169,14 +171,18 @@ backslash so that it is treated as part of the name (for example,
 literally. Displayed file names omit escape backslashes.
 
 In file-name commands, a leading `~` (alone or followed by `/`) expands
-to the user's home directory (`HOME`). The form `~user` is not expanded.
-Files under the home directory are displayed with a leading `~` in the
-file menu, command output, and diagnostics, except for files inside the
-current working directory, which are displayed relative to it. A
-relative path whose first component is literally named `~` is displayed
-and specified as `./~/name`. Files are sorted in menu order by their
-displayed names, and `X`, `Y`, and fuzzy `b` match against displayed
-names.
+to the user's home directory (`HOME`, or `USERPROFILE` on Windows if
+`HOME` is unset). The form `~user` is not expanded. Files under the home
+directory are displayed with a leading `~` in the file menu, command
+output, and diagnostics, except for files inside the current working
+directory, which are displayed relative to it. A relative path whose
+first component is literally named `~` is displayed and specified as
+`./~/name`. Files are sorted in menu order by their displayed names, and
+`X`, `Y`, and fuzzy `b` match against displayed names. On Windows, file
+paths are normalized internally to forward slashes with native drive
+letters (`C:/dir/file.txt`) and UNC roots (`//server/share/file.txt`);
+both backslashes and forward slashes are accepted on input, and path
+comparisons are case-insensitive while preserving on-disk casing.
 
 In command-line arguments (including `-B` and `-E`) and in `B`, `b`, and
 `e`, a file name may end in `:`*line*, `:`*line*`:`, `:`*line*`:`*col*,
@@ -485,18 +491,24 @@ the displayed paths of open files accordingly.
 
 In `<`, `>`, `|`, and `!`, if *shell-command* is omitted, the last shell
 command of any type is repeated. Shell commands are run via the
-configured shell (default `/bin/sh`) as `shell -c command`, with
-`samfile` and `%` set to the current file's path, `samline`, `samcol`,
-`samdot`, `samword`, and `sammod` describing dot and the file's modified
-state (see [ENVIRONMENT](#environment)), and `GAMGEE_SOCKET` and
-`GAMGEE_SHELL_TOKEN` set in graphical mode. Standard input for `!` and
-`<` is `/dev/null`. In graphical mode, unassigned output (stdout for `!`
-and `>`, stderr for all four) is written to `/tmp/sam.`*user*`.err` and
-the first 200 lines (up to 32 KiB) are displayed in the command window,
-with a notice if more output remains in that file. In line-editor mode,
-unassigned output goes directly to standard output and standard error.
-After any shell command finishes, `gamgee` checks loaded files for
-changes on disk (see [File options](#file-options)).
+configured shell: on Unix, this defaults to `/bin/sh` and runs as
+`shell -c command`; on Windows, it defaults to `COMSPEC` (falling back
+to `cmd.exe`), invoking `cmd.exe` with `/s /c`, PowerShell
+(`powershell.exe` or `pwsh.exe`) with `-NoProfile -Command`, and POSIX
+shells with `-c`. Commands receive `samfile` and `%` set to the current
+file's path (using backslashes for `cmd.exe` on Windows), `samline`,
+`samcol`, `samdot`, `samword`, and `sammod` describing dot and the
+file's modified state (see [ENVIRONMENT](#environment)), and
+`GAMGEE_SOCKET` and `GAMGEE_SHELL_TOKEN` set in graphical mode. Standard
+input for `!` and `<` is the null device (`/dev/null` on Unix). In
+graphical mode, unassigned output (stdout for `!` and `>`, stderr for
+all four) is written to `sam.`*user*`.err` in the system temporary
+directory (`/tmp` on Unix) and the first 200 lines (up to 32 KiB) are
+displayed in the command window, with a notice if more output remains in
+that file. In line-editor mode, unassigned output goes directly to
+standard output and standard error. After any shell command finishes,
+`gamgee` checks loaded files for changes on disk (see
+[File options](#file-options)).
 
 ## Loops and conditionals
 
@@ -605,8 +617,8 @@ arguments, starts an interactive shell (`-i`) using `shell` under
 and `/bin/sh`. With *shell-command*, runs the command via
 `shell -c command` using top-level `shell` with `samfile`, `%`,
 `samline`, `samcol`, `samdot`, `samword`, and `sammod` set. Not allowed
-in line-editor mode (`-d`) or stream-editor mode (`-S`), and not
-recorded for undo.
+in line-editor mode (`-d`) or stream-editor mode (`-S`), unsupported on
+Windows, and not recorded for undo.
 
 (empty)  
 If an address is given, set dot to the range; in graphical mode, the
@@ -697,15 +709,16 @@ are ignored.
 
 ## Line-editor mode
 
-In line-editor mode (`-d`), when standard input is a terminal, `TERM` is
-not "dumb", and either standard error or standard output is a terminal,
-`gamgee` enables interactive line editing with emacs-style keybindings
-and session-only in-memory command history. Editing output is written to
-standard error when it is a terminal (so redirecting standard output
-captures only command output), and the terminal is restored to cooked
-mode before each command runs and whenever `gamgee` suspends or exits.
-When standard input is not a terminal or `TERM` is "dumb", lines are
-read directly without interactive editing.
+In line-editor mode (`-d`), on Unix when standard input is a terminal,
+`TERM` is not "dumb", and either standard error or standard output is a
+terminal, `gamgee` enables interactive line editing with emacs-style
+keybindings and session-only in-memory command history. Editing output
+is written to standard error when it is a terminal (so redirecting
+standard output captures only command output), and the terminal is
+restored to cooked mode before each command runs and whenever `gamgee`
+suspends or exits. When standard input is not a terminal, `TERM` is
+"dumb", or on Windows, lines are read directly without interactive
+editing.
 
 Interactive line-editing keys (`C-` is Control and `A-` is Alt):
 
@@ -922,8 +935,8 @@ prose is trimmed, and line references such as `file:12`, `file:12:5`, or
 `file:12:text` (as in `grep -n` output) are recognized. UTF-8 text files
 open in `gamgee` and jump to any specified line; directories, binary
 files, and URLs open in the desktop's default application via
-`xdg-open(1)` (or `open(1)` on macOS). Errors are reported in the
-command window.
+`xdg-open(1)` (`open(1)` on macOS, or `cmd /c start` on Windows). Errors
+are reported in the command window.
 
 `/`*regexp*  
 (File windows only, once a search pattern exists). Search forward for
@@ -1125,16 +1138,17 @@ current working directory. In either case, a name may immediately follow
 
 ## Shell windows
 
-In graphical and text mode, the `W` \[*shell-command*\] command opens an
-interactive dumb-terminal shell window backed by a Unix pseudo-terminal.
-The new window is placed automatically below the command window and
-receives keyboard focus immediately. Bare `W` starts an interactive
-shell (`-i`) using `[win].shell` (falling back to `SHELL`, top-level
-`shell`, and `/bin/sh`); `W` *shell-command* runs *shell-command* via
-top-level `shell` `-c` with the same `samfile` and dot environment
-variables as `!`. Both start in `gamgee`'s current working directory (as
-set by `cd`) and export `TERM=dumb`, `CLICOLOR=0`, `NO_COLOR=1`,
-`PAGER=cat`, `GIT_PAGER=cat`, `MANPAGER=cat`, and `GAMGEE_SOCKET`.
+In graphical and text mode on Unix, the `W` \[*shell-command*\] command
+opens an interactive dumb-terminal shell window backed by a Unix
+pseudo-terminal (unsupported on Windows). The new window is placed
+automatically below the command window and receives keyboard focus
+immediately. Bare `W` starts an interactive shell (`-i`) using
+`[win].shell` (falling back to `SHELL`, top-level `shell`, and
+`/bin/sh`); `W` *shell-command* runs *shell-command* via top-level
+`shell` `-c` with the same `samfile` and dot environment variables as
+`!`. Both start in `gamgee`'s current working directory (as set by `cd`)
+and export `TERM=dumb`, `CLICOLOR=0`, `NO_COLOR=1`, `PAGER=cat`,
+`GIT_PAGER=cat`, `MANPAGER=cat`, and `GAMGEE_SOCKET`.
 
 A shell window's contents are ordinary editable text that can be
 searched, selected, edited, or addressed with commands. An internal
@@ -1208,17 +1222,17 @@ bindings or `indent`. System clipboard operations use OSC 52; if the
 terminal does not support or disallows OSC 52 reads, paste falls back to
 the internal snarf buffer after a short timeout. Terminal resize events
 reflow all windows immediately. The bindable `suspend` command (unbound
-by default, since `C-z` is bound to undo; a no-op in graphical mode)
-restores the terminal and suspends the editor's process group with
-`SIGTSTP`, re-entering the alternate screen, applying any terminal
-resize, and checking open files for disk changes upon `SIGCONT` (it does
-nothing when `SIGTSTP` is ignored or the process group is orphaned).
-Receiving `SIGHUP`, `SIGINT`, or `SIGTERM` restores the terminal screen,
-cancels any running command, saves unwritten changes, prints any
-buffered host diagnostics to standard error, and exits with status 1.
-Remote open (`-B` and `-E`), sessions (`S`, `L`, `-l`), focus-based disk
-reload checks, and periodic live saves all work the same as in graphical
-mode.
+by default, since `C-z` is bound to undo; Unix text mode only, and a
+no-op elsewhere) restores the terminal and suspends the editor's process
+group with `SIGTSTP`, re-entering the alternate screen, applying any
+terminal resize, and checking open files for disk changes upon `SIGCONT`
+(it does nothing when `SIGTSTP` is ignored or the process group is
+orphaned). Receiving `SIGHUP`, `SIGINT`, or `SIGTERM` restores the
+terminal screen, cancels any running command, saves unwritten changes,
+prints any buffered host diagnostics to standard error, and exits with
+status 1. Remote open (`-B` and `-E`), sessions (`S`, `L`, `-l`),
+focus-based disk reload checks, and periodic live saves all work the
+same as in graphical mode.
 
 ## Unwritten changes
 
@@ -1229,9 +1243,10 @@ error; or in interactive line-editor mode (`-d` on a terminal) from
 receiving `SIGHUP`, `SIGTERM`, losing the controlling terminal, or
 encountering an internal error—it saves every modified non-empty file in
 full under `$XDG_STATE_HOME/gamgee/saved/` (default
-`~/.local/state/gamgee/saved/`) and prints the save directory path to
-standard error. Each save is its own directory containing an index and
-the files stored under their full paths.
+`~/.local/state/gamgee/saved/` on Unix, or
+`%LOCALAPPDATA%\gamgee\saved\` on Windows) and prints the save directory
+path to standard error. Each save is its own directory containing an
+index and the files stored under their full paths.
 
 To protect against abrupt termination such as `SIGKILL`, out-of-memory
 kills, or power loss, graphical mode and interactive line-editor mode
@@ -1277,8 +1292,9 @@ disables the size limit.
 
 The `S` \[*file*\] command writes the current session as a TOML file to
 *file*, or to `$XDG_STATE_HOME/gamgee/session.toml` (default
-`~/.local/state/gamgee/session.toml`) when omitted, using an atomic
-write with mode 0600 for newly created files (preserving existing
+`~/.local/state/gamgee/session.toml` on Unix, or
+`%LOCALAPPDATA%\gamgee\session.toml` on Windows) when omitted, using an
+atomic write with mode 0600 for newly created files (preserving existing
 permissions when overwriting). The `L` \[*file*\] command, or the `-l`
 *file* flag at startup, restores a saved session.
 
@@ -1317,30 +1333,34 @@ appropriate location such as an encrypted mount.
 ## Configuration
 
 At startup, `gamgee` reads a TOML configuration file from
-`$XDG_CONFIG_HOME/gamgee/config.toml` (`~/.config/gamgee/config.toml` if
-`XDG_CONFIG_HOME` is unset), or from the path given to `-config`. Every
-setting is optional. Unknown keys emit warnings in the command window
-(or standard error in `-d` or `-S` mode). If the default configuration
-file has an error, `gamgee` reports it and falls back to built-in
-defaults while preserving any valid rescue settings; if rescue settings
-cannot be safely read from a broken file, `gamgee` disables saving and
-restoration for that session. The `C` command reloads the configuration
-file (and `.editorconfig` files) during a session, keeping the active
+`$XDG_CONFIG_HOME/gamgee/config.toml` (`~/.config/gamgee/config.toml` on
+Unix, or `%APPDATA%\gamgee\config.toml` on Windows if `XDG_CONFIG_HOME`
+is unset), or from the path given to `-config`. Every setting is
+optional. Unknown keys emit warnings in the command window (or standard
+error in `-d` or `-S` mode). If the default configuration file has an
+error, `gamgee` reports it and falls back to built-in defaults while
+preserving any valid rescue settings; if rescue settings cannot be
+safely read from a broken file, `gamgee` disables saving and restoration
+for that session. The `C` command reloads the configuration file (and
+`.editorconfig` files) during a session, keeping the active
 configuration unchanged if the file has an error and resetting to
 built-in defaults if the default file has been removed.
 
 `shell =` *string*  
-Shell program used for `!`, `<`, `>`, and `|` commands, invoked as
-`shell -c command`. A bare command name is searched in `PATH`. Default:
-"/bin/sh".
+Shell program used for `!`, `<`, `>`, and `|` commands. On Unix, invoked
+as `shell -c command` (default "/bin/sh"). On Windows, defaults to
+`COMSPEC` (falling back to "cmd.exe") and chooses flags automatically
+for `cmd.exe`, PowerShell, and POSIX shells. A bare command name is
+searched in `PATH`.
 
 `norescue =` \[*pattern*, *...*\]  
 List of path patterns for files that must never be saved in the state
 directory. Patterns use `.editorconfig` glob syntax (`*`, `**`, `?`,
-`[...]`, `{a,b}`) and must start with `/`, `~`, or `**`. Each pattern
-matches against a file's full path and every ancestor directory,
-following symbolic links, so naming a directory covers everything inside
-it. Default: `[]`.
+`[...]`, `{a,b}`) and must start with `/`, `~`, `**`, or a Windows drive
+letter (such as `C:/`). Each pattern matches against a file's full path
+and every ancestor directory (case-insensitively on Windows), following
+symbolic links, so naming a directory covers everything inside it.
+Default: `[]`.
 
 `rescue_max_size =` *size*  
 Maximum size of a file that gets `rescue` enabled by default when
@@ -1498,8 +1518,8 @@ Send `SIGINT` or end-of-file (`VEOF`) to a live shell window (no-op
 elsewhere).
 
 `suspend`  
-Suspend the editor with `SIGTSTP` in text mode (no-op in graphical
-mode).
+Suspend the editor with `SIGTSTP` in text mode on Unix (no-op
+elsewhere).
 
 `[[chord]]`  
 Array of tables defining mouse chords. Each entry specifies an optional
@@ -1521,6 +1541,14 @@ target `mouse`), and with `modifiers = "C"`, `4` to `""` (`zoomin`) and
 
 # ENVIRONMENT
 
+`APPDATA`  
+Default base directory on Windows for `gamgee\config.toml` when
+`XDG_CONFIG_HOME` is unset.
+
+`COMSPEC`  
+Default shell on Windows when `shell` is unset in `config.toml` (falls
+back to `cmd.exe`).
+
 `GAMGEE_SOCKET`  
 Path of the Unix domain socket for a running graphical `gamgee`
 instance. Set automatically for shell commands launched by `gamgee`, and
@@ -1533,7 +1561,13 @@ instead of deadlocking.
 
 `HOME`  
 User's home directory, used for `~` expansion, `cd` without arguments,
-and default configuration and state paths.
+and default Unix configuration and state paths (falls back to
+`USERPROFILE` on Windows).
+
+`LOCALAPPDATA`  
+Default base directory on Windows for `gamgee\` saved unwritten changes,
+`gamgee\session.toml`, and `gamgee\run\` control sockets when
+`XDG_STATE_HOME` or `XDG_RUNTIME_DIR` is unset.
 
 `NO_COLOR`  
 When set to a non-empty value, disables ANSI color accents in text mode
@@ -1541,7 +1575,8 @@ When set to a non-empty value, disables ANSI color accents in text mode
 
 `PATH`  
 Searched when `shell` or `[win].shell` in `config.toml` is a bare
-command name, and used to find `xdg-open(1)` (or `open(1)` on macOS).
+command name, and used to find `xdg-open(1)` (`open(1)` on macOS, or
+`cmd.exe` on Windows).
 
 `SHELL`  
 Fallback interactive shell for bare `W` when `[win].shell` is unset.
@@ -1555,15 +1590,18 @@ Used to name the shell diagnostic output file `/tmp/sam.`*user*`.err`
 (falls back to the login name, then "nobody").
 
 `XDG_CONFIG_HOME`  
-Base directory for `gamgee/config.toml` (defaults to `~/.config`).
+Base directory for `gamgee/config.toml` (defaults to `~/.config` on
+Unix, or `APPDATA` on Windows).
 
 `XDG_RUNTIME_DIR`  
 Base directory for `gamgee/`*pid*`.sock` control sockets (defaults to
-`gamgee-`*uid* under `TMPDIR` or `/tmp`).
+`gamgee-`*uid* under `TMPDIR` or `/tmp` on Unix, or
+`%LOCALAPPDATA%\gamgee\run` on Windows).
 
 `XDG_STATE_HOME`  
 Base directory for `gamgee/` saved unwritten changes and the default
-`gamgee/session.toml` session file (defaults to `~/.local/state`).
+`gamgee/session.toml` session file (defaults to `~/.local/state` on
+Unix, or `LOCALAPPDATA` on Windows).
 
 `samfile`, `%`  
 Set in the environment of shell commands (`!`, `<`, `>`, `|`) to the
@@ -1586,21 +1624,27 @@ loaded current file is active (for example, with no files open or during
 # FILES
 
 `~/.config/gamgee/config.toml`  
-Default configuration file (under `XDG_CONFIG_HOME` when set).
+Default configuration file on Unix (`%APPDATA%\gamgee\config.toml` on
+Windows; under `XDG_CONFIG_HOME` when set).
 
 `~/.local/state/gamgee/`  
-State directory for unwritten changes (under `XDG_STATE_HOME` when set),
-containing `saved/`, `running/`, and `restored/`.
+State directory for unwritten changes on Unix (`%LOCALAPPDATA%\gamgee\`
+on Windows; under `XDG_STATE_HOME` when set), containing `saved/`,
+`running/`, and `restored/`.
 
 `~/.local/state/gamgee/session.toml`  
-Default session file for `S` and `L` (under `XDG_STATE_HOME` when set).
+Default session file for `S` and `L` on Unix
+(`%LOCALAPPDATA%\gamgee\session.toml` on Windows; under `XDG_STATE_HOME`
+when set).
 
 `$XDG_RUNTIME_DIR/gamgee/`*pid*`.sock`  
-Control socket for a running graphical instance, used by `-B` and `-E`.
+Control socket for a running graphical or text-mode instance, used by
+`-B` and `-E` (`%LOCALAPPDATA%\gamgee\run\`*pid*`.sock` on Windows when
+`XDG_RUNTIME_DIR` is unset).
 
 `/tmp/sam.`*user*`.err`  
 Collected diagnostic and unassigned output of shell commands in
-graphical mode.
+graphical mode (in the system temporary directory on Windows).
 
 `.editorconfig`  
 Per-directory editing options consulted for opened files.
@@ -1712,6 +1756,11 @@ as `C-Tab` from `Tab` or `C-S-z` from `C-z`), many terminals intercept
 `Shift`+right-click for native selection (use `F2` instead), and
 terminals that disable OSC 52 clipboard reads fall back to `gamgee`'s
 internal snarf buffer.
+
+On Windows, interactive shell windows (`W`), built-in raw-mode line
+editing in `-d`, and text-mode `suspend` are not supported, and
+graphical text uses a pure-Go unhinted outline rasterizer rather than
+FreeType.
 
 # SEE ALSO
 

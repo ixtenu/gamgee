@@ -4,6 +4,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -538,6 +539,9 @@ func TestBareSendMouseTarget(t *testing.T) {
 }
 
 func TestBareSendShellWindow(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("interactive shell windows (W) are not supported on Windows")
+	}
 	t.Run("live shell sends selection, token, multi-chunk, and mouse-target to PTY", func(t *testing.T) {
 		s := newSendSession(t, image.Pt(70, 24), map[string]string{"f.txt": "hello\n"}, []string{"f.txt"})
 		s.term.Command("W")

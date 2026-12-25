@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -353,10 +354,14 @@ func TestStreamCRLF(t *testing.T) {
 	}
 
 	// Shell filters receive LF lines and stream output restores CR LF.
+	pipeCmd, pipeIn, pipeWant := ",| tr a-z A-Z", "one\r\ntwo\r\n", "ONE\r\nTWO\r\n"
+	if runtime.GOOS == "windows" {
+		pipeCmd, pipeIn, pipeWant = ",| sort /r", "one\r\ntwo\r\n", "two\r\none\r\n"
+	}
 	status, out, errb = runStreamTest(t, Config{
-		Scripts: []ScriptSource{{Value: ",| tr a-z A-Z"}},
-	}, "one\r\ntwo\r\n")
-	if want := "ONE\r\nTWO\r\n"; status != "0" || out != want || errb != "" {
+		Scripts: []ScriptSource{{Value: pipeCmd}},
+	}, pipeIn)
+	if status != "0" || out != pipeWant || errb != "" {
 		t.Errorf("CRLF through pipe: got %q, %q, %q", status, out, errb)
 	}
 
@@ -431,16 +436,22 @@ func TestStreamShellAndRescue(t *testing.T) {
 	t.Setenv("HOME", dir)
 
 	// Shell commands and cd do not print the interactive "!" prompt.
+	chatterCmd, chatterIn, chatterWant := "cd .\n,| tr a-z A-Z", "hello\n", "HELLO\n"
+	failCmd := ",| false"
+	if runtime.GOOS == "windows" {
+		chatterCmd, chatterIn, chatterWant = "cd .\n,| sort /r", "alpha\nbeta\n", "beta\nalpha\n"
+		failCmd = ",| exit /b 1"
+	}
 	status, out, errb := runStreamTest(t, Config{
-		Scripts: []ScriptSource{{Value: "cd .\n,| tr a-z A-Z"}},
-	}, "hello\n")
-	if status != "0" || out != "HELLO\n" || errb != "" {
+		Scripts: []ScriptSource{{Value: chatterCmd}},
+	}, chatterIn)
+	if status != "0" || out != chatterWant || errb != "" {
 		t.Errorf("shell/cd chatter: got %q, %q, %q", status, out, errb)
 	}
 
 	// Failing filter command still warns on stderr.
 	status, out, errb = runStreamTest(t, Config{
-		Scripts: []ScriptSource{{Value: ",| false"}},
+		Scripts: []ScriptSource{{Value: failCmd}},
 	}, "hello\n")
 	if status != "0" || out != "" || errb != "?warning: exit status not 0\n" {
 		t.Errorf("failing shell filter: got %q, %q, %q", status, out, errb)

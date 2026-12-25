@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,11 +39,16 @@ func TestOSErr(t *testing.T) {
 	plainS := &Sam{compat: false}
 
 	// syscall.Errno: capitalized in compat mode, lowercase otherwise.
-	if got := compatS.oserr(syscall.ENOENT); got != "No such file or directory" {
-		t.Errorf("compat ENOENT = %q", got)
+	plainWant := syscall.ENOENT.Error()
+	compatWant := plainWant
+	if len(compatWant) > 0 && 'a' <= compatWant[0] && compatWant[0] <= 'z' {
+		compatWant = string(compatWant[0]-'a'+'A') + compatWant[1:]
 	}
-	if got := plainS.oserr(syscall.ENOENT); got != "no such file or directory" {
-		t.Errorf("plain ENOENT = %q", got)
+	if got := compatS.oserr(syscall.ENOENT); got != compatWant {
+		t.Errorf("compat ENOENT = %q, want %q", got, compatWant)
+	}
+	if got := plainS.oserr(syscall.ENOENT); got != plainWant {
+		t.Errorf("plain ENOENT = %q, want %q", got, plainWant)
 	}
 
 	// A *PathError that is not itself an Errno falls through to pe.Err.
@@ -218,9 +224,11 @@ func TestStartup(t *testing.T) {
 // with a directory called ~ is shown with ./ before it.
 func TestQuoteName(t *testing.T) {
 	names := []string{
-		"plain", "a b", "two  spaces", "tab\tx", " lead", "trail ",
-		`back\slash`, `end\`, `\`, `\ already`, `a\\ b`, "dé jà",
-		"~", "~/x", "~/a b", "~x", "a~",
+		"plain", "a b", "two  spaces", " lead", "trail ",
+		"dé jà", "~", "~/x", "~/a b", "~x", "a~",
+	}
+	if runtime.GOOS != "windows" {
+		names = append(names, "tab\tx", `back\slash`, `end\`, `\`, `\ already`, `a\\ b`)
 	}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
@@ -258,6 +266,44 @@ func TestQuoteName(t *testing.T) {
 // TestTildeName checks how a file's name is shown and how a typed name is read,
 // with each home directory: what is shown, expanded, names the file.
 func TestTildeName(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		for _, c := range []struct {
+			home, name, shown string
+		}{
+			{"C:/Users/u", "C:/Users/u/a.txt", "~/a.txt"},
+			{"C:/Users/u", "c:/users/u/a.txt", "~/a.txt"},
+			{"C:/Users/u", "C:/Users/u", "~"},
+			{"C:/Users/u/", "C:/Users/u/a.txt", "~/a.txt"},
+			{"C:/Users/u", "C:/Users/user/a.txt", "C:/Users/user/a.txt"},
+			{"C:/Users/u", "D:/etc/passwd", "D:/etc/passwd"},
+			{"C:/Users/u", "a.txt", "a.txt"},
+			{"C:/Users/u", "~", "./~"},
+			{"C:/Users/u", "~/a.txt", "./~/a.txt"},
+			{"C:/Users/u", "~u/a.txt", "~u/a.txt"},
+			{"C:/Users/u", "", ""},
+			{"C:/", "C:/Windows/win.ini", "C:/Windows/win.ini"},
+			{"", "C:/Windows/win.ini", "C:/Windows/win.ini"},
+			{"home", "home/a.txt", "home/a.txt"},
+		} {
+			if got := tildename(c.name, c.home); got != c.shown {
+				t.Errorf("tildename(%q, %q) = %q; want %q", c.name, c.home, got, c.shown)
+			}
+			if got := expandname(c.shown, c.home); c.name != "" && !pathEqual(cleanname(got), cleanname(c.name)) {
+				t.Errorf("expandname(%q, %q) = %q; want a path to %q", c.shown, c.home, got, c.name)
+			}
+		}
+		for _, c := range []struct{ home, name, want string }{
+			{"C:/Users/u", "~/", "C:/Users/u"},
+			{"C:/Users/u", `~\a\..\b`, "C:/Users/u/b"},
+			{"C:/", "~/a.txt", "C:/a.txt"},
+			{"C:/", "~", "C:/"},
+		} {
+			if got := expandname(c.name, c.home); got != c.want {
+				t.Errorf("expandname(%q, %q) = %q; want %q", c.name, c.home, got, c.want)
+			}
+		}
+		return
+	}
 	for _, c := range []struct {
 		home, name, shown string
 	}{
@@ -404,12 +450,24 @@ func TestShellWait(t *testing.T) {
 		`q`,
 		``,
 	}, "\n")
+	want := "bang=tok1\npipe=tok3:lt=tok2\ngt=tok4:pipe=tok3:lt=tok2\n"
+	if runtime.GOOS == "windows" {
+		in = strings.Join([]string{
+			`!echo bang=%GAMGEE_TEST_TOKEN%`,
+			`<echo lt=%GAMGEE_TEST_TOKEN%`,
+			`,|cmd /v:on /c "set /p line=&echo pipe=%GAMGEE_TEST_TOKEN%:!line!"`,
+			`,p`,
+			`,>cmd /v:on /c "set /p line=&echo gt=%GAMGEE_TEST_TOKEN%:!line!"`,
+			`B <echo a.txt`,
+			`q`,
+			``,
+		}, "\n")
+	}
 	var out, errb bytes.Buffer
 	Run(Config{Line: true, ShellWait: hook}, strings.NewReader(in), &out, &errb)
 	if calls != 5 || active != 0 {
 		t.Fatalf("ShellWait calls=%d active=%d, want 5 and 0", calls, active)
 	}
-	want := "bang=tok1\npipe=tok3:lt=tok2\ngt=tok4:pipe=tok3:lt=tok2\n"
 	if out.String() != want {
 		t.Errorf("stdout = %q, want %q (stderr=%q)", out.String(), want, errb.String())
 	}

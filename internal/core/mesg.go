@@ -765,17 +765,21 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		// wdir is the directory holding the file.
 		name := string(f.name)
 		var wdir string
-		if len(name) > 0 && name[0] == '/' {
+		if isAbsPath(name) {
 			// untested: the test harness opens files by relative
 			// path (the temp dir is dynamic), so f.name is never
 			// absolute here.
-			wdir = name
+			wdir = cleanname(name)
 		} else {
 			cwd, _ := Getwd()
 			wdir = cleanname(cwd + "/" + name)
 		}
 		if i := strings.LastIndexByte(wdir, '/'); i >= 0 {
-			wdir = wdir[:i]
+			if i == 2 && len(wdir) >= 3 && wdir[1] == ':' {
+				wdir = wdir[:3]
+			} else {
+				wdir = wdir[:i]
+			}
 		}
 		var attr *plumbmsg.Attribute
 		if p1 <= p0 {

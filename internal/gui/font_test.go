@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -177,13 +178,16 @@ func TestFontEmojiSystemFonts(t *testing.T) {
 		{"plain text heart", "❤", true},
 		{"plain copyright", "©", true},
 		{"plain arrow", "↔", true},
-		{"flag us", "🇺🇸", true},
+		// Segoe UI Emoji on Windows omits country-flag ligatures and
+		// composites family ZWJ sequences via GPOS rather than a single
+		// GSUB ligature.
+		{"flag us", "🇺🇸", runtime.GOOS != "windows"},
 		{"flag england", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", true},
 		{"keycap 1 fq", "1️⃣", true},
 		{"keycap 1 uq", "1\u20E3", true},
 		{"keycap hash", "#️⃣", true},
 		{"skin tone wave", "👋🏽", true},
-		{"zwj family", "👨‍👩‍👧‍👦", true},
+		{"zwj family", "👨‍👩‍👧‍👦", runtime.GOOS != "windows"},
 		{"zwj heart on fire fq", "❤️‍🔥", true},
 		{"zwj heart on fire uq", "❤\u200D🔥", true},
 		{"zwj eye bubble fq", "👁️‍🗨️", true},

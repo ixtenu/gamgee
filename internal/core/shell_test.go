@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -61,11 +62,6 @@ func TestShellEnvEdgeCases(t *testing.T) {
 		"",
 	}, "\n")
 
-	var out, errb bytes.Buffer
-	status := Run(Config{Line: true, Files: []string{"edge.txt"}}, strings.NewReader(script), &out, &errb)
-	if status != "0" {
-		t.Fatalf("status = %q, stderr:\n%s", status, errb.String())
-	}
 	wantOut := strings.Join([]string{
 		"longcaret=[]",
 		"longsel=[]",
@@ -75,6 +71,46 @@ func TestShellEnvEdgeCases(t *testing.T) {
 		"nofile=[,,,,,]",
 		"",
 	}, "\n")
+	if runtime.GOOS == "windows" {
+		script = strings.Join([]string{
+			"#5 {",
+			`!if defined samword (echo longcaret=[%samword%]) else (echo longcaret=[])`,
+			"}",
+			"#0,#1025 {",
+			`!if defined samword (echo longsel=[%samword%]) else (echo longsel=[])`,
+			"}",
+			"#0,#1024 {",
+			`!echo maxsel=%samword%`,
+			"}",
+			"2-#0+#1 {",
+			`!if defined samword (echo rawcaret=[%samword%]) else (echo rawcaret=[])`,
+			"}",
+			"2-#0+#0,2-#0+#4 {",
+			`!if defined samword (echo rawsel=[%samword%]) else (echo rawsel=[])`,
+			"}",
+			`B <powershell.exe -NoProfile -Command "[Console]::Error.WriteLine(\"flist=[$env:samfile,$env:samline,$env:samcol,$env:samdot,$env:samword,$env:sammod]\"); Write-Output 'other.txt'"`,
+			"D other.txt",
+			"D edge.txt",
+			`!powershell.exe -NoProfile -Command "Write-Output \"nofile=[$env:samfile,$env:samline,$env:samcol,$env:samdot,$env:samword,$env:sammod]\""`,
+			"q",
+			"",
+		}, "\n")
+		wantOut = strings.Join([]string{
+			"longcaret=[]",
+			"longsel=[]",
+			"maxsel=" + strings.Repeat("a", maxSamWord),
+			"rawcaret=[ok]",
+			"rawsel=[]",
+			"nofile=[,,,,,]",
+			"",
+		}, "\n")
+	}
+
+	var out, errb bytes.Buffer
+	status := Run(Config{Line: true, Files: []string{"edge.txt"}}, strings.NewReader(script), &out, &errb)
+	if status != "0" {
+		t.Fatalf("status = %q, stderr:\n%s", status, errb.String())
+	}
 	if out.String() != wantOut {
 		t.Errorf("stdout:\n%s\nwant:\n%s", out.String(), wantOut)
 	}
@@ -146,10 +182,15 @@ func TestShellWriteBrokenPipe(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	headCmd := "head -n 1"
+	if runtime.GOOS == "windows" {
+		headCmd = `powershell.exe -NoProfile -Command "[Console]::In.ReadLine()"`
+	}
+
 	// Line-editor mode.
 	var out, errb bytes.Buffer
 	status := Run(Config{Line: true, Files: []string{"big.txt"}},
-		strings.NewReader(",>head -n 1\nq\n"), &out, &errb)
+		strings.NewReader(",>"+headCmd+"\nq\n"), &out, &errb)
 	if status != "0" {
 		t.Fatalf("line mode status = %q, stderr = %q", status, errb.String())
 	}
@@ -176,7 +217,7 @@ func TestShellWriteBrokenPipe(t *testing.T) {
 	s.seq = 1
 
 	completed := s.protect(func() {
-		s.shell(f, '>', []rune("head -n 1"), 0)
+		s.shell(f, '>', []rune(headCmd), 0)
 	})
 	if !completed {
 		s.fileupdate(s.cmd, false, false)

@@ -6,6 +6,7 @@ package rescue
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/editorconfig/editorconfig-core-go/v2"
@@ -14,15 +15,38 @@ import (
 // CheckPattern reports what is wrong with p as a pattern of files never to be
 // saved, if anything.  A pattern is a glob of the kind .editorconfig files use,
 // matched against absolute names, so it starts with "/", with "~" for the home
-// directory, or with "**".
+// directory, or with "**" (and on Windows, a drive letter such as "C:/").
 func CheckPattern(p string) error {
-	if !strings.HasPrefix(p, "/") && p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, "**") {
+	norm := normPattern(p)
+	if !strings.HasPrefix(norm, "/") && norm != "~" && !strings.HasPrefix(norm, "~/") &&
+		!strings.HasPrefix(norm, "**") && !(runtime.GOOS == "windows" && isWindowsAbsPattern(norm)) {
+		if runtime.GOOS == "windows" {
+			return fmt.Errorf("%q does not start with /, ~/, **, or a drive letter", p)
+		}
 		return fmt.Errorf("%q does not start with /, ~/ or **", p)
 	}
-	if _, err := editorconfig.FnmatchCase(p, "/"); err != nil {
+	if _, err := editorconfig.FnmatchCase(norm, "/"); err != nil {
 		return err
 	}
 	return nil
+}
+
+func isWindowsAbsPattern(p string) bool {
+	return len(p) >= 2 && isDriveLetter(p[0]) && p[1] == ':' && (len(p) == 2 || p[2] == '/')
+}
+
+func normPattern(p string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ReplaceAll(p, `\`, "/")
+	}
+	return p
+}
+
+func normPath(p string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.ToSlash(p)
+	}
+	return p
 }
 
 // Excluded reports whether one of patterns, each of which CheckPattern accepts,
@@ -36,15 +60,17 @@ func CheckPattern(p string) error {
 // escape a pattern.
 func Excluded(patterns []string, home, path string) bool {
 	path = filepath.Clean(path)
-	names := []string{path}
+	names := []string{normPath(path)}
 	if real := realpath(path); real != path {
-		names = append(names, real)
+		names = append(names, normPath(real))
 	}
+	home = normPath(home)
 	for _, p := range patterns {
-		globs := []string{expand(p, home)}
+		globs := []string{expand(normPattern(p), home)}
 		if lit, rest := literal(globs[0]); lit != "" {
-			if real := realpath(lit); real != lit {
-				globs = append(globs, real+rest)
+			litOS := filepath.FromSlash(lit)
+			if real := realpath(litOS); normPath(real) != lit {
+				globs = append(globs, strings.TrimSuffix(normPath(real), "/")+rest)
 			}
 		}
 		for _, g := range globs {
@@ -77,6 +103,11 @@ func literal(glob string) (lit, rest string) {
 	if j <= 0 {
 		return "", glob
 	}
+	// On Windows, keep the trailing slash on a drive root ("C:/") so
+	// realpath does not treat "C:" as drive-relative.
+	if runtime.GOOS == "windows" && j == 2 && isDriveLetter(glob[0]) && glob[1] == ':' {
+		return glob[:3], glob[2:]
+	}
 	return glob[:j], glob[j:]
 }
 
@@ -99,11 +130,19 @@ func realpath(path string) string {
 
 // matchesOrIn reports whether glob matches name or a directory above it.
 func matchesOrIn(glob, name string) bool {
+	g := glob
+	if runtime.GOOS == "windows" {
+		g = strings.ToLower(g)
+	}
 	for {
-		if ok, _ := editorconfig.FnmatchCase(glob, name); ok {
+		n := name
+		if runtime.GOOS == "windows" {
+			n = strings.ToLower(n)
+		}
+		if ok, _ := editorconfig.FnmatchCase(g, n); ok {
 			return true
 		}
-		dir := filepath.Dir(name)
+		dir := normPath(filepath.Dir(filepath.FromSlash(name)))
 		if dir == name {
 			return false
 		}

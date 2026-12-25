@@ -46,16 +46,12 @@ const Keep = 14 * 24 * time.Hour
 const abandoned = time.Minute
 
 // Dir returns the directory that holds the saves: $XDG_STATE_HOME/gamgee, or
-// ~/.local/state/gamgee.
+// ~/.local/state/gamgee on Unix and %LOCALAPPDATA%\gamgee on Windows.
 func Dir() (string, error) {
 	if dir := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(dir) {
 		return filepath.Join(dir, "gamgee"), nil
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".local", "state", "gamgee"), nil
+	return defaultStateDir()
 }
 
 // Disk identifies a version of a file on disk.
@@ -179,7 +175,7 @@ func writeLine(index *os.File, v any) error {
 func writeBuffer(dir, prefix string, b Buffer, i, nameless int, used map[string]bool) (string, error) {
 	var rel string
 	if b.Name != "" {
-		rel = path.Join(prefix, "files", filepath.ToSlash(b.Name))
+		rel = path.Join(prefix, "files", archiveRelPath(b.Name))
 	} else {
 		rel = path.Join(prefix, "nameless", strconv.Itoa(nameless))
 	}
@@ -198,6 +194,42 @@ func writeBuffer(dir, prefix string, b Buffer, i, nameless int, used map[string]
 	}
 	used[rel] = true
 	return rel, nil
+}
+
+// archiveRelPath turns an absolute file name into a slash-separated path
+// suitable for storing under a save's files/ directory on every OS.  Windows
+// drive letters ("C:/foo") become "C/foo" (since ':' is not allowed in NTFS
+// file names), and UNC paths ("//server/share/foo") become
+// "unc/server/share/foo".
+func archiveRelPath(name string) string {
+	s := filepath.ToSlash(name)
+	if strings.HasPrefix(s, "//") {
+		return path.Join("unc", strings.TrimLeft(s, "/"))
+	}
+	if len(s) >= 2 && isDriveLetter(s[0]) && s[1] == ':' {
+		return path.Join(s[:1], s[2:])
+	}
+	return s
+}
+
+func isDriveLetter(b byte) bool {
+	return 'A' <= b && b <= 'Z' || 'a' <= b && b <= 'z'
+}
+
+// lockPathFor returns the lock file path for save directory dir under running/.
+// On Unix the lock sits inside dir ("<dir>/lock"); on Windows it sits beside
+// dir ("<running>/<stem>.lock") so dir can be renamed or deleted while locked.
+func lockPathFor(dir string) string {
+	if lockInsideDir {
+		return filepath.Join(dir, lockName)
+	}
+	stem := filepath.Base(dir)
+	if strings.HasPrefix(stem, ".") {
+		stem = strings.TrimPrefix(stem, ".")
+		stem = strings.TrimSuffix(stem, ".part")
+		stem = strings.TrimSuffix(stem, ".gone")
+	}
+	return filepath.Join(filepath.Dir(dir), stem+".lock")
 }
 
 func writeText(dir, rel string, text []byte) error {
@@ -330,7 +362,7 @@ func pendingSortKey(dir string) string {
 }
 
 func probeUnlocked(dir string) bool {
-	f, err := os.Open(filepath.Join(dir, lockName))
+	f, err := os.Open(lockPathFor(dir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return left(dir)
 	}
@@ -379,6 +411,52 @@ func (c *claim) running(dir string) {
 		}
 		if lock != nil {
 			lock.Close()
+			if !lockInsideDir {
+				os.Remove(lockPathFor(path))
+			}
+		}
+	}
+	if !lockInsideDir {
+		pruneOrphanLocks(dir)
+	}
+}
+
+// pruneOrphanLocks removes unlocked sibling .lock files left in running/ after
+// a crash whose save directory is already gone.
+func pruneOrphanLocks(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	dirs := make(map[string]bool)
+	for _, e := range entries {
+		if e.IsDir() {
+			stem := e.Name()
+			if strings.HasPrefix(stem, ".") {
+				stem = strings.TrimPrefix(stem, ".")
+				stem = strings.TrimSuffix(stem, ".part")
+				stem = strings.TrimSuffix(stem, ".gone")
+			}
+			dirs[stem] = true
+		}
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".lock") {
+			continue
+		}
+		stem := strings.TrimSuffix(e.Name(), ".lock")
+		if dirs[stem] {
+			continue
+		}
+		lp := filepath.Join(dir, e.Name())
+		f, err := os.OpenFile(lp, os.O_RDWR, 0)
+		if err != nil {
+			continue
+		}
+		locked := lockFile(f) == nil
+		f.Close()
+		if locked {
+			os.Remove(lp)
 		}
 	}
 }
@@ -426,7 +504,7 @@ func (c *claim) take(dir, name string) {
 // was no lock to take, in a directory left long enough before its lock was made
 // that its editor must have gone.
 func takeLock(dir string) (*os.File, bool) {
-	f, err := os.OpenFile(filepath.Join(dir, lockName), os.O_RDWR, 0)
+	f, err := os.OpenFile(lockPathFor(dir), os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, left(dir)
 	} else if err != nil {

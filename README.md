@@ -48,8 +48,11 @@ pseudo-terminal.
 Expect rough edges.  See [TODO.md](TODO.md) and
 [doc/limitations.md](doc/limitations.md).
 
-Linux is the primary platform, and FreeBSD, OpenBSD, and macOS have also been
-tried; in theory, other Unix platforms might also work.
+Linux is the primary platform, and FreeBSD, OpenBSD, macOS, and Windows are also
+supported; in theory, other Unix platforms might also work.  Windows builds in
+pure Go (`CGO_ENABLED=0`) with the graphical, text-mode, line-editor, and
+stream-editor interfaces, omitting Unix-specific features (`W` shell windows,
+built-in raw-mode `-d` line editing, and TUI `suspend`).
 
 ## Dependencies
 
@@ -166,6 +169,24 @@ The compositor window tests are Linux-only, and off-screen rendering tests are
 skipped when no Metal device is available (such as in a virtual machine, where
 Gamgee falls back to Apple's software OpenGL renderer).
 
+### Windows
+
+Install Go 1.26 or later from [go.dev](https://go.dev/dl/).  No C compiler,
+cgo, `pkg-config`, or FreeType installation is needed: on Windows, Gamgee builds
+with `CGO_ENABLED=0`, using Gio's Direct3D 11 backend and a built-in pure-Go
+glyph rasterizer.
+
+    go build ./cmd/gamgee                                           # gamgee.exe (console + GUI/TUI/CLI)
+    go build -ldflags="-H=windowsgui" -o gamgeew.exe ./cmd/gamgee   # GUI without a console window
+    go build -tags nogui ./cmd/gamgee                               # TUI, line editor, and stream editor
+
+Use `gamgee.exe` from a terminal or for `-d`, `-S`, `-t`, `-B`, and `-E`; use
+`gamgeew.exe` when launching the graphical interface from Explorer or a shortcut
+so Windows does not open a console window behind the editor.  For text mode
+(`-t`), Windows Terminal is recommended over the legacy console host
+(`conhost.exe`).  Remote open (`-B` and `-E`) uses Windows `AF_UNIX` sockets
+(Windows 10 build 1803 and later).
+
 ### Comparing with sam
 
 Installing plan9port's sam (also provided by shell.nix) allows comparing its
@@ -226,7 +247,7 @@ if `./gamgee` is up to date, so you can run `make` inside the nix shell and then
 run `make install` outside it.
 
 On Wayland, the window's icon comes from the desktop entry, so an uninstalled
-`gamgee` has no icon.  On X11 and macOS, the window sets its own icon.
+`gamgee` has no icon.  On X11, macOS, and Windows, the window sets its own icon.
 
 ## Using the graphical and text-mode interfaces
 
@@ -335,8 +356,8 @@ Pass `-t` to run Gamgee in the terminal using its pure-Go
 [tcell](https://github.com/gdamore/tcell) front end.  Without `-t`, Gamgee also
 falls back to text mode automatically when no graphical display is available
 (`WAYLAND_DISPLAY` and `DISPLAY` unset on Linux/BSD, `SSH_TTY` or
-`SSH_CONNECTION` set on macOS, or in `-tags nogui` builds).  `TERM=dumb` is not
-supported in text mode; use `-d` there.
+`SSH_CONNECTION` set on macOS or Windows, or in `-tags nogui` builds).
+`TERM=dumb` is not supported in text mode; use `-d` there.
 
 The text-mode interface paints the same overlapping sam windows, scrollbars,
 menus, and completion popups onto terminal cells, supporting both mouse input
@@ -400,8 +421,9 @@ line rather than after a CR.  If most of the file's lines ended in CR LF, its
 CR not followed by a newline is preserved, so a file whose lines all end in CR
 LF is written back byte for byte.  If writing a file will change some of its
 line endings—either because it mixes LF and CR LF or because `.editorconfig`
-specifies the other style—Gamgee prints a warning when reading the file.  Text
-read from shell commands (`<`, `|`) and text sent to them is not converted.
+specifies the other style—Gamgee prints a warning when reading the file.  On
+Unix, text read from shell commands (`<`, `|`) and text sent to them is not
+converted; on Windows, CR LF in shell command output is converted to LF.
 
 **Bytes that are not text.**  A file need not be UTF-8 throughout.  Each byte
 that is not part of a valid UTF-8 character, as well as each NUL byte, is
@@ -442,13 +464,18 @@ tab, or backslash so it is treated as part of the name: `B my\ notes.txt` opens
 part of the name, as in sam.  File names are displayed without escape
 backslashes; `open` and `gamgee -B` add escapes automatically.
 
-**The home directory.**  In a file name given to a command, a leading `~` (alone
-or followed by `/`) expands to the home directory, as in a shell:
+**The home directory and Windows paths.**  In a file name given to a command, a
+leading `~` (alone or followed by `/`) expands to the home directory (`$HOME` on
+Unix, or `%USERPROFILE%` on Windows if `HOME` is unset), as in a shell:
 `B ~/notes.txt`, `cd ~/src`.  Files under the home directory are displayed the
 same way in the file menu and in command output, except for files inside the
 current directory, which are shown relative to it as in sam.  `X` matches file
 names as displayed.  `~user` is not expanded, and a file in a directory
-literally named `~` is displayed (and can be specified) as `./~/name`.
+literally named `~` is displayed (and can be specified) as `./~/name`.  On
+Windows, Gamgee normalizes paths internally to forward slashes with native drive
+letters (`C:/Users/alice/notes.txt`) and UNC roots (`//server/share/file.txt`),
+accepting both `\` and `/` on input and matching paths case-insensitively while
+preserving on-disk casing.
 
 **Line numbers on file names.**  In `B`, `b`, `e`, and command-line arguments
 (including `-B` and `-E`), a file name may end in `:line`, `:line:`,
@@ -490,7 +517,8 @@ first.
 changes—because the close button was pressed twice, a signal terminated it (its
 parent terminal closed, Control-C was pressed there, or the session ended), or
 it crashed—it saves each modified file in full under `$XDG_STATE_HOME/gamgee`
-(`~/.local/state/gamgee`).  Each save has its own directory with files stored
+(`~/.local/state/gamgee` on Unix, or `%LOCALAPPDATA%\gamgee` on Windows when
+`XDG_STATE_HOME` is unset).  Each save has its own directory with files stored
 under their full paths, and Gamgee prints the save location to standard error.
 The next Gamgee session automatically reopens those files, marks them modified,
 and lists them in the command window: `w` writes a file back to disk, `D` twice
@@ -540,10 +568,11 @@ the configuration file:
 Any file matching one of these patterns always has `norescue` enabled, whether
 specified on the command line or opened later, and `o rescue` only prints a
 warning.  Patterns use `.editorconfig` glob syntax (`*`, `**`, `?`, `[...]`,
-`{a,b}`) and must begin with `/`, `~` (for the home directory), or `**`.  Each
-pattern is matched against the file's full path and every ancestor directory, so
-naming a directory covers everything inside it; symbolic links are followed in
-both the file path and the pattern.
+`{a,b}`) and must begin with `/`, `~` (for the home directory), `**`, or a
+Windows drive letter (`C:/`).  Each pattern is matched against the file's full
+path and every ancestor directory (case-insensitively on Windows), so naming a
+directory covers everything inside it; symbolic links are followed in both the
+file path and the pattern.
 
 To avoid large copies and save stalls when editing huge files, files larger than
 `rescue_max_size` (10 MiB by default) when opened also default to `norescue`,
@@ -588,9 +617,10 @@ leaving the system clipboard intact.
 text, or the file name around the cursor if nothing is selected.  Text files
 open in Gamgee (`name:12` jumps to line 12, even when line contents immediately
 follow a colon with no space, as in `grep -n` or `rg --vimgrep` output), while
-anything else, including URLs, opens in the desktop's default application (like
-`xdg-open`).  This replaces Plan 9's plumber.  If something cannot be opened,
-the command window reports the error.
+anything else, including URLs, opens in the desktop's default application (via
+`xdg-open` on Linux/BSD, `open` on macOS, or `cmd /c start` on Windows).  This
+replaces Plan 9's plumber.  If something cannot be opened, the command window
+reports the error.
 
 **Completing file names.**  In any window, Control-F completes the file name
 before the cursor to the longest prefix shared by matching entries in its
@@ -622,10 +652,10 @@ re-centering, falling back to centering only if edits, resizing, or zooming
 pushed the target out of view.  Saved positions track subsequent edits in their
 files, and closing a file removes its entries.
 
-**Shell windows.**  In graphical and text mode, the `W` command opens an
-interactive dumb-terminal shell window backed by a Unix PTY (inspired by acme's
-`win`), automatically placed below `~~sam~~` and focused immediately.  Bare `W`
-launches an interactive shell (`[win].shell`, falling back to `$SHELL`, then
+**Shell windows.**  On Unix, in graphical and text mode, the `W` command opens
+an interactive dumb-terminal shell window backed by a Unix PTY (inspired by
+acme's `win`), automatically placed below `~~sam~~` and focused immediately.
+(`W` is unsupported on Windows.)  Bare `W` launches an interactive shell (`[win].shell`, falling back to `$SHELL`, then
 `shell`, then `/bin/sh`); `W cmd...` runs `cmd...` via `shell -c` with
 `$samfile`, `$samline`, `$samcol`, `$samdot`, `$samword`, and `$sammod` set.
 Both start in Gamgee's current working directory (`cd`) and export `TERM=dumb`,
@@ -680,9 +710,9 @@ If no Gamgee is running, or if the target Gamgee is waiting on the shell command
 that invoked `-E` (such as `!git commit`), `-E` runs a new editor window itself
 and exits when that editor quits.
 
-**Line-editor mode.**  When `gamgee -d` is run interactively on a terminal (and
-`TERM` is not `dumb`), it provides readline-style line editing with standard
-emacs keybindings: arrow keys and Control-B/F to move by grapheme cluster,
+**Line-editor mode.**  On Unix, when `gamgee -d` is run interactively on a
+terminal (and `TERM` is not `dumb`), it provides readline-style line editing
+with standard emacs keybindings: arrow keys and Control-B/F to move by grapheme cluster,
 Home/End and Control-A/E for line ends, Control-Left/Right and Alt-B/F for word
 motion, Backspace/Control-H, Delete/Control-D, Control-W (whitespace word),
 Alt-Backspace/Control-Backspace, Alt-D/Control-Delete, Control-U (to start of
@@ -702,7 +732,8 @@ under `$XDG_STATE_HOME/gamgee`, and exits with status 1; periodic live saves run
 while idle (when interactive line editing is active); and startup prints a
 notice if unclaimed rescue saves exist (unless `norescue` is the default).
 Piped and redirected input works unchanged without signal rescue or periodic
-saving.
+saving.  On Windows, `-d` reads directly from standard input without built-in
+line editing.
 
 **Stream-editor mode.**  `gamgee -S script [file ...]` edits the named files (or
 standard input, if none are given; `-` reads standard input) in memory and writes

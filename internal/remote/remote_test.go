@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +17,11 @@ import (
 // for a socket.
 func runtimeDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "gg")
+	base := "/tmp"
+	if runtime.GOOS == "windows" {
+		base = ""
+	}
+	dir, err := os.MkdirTemp(base, "gg")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,6 +30,14 @@ func runtimeDir(t *testing.T) string {
 	t.Setenv(EnvSocket, "")
 	t.Setenv(EnvShellToken, "")
 	return dir
+}
+
+// testAbs returns an OS-absolute path for synthetic Unix-style paths in tests.
+func testAbs(p string) string {
+	if runtime.GOOS == "windows" {
+		return "C:" + filepath.FromSlash(p)
+	}
+	return p
 }
 
 func TestSend(t *testing.T) {
@@ -106,10 +119,10 @@ func result(t *testing.T, c <-chan error) error {
 
 func TestSendWait(t *testing.T) {
 	runtimeDir(t)
-	if err := SendWait([]string{"B /x"}, []string{"/x"}); !errors.Is(err, ErrNoEditor) {
+	if err := SendWait([]string{"B " + testAbs("/x")}, []string{testAbs("/x")}); !errors.Is(err, ErrNoEditor) {
 		t.Fatalf("SendWait with no editor = %v, want ErrNoEditor", err)
 	}
-	for _, wait := range [][]string{nil, {"x"}, {"/a\nb"}, {"/caf\xe9"}} {
+	for _, wait := range [][]string{nil, {"x"}, {testAbs("/a\nb")}, {testAbs("/caf\xe9")}} {
 		if err := SendWait(nil, wait); err == nil || errors.Is(err, ErrNoEditor) {
 			t.Errorf("SendWait(nil, %q) = %v, want a complaint", wait, err)
 		}
@@ -123,12 +136,12 @@ func TestSendWait(t *testing.T) {
 	defer srv.Close()
 
 	// Closed.
-	done := sendWait([]string{"B /tmp/a file", "3"}, []string{"/tmp/a file", "/tmp/b/../c"})
+	done := sendWait([]string{"B /tmp/a file", "3"}, []string{testAbs("/tmp/a file"), testAbs("/tmp/b/../c")})
 	req := next(t, srv, woken)
 	if want := []string{"B /tmp/a file", "3"}; !slices.Equal(req.Commands, want) {
 		t.Errorf("commands %q, want %q", req.Commands, want)
 	}
-	if want := []string{"/tmp/a file", "/tmp/c"}; !slices.Equal(req.Wait, want) {
+	if want := []string{testAbs("/tmp/a file"), testAbs("/tmp/c")}; !slices.Equal(req.Wait, want) {
 		t.Errorf("waits for %q, want %q", req.Wait, want)
 	}
 	select {
@@ -144,10 +157,10 @@ func TestSendWait(t *testing.T) {
 
 	// Quiet wait.
 	doneQ := make(chan error, 1)
-	go func() { doneQ <- SendWaitQuiet([]string{"B /tmp/qw"}, []string{"/tmp/qw"}) }()
+	go func() { doneQ <- SendWaitQuiet([]string{"B /tmp/qw"}, []string{testAbs("/tmp/qw")}) }()
 	req = next(t, srv, woken)
-	if !req.Quiet || !slices.Equal(req.Commands, []string{"B /tmp/qw"}) || !slices.Equal(req.Wait, []string{"/tmp/qw"}) {
-		t.Errorf("SendWaitQuiet req = %+v, want quiet wait for /tmp/qw", req)
+	if !req.Quiet || !slices.Equal(req.Commands, []string{"B /tmp/qw"}) || !slices.Equal(req.Wait, []string{testAbs("/tmp/qw")}) {
+		t.Errorf("SendWaitQuiet req = %+v, want quiet wait for %s", req, testAbs("/tmp/qw"))
 	}
 	req.Done(nil)
 	if err := result(t, doneQ); err != nil {
@@ -155,14 +168,14 @@ func TestSendWait(t *testing.T) {
 	}
 
 	// Not opened.
-	done = sendWait([]string{"B /d"}, []string{"/d"})
+	done = sendWait([]string{"B /d"}, []string{testAbs("/d")})
 	next(t, srv, woken).Done(errors.New("/d:\nnot opened"))
 	if err := result(t, done); err == nil || err.Error() != "/d: not opened" {
 		t.Errorf("SendWait = %v, want the editor's reason on one line", err)
 	}
 
 	// The editor goes.
-	done = sendWait([]string{"B /e"}, []string{"/e"})
+	done = sendWait([]string{"B /e"}, []string{testAbs("/e")})
 	next(t, srv, woken)
 	srv.Close()
 	if err := result(t, done); !errors.Is(err, ErrEnded) {
@@ -172,16 +185,19 @@ func TestSendWait(t *testing.T) {
 
 // TestRequests checks what the server makes of lines that start with @.
 func TestRequests(t *testing.T) {
-	for _, c := range []struct {
+	a := testAbs("/a")
+	ab := testAbs("/a/b")
+	c := testAbs("/c")
+	for _, tc := range []struct {
 		in, wantErr string
 		wait        []string
 		shells      []string
 		quiet       bool
 	}{
-		{in: "B /a\n@wait /a\n", wait: []string{"/a"}},
-		{in: "B /a\n@quiet\n", quiet: true},
-		{in: "@wait /a/./b/\n@wait /c\n", wait: []string{"/a/b", "/c"}},
-		{in: "@wait /a\n@shell tok1\n@shell tok2\n@quiet\n", wait: []string{"/a"}, shells: []string{"tok1", "tok2"}, quiet: true},
+		{in: "B " + a + "\n@wait " + a + "\n", wait: []string{a}},
+		{in: "B " + a + "\n@quiet\n", quiet: true},
+		{in: "@wait " + testAbs("/a/./b/") + "\n@wait " + c + "\n", wait: []string{ab, c}},
+		{in: "@wait " + a + "\n@shell tok1\n@shell tok2\n@quiet\n", wait: []string{a}, shells: []string{"tok1", "tok2"}, quiet: true},
 		{in: "@quiet yes\n", wantErr: "@quiet takes no arguments"},
 		{in: "@quiet \n", wantErr: "@quiet takes no arguments"},
 		{in: "@wait a\n", wantErr: `@wait "a": not an absolute file name`},
@@ -193,15 +209,19 @@ func TestRequests(t *testing.T) {
 		{in: "B /caf\xe9\n", wantErr: `"B /caf\xe9": request is not valid UTF-8`},
 		{in: "@wait /caf\xe9\n", wantErr: `"@wait /caf\xe9": request is not valid UTF-8`},
 	} {
-		req, err := readRequest(strings.NewReader(c.in))
-		if c.wantErr != "" {
-			if err == nil || err.Error() != c.wantErr {
-				t.Errorf("%q: error %v, want %q", c.in, err, c.wantErr)
+		req, err := readRequest(strings.NewReader(tc.in))
+		if tc.wantErr != "" {
+			if err == nil || err.Error() != tc.wantErr {
+				t.Errorf("%q: error %v, want %q", tc.in, err, tc.wantErr)
 			}
 			continue
 		}
-		if err != nil || !slices.Equal(req.Wait, c.wait) || !slices.Equal(req.shells, c.shells) || req.Quiet != c.quiet {
-			t.Errorf("%q: waits=%q shells=%q quiet=%v (%v), want %q %q %v", c.in, req.Wait, req.shells, req.Quiet, err, c.wait, c.shells, c.quiet)
+		if err != nil {
+			t.Errorf("%q: unexpected error %v", tc.in, err)
+			continue
+		}
+		if !slices.Equal(req.Wait, tc.wait) || !slices.Equal(req.shells, tc.shells) || req.Quiet != tc.quiet {
+			t.Errorf("%q: waits=%q shells=%q quiet=%v, want %q %q %v", tc.in, req.Wait, req.shells, req.Quiet, tc.wait, tc.shells, tc.quiet)
 		}
 	}
 }
@@ -231,11 +251,11 @@ func TestShellWait(t *testing.T) {
 	// nothing, both when finding the socket automatically and via
 	// GAMGEE_SOCKET.
 	t.Setenv(EnvShellToken, tok)
-	if err := SendWait([]string{"B /a"}, []string{"/a"}); !errors.Is(err, ErrDeadlock) {
+	if err := SendWait([]string{"B /a"}, []string{testAbs("/a")}); !errors.Is(err, ErrDeadlock) {
 		t.Fatalf("SendWait during ShellWait = %v, want ErrDeadlock", err)
 	}
 	t.Setenv(EnvSocket, srv.Path)
-	if err := SendWait([]string{"B /a"}, []string{"/a"}); !errors.Is(err, ErrDeadlock) {
+	if err := SendWait([]string{"B /a"}, []string{testAbs("/a")}); !errors.Is(err, ErrDeadlock) {
 		t.Fatalf("SendWait via %s during ShellWait = %v, want ErrDeadlock", EnvSocket, err)
 	}
 	t.Setenv(EnvSocket, "")
@@ -256,7 +276,7 @@ func TestShellWait(t *testing.T) {
 		t.Fatalf("nested ShellWait env = %q, want %s,<new>", env2, tok)
 	}
 	t.Setenv(EnvShellToken, "outer,"+tok+",bad token,"+tok)
-	if err := SendWait([]string{"B /a"}, []string{"/a"}); !errors.Is(err, ErrDeadlock) {
+	if err := SendWait([]string{"B /a"}, []string{testAbs("/a")}); !errors.Is(err, ErrDeadlock) {
 		t.Fatalf("SendWait with token list = %v, want ErrDeadlock", err)
 	}
 	done2()
@@ -272,7 +292,7 @@ func TestShellWait(t *testing.T) {
 
 	// An unrelated client (no matching token) still waits normally.
 	t.Setenv(EnvShellToken, "unrelated")
-	waitDone := sendWait([]string{"B /c"}, []string{"/c"})
+	waitDone := sendWait([]string{"B /c"}, []string{testAbs("/c")})
 	next(t, srv, woken).Done(nil)
 	if err := result(t, waitDone); err != nil {
 		t.Fatalf("unrelated SendWait during ShellWait = %v", err)
@@ -283,7 +303,7 @@ func TestShellWait(t *testing.T) {
 	done()
 	done() // idempotent
 	t.Setenv(EnvShellToken, tok)
-	waitDone = sendWait([]string{"B /d"}, []string{"/d"})
+	waitDone = sendWait([]string{"B /d"}, []string{testAbs("/d")})
 	next(t, srv, woken).Done(nil)
 	if err := result(t, waitDone); err != nil {
 		t.Fatalf("SendWait after ShellWait done = %v", err)
@@ -311,7 +331,7 @@ func TestSendWaitOldEditor(t *testing.T) {
 		io.WriteString(conn, "ok 2\n")
 		conn.Close()
 	}()
-	if err := SendWait([]string{"B /a"}, []string{"/a"}); err == nil || !strings.Contains(err.Error(), "too old") {
+	if err := SendWait([]string{"B /a"}, []string{testAbs("/a")}); err == nil || !strings.Contains(err.Error(), "too old") {
 		t.Errorf("SendWait to an old editor = %v, want it found too old", err)
 	}
 }
@@ -363,6 +383,9 @@ func TestSendToNamedSocket(t *testing.T) {
 }
 
 func TestListenRefusesSharedDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not use Unix directory mode bits")
+	}
 	dir := runtimeDir(t)
 	if err := os.Mkdir(filepath.Join(dir, "gamgee"), 0o777); err != nil {
 		t.Fatal(err)

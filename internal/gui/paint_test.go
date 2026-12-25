@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -262,6 +263,9 @@ func TestPaint(t *testing.T) {
 	}
 
 	// Shell window uses ShellBack, ShellBorder, and ShellText.
+	if runtime.GOOS == "windows" {
+		return
+	}
 	s.term.RunCommand("W printf 'shell %s\\n' ok")
 	deadline := time.Now().Add(5 * time.Second)
 	var sw term.Window

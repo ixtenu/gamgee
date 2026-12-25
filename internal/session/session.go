@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -137,6 +138,9 @@ type Window struct {
 // Read reads, parses, and validates the session file at path.  Unknown TOML
 // keys are returned as warnings rather than errors for forward compatibility.
 func Read(path string) (*Session, []string, error) {
+	if fi, err := os.Stat(path); err == nil && fi.IsDir() {
+		return nil, nil, &os.PathError{Op: "read", Path: path, Err: syscall.EISDIR}
+	}
 	var s Session
 	md, err := toml.DecodeFile(path, &s)
 	if err != nil {

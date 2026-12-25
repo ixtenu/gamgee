@@ -36,7 +36,7 @@ func (s *Sam) savefiles() {
 		dir, err = rescue.Write(s.savedir, rescueTime(), rescuePid(), bufs)
 	}
 	if dir != "" {
-		fmt.Fprintf(s.err, "gamgee: unwritten changes saved in %s\n", s.tilde(dir))
+		fmt.Fprintf(s.err, "gamgee: unwritten changes saved in %s\n", s.tilde(cleanname(dir)))
 	}
 	if err != nil {
 		fmt.Fprintf(s.err, "gamgee: saving unwritten changes: %v\n", err)
@@ -64,9 +64,9 @@ func (s *Sam) notifysaves() {
 	case 0:
 		return
 	case 1:
-		s.dprint("gamgee: unwritten changes from an earlier session in %s\n", s.tilde(dirs[0]))
+		s.dprint("gamgee: unwritten changes from an earlier session in %s\n", s.tilde(cleanname(dirs[0])))
 	default:
-		s.dprint("gamgee: unwritten changes from %d earlier sessions in %s\n", len(dirs), s.tilde(s.savedir))
+		s.dprint("gamgee: unwritten changes from %d earlier sessions in %s\n", len(dirs), s.tilde(cleanname(s.savedir)))
 	}
 }
 

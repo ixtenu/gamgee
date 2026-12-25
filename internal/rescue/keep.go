@@ -42,13 +42,14 @@ const lockName = "lock"
 // other, or Discard deletes it if there is nothing to keep.  A Keeper is used
 // from one goroutine.
 type Keeper struct {
-	base   string
-	pid    int
-	name   string   // the save's directory in running; "" if there is none
-	lock   *os.File // held while there is a directory
-	update int      // the number of the last update
-	index  []kept   // what the index lists
-	done   bool     // Finish, Discard, or Close has been called
+	base     string
+	pid      int
+	name     string   // the save's directory in running; "" if there is none
+	lock     *os.File // held while there is a directory
+	lockPath string   // sibling lock path when !lockInsideDir
+	update   int      // the number of the last update
+	index    []kept   // what the index lists
+	done     bool     // Finish, Discard, or Close has been called
 }
 
 // kept is a file in a Keeper's index.
@@ -165,24 +166,52 @@ func (k *Keeper) create(when time.Time) error {
 	}
 	name := when.Format("20060102-150405") + "-" + strconv.Itoa(k.pid)
 	part := filepath.Join(running, "."+name+".part")
-	if err := os.Mkdir(part, 0700); err != nil {
-		return err
-	}
-	lock, err := os.OpenFile(filepath.Join(part, lockName), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
-	if err == nil {
-		if err = lockFile(lock); err == nil {
-			err = os.Rename(part, filepath.Join(running, name))
+	if lockInsideDir {
+		if err := os.Mkdir(part, 0700); err != nil {
+			return err
+		}
+		lock, err := os.OpenFile(filepath.Join(part, lockName), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+		if err == nil {
+			if err = lockFile(lock); err == nil {
+				err = os.Rename(part, filepath.Join(running, name))
+			}
+			if err != nil {
+				lock.Close()
+			}
 		}
 		if err != nil {
-			lock.Close()
+			os.RemoveAll(part)
+			return err
 		}
+		syncDir(running)
+		k.name, k.lock, k.lockPath, k.update, k.index = name, lock, "", 0, nil
+		return nil
 	}
+	// On Windows, hold the lock in a sibling file outside the directory so
+	// part can be renamed and later removed or moved to saved/ while locked.
+	lp := filepath.Join(running, name+".lock")
+	lock, err := os.OpenFile(lp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
+		return err
+	}
+	if err := lockFile(lock); err != nil {
+		lock.Close()
+		os.Remove(lp)
+		return err
+	}
+	if err := os.Mkdir(part, 0700); err != nil {
+		lock.Close()
+		os.Remove(lp)
+		return err
+	}
+	if err := os.Rename(part, filepath.Join(running, name)); err != nil {
 		os.RemoveAll(part)
+		lock.Close()
+		os.Remove(lp)
 		return err
 	}
 	syncDir(running)
-	k.name, k.lock, k.update, k.index = name, lock, 0, nil
+	k.name, k.lock, k.lockPath, k.update, k.index = name, lock, lp, 0, nil
 	return nil
 }
 
@@ -226,7 +255,10 @@ func writeIndex(dir string, h header, files []kept) error {
 // texts of earlier updates that have changed since, or are no longer to be
 // saved, and whatever an update that failed left.
 func (k *Keeper) tidy() {
-	need := map[string]bool{lockName: true, "index": true}
+	need := map[string]bool{"index": true}
+	if lockInsideDir {
+		need[lockName] = true
+	}
 	for _, f := range k.index {
 		need[f.Text] = true
 	}
@@ -265,16 +297,20 @@ func (k *Keeper) remove() error {
 		// again.
 		err = os.RemoveAll(dir)
 	}
-	k.release()
+	k.release(true)
 	return err
 }
 
-// release lets go of the lock, leaving the save where it is.
-func (k *Keeper) release() {
+// release lets go of the lock.  When removeLock is true and the lock sits
+// beside the directory, it deletes the sibling lock file as well.
+func (k *Keeper) release(removeLock bool) {
 	if k.lock != nil {
 		k.lock.Close()
 	}
-	k.name, k.lock, k.index = "", nil, nil
+	if removeLock && k.lockPath != "" {
+		os.Remove(k.lockPath)
+	}
+	k.name, k.lock, k.lockPath, k.index = "", nil, "", nil
 }
 
 // Finish ends the save as the editor stops: it updates the save to hold bufs,
@@ -298,7 +334,7 @@ func (k *Keeper) Finish(when time.Time, bufs []Buffer) (dir string, err error) {
 	if merr == nil {
 		merr = os.Rename(from, to)
 	}
-	k.release()
+	k.release(merr == nil)
 	if merr != nil {
 		return from, errors.Join(err, merr)
 	}
@@ -316,5 +352,5 @@ func (k *Keeper) Discard() error {
 // Close lets go of the save, leaving it for the next editor to claim.
 func (k *Keeper) Close() {
 	k.done = true
-	k.release()
+	k.release(false)
 }

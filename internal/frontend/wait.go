@@ -3,7 +3,9 @@ package frontend
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/remote"
@@ -75,6 +77,7 @@ func (b *Bridge) checkWaits(t *term.Term) {
 func findFiles(files []term.File, dir string, names []string) ([]int, error) {
 	var tags []int
 	for _, name := range names {
+		want := filepath.Clean(name)
 		i := slices.IndexFunc(files, func(f term.File) bool {
 			if f.Name == "" {
 				return false
@@ -82,8 +85,13 @@ func findFiles(files []term.File, dir string, names []string) ([]int, error) {
 			full := core.ExpandName(f.Name)
 			if !filepath.IsAbs(full) {
 				full = filepath.Join(dir, full)
+			} else {
+				full = filepath.Clean(full)
 			}
-			return full == name
+			if runtime.GOOS == "windows" {
+				return strings.EqualFold(full, want)
+			}
+			return full == want
 		})
 		if i < 0 {
 			return nil, fmt.Errorf("%s: the editor did not open it", name)

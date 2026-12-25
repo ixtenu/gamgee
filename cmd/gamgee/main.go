@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -400,6 +401,9 @@ func fileCommands(args []string) (cmds, names []string, err error) {
 // the line to go to if the name ends in one.  It returns the absolute path as
 // well.
 func openCommands(name string) (cmds []string, path string, err error) {
+	if !utf8.ValidString(name) {
+		return nil, "", fmt.Errorf("%q: cannot open a file whose name is not valid UTF-8", name)
+	}
 	line := ""
 	isDir := false
 	if fi, err := os.Stat(name); err == nil {
@@ -432,7 +436,11 @@ func openCommands(name string) (cmds []string, path string, err error) {
 	if isDir {
 		return nil, "", fmt.Errorf("%s: is a directory", name)
 	}
-	cmds = []string{"B " + core.QuoteName(path)}
+	cmdPath := path
+	if runtime.GOOS == "windows" {
+		cmdPath = filepath.ToSlash(path)
+	}
+	cmds = []string{"B " + core.QuoteName(cmdPath)}
 	if line != "" {
 		cmds = append(cmds, line)
 	}
