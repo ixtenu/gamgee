@@ -30,6 +30,20 @@ import (
 
 var pngDir = flag.String("png", "", "write the pictures TestPaint draws to this directory")
 
+func TestMain(m *testing.M) {
+	// On headless Unix runs (no X11 or Wayland display), ask Mesa EGL to
+	// use its surfaceless platform rather than failing initialization and
+	// falling back to Gio's Vulkan headless path (which can panic under
+	// software lavapipe on FreeBSD).
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" &&
+		os.Getenv("EGL_PLATFORM") == "" &&
+		os.Getenv("DISPLAY") == "" &&
+		os.Getenv("WAYLAND_DISPLAY") == "" {
+		os.Setenv("EGL_PLATFORM", "surfaceless")
+	}
+	os.Exit(m.Run())
+}
+
 // A session is a terminal and host joined by a link, as in the real program but
 // driven by the test rather than by a window.
 type session struct {
