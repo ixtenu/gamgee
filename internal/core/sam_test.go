@@ -710,6 +710,9 @@ func TestOpenDirEdgeCases(t *testing.T) {
 
 	t.Run("symlink to directory and dot/tilde", func(t *testing.T) {
 		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
 		t.Chdir(dir)
 		t.Setenv("HOME", dir)
 		if err := os.Mkdir("doc", 0o777); err != nil {
