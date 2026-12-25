@@ -38,21 +38,27 @@ line editor, like `sam -d`), a graphical interface, and a pure-Go text-mode
 (TUI) interface, all with sam-style windows, menus, and mouse controls.
 
 The graphical and text-mode interfaces are original.  The graphical interface
-has been manually tested under Wayland and X11, though it has not yet seen daily
-use.  Beyond that, Gamgee is tested by scripts that drive the terminal on a
-character grid, by randomized input, by rendering the graphical interface
-off-screen and checking pixels, by running the graphical program under a
-headless Wayland compositor, and by running the text-mode interface in a
-pseudo-terminal.
+has been manually tested under Wayland, X11, macOS, and Windows.  Beyond that,
+Gamgee is tested by scripts that drive the terminal on a character grid, by
+randomized input, by rendering the graphical interface off-screen and checking
+pixels, by running the graphical program under a headless Wayland compositor,
+and by running the text-mode interface in a pseudo-terminal.
 
 Expect rough edges.  See [TODO.md](TODO.md) and
 [doc/limitations.md](doc/limitations.md).
 
-Linux is the primary platform, and FreeBSD, OpenBSD, macOS, and Windows are also
-supported; in theory, other Unix platforms might also work.  Windows builds in
-pure Go (`CGO_ENABLED=0`) with the graphical, text-mode, line-editor, and
-stream-editor interfaces, omitting Unix-specific features (`W` shell windows,
-built-in raw-mode `-d` line editing, and TUI `suspend`).
+### Platform support status
+
+- Tier 1: **Linux** is the primary platform for development and testing; it is
+  also the platform where this editor is most commonly used to do real work.
+- Tier 2: **FreeBSD, OpenBSD, and macOS** are supported but lightly tested.
+  macOS has only been tested on an amd64 virtual machine, not on Apple Silicon.
+- Tier 3: **Windows** is supported but without certain Unix-specific features
+  (`W` shell windows, built-in raw-mode `-d` line editing, and TUI `suspend`).
+  Lightly tested.
+- Tier 4: **NetBSD and DragonFly BSD** _may_ work, but only with `-tags nogui`,
+  since Gio (the GUI library used by Gamgee) does not support them.  Untested.
+- Anything else is completely unsupported.
 
 ## Dependencies
 
