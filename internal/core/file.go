@@ -846,7 +846,17 @@ func (s *Sam) filemark(f *File) {
 		// its first edit
 		return
 	}
-	if len(f.epsilon) != 0 {
+	if f == s.cmd || f.isShell() {
+		// The command window and shell windows have no undo or redo
+		// (fileupdate forces notrans=true), so f.epsilon holds only
+		// unapplied edits rather than a redo log.  Flush s.merge while
+		// f.seq still matches it and keep f.epsilon intact so an
+		// intervening s.seq advance never drops pending output or
+		// leaves s.cmdptadv ahead of s.cmd.b.
+		if s.merge.f == f {
+			s.flushmerge()
+		}
+	} else if len(f.epsilon) != 0 {
 		f.epsilon = f.epsilon[:0]
 	}
 
@@ -861,5 +871,7 @@ func (s *Sam) filemark(f *File) {
 
 	f.ndot = f.dot
 	f.seq = s.seq
-	f.hiposn = 0
+	if (f != s.cmd && !f.isShell()) || len(f.epsilon) == 0 {
+		f.hiposn = 0
+	}
 }

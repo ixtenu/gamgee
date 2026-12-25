@@ -266,9 +266,6 @@ func (s *Sam) buildSession(layout *proto.Layout) *session.Session {
 // loadSession restores sess into the host and, when the terminal supports
 // FeatureLayout and sess has windows, sends Hsetlayout to restore them.
 func (s *Sam) loadSession(sess *session.Session, warnings []string, startup bool) {
-	for _, w := range warnings {
-		s.dprint("?warning: %s\n", w)
-	}
 	if !startup {
 		s.settempfile()
 		for _, g := range s.tempfile {
@@ -278,8 +275,13 @@ func (s *Sam) loadSession(sess *session.Session, warnings []string, startup bool
 		}
 		s.current(nil)
 		s.lastfile = nil
-		s.merge = Merge{}
+		if s.merge.f != s.cmd {
+			s.merge = Merge{}
+		}
 		s.clearjumps()
+	}
+	for _, w := range warnings {
+		s.dprint("?warning: %s\n", w)
 	}
 
 	if sess.Cwd != "" {
@@ -320,8 +322,8 @@ func (s *Sam) loadSession(sess *session.Session, warnings []string, startup bool
 		if sf.Name != "" {
 			exp := expandname(sf.Name, s.home())
 			name = s.fixname([]rune(exp))
-			s.logsetname(f, name)
 		}
+		s.logsetname(f, name)
 		switch {
 		case sf.Dirty || sf.HasText():
 			s.restoreSessionDirty(f, name, sf)

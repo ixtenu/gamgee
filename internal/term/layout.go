@@ -125,7 +125,7 @@ func (t *Term) hsetlayout(data []byte) {
 	// Bind every non-command file that has windows in layout.
 	for _, lf := range layout.Files {
 		m := t.whichmenu(lf.Tag)
-		if m <= 0 { // 0 is cmd; <0 is unknown
+		if m < 0 || lf.Tag == t.cmd.tag {
 			continue
 		}
 		tx := new(Text)
@@ -165,7 +165,7 @@ func (t *Term) hsetlayout(data []byte) {
 		var tx *Text
 		if w.Tag == t.cmd.tag {
 			tx = &t.cmd
-		} else if m := t.whichmenu(w.Tag); m > 0 {
+		} else if m := t.whichmenu(w.Tag); m >= 0 {
 			tx = t.text[m]
 		}
 		if tx == nil {
@@ -263,7 +263,7 @@ func (t *Term) hsetlayout(data []byte) {
 	}
 
 	for m, tx := range t.text {
-		if m > 0 && tx != nil {
+		if tx != nil && tx != &t.cmd {
 			if tx.nwin == 0 {
 				tx.rasp.clear()
 				t.text[m] = nil

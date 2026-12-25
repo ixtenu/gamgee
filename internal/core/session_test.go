@@ -2,12 +2,17 @@ package core
 
 import (
 	"bytes"
+	"encoding/binary"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/ixtenu/gamgee/internal/proto"
+	"github.com/ixtenu/gamgee/internal/rescue"
 	"github.com/ixtenu/gamgee/internal/session"
 )
 
@@ -325,4 +330,358 @@ func TestSessionLoadNestedRejected(t *testing.T) {
 			}
 		})
 	}
+}
+
+// protoSession drives a downloaded-mode host over in-memory pipes inside a
+// synctest bubble, collecting the text inserted into the command window and
+// tracking menu operations.
+type protoSession struct {
+	t       *testing.T
+	inW     *io.PipeWriter
+	outR    *io.PipeReader
+	frames  chan *proto.Hframe
+	done    chan string
+	stderr  bytes.Buffer
+	cmdtag  int
+	cmdbuf  []rune
+	names   map[int]string
+	moved   map[int]bool
+	newTags []int
+}
+
+func startProtoSession(t *testing.T, cfg Config) *protoSession {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	ps := &protoSession{
+		t:      t,
+		inW:    inW,
+		outR:   outR,
+		frames: make(chan *proto.Hframe, 256),
+		done:   make(chan string, 1),
+		cmdtag: -1,
+		names:  make(map[int]string),
+		moved:  make(map[int]bool),
+	}
+	go func() {
+		for {
+			m, err := proto.ReadHframe(outR)
+			if err != nil {
+				close(ps.frames)
+				return
+			}
+			ps.frames <- m
+		}
+	}()
+	go func() {
+		status := Run(cfg, inR, outW, &ps.stderr)
+		outW.Close()
+		inR.Close()
+		ps.done <- status
+	}()
+	return ps
+}
+
+func (ps *protoSession) send(typ proto.Tmesg, args ...any) {
+	b := make([]byte, 3)
+	b[0] = byte(typ)
+	for _, x := range args {
+		switch x := x.(type) {
+		case uint16:
+			b = binary.LittleEndian.AppendUint16(b, x)
+		case uint32:
+			b = binary.LittleEndian.AppendUint32(b, x)
+		case uint64:
+			b = binary.LittleEndian.AppendUint64(b, x)
+		case string:
+			b = append(b, x...)
+			b = append(b, 0)
+		case []byte:
+			b = append(b, x...)
+		default:
+			ps.t.Fatalf("unsupported arg type %T", x)
+		}
+	}
+	binary.LittleEndian.PutUint16(b[1:], uint16(len(b)-3))
+	_, _ = ps.inW.Write(b)
+}
+
+func (ps *protoSession) typeCmd(text string) {
+	p0 := len(ps.cmdbuf)
+	ps.cmdbuf = append(ps.cmdbuf, []rune(text)...)
+	ps.send(proto.Ttype, uint16(ps.cmdtag), uint32(p0), text)
+}
+
+func (ps *protoSession) readUntilUnlock() {
+	ps.t.Helper()
+	for m := range ps.frames {
+		switch m.Typ {
+		case proto.Hack:
+			ps.send(proto.Tack)
+		case proto.Hnewname:
+			tag := short(m.Data, 0)
+			ps.names[tag] = ""
+			ps.newTags = append(ps.newTags, tag)
+		case proto.Hdelname:
+			tag := short(m.Data, 0)
+			delete(ps.names, tag)
+			delete(ps.moved, tag)
+		case proto.Hmovname:
+			tag := short(m.Data, 0)
+			ps.names[tag] = string(m.Data[2:])
+			ps.moved[tag] = true
+		case proto.Hbindname:
+			if vlong(m.Data, 2) == CmdFile {
+				ps.cmdtag = short(m.Data, 0)
+			}
+		case proto.Hgrowdata:
+			tag := short(m.Data, 0)
+			if tag == ps.cmdtag {
+				p := long(m.Data, 2)
+				r := []rune(string(m.Data[10:]))
+				ps.cmdbuf = append(ps.cmdbuf[:p], append(r, ps.cmdbuf[p:]...)...)
+			}
+		case proto.Hgrow:
+			tag := short(m.Data, 0)
+			if tag == ps.cmdtag {
+				p := long(m.Data, 2)
+				n := long(m.Data, 6)
+				holes := make([]rune, n)
+				ps.cmdbuf = append(ps.cmdbuf[:p], append(holes, ps.cmdbuf[p:]...)...)
+				// Request the grown command-window text.
+				for off := 0; off < n; off += TBLOCKSIZE {
+					cnt := min(n-off, TBLOCKSIZE)
+					ps.send(proto.Trequest, uint16(tag), uint32(p+off), uint16(cnt))
+				}
+			}
+		case proto.Hdata:
+			tag := short(m.Data, 0)
+			if tag == ps.cmdtag {
+				p := long(m.Data, 2)
+				r := []rune(string(m.Data[6:]))
+				copy(ps.cmdbuf[p:], r)
+			}
+		case proto.Hunlock:
+			return
+		}
+	}
+	ps.t.Fatalf("host exited before Hunlock (stderr=%q)", ps.stderr.String())
+}
+
+func (ps *protoSession) finish() string {
+	ps.send(proto.Texit)
+	for range ps.frames {
+	}
+	ps.outR.Close()
+	ps.inW.Close()
+	return <-ps.done
+}
+
+func (ps *protoSession) findNamelessTag() int {
+	ps.t.Helper()
+	for tag, name := range ps.names {
+		if tag != ps.cmdtag && name == "" {
+			return tag
+		}
+	}
+	ps.t.Fatalf("no nameless file found in %v", ps.names)
+	return -1
+}
+
+// TestSessionLoadWarningsThenCloseDirtyNameless checks that L in terminal mode
+// neither drops session-file warnings in s.merge nor corrupts s.cmdpt so that
+// a subsequent Tclose on a dirty nameless window panics in bufinsert.
+func TestSessionLoadWarningsThenCloseDirtyNameless(t *testing.T) {
+	dir, _ := saveDir(t)
+	sessPath := filepath.Join(dir, "warn.toml")
+	writeFile(t, sessPath, strings.Join([]string{
+		"version = 1",
+		"future_key = true",
+		"",
+		"[[file]]",
+		"dirty = true",
+		`text = "scratch\n"`,
+	}, "\n")+"\n")
+
+	synctest.Test(t, func(t *testing.T) {
+		ps := startProtoSession(t, Config{})
+		ps.send(proto.Tversion, uint16(2))
+		ps.send(proto.Tfeatures, uint32(proto.FeatureLayout))
+		ps.send(proto.Tstartcmdfile, uint64(CmdFile))
+		ps.readUntilUnlock()
+
+		ps.typeCmd("L " + sessPath + "\n")
+		ps.readUntilUnlock()
+
+		tag := ps.findNamelessTag()
+		if !ps.moved[tag] {
+			t.Errorf("nameless file tag %d did not receive Hmovname", tag)
+		}
+
+		// Attempting to close the dirty nameless window emits ?changes
+		// to "nameless file" at s.cmdpt; this panicked in bufinsert
+		// when s.merge was cleared after logging warnings.
+		ps.send(proto.Tclose, uint16(tag))
+		ps.readUntilUnlock()
+
+		if status := ps.finish(); status != "0" {
+			t.Fatalf("host status = %q (stderr=%q), want 0", status, ps.stderr.String())
+		}
+		got := string(ps.cmdbuf)
+		if !strings.Contains(got, `unknown key "future_key"`) {
+			t.Errorf("command window lost session warning:\n%q", got)
+		}
+		if !strings.Contains(got, `?changes to "nameless file"`) {
+			t.Errorf("command window missing dirty-close error:\n%q", got)
+		}
+	})
+}
+
+// TestSessionLoadWarningsAcrossDirtyThenClose checks that warnings emitted both
+// before and after a dirty file during loadSession (which advances s.seq) are
+// preserved in s.cmd and leave s.cmdpt valid.
+func TestSessionLoadWarningsAcrossDirtyThenClose(t *testing.T) {
+	dir, _ := saveDir(t)
+	sessPath := filepath.Join(dir, "multiwarn.toml")
+	gone1 := filepath.Join(dir, "gone1.txt")
+	gone2 := filepath.Join(dir, "gone2.txt")
+	writeFile(t, sessPath, strings.Join([]string{
+		"version = 1",
+		"",
+		"[[file]]",
+		`name = "` + gone1 + `"`,
+		"",
+		"[[file]]",
+		"dirty = true",
+		`text = "unsaved\n"`,
+		"",
+		"[[file]]",
+		`name = "` + gone2 + `"`,
+	}, "\n")+"\n")
+
+	synctest.Test(t, func(t *testing.T) {
+		ps := startProtoSession(t, Config{})
+		ps.send(proto.Tversion, uint16(2))
+		ps.send(proto.Tfeatures, uint32(proto.FeatureLayout))
+		ps.send(proto.Tstartcmdfile, uint64(CmdFile))
+		ps.readUntilUnlock()
+
+		ps.typeCmd("L " + sessPath + "\n")
+		ps.readUntilUnlock()
+
+		tag := ps.findNamelessTag()
+		ps.send(proto.Tclose, uint16(tag))
+		ps.readUntilUnlock()
+
+		if status := ps.finish(); status != "0" {
+			t.Fatalf("host status = %q (stderr=%q), want 0", status, ps.stderr.String())
+		}
+		got := string(ps.cmdbuf)
+		if !strings.Contains(got, "gone1.txt") || !strings.Contains(got, "gone2.txt") {
+			t.Errorf("command window dropped a warning:\n%q", got)
+		}
+		if !strings.Contains(got, `?changes to "nameless file"`) {
+			t.Errorf("command window missing dirty-close error:\n%q", got)
+		}
+	})
+}
+
+// TestSessionStartupWithRescueSave checks that starting with -l when an
+// unclaimed rescue save exists preserves both the restore header and file lines
+// in s.cmd (despite restorefile advancing s.seq while s.cmd already exists) and
+// leaves s.cmdpt valid for a subsequent Tclose.
+func TestSessionStartupWithRescueSave(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "a.txt", "clean\n")
+	sessPath := filepath.Join(dir, "clean.toml")
+	writeFile(t, sessPath, strings.Join([]string{
+		"version = 1",
+		"",
+		"[[file]]",
+		`name = "` + filepath.Join(dir, "a.txt") + `"`,
+	}, "\n")+"\n")
+
+	if _, err := rescue.Write(base, rescueTime(), rescuePid(), []rescue.Buffer{
+		{Text: []byte("rescued scratch\n")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		ps := startProtoSession(t, Config{
+			Load:    sessPath,
+			SaveDir: base,
+			Restore: true,
+		})
+		ps.send(proto.Tversion, uint16(2))
+		ps.send(proto.Tfeatures, uint32(proto.FeatureLayout))
+		ps.send(proto.Tstartcmdfile, uint64(CmdFile))
+		ps.readUntilUnlock()
+
+		tag := ps.findNamelessTag()
+		if !ps.moved[tag] {
+			t.Errorf("rescued nameless file tag %d did not receive Hmovname", tag)
+		}
+
+		ps.send(proto.Tclose, uint16(tag))
+		ps.readUntilUnlock()
+
+		if status := ps.finish(); status != "0" {
+			t.Fatalf("host status = %q (stderr=%q), want 0", status, ps.stderr.String())
+		}
+		got := string(ps.cmdbuf)
+		if !strings.Contains(got, "changes not written when gamgee stopped") {
+			t.Errorf("command window dropped restore header:\n%q", got)
+		}
+		if !strings.Contains(got, `?changes to "nameless file"`) {
+			t.Errorf("command window missing dirty-close error:\n%q", got)
+		}
+	})
+}
+
+// TestEditLineRangeErrorPreservesCmdpt checks that `e file:line` when line is
+// out of range (which advances s.seq before gotoline errors) does not discard
+// the filename line from s.cmd.epsilon or corrupt s.cmdpt.
+func TestEditLineRangeErrorPreservesCmdpt(t *testing.T) {
+	_, _ = saveDir(t)
+	writeFile(t, "a.txt", "only one line\n")
+
+	synctest.Test(t, func(t *testing.T) {
+		ps := startProtoSession(t, Config{Files: []string{"a.txt"}})
+		ps.send(proto.Tversion, uint16(2))
+		ps.send(proto.Tstartcmdfile, uint64(CmdFile))
+		ps.readUntilUnlock()
+
+		ps.typeCmd("e a.txt:999\n")
+		ps.readUntilUnlock()
+
+		// Make a.txt dirty via Ttype (without calling termcommand),
+		// then try to close it with Tclose so hiccough logs at s.cmdpt.
+		aTag := -1
+		for tag, name := range ps.names {
+			if name == "a.txt" {
+				aTag = tag
+			}
+		}
+		if aTag < 0 {
+			t.Fatalf("a.txt not found in %v", ps.names)
+		}
+		ps.send(proto.Ttype, uint16(aTag), uint32(0), "x")
+		ps.send(proto.Tclose, uint16(aTag))
+		ps.readUntilUnlock()
+
+		if status := ps.finish(); status != "0" {
+			t.Fatalf("host status = %q (stderr=%q), want 0", status, ps.stderr.String())
+		}
+		got := string(ps.cmdbuf)
+		if !strings.Contains(got, "a.txt\n") {
+			t.Errorf("command window dropped filename line:\n%q", got)
+		}
+		if !strings.Contains(got, "?address range\n") {
+			t.Errorf("command window missing ?address range:\n%q", got)
+		}
+		if !strings.Contains(got, `?changes to "a.txt"`) {
+			t.Errorf("command window missing dirty-close error:\n%q", got)
+		}
+	})
 }

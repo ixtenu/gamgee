@@ -1,6 +1,7 @@
 package term_test
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"os"
@@ -33,7 +34,7 @@ func startSessionTerm(t *testing.T, size image.Point, pxPerDp float32, cfg core.
 		Send:     h.link.Send,
 	})
 	go func() {
-		status := core.Run(cfg, h.link.Host(), h.link.Host(), os.Stderr)
+		status := core.Run(cfg, h.link.Host(), h.link.Host(), &h.stderr)
 		h.link.Done()
 		h.done <- status
 	}()
@@ -42,11 +43,12 @@ func startSessionTerm(t *testing.T, size image.Point, pxPerDp float32, cfg core.
 }
 
 type sessionHarness struct {
-	t    *testing.T
-	size image.Point
-	link *link.Link
-	term *term.Term
-	done chan string
+	t      *testing.T
+	size   image.Point
+	link   *link.Link
+	term   *term.Term
+	done   chan string
+	stderr bytes.Buffer
 }
 
 func (h *sessionHarness) settle() {
@@ -312,4 +314,129 @@ func TestSessionShrunkenFileClampsOrigin(t *testing.T) {
 		t.Errorf("shrunken file did not show its last line; windows = %+v", sc.Windows)
 	}
 	_ = msec
+}
+
+func TestSessionDirtyNamelessRestoreAndClose(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_STATE_HOME", "")
+
+	sub := filepath.Join(dir, "gone-dir")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello from a\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "gone.txt"), []byte("gone\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	var msec uint32 = 100
+	h1 := startSessionTerm(t, image.Pt(60, 20), 1.0, core.Config{Files: []string{"a.txt", "gone.txt"}})
+	// Read gone.txt first so it is saved as read (and warns when missing),
+	// then open the dirty nameless window and a.txt in front of it.
+	h1.cmd("b gone.txt")
+	h1.cmd("cd gone-dir")
+
+	h1.menuHit(keys.B3, 20, 10, "new", &msec)
+	h1.drag(keys.B3, 0, 5, 30, 20, &msec)
+	h1.term.Type("scratch text\n")
+	h1.settle()
+
+	h1.menuHit(keys.B3, 20, 10, "a.txt", &msec)
+	h1.drag(keys.B3, 30, 5, 60, 20, &msec)
+
+	h1.cmd("S ../sess.toml")
+	h1.stop()
+
+	t.Chdir(dir)
+	// Remove gone-dir (warning before the dirty nameless file) and gone.txt
+	// (warning after it) so loadSession emits warnings across s.seq++.
+	if err := os.RemoveAll(sub); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	h2 := startSessionTerm(t, image.Pt(60, 20), 1.0, core.Config{})
+	defer h2.stop()
+	h2.cmd("L sess.toml")
+
+	// The dirty nameless window must be restored and visible, not dropped
+	// at menu slot 0.
+	sc := h2.term.Scene()
+	var namelessRect image.Rectangle
+	for _, w := range sc.Windows {
+		if w.Command || len(w.Lines) == 0 {
+			continue
+		}
+		if strings.Contains(string(w.Lines[0].Runes), "scratch text") {
+			namelessRect = w.R
+			break
+		}
+	}
+	if namelessRect.Empty() {
+		t.Fatalf("dirty nameless window was not restored; windows = %+v", sc.Windows)
+	}
+
+	// Open Menu 3 and verify ~~sam~~ is still the first file entry.
+	msec += 10
+	h2.term.Mouse(image.Pt(20, 10), keys.B3, 0, msec)
+	h2.settle()
+	menuScene := h2.term.Scene()
+	if menuScene.Menu == nil || len(menuScene.Menu.Items) < 6 {
+		t.Fatalf("expected menu 3 with files, got %+v", menuScene.Menu)
+	}
+	if got := menuScene.Menu.Items[5].Text; got != "~~sam~~" {
+		t.Errorf("first file entry in menu 3 = %q, want %q", got, "~~sam~~")
+	}
+	esc, _ := keys.ParseKey("Escape")
+	h2.term.Key(esc)
+	h2.settle()
+	msec += 10
+	h2.term.Mouse(image.Pt(20, 10), 0, 0, msec)
+	h2.settle()
+
+	// Attempt to close the dirty nameless window via Menu 3 -> close.
+	// First attempt must warn in ~~sam~~ without panicking.
+	cx := (namelessRect.Min.X + namelessRect.Max.X) / 2
+	cy := (namelessRect.Min.Y + namelessRect.Max.Y) / 2
+	h2.menuHit(keys.B3, 20, 10, "close", &msec)
+	h2.click(keys.B3, cx, cy, &msec)
+
+	if errText := h2.stderr.String(); errText != "" {
+		t.Fatalf("host wrote to stderr (panic?): %q", errText)
+	}
+	cmdText := func(sc *term.Scene) string {
+		var b strings.Builder
+		for _, w := range sc.Windows {
+			if !w.Command {
+				continue
+			}
+			for _, ln := range w.Lines {
+				b.WriteString(string(ln.Runes))
+				b.WriteByte('\n')
+			}
+		}
+		return b.String()
+	}
+	afterFirstClose := cmdText(h2.term.Scene())
+	if !strings.Contains(afterFirstClose, `?changes to "nameless file"`) {
+		t.Errorf("command window missing dirty-close error:\n%s", afterFirstClose)
+	}
+
+	// Second close attempt closes the dirty nameless window cleanly.
+	h2.menuHit(keys.B3, 20, 10, "close", &msec)
+	h2.click(keys.B3, cx, cy, &msec)
+	if errText := h2.stderr.String(); errText != "" {
+		t.Fatalf("host wrote to stderr after second close: %q", errText)
+	}
+	for _, w := range h2.term.Scene().Windows {
+		if !w.Command && len(w.Lines) > 0 && strings.Contains(string(w.Lines[0].Runes), "scratch text") {
+			t.Errorf("dirty nameless window remained open after second close")
+		}
+	}
 }

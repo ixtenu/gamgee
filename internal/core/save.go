@@ -117,9 +117,7 @@ func (s *Sam) restorefile(save *rescue.Save, sf rescue.File) {
 	}
 	if f == nil {
 		f = s.newfile()
-		if len(name) != 0 {
-			s.logsetname(f, name)
-		}
+		s.logsetname(f, name)
 	}
 
 	// Start from what is on disk now, if anything, as load does.
