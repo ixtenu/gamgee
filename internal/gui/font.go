@@ -86,6 +86,9 @@ func NewShaper(systemFonts bool, collection []font.FontFace) *Shaper {
 		}
 		s.defaultFaces = append(s.defaultFaces, string(f.Font.Typeface))
 	}
+	if systemFonts {
+		addExtraSystemFonts(s.fontMap)
+	}
 	s.hb.SetFontCacheSize(32)
 	return s
 }
@@ -977,6 +980,9 @@ func collectionFontCatalog(collection []font.FontFace) *fontCatalog {
 // indexed by fontscan (reusing the cache Gio's shaper populates).
 func systemFontCatalog(collection []font.FontFace) *fontCatalog {
 	cat := collectionFontCatalog(collection)
+	for _, fam := range extraSystemFontFamilies() {
+		cat.families[fam] = true
+	}
 	cacheDir, _ := os.UserCacheDir()
 	fps, err := fontscan.SystemFonts(discardLogger{}, cacheDir)
 	if err != nil || len(fps) == 0 {
