@@ -1182,9 +1182,10 @@ live shell window, `C-c` sends `SIGINT` when the selection is empty and
 snarfs when text is selected, `C-d` flushes pending input and sends
 `VEOF`, and the button 2 menu adds `send` and `interrupt` (parenthesized
 once the process exits). `gamgee` tracks each shell's live working
-directory via the operating system (Linux, macOS, and FreeBSD) and via
-OSC 7 and `ESC];...BEL` directory announcements, using it for the button
-3 menu label, button 2 `open`, and `C-f` file-name completion.
+directory via the operating system (Linux, macOS, FreeBSD, and OpenBSD)
+and via OSC 7 and `ESC];...BEL` directory announcements, using it for
+the button 3 menu label, button 2 `open`, and `C-f` file-name
+completion.
 
 When a shell process exits, `gamgee` appends `[exit]` (or
 `[exit status N]`) and keeps the window open until closed. Closing a

@@ -47,6 +47,17 @@ func readUntil(t *testing.T, p *PTY, sub string, timeout time.Duration) string {
 	}
 }
 
+func TestCCDisabled(t *testing.T) {
+	if !ccDisabled(0x00) || !ccDisabled(0xff) {
+		t.Fatal("expected 0x00 and 0xff (_POSIX_VDISABLE) to be treated as disabled")
+	}
+	for _, c := range []byte{0x03, 0x04, 0x08, 0x7f} {
+		if ccDisabled(c) {
+			t.Errorf("ccDisabled(%#x) = true, want false", c)
+		}
+	}
+}
+
 func TestPTYBasicAndSize(t *testing.T) {
 	p, err := Start(StartConfig{
 		Path: "/bin/sh",
@@ -148,11 +159,11 @@ func TestPTYEchoOffAndInterruptAndCWD(t *testing.T) {
 		t.Fatal("expected PasswordMode(false) == false at normal shell prompt")
 	}
 
-	// Change directory and check OS CWD lookup (on Linux/Darwin/FreeBSD).
+	// Change directory and check OS CWD lookup (on Linux/Darwin/FreeBSD/OpenBSD).
 	send("cd sub && echo MOVED\n")
 	waitFor("MOVED")
 	waitFor("READY> ")
-	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" || runtime.GOOS == "freebsd" {
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" || runtime.GOOS == "freebsd" || runtime.GOOS == "openbsd" {
 		if got := p.CWD(); got != sub {
 			t.Fatalf("CWD = %q, want %q", got, sub)
 		}

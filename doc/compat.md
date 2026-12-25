@@ -89,13 +89,13 @@ uses a different protocol version, so the protocol cases do not apply.
   disallowed in `-d`, `-S`, and `-R` (or any terminal not advertising
   `FeatureShell`).  Shell windows appear in menu 3 right after `~~sam~~` in
   creation order (`$ ~/dir` or `!cmd  ~/dir`, plus `[exit]` / `[exit N]` once
-  terminated), track live PWD via OS process inspection (Linux, macOS, FreeBSD)
-  plus OSC 7 and plan9port `awd` escapes for menu labels, `open`, and `C-f`
-  completion, suppress password echo when PTY echo is disabled, cap scrollback
-  at `[win].scrollback` (default `1MiB`), stay open on exit until closed, send
-  `SIGHUP` to their process group when closed or when Gamgee exits, and are
-  excluded from `X`/`Y`, `j`/`j-`, `u`, dirty state, rescue saving, disk reload,
-  and `.editorconfig`.  No recorded case uses `W`.
+  terminated), track live PWD via OS process inspection (Linux, macOS, FreeBSD,
+  and OpenBSD) plus OSC 7 and plan9port `awd` escapes for menu labels, `open`,
+  and `C-f` completion, suppress password echo when PTY echo is disabled, cap
+  scrollback at `[win].scrollback` (default `1MiB`), stay open on exit until
+  closed, send `SIGHUP` to their process group when closed or when Gamgee exits,
+  and are excluded from `X`/`Y`, `j`/`j-`, `u`, dirty state, rescue saving, disk
+  reload, and `.editorconfig`.  No recorded case uses `W`.
 - The `j[n]` command, which sam does not have, steps backward (`j`, `j2`) or
   forward (`j-`, `j-2`) through the session's jump history, mirroring `u`'s
   signed-count syntax.  It takes no address, does not require a current file

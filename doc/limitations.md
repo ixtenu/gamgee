@@ -125,7 +125,7 @@ simple.  [doc/compat.md](compat.md) lists intentional differences from sam, and
   `top`) are not supported; Gamgee sets `TERM=dumb`, `CLICOLOR=0`, `NO_COLOR=1`,
   and `PAGER=cat`, strips ANSI/OSC escape sequences, and supports line-oriented
   interactive tools.  Automatic OS-level live PWD tracking is implemented on
-  Linux, macOS, and FreeBSD; on other Unix systems (such as OpenBSD and NetBSD),
+  Linux, macOS, FreeBSD, and OpenBSD; on other Unix systems (such as NetBSD),
   live PWD updates rely on the shell emitting OSC 7 or plan9port's `awd` escape
   sequence (`ESC];...BEL`).
 - **Windows omits Unix-terminal features and uses unhinted pure-Go glyph
