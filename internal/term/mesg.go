@@ -243,7 +243,7 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		t.menuShell[m] = meta
 
 	case proto.Hgrow:
-		if t.whichmenu(m) >= 0 {
+		if t.havetext(m) {
 			t.hgrow(m, l, t.inlong(6), true)
 		}
 
