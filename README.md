@@ -239,11 +239,8 @@ Go, `pkg-config`, and FreeType with [MacPorts](https://www.macports.org/) or
 [Homebrew](https://brew.sh/).  Gio uses Apple's system frameworks directly, so
 no X11 or Wayland libraries are needed.
 
-    sudo port install go pkgconfig freetype
-
-With Homebrew:
-
-    brew install go pkgconf freetype
+    sudo port install go pkgconfig freetype   # MacPorts
+    brew install go pkgconf freetype          # Homebrew
 
 The compositor window tests are Linux-only, and off-screen rendering tests are
 skipped when no Metal device is available (such as in a virtual machine, where
