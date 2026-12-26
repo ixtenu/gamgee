@@ -1,53 +1,70 @@
 # Gamgee
 
-> [!NOTE]
-> This software is being developed with AI/LLM coding agents.  Code is committed
-> without line-by-line human review.  Disclosed upfront since software made this
-> way is not everyone's cup of tea.
-
 > [!WARNING]
 > This software is pre-alpha quality.  _Caveat emptor_.
 
-Gamgee is a variant of the
-[sam](https://en.wikipedia.org/wiki/sam_(text_editor)) text editor, written in
-Go, with modern conveniences and no dependency on Plan 9 from User Space.  Jump
-to the bottom to see the [Screenshots](#screenshots).
+Gamgee is a fork of the [sam][wiksam] text editor, written in Go, with no
+dependency on [Plan 9 from User Space][p9p], extended to support
+[new features](#new-features-in-brief).  Jump to the bottom to see the
+[Screenshots](#screenshots).
 
-## sam documentation
+[wiksam]: https://en.wikipedia.org/wiki/sam_(text_editor)
+[p9p]: https://github.com/9fans/plan9port
 
-For Gamgee's own complete reference, see the
-[gamgee(1) man page](doc/gamgee.1.md) ([mdoc source](doc/gamgee.1)).  Gamgee
-uses the same command language as sam and its GUI is nearly identical.  Hence,
-most documentation written for sam is applicable to Gamgee also.  For those not
-already familiar with sam, the following is recommended reading:
+## AI/LLM disclosure
+
+The majority of the code in this repository was written by AI/LLM coding agents,
+with (at best) cursory human review.
+
+## Documentation
+
+The `gamgee(1)` man page is the complete reference for Gamgee.  See
+[gamgee.1.md](doc/gamgee.1.md) for a Markdown version which can be read from
+GitHub; or [gamgee.1](doc/gamgee.1) for the mdoc source which can be read from a
+terminal with `man doc/gamgee.1` (or `man gamgee` after installation).  See
+[doc/limitations.md](doc/limitations.md) for a list of known limitations and
+[TODO.md](TODO.md) for planned work.
+
+Gamgee is a fork of sam: it uses the same command language and its GUI is nearly
+identical.  Hence, most documentation written for sam is applicable to Gamgee
+also.  For those not already familiar with sam, the following is recommended
+reading:
 
 - [The Text Editor `sam`](https://research.swtch.com/sam.pdf) by Rob Pike: the
   original white paper.
-- [A tutorial for the sam command
-  language](http://doc.cat-v.org/bell_labs/sam_lang_tutorial/sam_tut.pdf) by Rob
-  Pike.
-- [sam(1)](https://9fans.github.io/plan9port/man/man1/sam.html) man page
-  (plan9port version).
+- [A tutorial for the sam command language](http://doc.cat-v.org/bell_labs/sam_lang_tutorial/sam_tut.pdf)
+  by Rob Pike.
 - [sam reference card](https://9p.io/sources/contrib/steve/doc/sam-refcard.pdf)
   by Steve Simon.
+- [sam(1)](https://9fans.github.io/plan9port/man/man1/sam.html) man page
+  (plan9port version)—note that the portions relevant to Gamgee are included in
+  `gamgee(1)`.
 
-## Status
+Acme, Rob Pike's other text editor, was an inspiration for several of Gamgee's
+features, including mouse chording, sessions, file name completion, and shell
+windows.  Mouse chording in particular may be unfamiliar to users who have never
+used Acme before, so it may be useful to learn about that editor:
+
+- [Acme: A User Interface for Programmers](https://doc.cat-v.org/plan_9/4th_edition/papers/acme/)
+  by Rob Pike: the original white paper.
+- [A Tour of Acme](https://research.swtch.com/acme), a video tour by Russ Cox.
+- [acme(1)](https://9fans.github.io/plan9port/man/man1/acme.html) man page.
+
+## Overview
 
 Gamgee implements both halves of sam: the command language (`gamgee -d` is a
-line editor, like `sam -d`), a graphical interface, and a pure-Go text-mode
-(TUI) interface, all with sam-style windows, menus, and mouse controls.
+line editor, like `sam -d`) and a graphical interface, with sam-style windows,
+menus, and mouse controls.  In addition to the graphical interface, Gamgee also
+implements a pure-Go text-mode (TUI) interface, which is designed to mimic the
+UX of the graphical interface while running in the terminal.
 
-The graphical and text-mode interfaces are original.  The graphical interface
-has been manually tested under Wayland, X11, macOS, and Windows.  Beyond that,
-Gamgee is tested by scripts that drive the terminal on a character grid, by
-randomized input, by rendering the graphical interface off-screen and checking
-pixels, by running the graphical program under a headless Wayland compositor,
-and by running the text-mode interface in a pseudo-terminal.
+The core of Gamgee is derived from a Go port of plan9port's sam, specifically
+the host portion of it; see Gamgee's [initial commit][git1st].  The graphical
+and text-mode interfaces are original.
 
-Expect rough edges.  See [TODO.md](TODO.md) and
-[doc/limitations.md](doc/limitations.md).
+[git1st]: https://github.com/ixtenu/gamgee/commit/16c719d1aaf56dec1f0e6a5aa83e428fc66dd581
 
-### Platform support status
+## Platform support
 
 - Tier 1: **Linux** is the primary platform for development and testing; it is
   also the platform where this editor is most commonly used to do real work.
@@ -59,6 +76,63 @@ Expect rough edges.  See [TODO.md](TODO.md) and
 - Tier 4: **NetBSD and DragonFly BSD** _may_ work, but only with `-tags nogui`,
   since Gio (the GUI library used by Gamgee) does not support them.  Untested.
 - Anything else is completely unsupported.
+
+## New features in brief
+
+Gamgee has extended plan9port sam with many new features, most notably:
+
+- **Per-file options**: several options can be independently configured for each
+  open file.  [EditorConfig](https://editorconfig.org/) files are supported;
+  when found, they are consulted for the default options for each opened file.
+  - **Tab size** and **tab expansion**.
+  - **Final newline**: if enabled, when a file is missing its final newline,
+    Gamgee adds it, rather than warning about it.
+  - **Trim trailing whitespace**.
+  - **Line endings**: CR LF is supported in addition to LF.
+- **Reloading of externally modified files**: if a file is modified externally
+  and its buffer is not dirty, it is automatically reloaded.  This makes it much
+  more convenient to run commands like `gofmt` or `clang-format`.
+- **Mouse chording**: acme-style mouse chords for cut/copy/paste.
+- **File name completion**: hit a key (Control-F by default) to complete the
+  file name before the cursor.  Inspired by acme's file completion feature, but
+  completion candidates are displayed differently: Gamgee uses a transient popup
+  window.
+- **Shell windows**: interactive dumb-terminal windows that can be used from
+  within the editor (inspired by acme's `win`).
+- **Sessions**: save a session and load it later to pick up where you left off
+  (inspired by acme's `Dump` and `Load` commands).
+- **Focus follows mouse** (opt-in feature, borrowed from acme).
+- **Customizable colors** (borrowed from [deadpixi/sam][dpsam] and extended).
+- **Customizable key bindings** (borrowed from deadpixi/sam and extended) with
+  new default key bindings.
+- **Customizable mouse bindings** with new default mouse bindings.
+- **Reloadable configuration**: Gamgee can be told to reload its configuration
+  file while it is running—no need to restart to apply configuration changes.
+- **Adjustable text size**: increase or decrease font size at run time, without
+  editing the configuration file.
+- **Tilde path prefix**: this abbreviation for the home directory is used in the
+  mouse-3 file menu and is supported by sam commands like `B` and `cd`.
+- **Unwritten changes** are saved periodically and during abnormal termination,
+  with automatic recovery.  Can be selectively disabled to protect the contents
+  of sensitive files.
+- **Clipboard synchronization**: Gamgee synchronizes with the system clipboard
+  during cut/copy/paste, unlike sam which requires an explicit `<rio>` command
+  to synchronize.
+- **Jump history**: jump backward and forward through recent locations.
+- **New shell command variables** make it possible to integrate with external
+  tools like [ctags](https://ctags.io/) or even language servers.
+- **Interactive line editor**: when run in line editor mode (`gamgee -d`),
+  readline-style line editing with standard emacs keybindings is supported.
+- **Text mode (TUI) interface**: run Gamgee on headless system with no graphical
+  interface, or inside a remote SSH session.  The text mode interface mimics the
+  graphical interface, providing a unique UX not found in any other text mode
+  editor.
+- **Microsoft Windows support**: runs natively, without WSL, Cygwin, etc.
+
+[dpsam]: https://github.com/deadpixi/sam
+
+These features (and others shared in common with plan9port sam) are described in
+more detail below and in [gamgee(1)](doc/gamgee.1.md).
 
 ## Dependencies
 
@@ -243,22 +317,18 @@ creating a shell alias with a shorter name (e.g., `gg`, `gam`, or `sam`, and
     sudo make install                   # or for everyone, under /usr/local
     make uninstall PREFIX=...           # use the same PREFIX used for install
 
-This installs the program, its man page ([doc/gamgee.1](doc/gamgee.1), rendered
-for GitHub in [doc/gamgee.1.md](doc/gamgee.1.md)), its icon, and a desktop entry
-that adds Gamgee to the desktop's application menu and registers it for text
-files.  The desktop entry invokes the program by its full path, so `PREFIX/bin`
-need not be in the desktop's `PATH`.  Setting `DESTDIR` installs the files into
-a staging directory, as when building a package.  `make install` builds nothing
-if `./gamgee` is up to date, so you can run `make` inside the nix shell and then
-run `make install` outside it.
+This installs the program, its [man page](doc/gamgee.1), its icon, and a desktop
+entry that adds Gamgee to the desktop's application menu and registers it for
+text files.  The desktop entry invokes the program by its full path, so
+`PREFIX/bin` need not be in the desktop's `PATH`.  Setting `DESTDIR` installs
+the files into a staging directory, as when building a package.  `make install`
+builds nothing if `./gamgee` is up to date, so you can run `make` inside the nix
+shell and then run `make install` outside it.
 
 On Wayland, the window's icon comes from the desktop entry, so an uninstalled
 `gamgee` has no icon.  On X11, macOS, and Windows, the window sets its own icon.
 
 ## Using the graphical and text-mode interfaces
-
-The interface works like sam; `sam(1)` and the paper "The Text Editor `sam`"
-describe it in detail.  In brief:
 
 - **Button 1** (left) selects text and makes the clicked window current.  A
   double click selects a word, a line, or the text between brackets or quotes,
@@ -390,7 +460,7 @@ terminal and suspends the editor with `SIGTSTP` (reflowing and checking open
 files on disk when resumed with `SIGCONT`), and `-B`, `-E`, sessions
 (`S`/`L`/`-l`), periodic saves, and signal rescue all work as in graphical mode.
 
-## What differs from sam
+## Features in detail
 
 **Options.**  Each file has editing options:
 
@@ -500,8 +570,8 @@ if the base file exists (in the menu or on disk).  If the line is past the end
 of the file, the file still opens and Gamgee reports `?address range`.  `D`,
 `r`, `w`, `f`, `cd`, `S`, and `L` always treat their arguments literally.
 
-**Fuzzy matching in `b`, and `P`.**  Following deadpixi's sam, when no menu
-entry matches the name given to `b` exactly, Gamgee compares it against the
+**Fuzzy matching in `b`, and `P`.**  Following [deadpixi/sam][dpsam], when no
+menu entry matches the name given to `b` exactly, Gamgee compares it against the
 basename of each open file's displayed name and then looks for the first open
 file whose displayed name contains it as a substring (with `:line` suffixes
 supported here too).  `b <command` and an empty `b ` do not perform fuzzy
@@ -665,16 +735,28 @@ re-centering, falling back to centering only if edits, resizing, or zooming
 pushed the target out of view.  Saved positions track subsequent edits in their
 files, and closing a file removes its entries.
 
+**Shell command variables and output.**  Alongside `$samfile` and `$%`, shell
+commands (`!`, `<`, `>`, and `|`) receive `$samline` (1-based line of dot's
+start), `$samcol` (1-based code-point column on that line), `$samdot`
+(`#p1,#p2`), `$samword` (a single-line UTF-8 selection, or the word around the
+cursor when nothing is selected), and `$sammod` (`1` if modified, `0` if clean).
+These always describe dot even when `<`, `>`, or `|` addresses another range
+(such as `,>`), making it easy to bind keys and chords to external tools such as
+ctags, `rg`, or `git`.  In graphical mode, the command window displays up to 200
+lines (and 32 KiB) of shell command output before truncating to
+`/tmp/sam.<user>.err`, compared with sam's 25-line / ~2 KiB limit.
+
 **Shell windows.**  On Unix, in graphical and text mode, the `W` command opens
 an interactive dumb-terminal shell window backed by a Unix PTY (inspired by
 acme's `win`), automatically placed below `~~sam~~` and focused immediately.
-(`W` is unsupported on Windows.)  Bare `W` launches an interactive shell (`[win].shell`, falling back to `$SHELL`, then
-`shell`, then `/bin/sh`); `W cmd...` runs `cmd...` via `shell -c` with
-`$samfile`, `$samline`, `$samcol`, `$samdot`, `$samword`, and `$sammod` set.
-Both start in Gamgee's current working directory (`cd`) and export `TERM=dumb`,
-`CLICOLOR=0`, `NO_COLOR=1`, `PAGER=cat`, `GIT_PAGER=cat`, `MANPAGER=cat`, and
-`GAMGEE_SOCKET`, so programs produce clean line-oriented output and `gamgee -B`
-works directly from the shell.
+(`W` is unsupported on Windows.)  Bare `W` launches an interactive shell
+(`[win].shell`, falling back to `$SHELL`, then `shell`, then `/bin/sh`);
+`W cmd...` runs `cmd...` via `shell -c` with `$samfile`, `$samline`, `$samcol`,
+`$samdot`, `$samword`, and `$sammod` set.  Both start in Gamgee's current
+working directory (`cd`) and export `TERM=dumb`, `CLICOLOR=0`, `NO_COLOR=1`,
+`PAGER=cat`, `GIT_PAGER=cat`, `MANPAGER=cat`, and `GAMGEE_SOCKET`, so programs
+produce clean line-oriented output and `gamgee -B` works directly from the
+shell.
 
 A shell window's buffer is ordinary editable text—search, `look`, selections,
 and sam commands all work on it—with an output point tracking where PTY output
@@ -697,17 +779,6 @@ without warning about unwritten changes.  Shell windows are excluded from
 graphical theme, shell windows have a white background and a soft teal-green
 border (customizable under `[colors.shell]`).
 
-**Shell command variables and output.**  Alongside `$samfile` and `$%`, shell
-commands (`!`, `<`, `>`, and `|`) receive `$samline` (1-based line of dot's
-start), `$samcol` (1-based code-point column on that line), `$samdot`
-(`#p1,#p2`), `$samword` (a single-line UTF-8 selection, or the word around the
-cursor when nothing is selected), and `$sammod` (`1` if modified, `0` if clean).
-These always describe dot even when `<`, `>`, or `|` addresses another range
-(such as `,>`), making it easy to bind keys and chords to external tools such as
-ctags, `rg`, or `git`.  In graphical mode, the command window displays up to 200
-lines (and 32 KiB) of shell command output before truncating to
-`/tmp/sam.<user>.err`, compared with sam's 25-line / ~2 KiB limit.
-
 **One window for many invocations.**  `gamgee -B file` opens `file` in an
 already-running Gamgee instead of starting a new one—preferring the instance
 that launched it (via `GAMGEE_SOCKET` in its shell commands' environment), or
@@ -723,7 +794,7 @@ If no Gamgee is running, or if the target Gamgee is waiting on the shell command
 that invoked `-E` (such as `!git commit`), `-E` runs a new editor window itself
 and exits when that editor quits.
 
-**Line-editor mode.** On Unix, when `gamgee -d` is run interactively on a
+**Line-editor mode.**  On Unix, when `gamgee -d` is run interactively on a
 terminal (and `TERM` is not `dumb`), it provides readline-style line editing
 with standard emacs keybindings: arrow keys and Control-B/F to move by grapheme
 cluster, Home/End and Control-A/E for line ends, Control-Left/Right and Alt-B/F
@@ -761,7 +832,7 @@ editing and restored on output (including for `p`, unless overridden with
 `o nocrlf` or `o crlf`); non-UTF-8 and NUL bytes are preserved with a warning on
 standard error; and rescue saving is disabled.
 
-**Configuration.** Fonts, colors, key bindings, mouse chords, mouse settings
+**Configuration.**  Fonts, colors, key bindings, mouse chords, mouse settings
 (scroll-wheel speed, double-click interval, and focus-follows-mouse), the shell,
 shell window settings (`[win]`), and default options can all be configured.  See
 [doc/config.example.toml](doc/config.example.toml),
@@ -784,7 +855,13 @@ If the file has an error (or a `-config` file is missing), `C` reports the error
 and leaves the active configuration unchanged; if the default configuration file
 does not exist, `C` resets to built-in defaults.
 
-**Flags.**
+## Compatibility
+
+See [doc/compat.md](doc/compat.md) for technical notes on the compatibility
+between Gamgee and other sams, including a list of every known difference in
+behavior.
+
+## Usage
 
     -t            text-mode (TUI) interface in the terminal
     -d            line-editor mode
@@ -801,11 +878,7 @@ does not exist, `C` resets to built-in defaults.
     -config file  read this configuration file instead of the default
     -version      print the version
 
-Remote editing (`-r`) has been removed.
-
-[doc/compat.md](doc/compat.md) lists every known difference in behavior,
-[doc/limitations.md](doc/limitations.md) lists known limitations, and
-[TODO.md](TODO.md) lists planned work.
+Gamgee does not support remote editing (sam's `-r` flag).
 
 ## Integrating external tools
 
@@ -939,9 +1012,9 @@ with Gamgee (with Go/`gopls` and C/`clangd` examples), see
 
 Rob Pike is the original author of sam.  Gamgee's host and terminal are derived
 from the Go ports of `sam` and `samterm` on the `goport` branch of
-[plan9port](https://github.com/9fans/plan9port) (commit `857ab70e87`).  The `P`
-command, fuzzy matching in `b`, and the key commands and chords follow
-[deadpixi's sam](https://github.com/deadpixi/sam).  Gamgee's GUI uses [Gio](https://gioui.org/), and its text-mode interface uses
+[plan9port][p9p] (commit `857ab70e87`).  The `P` command, fuzzy matching in `b`,
+and the key commands and chords follow [deadpixi/sam][dpsam].  Gamgee's GUI uses
+[Gio](https://gioui.org/) and its text-mode interface uses
 [tcell](https://github.com/gdamore/tcell).  None of the aforementioned have any
 association with this project and are not responsible for any failings it might
 have.
