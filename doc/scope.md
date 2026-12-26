@@ -107,7 +107,7 @@ Gamgee is only a text editor, following the Unix philosophy: "do one thing and
 do it well."  It is not meant to replace other categories of software or become
 an operating environment.  Consequently, it will not include:
 
-- An email reader (Zawinski's Law notwithstanding).
+- An email reader ([Zawinski's Law][zawlaw] notwithstanding).
 - A web browser.
 - An IRC or chat client.
 - A file or directory manager.
@@ -115,6 +115,8 @@ an operating environment.  Consequently, it will not include:
 - A full VT100/ANSI terminal emulator (the `W` shell window is deliberately a
   dumb terminal, not a replacement for `xterm` or a terminal multiplexer).
 - Games such as Tetris.
+
+[zawlaw]: https://en.wikipedia.org/wiki/Jamie_Zawinski#Zawinski's_Law
 
 ### Tasks handled just as well by external tools
 
