@@ -22,7 +22,9 @@ The `gamgee(1)` man page is the complete reference for Gamgee.  See
 [gamgee.1.md](doc/gamgee.1.md) for a Markdown version which can be read from
 GitHub; or [gamgee.1](doc/gamgee.1) for the mdoc source which can be read from a
 terminal with `man doc/gamgee.1` (or `man gamgee` after installation).  See
-[doc/limitations.md](doc/limitations.md) for a list of known limitations and
+[doc/howto.md](doc/howto.md) for recipes covering common editing tasks,
+[doc/scope.md](doc/scope.md) for what is in and out of scope for Gamgee,
+[doc/limitations.md](doc/limitations.md) for a list of known limitations, and
 [TODO.md](TODO.md) for planned work.
 
 Gamgee is a fork of sam: it uses the same command language and its GUI is nearly
