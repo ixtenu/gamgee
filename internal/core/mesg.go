@@ -731,7 +731,8 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			cb[i] = byte(c)
 		}
 		bufreset(&s.snarfbuf)
-		s.bufinsert(&s.snarfbuf, 0, []rune(string(cb)))
+		rs, _, _ := decode(nil, cb, true)
+		s.bufinsert(&s.snarfbuf, 0, rs)
 		s.outTl(Hsnarflen, s.snarfbuf.nc())
 
 	case Tfeatures:

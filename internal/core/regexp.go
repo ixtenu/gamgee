@@ -464,6 +464,34 @@ func addinst(l []Ilist, inst *Inst, sep *Rangeset) bool {
 	return true
 }
 
+// addinstCur adds inst to the currently-executing thread list tl, whose
+// entries at indices <= cur have already been visited.  If inst was already
+// visited with an equal or earlier start, it is skipped; if visited only with
+// a later start, it is scheduled again in the pending tail tl[cur+1:] rather
+// than overwriting the dead visited slot.
+func addinstCur(tl []Ilist, cur int, inst *Inst, sep *Rangeset) bool {
+	i := 0
+	for tl[i].inst != nil {
+		if tl[i].inst == inst {
+			if i <= cur {
+				if tl[i].se.p[0].p1 <= sep.p[0].p1 {
+					return false
+				}
+			} else {
+				if sep.p[0].p1 < tl[i].se.p[0].p1 {
+					tl[i].se = *sep
+				}
+				return false
+			}
+		}
+		i++
+	}
+	tl[i].inst = inst
+	tl[i].se = *sep
+	tl[i+1].inst = nil
+	return true
+}
+
 func (s *Sam) execute(f *File, startp, eof Posn) bool {
 	flag := 0
 	p := startp
@@ -567,7 +595,7 @@ func (s *Sam) execute(f *File, startp, eof Posn) bool {
 				}
 			case OR:
 				// evaluate right choice later
-				if addinst(tl, inst.alt, &tl[j].se) {
+				if addinstCur(tl, j, inst.alt, &tl[j].se) {
 					if ntl++; ntl >= NLIST {
 						s.error(Eoverflow)
 					}
@@ -576,8 +604,9 @@ func (s *Sam) execute(f *File, startp, eof Posn) bool {
 				inst = inst.next // left
 				goto Switchstmt
 			case END: // Match!
-				tl[j].se.p[0].p2 = p
-				s.newmatch(&tl[j].se)
+				se := tl[j].se
+				se.p[0].p2 = p
+				s.newmatch(&se)
 			}
 			continue
 		Addinst:
@@ -649,7 +678,7 @@ func (s *Sam) bexecute(f *File, startp Posn) bool {
 		nl[0].inst = nil
 		ntl = nnl
 		nnl = 0
-		if s.sel.p[0].p1 < 0 && (wrapped == 0 || p > startp) {
+		if s.sel.p[0].p1 < 0 && (wrapped <= 1 || p > startp) {
 			// Add first instruction to this list.  The minus is so
 			// the optimizations in addinst work
 			s.sempty.p[0].p1 = -p
@@ -705,7 +734,7 @@ func (s *Sam) bexecute(f *File, startp Posn) bool {
 				}
 			case OR:
 				// evaluate right choice later
-				if addinst(tl, inst.alt, &tl[j].se) {
+				if addinstCur(tl, j, inst.alt, &tl[j].se) {
 					if ntl++; ntl >= NLIST {
 						s.error(Eoverflow)
 					}
@@ -714,9 +743,10 @@ func (s *Sam) bexecute(f *File, startp Posn) bool {
 				inst = inst.next
 				goto Switchstmt
 			case END: // Match!
-				tl[j].se.p[0].p1 = -tl[j].se.p[0].p1 // minus sign
-				tl[j].se.p[0].p2 = p
-				s.bnewmatch(&tl[j].se)
+				se := tl[j].se
+				se.p[0].p1 = -se.p[0].p1 // minus sign
+				se.p[0].p2 = p
+				s.bnewmatch(&se)
 			}
 			continue
 		Addinst:

@@ -239,3 +239,9 @@ func TestWindowsWriteCaseInsensitive(t *testing.T) {
 		t.Errorf("first w NOTE2.txt overwrote external edit; got %q", string(got2))
 	}
 }
+
+func TestWindowsUNCDrivePrefix(t *testing.T) {
+	if got := string(drivePrefix([]rune("//server/share/sub/"))); got != "//server/share" {
+		t.Errorf("drivePrefix(//server/share/sub/) = %q, want //server/share", got)
+	}
+}

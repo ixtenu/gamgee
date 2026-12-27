@@ -232,6 +232,9 @@ func (s *Sam) e_cmd(f *File, cp *Cmd) bool {
 	if cp.cmdc == 'e' && f.isShell() {
 		s.hiccough("?e is not allowed in a shell window")
 	}
+	if cp.cmdc == 'e' && f.seq == s.seq {
+		s.error(Esequence)
+	}
 	n, line, hasline := s.getname1(f, cp.ctext, cp.cmdc == 'e', cp.cmdc == 'e')
 	if n == 0 {
 		s.error(Enoname)
@@ -663,17 +666,12 @@ func (s *Sam) filelooper(cp *Cmd, XY bool) {
 		s.error(EnestXY)
 	}
 	s.nest++
-	s.settempfile()
+	files := slices.Clone(s.file)
 	cur := s.curfile
 
-	// TODO: This is not range because it is possible for a cmdexec to
-	// reassign tempfile, such as with append.  However, we need to think
-	// about when that is actually okay beyond being sure to look at the
-	// latest backing store of tempfile.
-	for i := 0; i < len(s.tempfile); i++ {
+	for _, f := range files {
 		s.checkstop()
-		f := s.tempfile[i]
-		if f == s.cmd || f.isShell() {
+		if f == s.cmd || f.isShell() || f.deleted || s.whichmenu(f) < 0 {
 			continue
 		}
 		if cp.re == nil || s.filematch(f, cp.re) == XY {

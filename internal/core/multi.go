@@ -72,7 +72,7 @@ func (s *Sam) fixname(name []rune) []rune {
 	}
 	name = []rune(str)
 
-	if len(s.curwd) > 0 && runesPathHasPrefix(name, s.curwd) {
+	if len(s.curwd) > 0 && len(name) > len(s.curwd) && runesPathHasPrefix(name, s.curwd) {
 		name = slices.Delete(name, 0, len(s.curwd))
 	}
 	return name
@@ -212,6 +212,9 @@ func (s *Sam) state(f *File, cleandirty int) {
 
 func (s *Sam) lookfile(str []rune) *File {
 	for _, f := range s.file {
+		if f == s.cmd {
+			continue
+		}
 		if runesPathEqual(f.name, str) {
 			return f
 		}

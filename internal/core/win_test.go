@@ -652,3 +652,16 @@ func TestWinPasswordPasteAndSingleEOF(t *testing.T) {
 	h.pressKey("C-d")
 	h.waitScreen("AFTER_CAT")
 }
+
+func TestWinWriteNoTidy(t *testing.T) {
+	h := newWinHarness(t, core.Config{}, nil)
+	h.cmd(`W sh -c 'printf "trailing   "; read x; printf "DONE_%s\n" "$x"'`)
+	h.waitScreen("trailing   ")
+
+	// Writing a shell window to a file with trim/finalnl enabled must not
+	// tidy/mutate the live shell buffer or corrupt outpt.
+	h.cmd("o trim finalnl")
+	h.cmd("w dump.txt")
+	h.term.Type("OK\n")
+	h.waitScreen("DONE_OK")
+}

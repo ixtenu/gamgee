@@ -276,6 +276,14 @@ uses a different protocol version, so the protocol cases do not apply.
   the full thread list (matching forward searches) instead of only from the
   current slot onward, so patterns with nested empty closures such as
   `?((a*)*)*?` succeed rather than failing with `?reg. exp. list overflow`.
+  In both forward and backward searches, an `OR` branch whose target already
+  ran at the current position with a worse start offset is rescheduled in the
+  pending tail rather than overwriting the already-processed slot, so leftmost
+  (or rightmost, in backward search) matches are not lost (e.g.,
+  `0/(a(z*|x)|b)+d/=` on `abd` matches `abd` instead of `bd`).
+- Backward regular expression searches can also start zero-width matches at
+  offset 0 (`p == 0`), so patterns such as `?^$?` and `?^?` find matches at
+  the beginning of the file instead of skipping offset 0.
 - In backward regular expression searches, `$` matches only immediately before a
   newline, matching forward searches and the manual.  sam's `bexecute` also
   matched at end of file (`p == f.b.nc()`), so `?c$?` matched a final line with

@@ -79,7 +79,7 @@ func (s *Sam) writef(f *File) {
 	}
 	var skip []Range
 	nl := false
-	if whole {
+	if whole && !f.isShell() {
 		skip, nl = s.tidy(f, opts)
 	}
 	// What the file will end in, once what skip says is left out.

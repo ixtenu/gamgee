@@ -271,8 +271,7 @@ func (s *Sam) buildSession(layout *proto.Layout) *session.Session {
 // FeatureLayout and sess has windows, sends Hsetlayout to restore them.
 func (s *Sam) loadSession(sess *session.Session, warnings []string, startup bool) {
 	if !startup {
-		s.settempfile()
-		for _, g := range s.tempfile {
+		for _, g := range slices.Clone(s.file) {
 			if g != s.cmd {
 				s.delete(g)
 			}

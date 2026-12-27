@@ -178,11 +178,6 @@ func clickmatch(f *File, cl, cr rune, dir int, p *Posn) bool {
 
 // strrune returns the index of c in s, or -1.
 func strrune(s []rune, c rune) int {
-	if c == 0 {
-		// unreachable: filereadc never returns 0 (NULs are elided on
-		// load) and p1==0 yields '\n', so c is never 0
-		return len(s) // points at terminating 0
-	}
 	for i, c1 := range s {
 		if c1 == c {
 			return i

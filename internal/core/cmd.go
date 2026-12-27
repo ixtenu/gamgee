@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"io"
+	"math"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -387,7 +388,12 @@ func (s *Sam) getnum(signok int) Posn {
 		if !('0' <= c && c <= '9') {
 			break
 		}
-		n = n*10 + Posn(c-'0')
+		d := Posn(c - '0')
+		if n > (math.MaxInt-d)/10 {
+			n = math.MaxInt
+		} else {
+			n = n*10 + d
+		}
 	}
 	s.ungetch()
 	return sign * n

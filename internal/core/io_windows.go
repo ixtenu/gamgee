@@ -298,6 +298,11 @@ func drivePrefix(curwd []rune) []rune {
 	if len(curwd) >= 2 && isASCIIAlphaRune(curwd[0]) && curwd[1] == ':' {
 		return curwd[:2]
 	}
+	if len(curwd) >= 5 && curwd[0] == '/' && curwd[1] == '/' {
+		if vol := filepath.ToSlash(filepath.VolumeName(filepath.FromSlash(string(curwd)))); vol != "" {
+			return []rune(vol)
+		}
+	}
 	return nil
 }
 

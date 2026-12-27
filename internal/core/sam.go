@@ -145,9 +145,8 @@ type Sam struct {
 	merge Merge
 
 	// file menu (multi.c)
-	file     []*File
-	tempfile []*File
-	tag      int
+	file []*File
+	tag  int
 
 	// jump history (jump.go)
 	jumps        []jumpPos
@@ -567,19 +566,15 @@ func (s *Sam) hiccough(msg string) {
 		}
 	}
 	s.update()
-	if s.curfile != nil {
-		if s.curfile.unread {
-			// A file that could not be read is not read again.  sam
-			// marks the current file read whatever went wrong, so
-			// that one not yet read, as at the start, was then
-			// shown empty, and what was typed there, once written,
-			// replaced the file.
-			if s.loading == s.curfile {
-				s.curfile.unread = false
-			}
-		} else if s.downloaded {
-			s.outTs(Hcurrent, s.curfile.tag)
-		}
+	if s.loading != nil {
+		// A file that could not be read is not read again.  sam marks
+		// the current file read whatever went wrong, so that one not
+		// yet read, as at the start, was then shown empty, and what was
+		// typed there, once written, replaced the file.
+		s.loading.unread = false
+	}
+	if s.curfile != nil && !s.curfile.unread && s.downloaded {
+		s.outTs(Hcurrent, s.curfile.tag)
 	}
 	s.loading = nil
 	panic(mainloopJump{})
@@ -702,7 +697,7 @@ func (s *Sam) delete(f *File) {
 }
 
 func (s *Sam) update() {
-	s.settempfile()
+	files := slices.Clone(s.file)
 	anymod := false
 	prevInUpdate, prevUpdated := s.inupdate, s.updated
 	prevQuitok, prevLoadok := s.prevQuitok, s.prevLoadok
@@ -714,7 +709,7 @@ func (s *Sam) update() {
 		s.updated = prevUpdated
 		s.prevQuitok, s.prevLoadok = prevQuitok, prevLoadok
 	}()
-	for _, f := range s.tempfile {
+	for _, f := range files {
 		if f == s.cmd { // cmd gets done in main()
 			continue
 		}
@@ -758,9 +753,6 @@ func (s *Sam) edit(f *File, cmd rune) {
 	}
 	fd, err := os.Open(s.genc)
 	if err != nil {
-		if s.curfile != nil && s.curfile.unread {
-			s.curfile.unread = false
-		}
 		s.error_r(Eopen, s.tilde(s.genc), s.oserr(err))
 	}
 	if fi, statErr := fd.Stat(); statErr == nil && fi.IsDir() {
@@ -783,19 +775,14 @@ func (s *Sam) edit(f *File, cmd rune) {
 		f.ndot.r.p1 = 0
 		f.ndot.r.p2 = 0
 	}
-	f.closeok = empty
-	if s.quitok {
-		s.quitok = empty
-	} else {
-		s.quitok = false
-	}
-	if !empty {
-		s.loadok = false
-	}
 	if empty {
+		f.closeok = true
 		s.state(f, Clean)
 		f.cleanseq = f.seq
-	} else {
+	} else if f.seq == s.seq {
+		f.closeok = false
+		s.quitok = false
+		s.loadok = false
 		s.state(f, Dirty)
 	}
 	if cmd == 'e' {
@@ -964,7 +951,7 @@ func (s *Sam) undo(isundo bool) bool {
 	if max == 0 {
 		return false
 	}
-	s.settempfile()
+	files := slices.Clone(s.file)
 	prevInUpdate, prevUpdated := s.inupdate, s.updated
 	prevQuitok, prevLoadok := s.prevQuitok, s.prevLoadok
 	s.inupdate = true
@@ -975,7 +962,7 @@ func (s *Sam) undo(isundo bool) bool {
 		s.updated = prevUpdated
 		s.prevQuitok, s.prevLoadok = prevQuitok, prevLoadok
 	}()
-	for _, f := range s.tempfile {
+	for _, f := range files {
 		if f != s.cmd && s.undoseq(f, isundo) == max {
 			s.undostep(f, isundo)
 		}
@@ -1075,10 +1062,10 @@ func (s *Sam) cd(str []rune) {
 	owd = nil
 	owd = slices.Clone(s.curwd)
 	s.getcurwd()
-	s.settempfile()
+	files := slices.Clone(s.file)
 	// Two passes so that if we have open /a/foo.c and /b/foo.c and cd from
 	// /b to /a, we don't ever have two foo.c simultaneously.
-	for _, f := range s.tempfile {
+	for _, f := range files {
 		if f != s.cmd && !f.isShell() && len(f.name) != 0 && !isAbsRunes(f.name) {
 			f.name = s.insertString(f.name, owd, 0)
 			f.name = s.fixname(f.name)
@@ -1086,7 +1073,7 @@ func (s *Sam) cd(str []rune) {
 		}
 	}
 	if len(s.curwd) > 0 {
-		for _, f := range s.tempfile {
+		for _, f := range files {
 			if f != s.cmd && !f.isShell() && runesPathHasPrefix(f.name, s.curwd) {
 				// untested: rescue/dead/menu edge not reached by the
 				// differential cases
@@ -1425,6 +1412,11 @@ func (s *Sam) copy(f *File, addr2 Address) {
 }
 
 func (s *Sam) move(f *File, addr2 Address) {
+	if addr2.f != f {
+		s.logdelete(f, s.addr.r.p1, s.addr.r.p2)
+		s.copy(f, addr2)
+		return
+	}
 	if s.addr.r.p2 <= addr2.r.p2 {
 		s.logdelete(f, s.addr.r.p1, s.addr.r.p2)
 		s.copy(f, addr2)
@@ -1466,10 +1458,6 @@ func (s *Sam) printposn(f *File, charsonly bool) {
 		s.dprint(",#%d", s.addr.r.p2)
 	}
 	s.dprint("\n")
-}
-
-func (s *Sam) settempfile() {
-	s.tempfile = append(s.tempfile[:0], s.file...)
 }
 
 func (s *Sam) home() string {

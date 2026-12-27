@@ -1479,3 +1479,173 @@ func TestWriteNewFileMessage(t *testing.T) {
 		t.Errorf("w d wrongly reported (new file):\n%s", got)
 	}
 }
+
+func TestCoreAuditRegressions(t *testing.T) {
+	t.Run("strrune_nul_no_panic", func(t *testing.T) {
+		if got := strrune([]rune("([{"), 0); got != -1 {
+			t.Fatalf("strrune(..., 0) = %d, want -1", got)
+		}
+		s := newSam(strings.NewReader(""), io.Discard, io.Discard)
+		f := s.newfile()
+		s.bufinsert(&f.b, 0, []rune{'a', 0, 'b'})
+		s.doubleclick(f, 1) // must not panic
+	})
+
+	t.Run("X_reentrant_loops", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		writeFile(t, "a.txt", "a\n")
+		writeFile(t, "b.txt", "b\n")
+		// X { B \n cd . \n } previously looped infinitely to OOM by
+		// rewriting s.tempfile inside filelooper.
+		var out, errb bytes.Buffer
+		script := "X/a\\.txt/ {\nB\ncd .\n}\nX/a\\.txt/ 1a/x/\nX/a\\.txt/ u\n,p\nq\nq\n"
+		status := Run(Config{Line: true, Files: []string{"a.txt", "b.txt"}}, strings.NewReader(script), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if out.String() != "a\n" {
+			t.Errorf("stdout = %q, want %q", out.String(), "a\n")
+		}
+	})
+
+	t.Run("fixname_at_root", func(t *testing.T) {
+		s := newSam(strings.NewReader(""), io.Discard, io.Discard)
+		s.curwd = []rune("/")
+		if got := string(s.fixname([]rune("/"))); got != "/" {
+			t.Errorf("fixname(\"/\") with curwd=\"/\" = %q, want \"/\"", got)
+		}
+		if got := string(s.fixname([]rune("."))); got != "/" {
+			t.Errorf("fixname(\".\") with curwd=\"/\" = %q, want \"/\"", got)
+		}
+	})
+
+	t.Run("lookfile_skips_cmd", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		writeFile(t, "a.txt", "a\n")
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true, Files: []string{"a.txt"}}, strings.NewReader("b ~~sam~~\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if !strings.Contains(errb.String(), `?not in menu: "~~sam~~"`) {
+			t.Errorf("b ~~sam~~ stderr = %q, want ?not in menu", errb.String())
+		}
+	})
+
+	t.Run("edit_after_group_change_and_empty_read", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		writeFile(t, "a.txt", "orig\n")
+		writeFile(t, "empty.txt", "")
+
+		// { 0a/xyz/\n e\n } must fail with ?changes not in sequence.
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true, Files: []string{"a.txt"}}, strings.NewReader("{\n0a/xyz/\ne\n}\n,p\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if !strings.Contains(errb.String(), "?changes not in sequence") {
+			t.Errorf("stderr = %q, want ?changes not in sequence", errb.String())
+		}
+		if out.String() != "orig\n" {
+			t.Errorf("stdout = %q, want %q", out.String(), "orig\n")
+		}
+
+		// 0r empty.txt on a clean file must keep it clean.
+		out.Reset()
+		errb.Reset()
+		status = Run(Config{Line: true, Files: []string{"a.txt"}}, strings.NewReader("0r empty.txt\nP\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if strings.Contains(errb.String(), "'-. a.txt") || strings.Contains(errb.String(), "?changed files") {
+			t.Errorf("0r empty.txt dirtied clean file:\n%s", errb.String())
+		}
+	})
+
+	t.Run("regexp_or_dedup_and_bexecute_offset_zero", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		writeFile(t, "abd.txt", "abd\n")
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true, Files: []string{"abd.txt"}}, strings.NewReader("0/(a(z*|x)|b)+d/=\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if !strings.Contains(errb.String(), "1; #0,#3\n") {
+			t.Errorf("forward OR dedup = %q, want 1; #0,#3", errb.String())
+		}
+
+		writeFile(t, "nl.txt", "\n")
+		out.Reset()
+		errb.Reset()
+		status = Run(Config{Line: true, Files: []string{"nl.txt"}}, strings.NewReader("0?^$?=\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if !strings.Contains(errb.String(), "1; #0\n") {
+			t.Errorf("0?^$?= on \"\\n\" stderr = %q, want 1; #0", errb.String())
+		}
+
+		writeFile(t, "two.txt", "a\nb\n")
+		out.Reset()
+		errb.Reset()
+		status = Run(Config{Line: true, Files: []string{"two.txt"}}, strings.NewReader("2?^?=\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if !strings.Contains(errb.String(), "1; #0\n") {
+			t.Errorf("2?^?= on \"a\\nb\\n\" stderr = %q, want 1; #0", errb.String())
+		}
+	})
+
+	t.Run("cross_file_move_with_overlapping_offsets", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		writeFile(t, "a.txt", "a1\na2\na3\n")
+		writeFile(t, "b.txt", "b1\nb2\nb3\n")
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true, Files: []string{"a.txt", "b.txt"}},
+			strings.NewReader("1,3m\"b.txt\"1\nb b.txt\n,p\nq\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if strings.Contains(errb.String(), "overlap") {
+			t.Errorf("cross-file move falsely reported overlap:\n%s", errb.String())
+		}
+		want := "b1\na1\na2\na3\nb2\nb3\n"
+		if out.String() != want {
+			t.Errorf("stdout = %q, want %q", out.String(), want)
+		}
+	})
+
+	t.Run("getnum_overflow_clamps", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		writeFile(t, "a.txt", "one\n")
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true, Files: []string{"a.txt"}},
+			strings.NewReader("99999999999999999999999999p\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if !strings.Contains(errb.String(), "?address range") {
+			t.Errorf("huge line number stderr = %q, want ?address range", errb.String())
+		}
+		if out.String() != "" {
+			t.Errorf("huge line number printed %q, want empty", out.String())
+		}
+	})
+
+	t.Run("fileclose_clears_merge", func(t *testing.T) {
+		s := newSam(strings.NewReader(""), io.Discard, io.Discard)
+		f := s.newfile()
+		s.merge.f = f
+		s.fileclose(f)
+		if s.merge.f != nil {
+			t.Error("fileclose left dangling s.merge.f")
+		}
+	})
+}

@@ -879,6 +879,9 @@ func (s *Sam) fileundo1(f *File, isundo, canredo, flag, fromUpdate bool, deltaSt
 }
 
 func (s *Sam) fileclose(f *File) {
+	if s.merge.f == f {
+		s.merge = Merge{}
+	}
 	f.name = nil
 	bufclose(&f.b)
 	f.delta = nil
