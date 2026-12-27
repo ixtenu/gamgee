@@ -67,9 +67,10 @@ type Editor struct {
 
 	// Input buffering across ReadLine calls so typeahead and multi-line
 	// pastes never lose bytes.
-	pending []byte
-	pasting bool
-	eatLF   bool
+	pending    []byte
+	pasting    bool
+	eatLF      bool
+	pasteMatch int
 
 	// Display state for the line currently being edited.
 	prevCurRow int
@@ -301,10 +302,12 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 				exitSearch(false)
 			}
 			e.pasting = true
+			e.pasteMatch = 0
 			continue
 		case keyPasteEnd:
 			e.pasting = false
 			e.eatLF = false
+			e.pasteMatch = 0
 			continue
 		case keyEOF:
 			if len(buf) == 0 && !searching {
@@ -598,6 +601,7 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 			case 'C':
 				e.pasting = false
 				e.eatLF = false
+				e.pasteMatch = 0
 				e.finishLine("^C\r\n")
 				return "", ErrInterrupt
 			case 'Z':

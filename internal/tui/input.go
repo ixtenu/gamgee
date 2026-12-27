@@ -43,14 +43,11 @@ func (u *ui) handleEvent(ev tcell.Event, stopClipTimer func()) error {
 		if e.Start() {
 			u.pasting = true
 			u.pasteEatLF = false
+			u.pasteEndMatch = 0
 			u.pasteBuf.Reset()
 		} else if u.pasting {
-			u.pasting = false
-			u.pasteEatLF = false
-			if u.pasteBuf.Len() > 0 {
-				u.term.PasteText(u.pasteBuf.String())
-				u.pasteBuf.Reset()
-			}
+			u.flushPasteEndPartial()
+			u.finishPaste()
 		}
 
 	case *tcell.EventClipboard:
@@ -165,21 +162,7 @@ func (u *ui) handleKey(e *tcell.EventKey) {
 		return
 	}
 	if u.pasting {
-		eatLF := u.pasteEatLF
-		u.pasteEatLF = false
-		switch e.Key() {
-		case tcell.KeyEnter:
-			u.pasteBuf.WriteByte('\n')
-			u.pasteEatLF = true
-		case tcell.KeyLF, tcell.KeyCtrlJ:
-			if !eatLF {
-				u.pasteBuf.WriteByte('\n')
-			}
-		case tcell.KeyTab:
-			u.pasteBuf.WriteByte('\t')
-		case tcell.KeyRune:
-			u.pasteBuf.WriteString(e.Str())
-		}
+		u.handlePasteKey(e)
 		return
 	}
 
@@ -207,6 +190,70 @@ func (u *ui) handleKey(e *tcell.EventKey) {
 	if e.Key() == tcell.KeyRune && e.Str() != "" &&
 		e.Modifiers()&(tcell.ModCtrl|tcell.ModAlt|tcell.ModMeta|tcell.ModHyper) == 0 {
 		u.term.Type(e.Str())
+	}
+}
+
+const tuiPasteEnd = "[201~"
+
+func (u *ui) flushPasteEndPartial() {
+	if u.pasteEndMatch > 1 {
+		u.pasteBuf.WriteString(tuiPasteEnd[:u.pasteEndMatch-1])
+	}
+	u.pasteEndMatch = 0
+}
+
+func (u *ui) finishPaste() {
+	u.pasting = false
+	u.pasteEatLF = false
+	u.pasteEndMatch = 0
+	if u.pasteBuf.Len() > 0 {
+		u.term.PasteText(u.pasteBuf.String())
+		u.pasteBuf.Reset()
+	}
+}
+
+func (u *ui) handlePasteKey(e *tcell.EventKey) {
+	// If tcell's escape timer split ESC [201~ into KeyEscape (or Alt+[)
+	// followed by literal runes, recognize the split end marker so pasting
+	// does not stay stuck forever.
+	if e.Key() == tcell.KeyEscape && e.Modifiers() == tcell.ModNone {
+		u.pasteEatLF = false
+		u.flushPasteEndPartial()
+		u.pasteEndMatch = 1
+		return
+	}
+	if e.Key() == tcell.KeyRune && e.Modifiers() == tcell.ModAlt && e.Str() == "[" {
+		u.pasteEatLF = false
+		u.flushPasteEndPartial()
+		u.pasteEndMatch = 2
+		return
+	}
+	if u.pasteEndMatch > 0 {
+		if e.Key() == tcell.KeyRune && e.Modifiers() == tcell.ModNone &&
+			e.Str() == tuiPasteEnd[u.pasteEndMatch-1:u.pasteEndMatch] {
+			u.pasteEndMatch++
+			if u.pasteEndMatch == len(tuiPasteEnd)+1 {
+				u.finishPaste()
+			}
+			return
+		}
+		u.flushPasteEndPartial()
+	}
+
+	eatLF := u.pasteEatLF
+	u.pasteEatLF = false
+	switch e.Key() {
+	case tcell.KeyEnter:
+		u.pasteBuf.WriteByte('\n')
+		u.pasteEatLF = true
+	case tcell.KeyLF, tcell.KeyCtrlJ:
+		if !eatLF {
+			u.pasteBuf.WriteByte('\n')
+		}
+	case tcell.KeyTab:
+		u.pasteBuf.WriteByte('\t')
+	case tcell.KeyRune:
+		u.pasteBuf.WriteString(e.Str())
 	}
 }
 

@@ -166,10 +166,34 @@ func (e *Editor) readKey() (keyEvent, error) {
 	}
 }
 
+const pasteEndSeq = "\x1b[201~"
+
 // readPasteByte interprets one byte received while bracketed paste is active.
 // All editing bindings are suppressed; only paste-end (ESC [ 2 0 1 ~) and line
-// breaks are recognized.
+// breaks are recognized.  Paste-end is matched incrementally without a timeout
+// so a marker split across delayed reads still terminates the paste.
 func (e *Editor) readPasteByte(b byte) (keyEvent, bool, error) {
+	if e.pasteMatch > 0 {
+		if b == pasteEndSeq[e.pasteMatch] {
+			e.pasteMatch++
+			if e.pasteMatch == len(pasteEndSeq) {
+				e.pasteMatch = 0
+				return keyEvent{kind: keyPasteEnd}, true, nil
+			}
+			return keyEvent{}, false, nil
+		}
+		// Mismatch: drop the leading ESC, keep any matched suffix bytes
+		// from pasteEndSeq[1:matched], and reprocess b.
+		matched := e.pasteMatch
+		e.pasteMatch = 0
+		var replay []byte
+		if matched > 1 {
+			replay = append(replay, pasteEndSeq[1:matched]...)
+		}
+		replay = append(replay, b)
+		e.unreadBytes(replay)
+		return keyEvent{}, false, nil
+	}
 	if b == '\n' && e.eatLF {
 		e.eatLF = false
 		return keyEvent{}, false, nil
@@ -177,9 +201,7 @@ func (e *Editor) readPasteByte(b byte) (keyEvent, bool, error) {
 	e.eatLF = false
 
 	if b == '\x1b' {
-		if e.matchPasteEnd() {
-			return keyEvent{kind: keyPasteEnd}, true, nil
-		}
+		e.pasteMatch = 1
 		return keyEvent{}, false, nil
 	}
 	if b == '\r' {
@@ -199,28 +221,6 @@ func (e *Editor) readPasteByte(b byte) (keyEvent, bool, error) {
 		return keyEvent{kind: keyRune, r: e.decodeUTF8(b)}, true, nil
 	}
 	return keyEvent{kind: keyRune, r: rune(b)}, true, nil
-}
-
-// matchPasteEnd checks whether the bytes immediately following ESC are "[201~".
-// Unmatched bytes are put back in e.pending so literal pasted text is kept.
-func (e *Editor) matchPasteEnd() bool {
-	const seq = "[201~"
-	var got [len(seq)]byte
-	for i := range len(seq) {
-		b, err := e.readByte(escTimeout)
-		if err != nil {
-			if i > 0 {
-				e.unreadBytes(got[:i])
-			}
-			return false
-		}
-		got[i] = b
-		if b != seq[i] {
-			e.unreadBytes(got[:i+1])
-			return false
-		}
-	}
-	return true
 }
 
 // readLiteral reads the next single byte or UTF-8 rune verbatim for Ctrl-V

@@ -144,9 +144,10 @@ type ui struct {
 	suspendWanted bool
 
 	// Bracketed paste accumulation.
-	pasting    bool
-	pasteEatLF bool
-	pasteBuf   strings.Builder
+	pasting       bool
+	pasteEatLF    bool
+	pasteEndMatch int
+	pasteBuf      strings.Builder
 
 	// OSC 52 clipboard state.
 	clipWanted   bool
@@ -538,6 +539,7 @@ func (u *ui) suspend(contCh, sigCh chan os.Signal, stopTicker, stopClipTimer fun
 	}
 	u.pasting = false
 	u.pasteEatLF = false
+	u.pasteEndMatch = 0
 	u.pasteBuf.Reset()
 
 	if err := u.screen.Suspend(); err != nil {

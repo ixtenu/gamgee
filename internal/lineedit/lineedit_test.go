@@ -359,6 +359,29 @@ func TestBracketedPaste(t *testing.T) {
 			t.Errorf("line %d = (%q, %v), want (%q, nil)", i, lines[i], errs[i], want[i])
 		}
 	}
+
+	// Split paste-end marker (with a chunk boundary and resize event between
+	// ESC and "[201~"), partial mismatch "\x1b[20x", and doubled ESC before
+	// the real end marker.
+	t.Run("split_end_marker", func(t *testing.T) {
+		var out bytes.Buffer
+		r := &chunkReader{chunks: []string{"\x1b[200~abc\x1b[20x\x1b\x1b", "[201~!\r"}}
+		tty := &mockTTY{
+			w:      80,
+			events: []error{nil, errResize, nil},
+		}
+		ed := &Editor{in: r, out: &out, cols: 80, tty: tty}
+		line, err := ed.ReadLine(true)
+		if err != nil {
+			t.Fatalf("ReadLine: %v", err)
+		}
+		if want := "abc[20x!"; line != want {
+			t.Errorf("line = %q, want %q", line, want)
+		}
+		if ed.pasting {
+			t.Errorf("editor remained in pasting mode")
+		}
+	})
 }
 
 func TestCtrlLClearScreen(t *testing.T) {

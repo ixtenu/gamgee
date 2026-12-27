@@ -787,3 +787,62 @@ func TestRunEventErrorRescues(t *testing.T) {
 		t.Errorf("rescue.Pending = %q, want 1 save", saves)
 	}
 }
+
+// TestRunBracketedPasteSplitEndMarker checks that a bracketed paste whose
+// ESC [201~ end marker is split across tcell's 50 ms escape timeout still ends
+// pasting and delivers subsequent typing normally.
+func TestRunBracketedPasteSplitEndMarker(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("END\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	const W, H = 60, 20
+	mt, scr := newMockScreen(t, W, H, vt.MockOptColors(256))
+	var errBuf bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Core:      core.Config{Files: []string{"f.txt"}},
+			Keys:      keys.Default(),
+			Commands:  []string{"B f.txt"},
+			Screen:    scr,
+			Stderr:    &errBuf,
+			NoSignals: true,
+			NoRemote:  true,
+		})
+	}()
+	waitForScreen(t, mt, W, H, "END")
+
+	// Switch to f.txt, send start + text + ESC, wait past tcell's 50 ms
+	// escape timeout, then send "[201~" and normal typing "XYZ".
+	mt.SendRaw([]byte("\x0b\x1b[200~abc\x1b"))
+	time.Sleep(100 * time.Millisecond)
+	mt.SendRaw([]byte("[201~XYZ\x13"))
+
+	wantFull := "abcXYZEND\n"
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if data, err := os.ReadFile("f.txt"); err == nil && string(data) == wantFull {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mt.SendRaw([]byte("\x0bq\r"))
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("Run exit code = %d, stderr=%q", code, errBuf.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("TUI did not exit")
+	}
+	got, err := os.ReadFile("f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != wantFull {
+		t.Errorf("file = %q, want %q", string(got), wantFull)
+	}
+}
