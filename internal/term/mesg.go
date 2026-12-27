@@ -562,6 +562,9 @@ func (t *Term) startnewfile(typ proto.Tmesg, tx *Text) {
 		t.flushOrigins()
 	}
 	t.outTv(typ, t.token(tx))
+	if typ == proto.Tstartnewfile {
+		t.setlock()
+	}
 }
 
 // The high bounds reach past len(indata) into its capacity: like the C version,

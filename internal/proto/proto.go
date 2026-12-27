@@ -66,6 +66,7 @@ const (
 	FeatureJumpOrigin               // understand Hjumpto and send Tview
 	FeatureCompleteList             // send Hcandidates on ambiguous Tcomplete
 	FeatureShell                    // understand Hshell, shell Tsend tags, and shell T messages
+	FeatureLockNewfile              // lock terminal around Tstartnewfile
 )
 
 // Bits of Tundo.

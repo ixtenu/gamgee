@@ -823,3 +823,104 @@ func TestOutflushDeferral(t *testing.T) {
 		}
 	})
 }
+
+// TestStartNewFileLockFeature checks that Tstartnewfile locks the terminal and
+// emits Hunlock only when the terminal opted in with FeatureLockNewfile.
+func TestStartNewFileLockFeature(t *testing.T) {
+	for _, optIn := range []bool{false, true} {
+		name := "classic"
+		if optIn {
+			name = "opt-in"
+		}
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				inR, inW := io.Pipe()
+				outR, outW := io.Pipe()
+
+				send := func(typ proto.Tmesg, args ...any) {
+					b := make([]byte, 3)
+					b[0] = byte(typ)
+					for _, x := range args {
+						switch x := x.(type) {
+						case uint16:
+							b = binary.LittleEndian.AppendUint16(b, x)
+						case uint32:
+							b = binary.LittleEndian.AppendUint32(b, x)
+						case uint64:
+							b = binary.LittleEndian.AppendUint64(b, x)
+						default:
+							t.Fatalf("bad type: %T", x)
+						}
+					}
+					binary.LittleEndian.PutUint16(b[1:], uint16(len(b)-3))
+					if _, err := inW.Write(b); err != nil {
+						t.Fatalf("write %v: %v", typ, err)
+					}
+				}
+
+				frames := make(chan *proto.Hframe, 64)
+				go func() {
+					for {
+						m, err := proto.ReadHframe(outR)
+						if err != nil {
+							close(frames)
+							return
+						}
+						frames <- m
+					}
+				}()
+
+				hostDone := make(chan string, 1)
+				go func() {
+					status := Run(Config{}, inR, outW, io.Discard)
+					outW.Close()
+					inR.Close()
+					hostDone <- status
+				}()
+
+				drain := func() []proto.Hmesg {
+					var seen []proto.Hmesg
+					for {
+						synctest.Wait()
+						select {
+						case m, ok := <-frames:
+							if !ok {
+								return seen
+							}
+							seen = append(seen, m.Typ)
+							if m.Typ == proto.Hack {
+								send(proto.Tack)
+							}
+						default:
+							return seen
+						}
+					}
+				}
+
+				send(proto.Tversion, uint16(VERSION))
+				if optIn {
+					send(proto.Tfeatures, uint32(proto.FeatureLockNewfile))
+				}
+				send(proto.Tstartcmdfile, uint64(0x1000))
+				drain()
+
+				send(proto.Tstartnewfile, uint64(0x2000))
+				seen := drain()
+				gotUnlock := false
+				for _, typ := range seen {
+					if typ == proto.Hunlock {
+						gotUnlock = true
+					}
+				}
+				if gotUnlock != optIn {
+					t.Errorf("Hunlock seen = %v, want %v (messages: %v)", gotUnlock, optIn, seen)
+				}
+
+				send(proto.Texit)
+				drain()
+				inW.Close()
+				<-hostDone
+			})
+		})
+	}
+}

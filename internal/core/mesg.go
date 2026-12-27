@@ -508,6 +508,9 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.snarf(f, p0, p1, &s.snarfbuf, false)
 
 	case Tstartnewfile:
+		if s.termfeatures&proto.FeatureLockNewfile != 0 {
+			s.termlocked++
+		}
 		v := s.invlong()
 		if s.curfile != nil && s.curfile != s.cmd && !s.curfile.isShell() && !s.curfile.unread {
 			s.recordjump(s.curfile, s.curfile.dot.r)

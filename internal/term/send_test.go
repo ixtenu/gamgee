@@ -686,3 +686,71 @@ func TestBareSendShellWindow(t *testing.T) {
 		}
 	})
 }
+
+// TestCommandDuringCmdPaste checks that sending a command (via Command/SendText
+// or bare Send) from another window while a Tpaste into ~~sam~~ is still
+// unanswered waits for ~~sam~~ to unlock rather than deadlocking the terminal.
+func TestCommandDuringCmdPaste(t *testing.T) {
+	for _, viaSendKey := range []bool{false, true} {
+		name := "SendText"
+		if viaSendKey {
+			name = "Send"
+		}
+		t.Run(name, func(t *testing.T) {
+			s := newSendSession(t, image.Pt(70, 24), map[string]string{"a.txt": "2s/one/TWO/\none\n"}, []string{"a.txt"})
+			s.term.Command("1")
+			s.settle()
+			s.clipboard = []byte("PASTED")
+
+			cmdWin := s.cmdWindow()
+			var fileWin term.Window
+			for _, w := range s.term.Scene().Windows {
+				if !w.Command && !w.Shell {
+					fileWin = w
+					break
+				}
+			}
+			clickNoSettle := func(pt image.Point) {
+				s.msec += 1000
+				s.term.Mouse(pt, keys.B1, 0, s.msec)
+				s.term.Mouse(pt, 0, 0, s.msec+1)
+			}
+			clickNoSettle(cmdWin.Text.Min.Add(image.Pt(2, 0)))
+			s.settle()
+
+			// Start paste in ~~sam~~ (sendSession.Read delivers the clipboard
+			// synchronously, so Tpaste is now in flight and t.cmd.lock > 0),
+			// then switch to a.txt and send a command before settling.
+			k, err := keys.ParseKey("C-v")
+			if err != nil || !s.term.Key(k) {
+				t.Fatalf("Key C-v failed: %v", err)
+			}
+
+			clickNoSettle(fileWin.Text.Min.Add(image.Pt(1, 0)))
+			if viaSendKey {
+				sk, err := keys.ParseKey("A-Return")
+				if err != nil || !s.term.Key(sk) {
+					t.Fatalf("Key A-Return failed: %v", err)
+				}
+			} else {
+				s.term.Command("2s/one/TWO/")
+			}
+			s.settle()
+
+			// Typing in a.txt must still work (editor not locked) and the
+			// command must have taken effect.
+			clickNoSettle(fileWin.Text.Min.Add(image.Pt(1, 0)))
+			s.term.Type("TYPED")
+			s.settle()
+			var got string
+			for _, w := range s.term.Scene().Windows {
+				if !w.Command && !w.Shell {
+					got = s.windowText(w)
+				}
+			}
+			if !strings.Contains(got, "TYPED") || !strings.Contains(got, "TWO") {
+				t.Fatalf("paste+command race broke editor or skipped command:\n%s", got)
+			}
+		})
+	}
+}

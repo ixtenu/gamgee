@@ -194,6 +194,20 @@ func (t *Term) typing(l *Flayer) {
 		return
 	}
 	k := t.kbdq[0]
+	if k.iscmd && (k.cmd == keys.SendText || k.cmd == keys.Send) {
+		usesCmd := k.cmd == keys.SendText
+		if k.cmd == keys.Send {
+			target := l
+			if k.target == keys.Mouse {
+				target = t.flwhich(k.pt)
+			}
+			usesCmd = target != nil && !target.text.shell
+		}
+		if usesCmd && (t.cmd.lock != 0 || t.cmd.tag == Untagged) {
+			t.kbdblock()
+			return
+		}
+	}
 	if !t.chordedit.follows(k) {
 		// Anything else in between, and the edit stands.
 		t.chordedit = chordEdit{}
