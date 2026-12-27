@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -311,5 +312,72 @@ func TestPTYInterruptUnblocksStalledWrite(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("child did not exit after Interrupt")
+	}
+}
+
+// TestPTYBackgroundJobExit verifies that Read returns EOF promptly once the
+// shell itself exits even if a background child still holds the slave PTY open,
+// while still draining the shell's final output.
+func TestPTYBackgroundJobExit(t *testing.T) {
+	p, err := Start(StartConfig{
+		Path: "/bin/sh",
+		Args: []string{"sh", "-c", "trap '' HUP; sleep 30 & echo BG=$!; echo SHELL_BYE"},
+		Env:  append(os.Environ(), "TERM=dumb"),
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer p.Close()
+
+	type readRes struct {
+		out string
+		err error
+	}
+	done := make(chan readRes, 1)
+	go func() {
+		var buf bytes.Buffer
+		tmp := make([]byte, 4096)
+		for {
+			n, rerr := p.Read(tmp)
+			if n > 0 {
+				buf.Write(tmp[:n])
+			}
+			if rerr != nil {
+				done <- readRes{out: buf.String(), err: rerr}
+				return
+			}
+		}
+	}()
+
+	var out string
+	select {
+	case res := <-done:
+		out = res.out
+		if res.err != io.EOF {
+			t.Fatalf("Read ended with %v, want io.EOF (out=%q)", res.err, res.out)
+		}
+		if !strings.Contains(res.out, "SHELL_BYE") {
+			t.Errorf("missing shell output before EOF: %q", res.out)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Read hung waiting for background job holding slave PTY open")
+	}
+
+	if _, rest, ok := strings.Cut(out, "BG="); ok {
+		if line, _, _ := strings.Cut(rest, "\n"); line != "" {
+			line = strings.TrimSpace(line)
+			if pid, err := strconv.Atoi(line); err == nil && pid > 0 {
+				t.Cleanup(func() {
+					if proc, err := os.FindProcess(pid); err == nil {
+						_ = proc.Kill()
+					}
+				})
+			}
+		}
+	}
+
+	code, err := p.Wait()
+	if err != nil || code != 0 {
+		t.Errorf("Wait() = (%d, %v), want (0, nil)", code, err)
 	}
 }

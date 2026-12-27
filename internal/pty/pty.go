@@ -12,9 +12,15 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
+
+// exitDrainTimeout is how long Read keeps waiting for trailing PTY output
+// after the direct child process exits when a background process still holds
+// the slave open.
+const exitDrainTimeout = 75 * time.Millisecond
 
 // ErrUnsupported is returned on platforms without PTY support.
 var ErrUnsupported = errors.New("pty not supported on this platform")
@@ -45,17 +51,20 @@ type PTY struct {
 	closeW int
 	intrR  int
 	intrW  int
+	exitR  int
+	exitW  int
 
 	mu       sync.Mutex
 	cond     *sync.Cond
 	closed   bool
 	inUse    int
 	eof      atomic.Bool
+	exitAt   atomic.Int64
 	writeMu  sync.Mutex
 	writeGen atomic.Uint64
 	writing  atomic.Int32
 
-	waitOnce sync.Once
+	exited   chan struct{}
 	waitCode int
 	waitErr  error
 }
@@ -121,6 +130,16 @@ func Start(cfg StartConfig) (*PTY, error) {
 		slave.Close()
 		return nil, err
 	}
+	exitR, exitW, err := makeNonblockPipe()
+	if err != nil {
+		_ = unix.Close(closeR)
+		_ = unix.Close(closeW)
+		_ = unix.Close(intrR)
+		_ = unix.Close(intrW)
+		master.Close()
+		slave.Close()
+		return nil, err
+	}
 
 	cmd := &exec.Cmd{
 		Path:   cfg.Path,
@@ -141,6 +160,8 @@ func Start(cfg StartConfig) (*PTY, error) {
 		_ = unix.Close(closeW)
 		_ = unix.Close(intrR)
 		_ = unix.Close(intrW)
+		_ = unix.Close(exitR)
+		_ = unix.Close(exitW)
 		master.Close()
 		slave.Close()
 		return nil, err
@@ -162,8 +183,12 @@ func Start(cfg StartConfig) (*PTY, error) {
 		closeW:    closeW,
 		intrR:     intrR,
 		intrW:     intrW,
+		exitR:     exitR,
+		exitW:     exitW,
+		exited:    make(chan struct{}),
 	}
 	p.cond = sync.NewCond(&p.mu)
+	go p.reap()
 	return p, nil
 }
 
@@ -263,13 +288,36 @@ func (p *PTY) Read(b []byte) (int, error) {
 			p.eof.Store(true)
 			return 0, io.EOF
 		}
-		fds := []unix.PollFd{
-			{Fd: int32(mfd), Events: unix.POLLIN},
-			{Fd: int32(p.closeR), Events: unix.POLLIN},
+		timeout := -1
+		var fds []unix.PollFd
+		if exitNano := p.exitAt.Load(); exitNano != 0 {
+			rem := time.Until(time.Unix(0, exitNano).Add(exitDrainTimeout))
+			if rem <= 0 {
+				p.eof.Store(true)
+				return 0, io.EOF
+			}
+			timeout = max(int(rem.Milliseconds()), 1)
+			fds = []unix.PollFd{
+				{Fd: int32(mfd), Events: unix.POLLIN},
+				{Fd: int32(p.closeR), Events: unix.POLLIN},
+			}
+		} else {
+			fds = []unix.PollFd{
+				{Fd: int32(mfd), Events: unix.POLLIN},
+				{Fd: int32(p.closeR), Events: unix.POLLIN},
+				{Fd: int32(p.exitR), Events: unix.POLLIN},
+			}
 		}
 		for {
-			_, perr := unix.Poll(fds, -1)
+			_, perr := unix.Poll(fds, timeout)
 			if perr == unix.EINTR {
+				if timeout > 0 {
+					rem := time.Until(time.Unix(0, p.exitAt.Load()).Add(exitDrainTimeout))
+					if rem <= 0 {
+						break
+					}
+					timeout = max(int(rem.Milliseconds()), 1)
+				}
 				continue
 			}
 			if perr != nil {
@@ -464,6 +512,9 @@ func (p *PTY) ForegroundPgid() int {
 // CWD inspects the OS for the current working directory of the PTY's foreground
 // process group leader, falling back to the shell child process itself.
 func (p *PTY) CWD() string {
+	if p.exitAt.Load() != 0 {
+		return ""
+	}
 	fg := p.ForegroundPgid()
 	if fg > 0 && fg != p.pid {
 		if dir := ProcessCWD(fg); dir != "" {
@@ -564,10 +615,15 @@ func (p *PTY) closeMaster(hangup bool) error {
 	_ = unix.Close(p.closeR)
 	_ = unix.Close(p.intrR)
 	_ = unix.Close(p.intrW)
-	p.closeR, p.intrR, p.intrW = -1, -1, -1
+	_ = unix.Close(p.exitR)
+	if p.exitW >= 0 {
+		_ = unix.Close(p.exitW)
+		p.exitW = -1
+	}
+	p.closeR, p.intrR, p.intrW, p.exitR = -1, -1, -1, -1
 	p.mu.Unlock()
 
-	if hangup {
+	if hangup && p.exitAt.Load() == 0 {
 		if fg > 0 && fg != p.pid {
 			_ = unix.Kill(-fg, unix.SIGHUP)
 		}
@@ -591,28 +647,37 @@ func (p *PTY) Close() error {
 	return p.closeMaster(false)
 }
 
+func (p *PTY) reap() {
+	err := p.cmd.Wait()
+	p.waitErr = err
+	if p.cmd.ProcessState != nil {
+		if ws, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus); ok {
+			if ws.Signaled() {
+				p.waitCode = 128 + int(ws.Signal())
+			} else {
+				p.waitCode = ws.ExitStatus()
+			}
+		} else {
+			p.waitCode = p.cmd.ProcessState.ExitCode()
+		}
+	} else if err != nil {
+		p.waitCode = 1
+	}
+	p.exitAt.Store(time.Now().UnixNano())
+	close(p.exited)
+
+	p.mu.Lock()
+	if p.exitW >= 0 {
+		_ = unix.Close(p.exitW)
+		p.exitW = -1
+	}
+	p.mu.Unlock()
+}
+
 // Wait waits for the child process to exit and returns its exit status (or
 // 128+signal when terminated by a signal).  Subsequent calls return the cached
 // result.
 func (p *PTY) Wait() (int, error) {
-	p.waitOnce.Do(func() {
-		err := p.cmd.Wait()
-		p.waitErr = err
-		if p.cmd.ProcessState != nil {
-			if ws, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus); ok {
-				if ws.Signaled() {
-					p.waitCode = 128 + int(ws.Signal())
-					return
-				}
-				p.waitCode = ws.ExitStatus()
-				return
-			}
-			p.waitCode = p.cmd.ProcessState.ExitCode()
-			return
-		}
-		if err != nil {
-			p.waitCode = 1
-		}
-	})
+	<-p.exited
 	return p.waitCode, p.waitErr
 }
