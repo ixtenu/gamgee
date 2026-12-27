@@ -165,22 +165,23 @@ type Sam struct {
 	plan9buf Buffer
 
 	// wire protocol (mesg.c)
-	indata      []byte
-	outdata     []byte
-	inp         int
-	outp        int
-	outmsg      int
-	cmdpt       Posn
-	cmdptadv    Posn
-	snarfbuf    Buffer
-	waitack     bool
-	waitlayout  bool
-	layoutdata  []byte
-	outbuffered bool
-	tversion    int
-	deferred    []deferredMsg // T messages received while outflush waited for Tack
-	deferextra  []byte        // raw trailing bytes for a deferred message
-	deferextrap int
+	indata            []byte
+	outdata           []byte
+	inp               int
+	outp              int
+	outmsg            int
+	cmdpt             Posn
+	cmdptadv          Posn
+	snarfbuf          Buffer
+	waitack           bool
+	waitlayout        bool
+	layoutdata        []byte
+	outbuffered       bool
+	tversion          int
+	deferred          []deferredMsg // T messages received while outflush waited for Tack
+	deferextra        []byte        // raw trailing bytes for a deferred message
+	deferextrap       int
+	pendingShellEdits []shellEdit // shell edits in the current outflush batch
 	// rcvchar's 64-byte read buffer (mesg.c rcvchar static locals)
 	rcvbuf [64]byte
 	rcvn   int

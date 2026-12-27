@@ -924,3 +924,104 @@ func TestStartNewFileLockFeature(t *testing.T) {
 		})
 	}
 }
+
+func TestTransformDeferredShellMessages(t *testing.T) {
+	mkPoint := func(typ Tmesg, tag uint16, p0 uint32, extra ...byte) deferredMsg {
+		b := make([]byte, 6+len(extra))
+		binary.LittleEndian.PutUint16(b[0:2], tag)
+		binary.LittleEndian.PutUint32(b[2:6], p0)
+		copy(b[6:], extra)
+		return deferredMsg{typ: typ, data: b}
+	}
+	mkRange := func(typ Tmesg, tag uint16, p0, p1 uint32, extra ...byte) deferredMsg {
+		b := make([]byte, 10+len(extra))
+		binary.LittleEndian.PutUint16(b[0:2], tag)
+		binary.LittleEndian.PutUint32(b[2:6], p0)
+		binary.LittleEndian.PutUint32(b[6:10], p1)
+		copy(b[10:], extra)
+		return deferredMsg{typ: typ, data: b}
+	}
+	u32 := func(m deferredMsg, off int) uint32 {
+		return binary.LittleEndian.Uint32(m.data[off : off+4])
+	}
+
+	s := newSam(strings.NewReader(""), io.Discard, io.Discard)
+	s.deferred = []deferredMsg{
+		// 0: Tshelltype at p0=2 (== outpt) -> shifts on insert at 2.
+		mkPoint(Tshelltype, 5, 2, 0, 0, 'x'),
+		// 1: Tshelltype with ShellTypeAtEnd -> untouched.
+		mkPoint(Tshelltype, 5, 2, byte(proto.ShellTypeAtEnd), 0, 'y'),
+		// 2: Tshellcut in history [0, 2] ending at outpt -> [0, 2].
+		mkRange(Tshellcut, 5, 0, 2, 0, 0),
+		// 3: Tshellcut [2, 5] -> [9, 12], trim [0, 4) -> [5, 8].
+		mkRange(Tshellcut, 5, 2, 5, 0, 0),
+		// 4: Tshellcut straddling outpt [1, 4] -> collapsed empty.
+		mkRange(Tshellcut, 5, 1, 4, 0, 0),
+		// 5: Tpaste at p0=4 -> 11 -> 7.
+		mkPoint(Tpaste, 5, 4),
+		// 6: Tdclick at p1=3 -> 10 -> 6.
+		mkPoint(Tdclick, 5, 3),
+		// 7: Tcomplete at p=5 -> 12 -> 8.
+		mkPoint(Tcomplete, 5, 5),
+		// 8: Tsnarf [2, 5] -> [5, 8].
+		mkRange(Tsnarf, 5, 2, 5),
+		// 9: Tlook straddling outpt [1, 4] -> canceled.
+		mkRange(Tlook, 5, 1, 4),
+		// 10: Tsend deleted by scrollback trim [0, 2] -> canceled.
+		mkRange(Tsend, 5, 0, 2),
+		// 11: Tplumb [2, 5] -> [5, 8].
+		mkRange(Tplumb, 5, 2, 5),
+		// 12: Tworkfile [2, 5] -> [5, 8].
+		mkRange(Tworkfile, 5, 2, 5),
+		// 13: Different tag (9) -> untouched.
+		mkRange(Tshellcut, 9, 2, 5, 0, 0),
+	}
+
+	s.transformDeferred([]shellEdit{
+		{tag: 5, isDelete: false, p0: 2, n: 7},
+		{tag: 5, isDelete: true, p0: 0, n: 4},
+	})
+
+	if got := u32(s.deferred[0], 2); got != 5 {
+		t.Errorf("Tshelltype p0 = %d, want 5", got)
+	}
+	if got := u32(s.deferred[1], 2); got != 2 {
+		t.Errorf("Tshelltype(AtEnd) p0 = %d, want 2", got)
+	}
+	if p0, p1 := u32(s.deferred[2], 2), u32(s.deferred[2], 6); p0 != 0 || p1 != 0 {
+		t.Errorf("Tshellcut history [0,2] after trim [0,4) = [%d,%d], want [0,0]", p0, p1)
+	}
+	if p0, p1 := u32(s.deferred[3], 2), u32(s.deferred[3], 6); p0 != 5 || p1 != 8 {
+		t.Errorf("Tshellcut input [2,5] = [%d,%d], want [5,8]", p0, p1)
+	}
+	if p0, p1 := u32(s.deferred[4], 2), u32(s.deferred[4], 6); p0 != p1 {
+		t.Errorf("straddling Tshellcut = [%d,%d], want empty", p0, p1)
+	}
+	if got := u32(s.deferred[5], 2); got != 7 {
+		t.Errorf("Tpaste p0 = %d, want 7", got)
+	}
+	if got := u32(s.deferred[6], 2); got != 6 {
+		t.Errorf("Tdclick p1 = %d, want 6", got)
+	}
+	if got := u32(s.deferred[7], 2); got != 8 {
+		t.Errorf("Tcomplete p = %d, want 8", got)
+	}
+	if p0, p1 := u32(s.deferred[8], 2), u32(s.deferred[8], 6); p0 != 5 || p1 != 8 {
+		t.Errorf("Tsnarf = [%d,%d], want [5,8]", p0, p1)
+	}
+	if !s.deferred[9].canceled {
+		t.Errorf("straddling Tlook was not canceled")
+	}
+	if !s.deferred[10].canceled {
+		t.Errorf("fully-trimmed Tsend was not canceled")
+	}
+	if p0, p1 := u32(s.deferred[11], 2), u32(s.deferred[11], 6); p0 != 5 || p1 != 8 || s.deferred[11].canceled {
+		t.Errorf("Tplumb = [%d,%d] canceled=%v, want [5,8] false", p0, p1, s.deferred[11].canceled)
+	}
+	if p0, p1 := u32(s.deferred[12], 2), u32(s.deferred[12], 6); p0 != 5 || p1 != 8 {
+		t.Errorf("Tworkfile = [%d,%d], want [5,8]", p0, p1)
+	}
+	if p0, p1 := u32(s.deferred[13], 2), u32(s.deferred[13], 6); p0 != 2 || p1 != 5 {
+		t.Errorf("other-tag Tshellcut = [%d,%d], want [2,5]", p0, p1)
+	}
+}

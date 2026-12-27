@@ -126,9 +126,20 @@ var samname = []rune("~~sam~~")
 // waiting for Tack, queued so it runs in order once outflush returns instead
 // of re-entering fileupdate or outflush.
 type deferredMsg struct {
-	typ   Tmesg
-	data  []byte
-	extra []byte
+	typ      Tmesg
+	data     []byte
+	extra    []byte
+	canceled bool
+}
+
+// shellEdit records a single insertion or deletion applied to a shell window
+// during an outflush batch so deferred terminal messages sent before the
+// terminal saw the edit can have their buffer offsets transformed.
+type shellEdit struct {
+	tag      int
+	isDelete bool
+	p0       Posn
+	n        Posn
 }
 
 // rcvchar reads one raw byte from the protocol input, buffering like mesg.c.
@@ -183,6 +194,12 @@ func (s *Sam) rcv() int {
 		s.deferred = s.deferred[1:]
 		if len(s.deferred) == 0 {
 			s.deferred = nil
+		}
+		if msg.canceled {
+			if msg.typ == Tlook || msg.typ == Tsend {
+				s.termlocked++
+			}
+			return 1
 		}
 		copy(s.indata, msg.data)
 		s.indata[len(msg.data)] = 0
@@ -1125,14 +1142,20 @@ func (s *Sam) needoutflush() bool {
 
 func (s *Sam) outflush() {
 	if s.outmsg == 0 {
+		s.pendingShellEdits = s.pendingShellEdits[:0]
 		return
 	}
+	edits := s.pendingShellEdits
+	s.pendingShellEdits = nil
 	s.outbuffered = false
 	// flow control
 	s.outT0(Hack)
 	s.waitack = true
 	defer func() {
 		s.waitack = false
+		if len(edits) > 0 && len(s.deferred) > 0 {
+			s.transformDeferred(edits)
+		}
 	}()
 	for s.waitack {
 		if s.stopped() {
@@ -1145,4 +1168,128 @@ func (s *Sam) outflush() {
 	}
 	s.outmsg = 0
 	s.outbuffered = true
+}
+
+// transformDeferred updates buffer offsets inside deferred terminal messages
+// targeting a shell window that was mutated by edits during the outflush that
+// just received Tack.  Because the terminal processes edits before sending
+// Tack, every user-action message deferred before Tack was computed against the
+// pre-edit terminal buffer.
+func (s *Sam) transformDeferred(edits []shellEdit) {
+	for i := range s.deferred {
+		msg := &s.deferred[i]
+		if msg.canceled || len(msg.data) < 6 {
+			continue
+		}
+		tag := int(binary.LittleEndian.Uint16(msg.data[0:2]))
+		for _, ed := range edits {
+			if ed.tag != tag || ed.n <= 0 {
+				continue
+			}
+			transformShellMsg(msg, ed)
+			if msg.canceled {
+				break
+			}
+		}
+	}
+}
+
+func transformShellPos(p Posn, ed shellEdit) Posn {
+	if !ed.isDelete {
+		if p >= ed.p0 {
+			return p + ed.n
+		}
+		return p
+	}
+	if p >= ed.p0+ed.n {
+		return p - ed.n
+	}
+	if p > ed.p0 {
+		return ed.p0
+	}
+	return p
+}
+
+func transformShellRange(p0, p1 Posn, ed shellEdit) (r0, r1 Posn, straddled, emptied bool) {
+	if p1 < p0 {
+		p0, p1 = p1, p0
+	}
+	if p0 == p1 {
+		p := transformShellPos(p0, ed)
+		return p, p, false, false
+	}
+	if !ed.isDelete {
+		if p1 <= ed.p0 {
+			return p0, p1, false, false
+		}
+		if p0 >= ed.p0 {
+			return p0 + ed.n, p1 + ed.n, false, false
+		}
+		// Insertion landed strictly inside [p0, p1).
+		return p0, p1 + ed.n, true, false
+	}
+	r0 = transformShellPos(p0, ed)
+	r1 = transformShellPos(p1, ed)
+	return r0, r1, false, r0 == r1
+}
+
+func transformShellMsg(msg *deferredMsg, ed shellEdit) {
+	d := msg.data
+	switch msg.typ {
+	case Tshelltype:
+		if len(d) < 8 {
+			return
+		}
+		flags := int(binary.LittleEndian.Uint16(d[6:8]))
+		if flags&proto.ShellTypeAtEnd != 0 {
+			return
+		}
+		p0 := Posn(binary.LittleEndian.Uint32(d[2:6]))
+		binary.LittleEndian.PutUint32(d[2:6], uint32(transformShellPos(p0, ed)))
+
+	case Tpaste, Tdclick, Tcomplete:
+		p0 := Posn(binary.LittleEndian.Uint32(d[2:6]))
+		binary.LittleEndian.PutUint32(d[2:6], uint32(transformShellPos(p0, ed)))
+
+	case Tworkfile:
+		if len(d) < 10 {
+			return
+		}
+		p0 := Posn(binary.LittleEndian.Uint32(d[2:6]))
+		p1 := Posn(binary.LittleEndian.Uint32(d[6:10]))
+		r0, r1, _, _ := transformShellRange(p0, p1, ed)
+		binary.LittleEndian.PutUint32(d[2:6], uint32(r0))
+		binary.LittleEndian.PutUint32(d[6:10], uint32(r1))
+
+	case Tshellcut, Tsnarf:
+		if len(d) < 10 {
+			return
+		}
+		p0 := Posn(binary.LittleEndian.Uint32(d[2:6]))
+		p1 := Posn(binary.LittleEndian.Uint32(d[6:10]))
+		r0, r1, straddled, _ := transformShellRange(p0, p1, ed)
+		if straddled {
+			// Avoid cutting or snarfing unseen output inserted
+			// mid-selection.
+			r1 = r0
+		}
+		binary.LittleEndian.PutUint32(d[2:6], uint32(r0))
+		binary.LittleEndian.PutUint32(d[6:10], uint32(r1))
+
+	case Tlook, Tsend, Tplumb:
+		if len(d) < 10 {
+			return
+		}
+		p0 := Posn(binary.LittleEndian.Uint32(d[2:6]))
+		p1 := Posn(binary.LittleEndian.Uint32(d[6:10]))
+		r0, r1, straddled, emptied := transformShellRange(p0, p1, ed)
+		if straddled || emptied {
+			// Cancel rather than acting on snarfbuf or unseen
+			// output.
+			msg.canceled = true
+			return
+		}
+		binary.LittleEndian.PutUint32(d[2:6], uint32(r0))
+		binary.LittleEndian.PutUint32(d[6:10], uint32(r1))
+	}
 }

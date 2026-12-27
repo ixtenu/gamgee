@@ -57,6 +57,8 @@ type shellWin struct {
 	pwd         string // tracked absolute working directory
 	outpt       Posn   // output insertion point (history < outpt <= pending input)
 	outptadv    Posn   // pending outpt advance applied in raspdone
+	dotFollow   bool   // advance dot with outpt in raspdone when dot was at outpt
+	sendDot     bool   // emit telldot before Hcheck0 in raspdone
 	placed      bool   // already placed in menu order by sortname
 	lastCwdPoll time.Time
 	pwdCheckDue time.Time // one-shot deferred CWD check after input/output settles
@@ -392,14 +394,9 @@ func (s *Sam) handleShellOutput(f *File, sh *shellWin, data []byte) {
 				off += n
 			}
 			sh.outptadv = Posn(len(op.Text))
+			sh.dotFollow = atOutpt
+			sh.sendDot = atOutpt
 			s.fileupdate(f, false, s.downloaded)
-			if atOutpt && f.dot.r.p1 == oldOutpt && f.dot.r.p2 == oldOutpt {
-				f.dot.r = Range{sh.outpt, sh.outpt}
-				f.ndot.r = f.dot.r
-				if f.rasp.init {
-					s.telldot(f)
-				}
-			}
 
 		case pty.OpBackspace:
 			if op.N <= 0 || sh.outpt == 0 {
@@ -413,16 +410,9 @@ func (s *Sam) handleShellOutput(f *File, sh *shellWin, data []byte) {
 				start--
 			}
 			if start < sh.outpt {
-				atOutpt := f.dot.r.p1 == sh.outpt && f.dot.r.p2 == sh.outpt
+				sh.sendDot = true
 				s.logdelete(f, start, sh.outpt)
 				s.fileupdate(f, false, s.downloaded)
-				if atOutpt && f.dot.r.p1 == start && f.dot.r.p2 == start {
-					f.dot.r = Range{sh.outpt, sh.outpt}
-					f.ndot.r = f.dot.r
-					if f.rasp.init {
-						s.telldot(f)
-					}
-				}
 			}
 
 		case pty.OpClearLine:
@@ -434,16 +424,9 @@ func (s *Sam) handleShellOutput(f *File, sh *shellWin, data []byte) {
 				start--
 			}
 			if start < sh.outpt {
-				atOutpt := f.dot.r.p1 == sh.outpt && f.dot.r.p2 == sh.outpt
+				sh.sendDot = true
 				s.logdelete(f, start, sh.outpt)
 				s.fileupdate(f, false, s.downloaded)
-				if atOutpt && f.dot.r.p1 == start && f.dot.r.p2 == start {
-					f.dot.r = Range{sh.outpt, sh.outpt}
-					f.ndot.r = f.dot.r
-					if f.rasp.init {
-						s.telldot(f)
-					}
-				}
 			}
 		}
 	}
@@ -486,14 +469,9 @@ func (s *Sam) handleShellExit(f *File, sh *shellWin, code int) {
 	atOutpt := f.dot.r.p1 == oldOutpt && f.dot.r.p2 == oldOutpt
 	s.loginsert(f, oldOutpt, runes)
 	sh.outptadv = Posn(len(runes))
+	sh.dotFollow = atOutpt
+	sh.sendDot = atOutpt
 	s.fileupdate(f, false, s.downloaded)
-	if atOutpt && f.dot.r.p1 == oldOutpt && f.dot.r.p2 == oldOutpt {
-		f.dot.r = Range{sh.outpt, sh.outpt}
-		f.ndot.r = f.dot.r
-		if f.rasp.init {
-			s.telldot(f)
-		}
-	}
 
 	s.tellshell(f, 0)
 	f.name = []rune(s.shellDisplayName(sh))
@@ -531,11 +509,9 @@ func (s *Sam) trimShellScrollback(f *File, sh *shellWin) {
 	if cut <= 0 {
 		return
 	}
+	sh.sendDot = true
 	s.logdelete(f, 0, cut)
 	s.fileupdate(f, false, s.downloaded)
-	if f.rasp.init {
-		s.telldot(f)
-	}
 }
 
 func (s *Sam) setShellPWD(f *File, sh *shellWin, dir string) {

@@ -79,22 +79,34 @@ func (s *Sam) raspdone(f *File, toterm bool) {
 	s.jumpClamp(f)
 	if !f.rasp.init {
 		if f.isShell() {
+			oldOutpt := f.shell.outpt
 			f.shell.outpt += f.shell.outptadv
 			f.shell.outptadv = 0
 			if f.shell.outpt > f.b.nc() {
 				f.shell.outpt = f.b.nc()
 			}
+			if f.shell.dotFollow && f.dot.r.p1 == oldOutpt && f.dot.r.p2 == oldOutpt {
+				f.dot.r = Range{f.shell.outpt, f.shell.outpt}
+			}
+			f.shell.dotFollow = false
+			f.shell.sendDot = false
 			f.ndot.r = f.dot.r
 		}
 		return
 	}
 	if f.isShell() {
-		// Advance outpt and sync ndot before outflush.
+		// Advance outpt and sync dot/ndot before outflush so Hsetdot
+		// arrives on the terminal before Hcheck unlocks the window.
+		oldOutpt := f.shell.outpt
 		f.shell.outpt += f.shell.outptadv
 		f.shell.outptadv = 0
 		if f.shell.outpt > f.b.nc() {
 			f.shell.outpt = f.b.nc()
 		}
+		if f.shell.dotFollow && f.dot.r.p1 == oldOutpt && f.dot.r.p2 == oldOutpt {
+			f.dot.r = Range{f.shell.outpt, f.shell.outpt}
+		}
+		f.shell.dotFollow = false
 		f.ndot.r = f.dot.r
 	}
 	if s.grown != 0 {
@@ -103,7 +115,13 @@ func (s *Sam) raspdone(f *File, toterm bool) {
 		s.outTsll(Hcut, f.tag, s.shrinkpos, s.shrunk)
 	}
 	if toterm {
+		if f.isShell() && f.shell.sendDot {
+			f.shell.sendDot = false
+			s.telldot(f)
+		}
 		s.outTs(Hcheck0, f.tag)
+	} else if f.isShell() {
+		f.shell.sendDot = false
 	}
 	s.outflush()
 	s.outbuffered = false
@@ -132,13 +150,25 @@ func (s *Sam) raspdelete(f *File, p1, p2 Posn, toterm bool) {
 		return
 	}
 
-	if p2 <= f.dot.r.p1 {
+	if f.isShell() {
+		shiftDelPos := func(p Posn) Posn {
+			if p >= p2 {
+				return p - n
+			}
+			if p > p1 {
+				return p1
+			}
+			return p
+		}
+		f.dot.r.p1 = shiftDelPos(f.dot.r.p1)
+		f.dot.r.p2 = shiftDelPos(f.dot.r.p2)
+		if f.tdot.p1 >= 0 {
+			f.tdot.p1 = shiftDelPos(f.tdot.p1)
+			f.tdot.p2 = shiftDelPos(f.tdot.p2)
+		}
+	} else if p2 <= f.dot.r.p1 {
 		f.dot.r.p1 -= n
 		f.dot.r.p2 -= n
-	}
-	if f.isShell() && f.tdot.p1 >= 0 && p2 <= f.tdot.p1 {
-		f.tdot.p1 -= n
-		f.tdot.p2 -= n
 	}
 	if p2 <= f.mark.p1 {
 		f.mark.p1 -= n
@@ -172,6 +202,14 @@ func (s *Sam) raspdelete(f *File, p1, p2 Posn, toterm bool) {
 		}
 	}
 	if toterm {
+		if f.isShell() {
+			s.pendingShellEdits = append(s.pendingShellEdits, shellEdit{
+				tag:      f.tag,
+				isDelete: true,
+				p0:       p1,
+				n:        n,
+			})
+		}
 		if s.grown != 0 {
 			s.outTsll(Hgrow, f.tag, s.growpos, s.grown)
 			s.grown = 0
@@ -222,6 +260,13 @@ func (s *Sam) raspinsert(f *File, p1 Posn, buf []rune, toterm bool) {
 		s.cmdpt += n
 	}
 	if toterm {
+		if f.isShell() {
+			s.pendingShellEdits = append(s.pendingShellEdits, shellEdit{
+				tag: f.tag,
+				p0:  p1,
+				n:   n,
+			})
+		}
 		if s.shrunk != 0 {
 			s.outTsll(Hcut, f.tag, s.shrinkpos, s.shrunk)
 			s.shrunk = 0

@@ -828,3 +828,117 @@ func TestKeepWarningDuringHalfTypedCommand(t *testing.T) {
 		t.Errorf("deferred save warning missing from ~~sam~~:\n%s", cmdTxt)
 	}
 }
+
+// TestShellEditDuringAsyncOutput verifies that edits, cuts, and mid-line typing
+// sent by the terminal before it has received asynchronous shell output or
+// scrollback trims are transformed on the host to hit the intended text rather
+// than deleting shell output.
+func TestShellEditDuringAsyncOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("interactive shell windows (W) are not supported on Windows")
+	}
+
+	t.Run("backspace during output", func(t *testing.T) {
+		s := newSendSession(t, image.Pt(60, 20), map[string]string{"a.txt": "one\n"}, []string{"a.txt"})
+		s.term.Command("W sleep 0.4; echo OUTPUT; cat")
+		time.Sleep(150 * time.Millisecond)
+		s.settle()
+		s.term.Type("abc")
+		s.settle()
+		// Wait for "OUTPUT\n" on the host before the terminal reads
+		// it, then press Backspace with stale terminal offsets.
+		time.Sleep(600 * time.Millisecond)
+		k, err := keys.ParseKey("Backspace")
+		if err != nil || !s.term.Key(k) {
+			t.Fatalf("Key Backspace failed: %v", err)
+		}
+		s.settle()
+		txt := s.waitShellText("OUTPUT")
+		if !strings.Contains(txt, "OUTPUT\nab") || strings.Contains(txt, "abc") || strings.Contains(txt, "OUPUT") {
+			t.Fatalf("Backspace hit wrong text during async shell output:\n%q", txt)
+		}
+	})
+
+	t.Run("midline type and kill line during output", func(t *testing.T) {
+		s := newSendSession(t, image.Pt(60, 20), map[string]string{"a.txt": "one\n"}, []string{"a.txt"})
+		s.term.Command("W sleep 0.4; echo OUTPUT; cat")
+		time.Sleep(150 * time.Millisecond)
+		s.settle()
+		s.term.Type("ac")
+		s.settle()
+		// Move cursor between 'a' and 'c' (no ShellTypeAtEnd).
+		s.press("Left")
+		time.Sleep(600 * time.Millisecond)
+		s.term.Type("b")
+		s.settle()
+		txt := s.waitShellText("OUTPUT")
+		if !strings.Contains(txt, "OUTPUT\nabc") {
+			t.Fatalf("mid-line type hit wrong offset during async shell output:\n%q", txt)
+		}
+	})
+
+	t.Run("backspace during scrollback trim", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		if err := os.WriteFile("a.txt", []byte("one\n"), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		s := &sendSession{
+			t:    t,
+			link: link.New(nil),
+			done: make(chan string, 1),
+			dir:  dir,
+			msec: 1000,
+		}
+		s.term = term.New(term.Config{
+			Measurer:  cells.Measurer{},
+			Metrics:   term.CellMetrics,
+			Screen:    image.Rectangle{Max: image.Pt(60, 20)},
+			Send:      s.link.Send,
+			Clipboard: s,
+			Keys:      sendKeysTable(),
+		})
+		limit := int64(200)
+		go func() {
+			status := core.Run(core.Config{
+				Files:         []string{"a.txt"},
+				Shell:         "/bin/sh",
+				WinShell:      "/bin/sh",
+				WinScrollback: &limit,
+			}, s.link.Host(), s.link.Host(), os.Stderr)
+			s.link.Done()
+			s.done <- status
+		}()
+		t.Cleanup(func() {
+			s.link.Close()
+			select {
+			case <-s.done:
+			case <-time.After(10 * time.Second):
+				t.Error("host did not exit")
+			}
+		})
+		s.settle()
+
+		s.term.Command("W sleep 0.4; seq 1 40; echo TAIL; cat")
+		time.Sleep(150 * time.Millisecond)
+		s.settle()
+		s.term.Type("xyz")
+		s.settle()
+		// Wait for seq + TAIL + scrollback trim on the host before
+		// the terminal reads it.
+		time.Sleep(700 * time.Millisecond)
+		k, err := keys.ParseKey("Backspace")
+		if err != nil || !s.term.Key(k) {
+			t.Fatalf("Key Backspace failed: %v", err)
+		}
+		s.settle()
+		txt := s.waitShellText("TAIL")
+		if !strings.Contains(txt, "TAIL\nxy") || strings.Contains(txt, "xyz") {
+			t.Fatalf("Backspace hit wrong offset during scrollback trim:\n%q", txt)
+		}
+	})
+}
