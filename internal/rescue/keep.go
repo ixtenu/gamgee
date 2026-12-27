@@ -263,6 +263,31 @@ func (k *Keeper) tidy() {
 		need[f.Text] = true
 	}
 	dir := k.dir()
+	var needInfo []os.FileInfo
+	loaded := false
+	needed := func(path, rel string) bool {
+		if need[rel] {
+			return true
+		}
+		if !loaded {
+			loaded = true
+			for r := range need {
+				if fi, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(r))); err == nil {
+					needInfo = append(needInfo, fi)
+				}
+			}
+		}
+		fi, err := os.Lstat(path)
+		if err != nil {
+			return false
+		}
+		for _, nfi := range needInfo {
+			if os.SameFile(fi, nfi) {
+				return true
+			}
+		}
+		return false
+	}
 	var dirs []string
 	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		rel, _ := filepath.Rel(dir, path)
@@ -270,7 +295,7 @@ func (k *Keeper) tidy() {
 		case err != nil || rel == ".":
 		case d.IsDir():
 			dirs = append(dirs, path)
-		case !need[filepath.ToSlash(rel)]:
+		case !needed(path, filepath.ToSlash(rel)):
 			os.Remove(path)
 		}
 		return nil

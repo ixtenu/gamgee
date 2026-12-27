@@ -1,6 +1,7 @@
 package rescue
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -373,5 +374,84 @@ func writeFile(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestKeeperNormalizedPaths verifies that tidy does not delete freshly saved
+// texts when the filesystem folds or normalizes directory or file names (such
+// as case-insensitive or NFD-normalizing filesystems, or trailing dots on
+// Windows), while still removing stale files on later updates.
+func TestKeeperNormalizedPaths(t *testing.T) {
+	p := "/home/u"
+	if runtime.GOOS == "windows" {
+		p = "C:/Users/u"
+	}
+	for _, names := range [][]string{
+		{p + "/Src/a.c", p + "/src/b.c"},
+		{p + "/caf\u00e9/a.c", p + "/cafe\u0301/b.c"},
+		{p + "/src./a.c", p + "/src/b.c"},
+		{p + "/src/a.", p + "/src/a"},
+	} {
+		base := t.TempDir()
+		k := NewKeeper(base, 1)
+		bufs := []Buffer{
+			{Name: names[0], Text: []byte("first\n"), Version: 1},
+			{Name: names[1], Text: []byte("second\n"), Version: 2},
+		}
+		if err := k.Update(when, bufs); err != nil {
+			t.Fatalf("%q: Update: %v", names, err)
+		}
+		dir := k.dir()
+		s, err := Read(dir)
+		if err != nil {
+			t.Fatalf("%q: Read: %v", names, err)
+		}
+		if len(s.Files) != 2 {
+			t.Fatalf("%q: got %d files, want 2", names, len(s.Files))
+		}
+		for i, f := range s.Files {
+			data, err := os.ReadFile(s.TextPath(f))
+			if err != nil {
+				t.Errorf("%q: ReadFile(%s): %v", names, f.Text, err)
+			} else if string(data) != string(bufs[i].Text) {
+				t.Errorf("%q: file %d = %q, want %q", names, i, data, bufs[i].Text)
+			}
+		}
+		// Dropping the second buffer must still clean up its saved text.
+		if err := k.Update(when, bufs[:1]); err != nil {
+			t.Fatalf("%q: second Update: %v", names, err)
+		}
+		if got := texts(t, dir); !slices.Equal(got, []string{names[0] + "=first\n"}) {
+			t.Errorf("%q: after dropping second: texts = %q", names, got)
+		}
+		k.Discard()
+	}
+
+	// Exercise the os.SameFile fallback on case-sensitive Unix filesystems
+	// via a directory alias symlink inside the save directory.
+	if runtime.GOOS != "windows" {
+		base := t.TempDir()
+		k := NewKeeper(base, 1)
+		if err := k.Update(when, []Buffer{{Name: "/real/a.c", Text: []byte("keep\n"), Version: 1}}); err != nil {
+			t.Fatal(err)
+		}
+		defer k.Discard()
+		dir := k.dir()
+		realFile := filepath.Join(dir, "1", "files", "real", "a.c")
+		staleFile := filepath.Join(dir, "1", "files", "real", "stale.c")
+		if err := os.WriteFile(staleFile, []byte("stale\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("real", filepath.Join(dir, "1", "files", "alias")); err != nil {
+			t.Fatal(err)
+		}
+		k.index[0].Text = "1/files/alias/a.c"
+		k.tidy()
+		if _, err := os.Stat(realFile); err != nil {
+			t.Errorf("aliased file was deleted: %v", err)
+		}
+		if _, err := os.Stat(staleFile); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("stale file was not deleted: err=%v", err)
+		}
 	}
 }
