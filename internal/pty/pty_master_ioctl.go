@@ -4,10 +4,10 @@ package pty
 
 import "golang.org/x/sys/unix"
 
-func (p *PTY) getTermios() (*unix.Termios, error) {
-	return getTermios(int(p.master.Fd()))
+func (p *PTY) getTermiosFD(mfd int) (*unix.Termios, error) {
+	return getTermios(mfd)
 }
 
-func (p *PTY) getPgrp() (int, error) {
-	return getPgrp(int(p.master.Fd()))
+func (p *PTY) getPgrpFD(mfd int) (int, error) {
+	return getPgrp(mfd)
 }

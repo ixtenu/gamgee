@@ -126,7 +126,7 @@ func (p *PTY) probeSlave() (int, error) {
 	return unix.Open(p.slaveName, unix.O_RDONLY|unix.O_NOCTTY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 }
 
-func (p *PTY) getTermios() (*unix.Termios, error) {
+func (p *PTY) getTermiosFD(_ int) (*unix.Termios, error) {
 	fd, err := p.probeSlave()
 	if err != nil {
 		return nil, err
@@ -135,7 +135,7 @@ func (p *PTY) getTermios() (*unix.Termios, error) {
 	return getTermios(fd)
 }
 
-func (p *PTY) getPgrp() (int, error) {
+func (p *PTY) getPgrpFD(_ int) (int, error) {
 	fd, err := p.probeSlave()
 	if err != nil {
 		return 0, err

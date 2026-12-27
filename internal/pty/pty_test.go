@@ -254,3 +254,62 @@ func TestPTYHangupKillsChild(t *testing.T) {
 		t.Fatal("child process did not exit after Hangup")
 	}
 }
+
+func TestPTYInterruptUnblocksStalledWrite(t *testing.T) {
+	p, err := Start(StartConfig{
+		Path: "/bin/sh",
+		Args: []string{"sh", "-c", "stty -echo -icanon; echo READY; exec sleep 10"},
+		Env:  append(os.Environ(), "TERM=dumb"),
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer p.Hangup()
+
+	readUntil(t, p, "READY", 5*time.Second)
+
+	// Start a large write that fills the PTY input queue and blocks because
+	// sleep does not read stdin.
+	payload := bytes.Repeat([]byte("abcdef"), 20000)
+	writeDone := make(chan error, 1)
+	go func() {
+		_, werr := p.Write(payload)
+		writeDone <- werr
+	}()
+	time.Sleep(150 * time.Millisecond)
+
+	// Interrupt must return promptly without blocking behind Write, cancel
+	// the stalled Write, and kill sleep via SIGINT.
+	intrDone := make(chan error, 1)
+	go func() {
+		intrDone <- p.Interrupt()
+	}()
+	select {
+	case err := <-intrDone:
+		if err != nil {
+			t.Fatalf("Interrupt: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Interrupt blocked behind stalled Write")
+	}
+
+	select {
+	case <-writeDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stalled Write did not unblock after Interrupt")
+	}
+
+	waitDone := make(chan int, 1)
+	go func() {
+		code, _ := p.Wait()
+		waitDone <- code
+	}()
+	select {
+	case code := <-waitDone:
+		if code == 0 {
+			t.Errorf("child exit code = 0, want non-zero (interrupted)")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("child did not exit after Interrupt")
+	}
+}

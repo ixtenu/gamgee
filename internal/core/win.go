@@ -36,6 +36,7 @@ type shellEvent struct {
 // the host goroutine never blocks on a full kernel PTY input buffer while
 // readShellLoop is waiting for the host to drain shellEv.
 type shellWriteOp struct {
+	gen     uint64
 	data    []byte
 	eof     bool
 	atStart bool
@@ -268,6 +269,7 @@ func (s *Sam) tellshell(f *File, flags int) {
 func (sh *shellWin) enqueueWrite(op shellWriteOp) {
 	sh.writeMu.Lock()
 	if !sh.writeClosed {
+		op.gen = sh.pty.WriteGen()
 		sh.writeQ = append(sh.writeQ, op)
 		sh.writeCond.Signal()
 	}
@@ -306,9 +308,9 @@ func writeShellLoop(sh *shellWin) {
 		sh.writeMu.Unlock()
 
 		if op.eof {
-			_ = sh.pty.SendEOF(op.atStart)
+			_ = sh.pty.SendEOFChecked(op.gen, op.atStart)
 		} else if len(op.data) > 0 {
-			_, _ = sh.pty.Write(op.data)
+			_, _ = sh.pty.WriteChecked(op.gen, op.data)
 		}
 	}
 }

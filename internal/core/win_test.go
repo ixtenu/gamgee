@@ -354,6 +354,31 @@ func TestWinInterruptAndSnarf(t *testing.T) {
 	h.waitScreen("AFTER_INTR")
 }
 
+func TestWinBlockedWriteInterrupt(t *testing.T) {
+	h := newWinHarness(t, core.Config{}, nil)
+	h.cmd("W stty -echo -icanon; echo READY; exec sleep 10")
+	h.waitScreen("█READY")
+	h.term.PasteText(strings.Repeat("abcdef", 10000))
+	h.settle()
+	h.term.Type("\n")
+	h.settle()
+	time.Sleep(150 * time.Millisecond)
+
+	// Control-C must not hang the host behind the stalled PTY write, and
+	// must interrupt sleep well before its 10-second duration elapses.
+	done := make(chan struct{})
+	go func() {
+		h.pressKey("C-c")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Control-C hung the host behind a blocked shell write")
+	}
+	h.waitScreen("[exit status")
+}
+
 func TestWinScrollbackTrim(t *testing.T) {
 	capBytes := int64(2048)
 	h := newWinHarness(t, core.Config{WinScrollback: &capBytes}, nil)

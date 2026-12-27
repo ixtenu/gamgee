@@ -45,3 +45,19 @@ func setTermios(fd int, t *unix.Termios) error {
 func getPgrp(fd int) (int, error) {
 	return unix.IoctlGetInt(fd, unix.TIOCGPGRP)
 }
+
+// flushSlaveInput discards unread bytes queued on the slave side of the PTY so
+// a subsequent non-blocking VINTR write reaches the line discipline instead of
+// stalling behind a full n_tty read buffer.
+func (p *PTY) flushSlaveInput() bool {
+	if p.eof.Load() || p.slaveName == "" {
+		return false
+	}
+	sfd, err := unix.Open(p.slaveName, unix.O_RDONLY|unix.O_NOCTTY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return false
+	}
+	err = unix.IoctlSetInt(sfd, unix.TCFLSH, unix.TCIFLUSH)
+	_ = unix.Close(sfd)
+	return err == nil
+}
