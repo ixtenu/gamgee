@@ -21,7 +21,7 @@ last
  -. empty
  -. input
 input: #7
-part: ?warning: last char not newline
+part: (new file) ?warning: last char not newline
 #4
  -. empty
 empty: #0

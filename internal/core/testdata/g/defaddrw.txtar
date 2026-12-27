@@ -1,0 +1,15 @@
+A bare w uses the default address (the whole file) and prints (new file) when
+the target path does not yet exist, unlike plan9port's sam
+(testdata/d/defaddrw).
+
+-- stdin --
+w scratch
+-- input --
+alpha
+beta
+-- stderr --
+ -. input
+scratch: (new file) #11
+-- scratch.out --
+alpha
+beta

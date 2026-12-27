@@ -1,0 +1,14 @@
+A " file address combined with a default-whole-file w prints (new file) when the
+target path does not yet exist, unlike plan9port's sam (testdata/d/quotew).
+
+-- stdin --
+"input"w out
+-- input --
+alpha
+beta
+-- stderr --
+ -. input
+out: (new file) #11
+-- out.out --
+alpha
+beta

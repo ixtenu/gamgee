@@ -1,0 +1,15 @@
+Write a line range to a new file, printing (new file) because the target path
+does not yet exist, unlike plan9port's sam (testdata/d/write).
+
+-- stdin --
+1,2w out
+-- input --
+alpha
+beta
+gamma
+-- stderr --
+ -. input
+out: (new file) #11
+-- out.out --
+alpha
+beta

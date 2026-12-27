@@ -1453,3 +1453,29 @@ func TestUndoInCompoundCommand(t *testing.T) {
 		})
 	}
 }
+
+// TestWriteNewFileMessage verifies that w reports (new file) based on whether
+// the target path being written exists, not the buffer's current name.
+func TestWriteNewFileMessage(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("a", []byte("alpha\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("d", []byte("delta\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errb bytes.Buffer
+	status := Run(Config{Line: true, Files: []string{"a"}}, strings.NewReader("w b\nf c\nw d\nq\nq\n"), &out, &errb)
+	if status != "0" {
+		t.Fatalf("status = %q, stderr = %q", status, errb.String())
+	}
+	got := errb.String()
+	if !strings.Contains(got, "b: (new file) #6\n") {
+		t.Errorf("w b missing (new file):\n%s", got)
+	}
+	if strings.Contains(got, "d: (new file)") || !strings.Contains(got, "d: #6\n") {
+		t.Errorf("w d wrongly reported (new file):\n%s", got)
+	}
+}

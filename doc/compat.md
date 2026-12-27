@@ -233,6 +233,13 @@ uses a different protocol version, so the protocol cases do not apply.
   historical modification bit from before the write, so `P` and the menu omit
   the apostrophe and the first `D` closes the buffer without warning even though
   the buffer differs from disk.
+- `w` decides whether to print `(new file)` by checking whether the target file
+  being written already exists, rather than checking the buffer's current name.
+  sam checks `f->name`, so writing to a new path from an existing buffer omits
+  `(new file)` while writing over an existing path after `f missing` prints it.
+  Because the recorded cases `defaddrw`, `quotew`, `write`, and `writebig`
+  assert sam's output, they run only against another sam; matching cases in
+  `testdata/g` assert Gamgee's output.
 - The write-time check ("write might change good version") compares the full
   on-disk record (device, file ID, full modification timestamp in either
   direction rather than truncating to whole seconds or checking only forward

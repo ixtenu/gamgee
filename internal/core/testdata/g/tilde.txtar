@@ -51,7 +51,7 @@ literal
  -. ~/other
  -. ~/top
  -. ~/top
-~/new: #4
+~/new: (new file) #4
 ?warning: no such file `~/missing'
  -. ~nobody/x
 ?can't open "~nobody/x": No such file or directory

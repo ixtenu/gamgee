@@ -21,8 +21,8 @@ b
 c
 -- stderr --
  -. input
-part: #7
-whole: #6
+part: (new file) #7
+whole: (new file) #6
 ?changed files
 -- part.out --
 a  ^J

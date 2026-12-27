@@ -176,7 +176,7 @@ b1
 '-  scratch
  -  sub/inner.txt
  -  sub:2
-out:2: #10
+out:2: (new file) #10
 ?can't open "a.txt:2": No such file or directory
 ?changed files
 -- out:2.out --

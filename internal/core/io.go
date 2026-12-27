@@ -24,11 +24,7 @@ func (s *Sam) checkqid(f *File) {
 func (s *Sam) writef(f *File) {
 	newfile := false
 	samename := !f.isShell() && runesPathEqual(s.genstr, f.name)
-	statName := string(f.name)
-	if f.isShell() {
-		statName = string(s.genstr)
-	}
-	di, ok := statfile(statName)
+	di, ok := statfile(string(s.genstr))
 	if !ok {
 		newfile = true
 	} else if samename && !f.disk.equal(di) {

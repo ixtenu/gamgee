@@ -100,6 +100,13 @@ var replacedCases = map[string]bool{
 	// sam truncates graphical shell output at 25 lines / ~2 KiB; Gamgee
 	// raises the limit to 200 lines / 32 KiB.
 	"shelltrunc": true,
+	// sam checks f.name rather than the target path when deciding whether
+	// to print (new file) on w; Gamgee checks the target path being
+	// written.
+	"defaddrw": true,
+	"quotew":   true,
+	"write":    true,
+	"writebig": true,
 	// sam leaves a clean file marked clean after an addressed partial write
 	// to its own name; Gamgee marks it modified so q, D, and reload do not
 	// discard the unwritten lines.
