@@ -136,7 +136,7 @@ func abs(name, base string) string {
 	if !filepath.IsAbs(name) && base != "" {
 		name = filepath.Join(filepath.Dir(base), name)
 	}
-	if a, err := filepath.Abs(name); err == nil {
+	if a, err := core.Abs(name); err == nil {
 		return a
 	}
 	return name

@@ -75,6 +75,20 @@ func Getwd() (string, error) {
 	return os.Getwd()
 }
 
+// Abs returns an absolute representation of p resolved against Getwd (the
+// physical working directory) rather than $PWD, matching how the host names
+// files.
+func Abs(p string) (string, error) {
+	if filepath.IsAbs(p) {
+		return filepath.Clean(p), nil
+	}
+	wd, err := Getwd()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(wd, p), nil
+}
+
 func statfile(name string) (di diskInfo, ok bool) {
 	fi, err := os.Stat(name)
 	if err != nil {

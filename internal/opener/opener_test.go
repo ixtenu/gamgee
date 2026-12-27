@@ -16,6 +16,9 @@ import (
 
 func TestResolve(t *testing.T) {
 	dir := t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	write := func(name string, data []byte) {
@@ -269,5 +272,38 @@ func TestLaunch(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the opener's failure was not reported")
+	}
+}
+
+// TestResolveSymlinkCwd verifies that relative paths resolved via a working
+// directory reached through a symbolic link match the host's physical path.
+func TestResolveSymlinkCwd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX $PWD symlink handling")
+	}
+	base := t.TempDir()
+	if real, err := filepath.EvalSymlinks(base); err == nil {
+		base = real
+	}
+	realDir := filepath.Join(base, "real")
+	linkDir := filepath.Join(base, "link")
+	if err := os.MkdirAll(realDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realDir, "foo.c"), []byte("int x;\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(linkDir)
+	t.Setenv("PWD", linkDir)
+
+	want := []string{"B " + core.QuoteName(filepath.Join(realDir, "foo.c")), "2"}
+	for _, baseArg := range []string{"", "foo.c"} {
+		got, err := Resolve("foo.c:2", baseArg)
+		if err != nil || !slices.Equal(got.Commands, want) {
+			t.Errorf("Resolve(foo.c:2, %q) = %+v, %v; want commands %q", baseArg, got, err, want)
+		}
 	}
 }

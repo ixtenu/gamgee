@@ -76,7 +76,7 @@ func openDropItem(item dropItem, goos string) (cmd, msg string) {
 	if strings.ContainsRune(path, '\x00') {
 		return "", fmt.Sprintf("?drop: %q: cannot open a file whose name contains a NUL byte", path)
 	}
-	if abs, err := filepath.Abs(path); err == nil {
+	if abs, err := core.Abs(path); err == nil {
 		path = abs
 	}
 	if !utf8.ValidString(path) {

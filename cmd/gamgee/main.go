@@ -422,7 +422,7 @@ func openCommands(name string) (cmds []string, path string, err error) {
 			name, line = chosen.Name, strconv.Itoa(chosen.Line)
 		}
 	}
-	path, err = filepath.Abs(name)
+	path, err = core.Abs(name)
 	if err != nil {
 		return nil, "", err
 	}

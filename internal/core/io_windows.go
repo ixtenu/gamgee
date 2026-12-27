@@ -93,6 +93,11 @@ func Getwd() (string, error) {
 	return cleanname(dir), nil
 }
 
+// Abs returns an absolute representation of p in native OS path form.
+func Abs(p string) (string, error) {
+	return filepath.Abs(p)
+}
+
 func homedir() string {
 	if h := os.Getenv("HOME"); h != "" {
 		return cleanname(h)

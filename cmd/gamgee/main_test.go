@@ -232,6 +232,9 @@ focus_follows_mouse = true
 // the named files.
 func TestRemoteOpen(t *testing.T) {
 	dir := t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
 	// A socket's path must be short; the test's directory may not be.
 	run := testRuntimeDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", run)
@@ -366,6 +369,9 @@ func TestRemoteOpen(t *testing.T) {
 // commands.
 func TestWaitOpen(t *testing.T) {
 	dir := t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
 	runDir := testRuntimeDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", runDir)
 	t.Setenv(remote.EnvSocket, "")
@@ -895,6 +901,9 @@ func TestConfigReload(t *testing.T) {
 
 func TestLoadSessionCLI(t *testing.T) {
 	dir := t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
 	writeFile(t, filepath.Join(dir, "a.txt"), "hello\n")
 	writeFile(t, filepath.Join(dir, "extra.txt"), "extra\n")
 	sessPath := filepath.Join(dir, "work.toml")
@@ -973,6 +982,9 @@ func TestStartsTUI(t *testing.T) {
 	}
 
 	dir := t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
 	writeFile(t, filepath.Join(dir, "a.txt"), "hello\n")
 
 	// -t forces TUI even when a graphical display is available.
@@ -1035,5 +1047,35 @@ func TestStartsTUI(t *testing.T) {
 	code, _, stderr = gamgee(t, dir, "", "-t")
 	if code != 1 || !strings.Contains(stderr, "TERM=dumb") {
 		t.Errorf("gamgee -t on TERM=dumb = %d, %q; want 1 and TERM=dumb notice", code, stderr)
+	}
+}
+
+// TestOpenCommandsSymlinkCwd verifies that openCommands resolves relative paths
+// against the physical working directory rather than $PWD, matching the host.
+func TestOpenCommandsSymlinkCwd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX $PWD symlink handling")
+	}
+	base := t.TempDir()
+	if real, err := filepath.EvalSymlinks(base); err == nil {
+		base = real
+	}
+	realDir := filepath.Join(base, "real")
+	linkDir := filepath.Join(base, "link")
+	writeFile(t, filepath.Join(realDir, "foo.c"), "one\ntwo\n")
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(linkDir)
+	t.Setenv("PWD", linkDir)
+
+	cmds, path, err := openCommands("foo.c:2")
+	if err != nil {
+		t.Fatalf("openCommands: %v", err)
+	}
+	wantPath := filepath.Join(realDir, "foo.c")
+	wantCmds := []string{"B " + core.QuoteName(wantPath), "2"}
+	if path != wantPath || !slices.Equal(cmds, wantCmds) {
+		t.Errorf("openCommands = (%q, %q), want (%q, %q)", cmds, path, wantCmds, wantPath)
 	}
 }
