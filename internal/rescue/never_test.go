@@ -94,3 +94,113 @@ func TestExcluded(t *testing.T) {
 		}
 	}
 }
+
+func TestExcludedTrailingSlashDanglingAndGlobHome(t *testing.T) {
+	base := t.TempDir()
+	home := filepath.Join(base, "home")
+	for _, d := range []string{"media/usb/vault", "Private", "Public", "realdir"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Trailing slashes on wildcard and literal patterns.
+	for _, c := range []struct {
+		pattern string
+		path    string
+		want    bool
+	}{
+		{"~/media/*/vault/", filepath.Join(home, "media/usb/vault/s"), true},
+		{"~/media/*/vault///", filepath.Join(home, "media/usb/vault/s"), true},
+		{"**/vault/", filepath.Join(home, "media/usb/vault/s"), true},
+		{"~/Private/**/", filepath.Join(home, "Private/sub/s"), true},
+		{"~/", filepath.Join(home, "Public/a"), true},
+		{"~/media/*/vault/", filepath.Join(home, "Public/a"), false},
+	} {
+		if got := Excluded([]string{c.pattern}, home, c.path); got != c.want {
+			t.Errorf("Excluded(%q, %s, %s) = %v, want %v", c.pattern, home, c.path, got, c.want)
+		}
+	}
+
+	if runtime.GOOS == "windows" {
+		drive := filepath.ToSlash(home)
+		if !Excluded([]string{drive + `/media/*/vault\`}, home, drive+"/media/usb/vault/s") {
+			t.Errorf("Windows trailing backslash wildcard pattern failed to match")
+		}
+		vol := filepath.VolumeName(home)
+		if !Excluded([]string{vol}, home, drive+"/Public/a") {
+			t.Errorf("Windows bare drive pattern %q failed to match", vol)
+		}
+	}
+
+	// Dangling symlinks pointing into excluded directories, and symlink loops.
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(filepath.Join(home, "Private", "new.txt"), filepath.Join(home, "dangling_abs")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join("Private", "new.txt"), filepath.Join(home, "dangling_rel")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(home, "Private", "newsub"), filepath.Join(home, "dangling_dir")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(home, "realdir"), filepath.Join(home, "dirlink")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join("..", "Private", "new.txt"), filepath.Join(home, "realdir", "rel_parent")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(home, "loop2"), filepath.Join(home, "loop1")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(home, "loop1"), filepath.Join(home, "loop2")); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			pattern string
+			path    string
+			want    bool
+		}{
+			{"~/Private", filepath.Join(home, "dangling_abs"), true},
+			{"~/Private", filepath.Join(home, "dangling_rel"), true},
+			{"~/Private", filepath.Join(home, "dangling_dir", "secret.txt"), true},
+			{"~/Private", filepath.Join(home, "dirlink", "rel_parent"), true},
+			{"~/dangling_dir", filepath.Join(home, "Private", "newsub", "secret.txt"), true},
+			{"~/Private", filepath.Join(home, "loop1"), false},
+		} {
+			if got := Excluded([]string{c.pattern}, home, c.path); got != c.want {
+				t.Errorf("dangling Excluded(%q, %s) = %v, want %v", c.pattern, c.path, got, c.want)
+			}
+		}
+	}
+
+	// Home directories (and symlink targets) containing glob metacharacters
+	// must be matched literally.
+	for _, metaDir := range []string{"user[1]", "user{a,b}"} {
+		mhome := filepath.Join(base, metaDir)
+		if err := os.MkdirAll(filepath.Join(mhome, "Private"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if !Excluded([]string{"~/Private"}, mhome, filepath.Join(mhome, "Private", "a.txt")) {
+			t.Errorf("literal match failed for home %q", mhome)
+		}
+		if !Excluded([]string{"~/P*e/"}, mhome, filepath.Join(mhome, "Private", "a.txt")) {
+			t.Errorf("wildcard suffix match failed for home %q", mhome)
+		}
+		if Excluded([]string{"~/Private"}, mhome, filepath.Join(base, "user1", "Private", "a.txt")) {
+			t.Errorf("glob home %q matched wrong directory user1", mhome)
+		}
+		if Excluded([]string{"~/P*e"}, mhome, filepath.Join(base, "usera", "Private", "a.txt")) {
+			t.Errorf("glob home %q matched wrong directory usera", mhome)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		uhome := filepath.Join(base, "user[")
+		if err := os.MkdirAll(filepath.Join(uhome, "Private"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if !Excluded([]string{"~/P*e"}, uhome, filepath.Join(uhome, "Private", "a.txt")) {
+			t.Errorf("home with unclosed '[' failed to match")
+		}
+	}
+}

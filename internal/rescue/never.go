@@ -5,6 +5,7 @@ package rescue
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -64,18 +65,21 @@ func Excluded(patterns []string, home, path string) bool {
 	if real := realpath(path); real != path {
 		names = append(names, normPath(real))
 	}
-	home = normPath(home)
 	for _, p := range patterns {
-		globs := []string{expand(normPattern(p), home)}
-		if lit, rest := literal(globs[0]); lit != "" {
+		lit, rest, ok := splitPattern(p, home)
+		if !ok {
+			continue
+		}
+		matchers := []matcher{{prefix: lit, glob: rest}}
+		if lit != "" {
 			litOS := filepath.FromSlash(lit)
-			if real := realpath(litOS); normPath(real) != lit {
-				globs = append(globs, strings.TrimSuffix(normPath(real), "/")+rest)
+			if real := trimTrailingSlashes(normPath(realpath(litOS))); real != lit {
+				matchers = append(matchers, matcher{prefix: real, glob: rest})
 			}
 		}
-		for _, g := range globs {
+		for _, m := range matchers {
 			for _, name := range names {
-				if matchesOrIn(g, name) {
+				if m.matchesOrIn(name) {
 					return true
 				}
 			}
@@ -84,12 +88,48 @@ func Excluded(patterns []string, home, path string) bool {
 	return false
 }
 
-// expand replaces a leading ~ in p with home.
-func expand(p, home string) string {
-	if p == "~" || strings.HasPrefix(p, "~/") {
-		return strings.TrimSuffix(home, "/") + p[1:]
+// matcher matches paths against a literal directory prefix (never interpreted
+// as a glob, so metacharacters in $HOME or symlink targets stay literal) and an
+// optional glob suffix starting with "/".
+type matcher struct {
+	prefix string
+	glob   string
+}
+
+func trimTrailingSlashes(p string) string {
+	for len(p) > 1 && strings.HasSuffix(p, "/") {
+		if runtime.GOOS == "windows" && len(p) == 3 && isDriveLetter(p[0]) && p[1] == ':' {
+			break
+		}
+		p = p[:len(p)-1]
 	}
 	return p
+}
+
+// splitPattern normalizes p, expands a leading ~ using home as a literal
+// prefix, and separates any literal directory prefix from the first wildcard
+// element.
+func splitPattern(p, home string) (lit, glob string, ok bool) {
+	p = trimTrailingSlashes(normPattern(p))
+	if runtime.GOOS == "windows" && len(p) == 2 && isDriveLetter(p[0]) && p[1] == ':' {
+		p += "/"
+	}
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home == "" {
+			return "", "", false
+		}
+		h := trimTrailingSlashes(normPath(filepath.Clean(home)))
+		subLit, rest := literal(p[1:])
+		if subLit == "" {
+			return h, rest, true
+		}
+		return trimTrailingSlashes(strings.TrimSuffix(h, "/") + subLit), rest, true
+	}
+	lit, rest := literal(p)
+	if lit != "" {
+		lit = trimTrailingSlashes(lit)
+	}
+	return lit, rest, true
 }
 
 // literal splits glob before the first element of its path that has a wildcard
@@ -111,13 +151,32 @@ func literal(glob string) (lit, rest string) {
 	return glob[:j], glob[j:]
 }
 
-// realpath returns path with every symbolic link in it followed, as far as the
-// path exists.
+// realpath returns path with every symbolic link in it followed, including
+// dangling symbolic links whose target does not yet exist.
 func realpath(path string) string {
+	orig := filepath.Clean(path)
+	path = orig
 	rest := ""
-	for {
+	for hops := 0; hops < 255; {
 		if real, err := filepath.EvalSymlinks(path); err == nil {
 			return filepath.Join(real, rest)
+		}
+		if target, err := os.Readlink(path); err == nil && target != "" {
+			hops++
+			if !filepath.IsAbs(target) {
+				dir := filepath.Dir(path)
+				if realDir, err := filepath.EvalSymlinks(dir); err == nil {
+					dir = realDir
+				}
+				if runtime.GOOS == "windows" && os.IsPathSeparator(target[0]) {
+					target = filepath.VolumeName(dir) + target
+				} else {
+					target = filepath.Join(dir, target)
+				}
+			}
+			path = filepath.Join(target, rest)
+			rest = ""
+			continue
 		}
 		dir := filepath.Dir(path)
 		if dir == path {
@@ -126,21 +185,37 @@ func realpath(path string) string {
 		rest = filepath.Join(filepath.Base(path), rest)
 		path = dir
 	}
+	return orig
 }
 
-// matchesOrIn reports whether glob matches name or a directory above it.
-func matchesOrIn(glob, name string) bool {
-	g := glob
+// matchesOrIn reports whether m matches name or a directory above it.
+func (m matcher) matchesOrIn(name string) bool {
+	prefix, glob := m.prefix, m.glob
 	if runtime.GOOS == "windows" {
-		g = strings.ToLower(g)
+		prefix = strings.ToLower(prefix)
+		glob = strings.ToLower(glob)
 	}
+	pfx := strings.TrimSuffix(prefix, "/")
 	for {
 		n := name
 		if runtime.GOOS == "windows" {
 			n = strings.ToLower(n)
 		}
-		if ok, _ := editorconfig.FnmatchCase(g, n); ok {
-			return true
+		switch {
+		case glob == "":
+			if n == prefix {
+				return true
+			}
+		case prefix == "":
+			if ok, _ := editorconfig.FnmatchCase(glob, n); ok {
+				return true
+			}
+		default:
+			if strings.HasPrefix(n, pfx+"/") {
+				if ok, _ := editorconfig.FnmatchCase(glob, n[len(pfx):]); ok {
+					return true
+				}
+			}
 		}
 		dir := normPath(filepath.Dir(filepath.FromSlash(name)))
 		if dir == name {
