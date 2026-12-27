@@ -406,3 +406,56 @@ func TestRasterizeCOLRv0AndCOLRv1(t *testing.T) {
 		}
 	})
 }
+
+func TestColrSweepGradient(t *testing.T) {
+	stops := []colrStop{
+		{offset: 0, col: colrRGBA{r: 1, a: 1}},
+		{offset: 1, col: colrRGBA{b: 1, a: 1}},
+	}
+	sample := func(startDeg, endDeg float64, ext tables.Extend, deg float64) colrRGBA {
+		dst := &colrBuf{w: 201, h: 201, pix: make([]colrRGBA, 201*201)}
+		(&colrRenderer{}).fillSweepGradient(dst, nil, colrMat{xx: 1, yy: 1}, stops,
+			ext, 100.5, 100.5, startDeg/180-1, endDeg/180-1)
+		sin, cos := math.Sincos(deg * math.Pi / 180)
+		return dst.pix[int(100.5+80*sin)*201+int(100.5+80*cos)]
+	}
+
+	// Padded CCW 90..180: red for [0, 90), blue for (180, 360).
+	for _, deg := range []float64{5, 20, 45, 85, 185, 270, 310, 350, 355} {
+		got := sample(90, 180, tables.ExtendPad, deg)
+		if wantBlue := deg > 90; (got.b > 0.5) != wantBlue {
+			t.Errorf("pad 90..180 at %v deg: r=%.2f b=%.2f, wantBlue=%v", deg, got.r, got.b, wantBlue)
+		}
+	}
+
+	// Padded CCW 270..360: red for [0, 270), not blue on [0, 135).
+	for _, deg := range []float64{5, 90, 130, 260} {
+		got := sample(270, 360, tables.ExtendPad, deg)
+		if got.r < 0.9 || got.b > 0.1 {
+			t.Errorf("pad 270..360 at %v deg: r=%.2f b=%.2f, want red", deg, got.r, got.b)
+		}
+	}
+
+	// Padded clockwise 180..90: blue for [0, 90), red for (180, 360).
+	for _, deg := range []float64{20, 85, 185, 350} {
+		got := sample(180, 90, tables.ExtendPad, deg)
+		if wantBlue := deg < 90; (got.b > 0.5) != wantBlue {
+			t.Errorf("pad 180..90 at %v deg: r=%.2f b=%.2f, wantBlue=%v", deg, got.r, got.b, wantBlue)
+		}
+	}
+
+	// Padded 330..400: angles in [0, 330) are before start (red), never
+	// wrapped from [360, 400).
+	for _, deg := range []float64{10, 35, 180, 325} {
+		got := sample(330, 400, tables.ExtendPad, deg)
+		if got.r < 0.9 || got.b > 0.1 {
+			t.Errorf("pad 330..400 at %v deg: r=%.2f b=%.2f, want red", deg, got.r, got.b)
+		}
+	}
+
+	// Repeat 10..110: [0, 10) is t in [-0.1, 0) -> repeats to [0.9, 1.0)
+	// (mostly blue), with seam at 0/360 rather than at 10 deg.
+	if got := sample(10, 110, tables.ExtendRepeat, 5); got.b < 0.8 {
+		t.Errorf("repeat 10..110 at 5 deg: r=%.2f b=%.2f, want mostly blue", got.r, got.b)
+	}
+}

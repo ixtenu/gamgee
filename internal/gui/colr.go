@@ -933,6 +933,29 @@ func (r *colrRenderer) fillSweepGradient(dst *colrBuf, mask []uint8, m colrMat, 
 		return
 	}
 	if t0 == t1 {
+		if extend != tables.ExtendPad {
+			return
+		}
+		sa := a0 + t0*(a1-a0)
+		dir := a1 - a0
+		const twoPi = 2 * math.Pi
+		fillMaskFunc(dst, mask, func(px, py float64) (colrRGBA, bool) {
+			lx, ly := inv.apply(px, py)
+			if lx == cx && ly == cy {
+				return colrRGBA{}, false
+			}
+			ang := math.Atan2(ly-cy, lx-cx)
+			if ang < 0 {
+				ang += twoPi
+			}
+			if ang >= twoPi {
+				ang = 0
+			}
+			if (ang-sa)*dir < 0 {
+				return stops[0].col, true
+			}
+			return stops[len(stops)-1].col, true
+		})
 		return
 	}
 	sa := a0 + t0*(a1-a0)
@@ -941,15 +964,9 @@ func (r *colrRenderer) fillSweepGradient(dst *colrBuf, mask []uint8, m colrMat, 
 	if math.Abs(span) < 1e-12 {
 		return
 	}
-	// If the sweep runs clockwise (span < 0), flip stop order so span > 0.
-	if span < 0 {
-		sa, ea = ea, sa
-		span = -span
-		slices.Reverse(norm)
-		for i := range norm {
-			norm[i].offset = 1 - norm[i].offset
-		}
-	}
+	// OpenType COLRv1 samples the circular arc over [0, 2*pi) directly along
+	// the color line, with the seam at 0/360 degrees rather than wrapping
+	// angles modulo 2*pi around sa.
 	const twoPi = 2 * math.Pi
 	fillMaskFunc(dst, mask, func(px, py float64) (colrRGBA, bool) {
 		lx, ly := inv.apply(px, py)
@@ -960,21 +977,10 @@ func (r *colrRenderer) fillSweepGradient(dst *colrBuf, mask []uint8, m colrMat, 
 		if ang < 0 {
 			ang += twoPi
 		}
-		delta := math.Mod(ang-sa, twoPi)
-		if delta < 0 {
-			delta += twoPi
+		if ang >= twoPi {
+			ang = 0
 		}
-		var t float64
-		if extend == tables.ExtendPad && span < twoPi && delta > span {
-			if delta < span+(twoPi-span)/2 {
-				t = 1
-			} else {
-				t = 0
-			}
-		} else {
-			t = delta / span
-		}
-		return sampleStops(norm, extend, t), true
+		return sampleStops(norm, extend, (ang-sa)/span), true
 	})
 }
 
