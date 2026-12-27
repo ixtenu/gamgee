@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -377,5 +378,50 @@ func TestMenuWriteCommandWindow(t *testing.T) {
 
 	if _, err := os.Stat("~~sam~~"); err == nil {
 		t.Fatal("button 3 write on command window created ~~sam~~ on disk")
+	}
+}
+
+// TestLoadSessionClearsMenu2Search checks that loading a session saved with no
+// search pattern removes the /pattern entry from the button 2 menu.
+func TestLoadSessionClearsMenu2Search(t *testing.T) {
+	s := newMenuSession(t, image.Pt(400, 300), []string{"f.txt"})
+	s.term.Command("B f.txt")
+	s.settle()
+	s.term.Command("S init.sess")
+	s.settle()
+	s.term.Command("/hello/")
+	s.settle()
+
+	hasSearchItem := func() (string, bool) {
+		// Focus f.txt first so button 2 opens the file editing menu.
+		s.mouse(image.Pt(200, 150), keys.B1)
+		s.mouse(image.Pt(200, 150), 0)
+		s.mouse(image.Pt(200, 150), keys.B2)
+		mn := s.term.Scene().Menu
+		if mn == nil {
+			t.Fatal("button 2 did not open menu 2")
+		}
+		var found string
+		var ok bool
+		for _, it := range mn.Items {
+			if strings.HasPrefix(it.Text, "/") {
+				found = it.Text
+				ok = true
+			}
+		}
+		s.mouse(image.Pt(10, 290), keys.B2)
+		s.mouse(image.Pt(10, 290), 0)
+		return found, ok
+	}
+
+	if got, ok := hasSearchItem(); !ok || got != "/hello" {
+		t.Fatalf("after /hello/: button 2 search item = (%q, %v), want (\"/hello\", true)", got, ok)
+	}
+
+	s.term.Command("L init.sess")
+	s.settle()
+
+	if got, ok := hasSearchItem(); ok {
+		t.Fatalf("after L init.sess: button 2 still has search item %q", got)
 	}
 }

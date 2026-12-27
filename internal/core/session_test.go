@@ -837,3 +837,31 @@ func TestTidyGroupErrorSessionAndRescue(t *testing.T) {
 		t.Fatalf("rescued text = %q, want %q", got, "old  \n")
 	}
 }
+
+// TestLoadSessionClearsLastPattern verifies that loading a session saved
+// without a search pattern clears any previous lastpat in the host.
+func TestLoadSessionClearsLastPattern(t *testing.T) {
+	dir, _ := saveDir(t)
+	writeFile(t, "f", "old\n")
+	initPath := filepath.Join(dir, "init.toml")
+	secondPath := filepath.Join(dir, "second.toml")
+
+	stdout, stderr, status := runLine(t, Config{Files: []string{"f"}},
+		"S "+initPath+"\n/old/p\nL "+initPath+"\nS "+secondPath+"\n//p\nq\n")
+	if status != "0" {
+		t.Fatalf("status = %q, stderr = %q", status, stderr)
+	}
+	if stdout != "old" {
+		t.Errorf("stdout = %q, want %q (//p should have failed)", stdout, "old")
+	}
+	if !strings.Contains(stderr, "?pattern") {
+		t.Errorf("expected ?pattern after L, stderr:\n%s", stderr)
+	}
+	sess, _, err := session.Read(secondPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.LastPattern != "" {
+		t.Errorf("second session LastPattern = %q, want empty", sess.LastPattern)
+	}
+}

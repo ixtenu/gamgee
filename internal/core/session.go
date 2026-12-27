@@ -295,6 +295,13 @@ func (s *Sam) loadSession(sess *session.Session, warnings []string, startup bool
 	if sess.LastPattern != "" {
 		s.lastpat = []rune(sess.LastPattern)
 		s.patset = true
+	} else {
+		if len(s.lastpat) > 0 && s.downloaded {
+			s.patset = true
+		} else {
+			s.patset = false
+		}
+		s.lastpat = nil
 	}
 
 	sendLayout := s.downloaded && s.termfeatures&proto.FeatureLayout != 0 &&

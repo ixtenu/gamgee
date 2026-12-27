@@ -327,6 +327,10 @@ func (t *Term) menudel(n int) {
 }
 
 func (t *Term) setpat(s string) {
+	if s == "" {
+		t.menu2str[mSearch] = ""
+		return
+	}
 	if r := []rune(s); len(r) > 15 {
 		s = string(r[:15])
 	}
