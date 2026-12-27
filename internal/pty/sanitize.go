@@ -216,6 +216,14 @@ func (s *Sanitizer) cancelEcho(p []byte) []byte {
 			i++
 			continue
 		}
+		if p[i] == ' ' && i+1 < len(p) && p[i+1] == '\b' {
+			// Some line-editing shells (such as ksh93 under TERM=dumb) emit
+			// a no-op space-backspace pair mid-echo.  Hold it so a later
+			// mismatch still restores the raw bytes.
+			s.echoHeld = append(s.echoHeld, ' ', '\b')
+			i += 2
+			continue
+		}
 		// Mismatch: stop suppressing echo and return any tentatively
 		// matched bytes from the incomplete line.
 		s.echo = s.echo[:0]

@@ -186,6 +186,21 @@ func TestSanitizerEchoMismatchPreservesBytes(t *testing.T) {
 	if got != "other\n" {
 		t.Errorf("multi-line mismatch: got %q, want %q", got, "other\n")
 	}
+
+	// No-op space-backspace pairs emitted mid-echo (as by ksh93 under
+	// TERM=dumb) cancel cleanly, and still restore cleanly on mismatch.
+	s = NewSanitizer("host")
+	s.RecordSent([]byte("printf 'RES_%s\\n' GAMGEE\n"))
+	got = string(applyOps(nil, s.Feed([]byte("printf 'RES \b_%s\\n' GAMGEE\nRES_GAMGEE\n")).Ops))
+	if got != "RES_GAMGEE\n" {
+		t.Errorf("ksh93 space-bs echo: got %q, want %q", got, "RES_GAMGEE\n")
+	}
+	s = NewSanitizer("host")
+	s.RecordSent([]byte("ab_cd\n"))
+	got = string(applyOps(nil, s.Feed([]byte("ab \bXY\n")).Ops))
+	if got != "abXY\n" {
+		t.Errorf("space-bs mismatch: got %q, want %q", got, "abXY\n")
+	}
 }
 
 func TestSanitizerStringsIntermediatesAndEraseLine(t *testing.T) {
