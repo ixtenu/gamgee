@@ -206,7 +206,7 @@ func (s *Sam) savelist() (files []*File, bufs []rescue.Buffer, unsaved int) {
 			unsaved++
 			continue
 		}
-		b := rescue.Buffer{Version: f.b.ver}
+		b := rescue.Buffer{Version: f.b.ver, ID: uint64(f.tag) + 1}
 		if len(f.name) != 0 {
 			b.Name = cleanname(string(s.fullname(slices.Clone(f.name))))
 			if f.disk.known() {
@@ -232,7 +232,7 @@ func (s *Sam) addtexts(files []*File, bufs []rescue.Buffer) {
 // sameSave reports whether two lists from savelist would make the same save.
 func sameSave(a, b []rescue.Buffer) bool {
 	return slices.EqualFunc(a, b, func(x, y rescue.Buffer) bool {
-		return x.Name == y.Name && x.Version == y.Version && sameDisk(x.Disk, y.Disk)
+		return x.Name == y.Name && x.Version == y.Version && x.ID == y.ID && sameDisk(x.Disk, y.Disk)
 	})
 }
 

@@ -455,3 +455,95 @@ func TestKeeperNormalizedPaths(t *testing.T) {
 		}
 	}
 }
+
+// TestKeeperFailureNameless verifies that a nameless buffer (with or without
+// ID), a renamed buffer with ID, and an edited buffer ordered before an
+// unchanged buffer of the same name all preserve their previous saved text when
+// a new write fails, without resurrecting closed buffers.
+func TestKeeperFailureNameless(t *testing.T) {
+	// 1. Nameless buffer without ID (ID == 0) keeps its prior save on write
+	// failure (simulated by nil Text with an unknown Version, which works on
+	// every OS including Windows).
+	base := t.TempDir()
+	k := NewKeeper(base, 1)
+	defer k.Discard()
+	if err := k.Update(when, []Buffer{
+		{Name: "", Text: []byte("anon1\n"), Version: 1},
+		{Name: "/n", Text: []byte("named1\n"), Version: 2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dir := k.dir()
+	if err := k.Update(when, []Buffer{
+		{Name: "", Text: nil, Version: 3},
+		{Name: "/n", Text: nil, Version: 4},
+	}); err == nil {
+		t.Fatal("Update with missing texts succeeded, want error")
+	}
+	if got := texts(t, dir); !slices.Equal(got, []string{"=anon1\n", "/n=named1\n"}) {
+		t.Errorf("ID=0 failure: texts = %q, want both previous texts", got)
+	}
+
+	// 2. Two nameless buffers with distinct IDs: removing ID 1 and failing
+	// ID 2 must delete ID 1's save and keep ID 2's save.
+	base2 := t.TempDir()
+	k2 := NewKeeper(base2, 2)
+	defer k2.Discard()
+	if err := k2.Update(when, []Buffer{
+		{Name: "", Text: []byte("first\n"), Version: 1, ID: 10},
+		{Name: "", Text: []byte("second\n"), Version: 2, ID: 20},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dir2 := k2.dir()
+	if err := k2.Update(when, []Buffer{
+		{Name: "", Text: nil, Version: 3, ID: 20},
+	}); err == nil {
+		t.Fatal("Update2 succeeded, want error")
+	}
+	if got := texts(t, dir2); !slices.Equal(got, []string{"=second\n"}) {
+		t.Errorf("two nameless IDs: texts = %q, want only second", got)
+	}
+
+	// 3. Edited/failing buffer ordered before an unchanged buffer with the
+	// same empty name must not steal the unchanged buffer's text.
+	base3 := t.TempDir()
+	k3 := NewKeeper(base3, 3)
+	defer k3.Discard()
+	if err := k3.Update(when, []Buffer{
+		{Name: "", Text: []byte("bufA\n"), Version: 1},
+		{Name: "", Text: []byte("bufB\n"), Version: 2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dir3 := k3.dir()
+	if err := k3.Update(when, []Buffer{
+		{Name: "", Text: nil, Version: 3},
+		{Name: "", Version: 2},
+	}); err == nil {
+		t.Fatal("Update3 succeeded, want error")
+	}
+	if got := texts(t, dir3); !slices.Equal(got, []string{"=bufA\n", "=bufB\n"}) {
+		t.Errorf("ordering test: texts = %q, want both bufA and bufB", got)
+	}
+
+	// 4. Renamed buffer with ID preserves its old save when the new write
+	// fails.
+	base4 := t.TempDir()
+	k4 := NewKeeper(base4, 4)
+	defer k4.Discard()
+	if err := k4.Update(when, []Buffer{
+		{Name: "", Text: []byte("draft\n"), Version: 1, ID: 99},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dir4 := k4.dir()
+	if err := k4.Update(when, []Buffer{
+		{Name: "/renamed", Text: nil, Version: 2, ID: 99},
+	}); err == nil {
+		t.Fatal("Update4 succeeded, want error")
+	}
+	if got := texts(t, dir4); !slices.Equal(got, []string{"=draft\n"}) {
+		t.Errorf("renamed ID test: texts = %q, want draft", got)
+	}
+}

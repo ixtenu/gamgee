@@ -56,6 +56,7 @@ type Keeper struct {
 type kept struct {
 	File
 	version uint64
+	id      uint64
 }
 
 // NewKeeper returns a Keeper that saves under base, as the process pid.  It
@@ -104,13 +105,19 @@ func (k *Keeper) Update(when time.Time, bufs []Buffer) error {
 	var index []kept
 	var errs []error
 	used := make(map[string]bool)
+	claimed := make(map[string]bool)
+	for _, b := range bufs {
+		if f, ok := k.find(b.Version); ok {
+			claimed[f.Text] = true
+		}
+	}
 	nameless := 0
 	for i, b := range bufs {
 		if b.Name == "" {
 			nameless++
 		}
 		if f, ok := k.find(b.Version); ok {
-			index = append(index, kept{File{Name: b.Name, Text: f.Text, Disk: b.Disk}, b.Version})
+			index = append(index, kept{File{Name: b.Name, Text: f.Text, Disk: b.Disk}, b.Version, b.ID})
 			continue
 		}
 		var rel string
@@ -120,12 +127,13 @@ func (k *Keeper) Update(when time.Time, bufs []Buffer) error {
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", displayName(b.Name), err))
-			if f, ok := k.named(b.Name, index); ok {
+			if f, ok := k.previous(b, claimed); ok {
+				claimed[f.Text] = true
 				index = append(index, f)
 			}
 			continue
 		}
-		index = append(index, kept{File{Name: b.Name, Text: rel, Disk: b.Disk}, b.Version})
+		index = append(index, kept{File{Name: b.Name, Text: rel, Disk: b.Disk}, b.Version, b.ID})
 	}
 	if err := writeIndex(dir, header{Time: when, Pid: k.pid}, index); err != nil {
 		// The old index stands, and the texts it lists.
@@ -136,23 +144,22 @@ func (k *Keeper) Update(when time.Time, bufs []Buffer) error {
 	return errors.Join(errs...)
 }
 
-// named returns a file of the given name that the save holds and that index
-// does not list yet.
-func (k *Keeper) named(name string, index []kept) (kept, bool) {
-	if name == "" {
-		return kept{}, false
-	}
-Files:
+// previous returns the prior saved entry for b that is not already claimed by
+// another buffer in this update.  When b.ID is nonzero it matches by buffer ID
+// (handling nameless and renamed buffers); otherwise it matches by name,
+// including empty names.
+func (k *Keeper) previous(b Buffer, claimed map[string]bool) (kept, bool) {
 	for _, f := range k.index {
-		if f.Name != name {
+		if claimed[f.Text] {
 			continue
 		}
-		for _, g := range index {
-			if g.Text == f.Text {
-				continue Files
+		if b.ID != 0 {
+			if f.id == b.ID {
+				return f, true
 			}
+		} else if f.id == 0 && f.Name == b.Name {
+			return f, true
 		}
-		return f, true
 	}
 	return kept{}, false
 }

@@ -72,6 +72,10 @@ type Buffer struct {
 	// have the same text.  A Keeper that holds a text of that Version does
 	// not write it again, and Text may then be nil.
 	Version uint64
+
+	// ID, if not 0, identifies a buffer across updates regardless of renames
+	// or empty names, so a failed write can keep that buffer's previous save.
+	ID uint64
 }
 
 // A File is a file in a save.
