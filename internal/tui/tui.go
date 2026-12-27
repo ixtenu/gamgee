@@ -200,7 +200,7 @@ func Run(o Options) (exitCode int) {
 	s := o.Screen
 	if s == nil {
 		var err error
-		s, err = tcell.NewScreen()
+		s, err = tcell.NewScreen(tcell.OptControlStringLimit(0))
 		if err != nil {
 			fmt.Fprintf(errw, "gamgee: %v\n", err)
 			return 1

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
@@ -762,5 +763,58 @@ func TestTUIPTYSuspendSessionLeaderNoDeadlock(t *testing.T) {
 	p.sendKeys("q\r")
 	if err := p.waitExit(); err != nil {
 		t.Fatalf("session-leader TUI exited with %v; screen:\n%s", err, p.screenText())
+	}
+}
+
+// TestTUIPTYLargeClipboard verifies that OSC 52 clipboard replies larger than
+// tcell's 64 KiB default control-string limit (>48 KiB decoded) are accepted
+// rather than dropped and falling back to the old snarf buffer.
+func TestTUIPTYLargeClipboard(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, "state")
+	aPath := filepath.Join(dir, "notes.txt")
+	writeFile(t, aPath, "alpha\n")
+
+	p := startTUIProc(t, dir, stateDir, 80, 24, "-t", "notes.txt")
+	sock := p.waitSocket()
+	t.Setenv(remote.EnvSocket, sock)
+	if err := remote.Send([]string{"B " + aPath}); err != nil {
+		t.Fatalf("remote.Send: %v", err)
+	}
+	p.waitScreen("alpha")
+
+	// Focus notes.txt, put "OLD" in the snarf buffer, move to EOL, then press
+	// C-v and answer the OSC 52 read with 51 KiB of text (68 KiB base64).
+	p.sendKeys("\x0bOLD\x1b\x03\x1b[F")
+	p.waitScreen("OLDalpha")
+	p.sendKeys("\x16")
+	waitForContains(t, &p.rawOut, "\x1b]52;c;?")
+
+	wantClip := strings.Repeat("NEW", 17000) // 51,000 bytes (> 48 KiB)
+	reply := "\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte(wantClip)) + "\x1b\\"
+	for i := 0; i < len(reply); i += 2048 {
+		end := min(i+2048, len(reply))
+		p.sendKeys(reply[i:end])
+	}
+	p.waitScreen("NEWNEW")
+	p.sendKeys("\x13") // C-s
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if data, err := os.ReadFile(aPath); err == nil && strings.Contains(string(data), wantClip) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	got, err := os.ReadFile(aPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), wantClip) {
+		t.Fatalf("large clipboard was not pasted (file len = %d, starts with %q)", len(got), string(got[:min(40, len(got))]))
+	}
+	p.sendKeys("\x0bq\r")
+	if err := p.waitExit(); err != nil {
+		t.Fatalf("TUI exited with %v", err)
 	}
 }
