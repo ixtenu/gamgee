@@ -754,3 +754,77 @@ func TestCommandDuringCmdPaste(t *testing.T) {
 		})
 	}
 }
+
+// TestKeepWarningDuringHalfTypedCommand verifies that a periodic save failure
+// while a command is half-typed in ~~sam~~ does not lose the command; the
+// warning is deferred until the command locks the host and then printed.
+func TestKeepWarningDuringHalfTypedCommand(t *testing.T) {
+	dir := t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("a.txt", []byte("one\ntwo\nthree\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &sendSession{
+		t:    t,
+		link: link.New(nil),
+		done: make(chan string, 1),
+		dir:  dir,
+		msec: 1000,
+	}
+	s.term = term.New(term.Config{
+		Measurer:  cells.Measurer{},
+		Metrics:   term.CellMetrics,
+		Screen:    image.Rectangle{Max: image.Pt(70, 20)},
+		Send:      s.link.Send,
+		Clipboard: s,
+		Keys:      sendKeysTable(),
+	})
+	badDir := filepath.Join(dir, "a.txt", "save") // cannot be created: a.txt is a file
+	go func() {
+		status := core.Run(core.Config{
+			Files:    []string{"a.txt"},
+			SaveDir:  badDir,
+			SaveIdle: 150 * time.Millisecond,
+		}, s.link.Host(), s.link.Host(), os.Stderr)
+		s.link.Done()
+		s.done <- status
+	}()
+	t.Cleanup(func() {
+		s.link.Close()
+		select {
+		case <-s.done:
+		case <-time.After(10 * time.Second):
+			t.Error("host did not exit")
+		}
+	})
+	s.settle()
+
+	s.term.Command("b a.txt")
+	s.settle()
+	s.term.Command("$a/four\\n/")
+	s.settle()
+	s.term.Type("w copy.txt")
+	s.settle()
+	// Let the periodic save timer fire and fail while "w copy.txt" is
+	// half-typed.
+	time.Sleep(400 * time.Millisecond)
+	s.settle()
+	s.term.Type("\n")
+	s.settle()
+
+	data, err := os.ReadFile("copy.txt")
+	if err != nil {
+		t.Fatalf("half-typed command did not run: %v\n%s", err, s.screen())
+	}
+	if string(data) != "one\ntwo\nthree\nfour\n" {
+		t.Errorf("copy.txt = %q, want %q", string(data), "one\ntwo\nthree\nfour\n")
+	}
+	if cmdTxt := s.windowText(s.cmdWindow()); !strings.Contains(cmdTxt, "saving unwritten changes") {
+		t.Errorf("deferred save warning missing from ~~sam~~:\n%s", cmdTxt)
+	}
+}

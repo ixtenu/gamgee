@@ -146,6 +146,9 @@ Again:
 				s.runcmd(cmd)
 				continue
 			}
+			if s.termlocked > 0 {
+				s.flushkeepwarn()
+			}
 			s.cmdupdate()
 			if s.patset {
 				s.tellpat()

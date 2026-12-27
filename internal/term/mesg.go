@@ -247,7 +247,9 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 			if t.preedit.l != nil && t.preedit.l.text.tag == m {
 				t.ClearPreedit()
 			}
-			t.hgrow(m, l, t.inlong(6), true)
+			n := t.inlong(6)
+			t.shiftTypingGrow(m, l, n)
+			t.hgrow(m, l, n, true)
 		}
 
 	case proto.Hnewname:
@@ -350,7 +352,9 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		if t.preedit.l != nil && t.preedit.l.text.tag == m {
 			t.ClearPreedit()
 		}
-		t.hgrow(m, l, t.inlong(6), false)
+		n := t.inlong(6)
+		t.shiftTypingGrow(m, l, n)
+		t.hgrow(m, l, n, false)
 		t.whichtext(m).lock++ // fake the request
 		l += t.hdata(m, l, t.indata[10:])
 		t.checkscroll(m, l)
@@ -380,7 +384,9 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 			if t.preedit.l != nil && t.preedit.l.text.tag == m {
 				t.ClearPreedit()
 			}
-			t.hcut(m, l, t.inlong(6))
+			old := t.inlong(6)
+			t.hcut(m, l, old)
+			t.shiftTypingCut(m, l, old)
 		}
 
 	case proto.Hclose:
@@ -1085,6 +1091,54 @@ func (t *Term) hcheck(m int) {
 
 func (t *Term) flnewlyvisible(l *Flayer) {
 	t.hcheck(l.text.tag)
+}
+
+// shiftTypingGrow adjusts unflushed local typing bounds when a host Hgrow or
+// Hgrowdata inserts text into the active window.  Must run before hgrow sends
+// Trequest (which flushes typing).
+func (t *Term) shiftTypingGrow(m, a, n int) {
+	if n <= 0 || t.which == nil || t.which.text.tag != m {
+		return
+	}
+	if t.typestart >= 0 {
+		if a <= t.typestart {
+			t.typestart += n
+			t.typeend += n
+		} else if a < t.typeend {
+			t.typeend += n
+		}
+	}
+	if t.typeesc >= 0 && a <= t.typeesc {
+		t.typeesc += n
+	}
+}
+
+// shiftTypingCut adjusts unflushed local typing bounds after a host Hcut
+// deletes [a, a+old) in the active window.
+func (t *Term) shiftTypingCut(m, a, old int) {
+	if old <= 0 || t.which == nil || t.which.text.tag != m {
+		return
+	}
+	shift := func(p int) int {
+		if p >= a+old {
+			return p - old
+		}
+		if p > a {
+			return a
+		}
+		return p
+	}
+	if t.typestart >= 0 {
+		t.typestart = shift(t.typestart)
+		t.typeend = shift(t.typeend)
+		if t.typestart == t.typeend {
+			t.typestart = -1
+			t.typeend = -1
+		}
+	}
+	if t.typeesc >= 0 {
+		t.typeesc = shift(t.typeesc)
+	}
 }
 
 func (t *Term) hgrow(m, a, new int, req bool) {

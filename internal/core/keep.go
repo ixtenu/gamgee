@@ -67,7 +67,7 @@ func (s *Sam) idlewait() bool {
 	}
 	files, bufs, deadline, due := s.keepdeadline()
 	if due && !deadline.After(time.Now()) {
-		s.keep(files, bufs, false)
+		s.keep(files, bufs)
 		return true
 	}
 	cwdDeadline, cwdDue := s.shellCwdDeadline()
@@ -110,7 +110,7 @@ func (s *Sam) idlewait() bool {
 	if hasDeadline && errors.Is(err, os.ErrDeadlineExceeded) {
 		did := s.checkShellPWDs()
 		if due && !deadline.After(time.Now()) {
-			s.keep(files, bufs, false)
+			s.keep(files, bufs)
 			did = true
 		}
 		return did
@@ -129,7 +129,7 @@ func (s *Sam) keepstep(timedOut bool) time.Duration {
 	}
 	rem := time.Until(deadline)
 	if timedOut || rem <= 0 {
-		s.keep(files, bufs, true)
+		s.keep(files, bufs)
 		return -1
 	}
 	return rem
@@ -138,9 +138,9 @@ func (s *Sam) keepstep(timedOut bool) time.Duration {
 // keep saves files as one goes.  bufs are what savelist gave for them.  What it
 // saves is recorded whether it works or not, so that a save that fails is tried
 // again only once something has changed; the first failure after a success is
-// reported (deferred in s.keepwarn when deferWarn is true so output does not
-// disturb a raw-mode LineReader).
-func (s *Sam) keep(files []*File, bufs []rescue.Buffer, deferWarn bool) {
+// recorded in s.keepwarn and printed once the terminal is locked (or ReadLine
+// returns), so async output never disturbs a half-typed command.
+func (s *Sam) keep(files []*File, bufs []rescue.Buffer) {
 	if len(s.norescue) > 0 {
 		for _, f := range s.file {
 			f.nrpath = ""
@@ -156,12 +156,7 @@ func (s *Sam) keep(files []*File, bufs []rescue.Buffer, deferWarn bool) {
 	s.addtexts(files, bufs)
 	err := s.keeper.Update(rescueTime(), bufs)
 	if err != nil && !s.keepfailed {
-		msg := fmt.Sprintf("?warning: saving unwritten changes: %v\n", err)
-		if deferWarn {
-			s.keepwarn = msg
-		} else {
-			s.dprint("%s", msg)
-		}
+		s.keepwarn = fmt.Sprintf("?warning: saving unwritten changes: %v\n", err)
 	}
 	s.keepfailed = err != nil
 }
