@@ -37,16 +37,39 @@ func (s *Sam) writef(f *File) {
 		return
 	}
 	s.genc = string(s.genstr)
-	fd, err := os.OpenFile(s.genc, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0666)
+	var wc io.WriteCloser
+	var err error
+	if s.openWrite != nil {
+		wc, err = s.openWrite(s.genc)
+	} else {
+		wc, err = os.OpenFile(s.genc, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0666)
+	}
 	if err != nil {
 		s.error_r(Ecreate, s.tilde(s.genc), s.oserr(err))
 	}
-	s.ioW = fd
-	s.ioC = fd
+	s.ioW = wc
+	s.ioC = wc
+	wroteOK := false
+	defer func() {
+		if !wroteOK && !f.isShell() && (len(f.name) == 0 || samename) {
+			f.cleanseq = -1
+			s.state(f, Dirty)
+			f.closeok = false
+			s.quitok = false
+			s.loadok = false
+			if samename {
+				if di, ok := statfile(s.genc); ok {
+					f.setdisk(di)
+				}
+			}
+		}
+	}()
 	s.dprint("%s: ", s.tilde(s.genc))
-	if fi, statErr := fd.Stat(); statErr == nil && fi.Mode()&fs.ModeAppend != 0 {
-		// untested: writing a file with the append-only attribute set
-		s.error(Eappend)
+	if fd, ok := wc.(*os.File); ok {
+		if fi, statErr := fd.Stat(); statErr == nil && fi.Mode()&fs.ModeAppend != 0 {
+			// untested: writing a file with the append-only attribute set
+			s.error(Eappend)
+		}
 	}
 	// Now that the file is open, and so will be written.
 	whole := s.addr.r.p1 == 0 && s.addr.r.p2 == f.b.nc()
@@ -70,6 +93,8 @@ func (s *Sam) writef(f *File) {
 		}
 		n++
 	}
+	s.closeio(-1)
+	wroteOK = true
 	if len(f.name) == 0 || samename {
 		if whole {
 			f.cleanseq = f.seq
@@ -92,7 +117,7 @@ func (s *Sam) writef(f *File) {
 	if !nl && end > 0 && filereadc(f, end-1) != '\n' {
 		s.warn(Wnotnewline)
 	}
-	s.closeio(n)
+	s.dprint("#%d\n", n)
 	if len(f.name) == 0 || samename {
 		if di, ok := statfile(s.genc); ok {
 			f.setdisk(di)
@@ -220,12 +245,13 @@ func (s *Sam) writeio(f *File, skip []Range, crlf bool) Posn {
 }
 
 func (s *Sam) closeio(p Posn) {
-	if s.ioC != nil {
-		s.Close(s.ioC)
-	}
+	c := s.ioC
 	s.ioR = nil
 	s.ioW = nil
 	s.ioC = nil
+	if c != nil {
+		s.Close(c)
+	}
 	if p >= 0 {
 		s.dprint("#%d\n", p)
 	}

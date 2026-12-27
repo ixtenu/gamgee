@@ -216,13 +216,17 @@ uses a different protocol version, so the protocol cases do not apply.
   and reports `?address range`.  `D`, `r`, `w`, `f`, `cd`, `S`, and `L` treat
   their arguments literally.  sam always treats `:line` as part of the file
   name.  No recorded case is affected.
-- Writing only part of a clean file to its own name (such as `1w`) marks the
+- Writing only part of a clean file to its own name (such as `1w`), or a `w`
+  that fails during `write` or `close` after truncating the file, marks the
   buffer modified, because the file on disk no longer holds the full buffer.
-  sam leaves `cleanseq` equal to `seq` when the buffer was already clean, so
-  the buffer stays marked clean and `q`, `D`, or automatic reload can discard
-  the unwritten lines.  Because the recorded case `writenew` asserts sam's
-  behavior, it runs only against another sam; `testdata/g/writenew.txtar` and
-  `testdata/g/writepartialclean.txtar` test Gamgee's behavior.
+  Gamgee also closes the written file before marking the buffer clean, so a
+  deferred `close` error (such as on NFS or FUSE) cannot leave a modified buffer
+  marked clean.  sam leaves `cleanseq` equal to `seq` on partial or failed
+  writes of a clean file and marks the buffer clean before `close`, so `q`, `D`,
+  or automatic reload can discard unwritten text.  Because the recorded case
+  `writenew` asserts sam's behavior, it runs only against another sam;
+  `testdata/g/writenew.txtar` and `testdata/g/writepartialclean.txtar` test
+  Gamgee's behavior.
 - Undoing past the last write marks the buffer modified in the menu and
   requires confirmation before `D` closes it (and resets `q`/`L` confirmation);
   redoing back to the written state marks it clean again.  sam restores the

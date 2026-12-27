@@ -1201,3 +1201,151 @@ func TestRegexpClassMaxRune(t *testing.T) {
 		})
 	}
 }
+
+type failingWriteCloser struct {
+	f        *os.File
+	writeErr error
+	closeErr error
+	closes   int
+}
+
+func (w *failingWriteCloser) Write(p []byte) (int, error) {
+	if w.writeErr != nil {
+		if len(p) > 4 {
+			p = p[:4]
+		}
+		n, _ := w.f.Write(p)
+		return n, w.writeErr
+	}
+	return w.f.Write(p)
+}
+
+func (w *failingWriteCloser) Close() error {
+	w.closes++
+	err := w.f.Close()
+	if w.closeErr != nil {
+		return w.closeErr
+	}
+	return err
+}
+
+// TestWriteFailureMarksDirty checks that a w that fails during Write or Close
+// after truncating the file marks the buffer dirty (even if it was clean or
+// had o trim enabled), prevents checkdisk from reloading the truncated file,
+// does not double-close, and allows a subsequent retry w without a spurious
+// overwrite warning.
+func TestWriteFailureMarksDirty(t *testing.T) {
+	cases := []struct {
+		name     string
+		initial  string
+		setupCmd string
+		writeErr error
+		closeErr error
+	}{
+		{
+			name:     "clean buffer write error",
+			initial:  "hello world\nsecond line\n",
+			writeErr: errors.New("file too large"),
+		},
+		{
+			name:     "clean buffer with trim write error",
+			initial:  "hello   \nsecond line\n",
+			setupCmd: "o trim\n",
+			writeErr: errors.New("no space left on device"),
+		},
+		{
+			name:     "dirty buffer close error",
+			initial:  "hello world\n",
+			setupCmd: "a/changed/\n",
+			closeErr: errors.New("disk quota exceeded"),
+		},
+		{
+			name:     "clean buffer close error",
+			initial:  "hello world\n",
+			closeErr: errors.New("disk quota exceeded"),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("HOME", dir)
+			if err := os.WriteFile("a.txt", []byte(tc.initial), 0o666); err != nil {
+				t.Fatal(err)
+			}
+
+			var out, errb bytes.Buffer
+			s := newSam(strings.NewReader(tc.setupCmd), &out, &errb)
+			s.getcurwd()
+			f := s.newfile()
+			s.logsetname(f, []rune("a.txt"))
+			s.seq++
+			s.current(f)
+			runCmds := func(cmds string) {
+				s.inbr = bufio.NewReader(strings.NewReader(cmds))
+				s.eof = false
+				s.linep = 0
+				s.line[0] = 0
+				for {
+					if s.protect(func() { s.cmdloop() }) {
+						break
+					}
+				}
+			}
+			// Load file and run setup commands.
+			runCmds("1\n" + tc.setupCmd)
+			wantText := string(f.b.c)
+
+			var fw *failingWriteCloser
+			s.openWrite = func(name string) (io.WriteCloser, error) {
+				fd, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
+				if err != nil {
+					return nil, err
+				}
+				fw = &failingWriteCloser{f: fd, writeErr: tc.writeErr, closeErr: tc.closeErr}
+				return fw, nil
+			}
+
+			errb.Reset()
+			runCmds("w\n")
+			if fw == nil {
+				t.Fatal("openWrite hook was not called")
+			}
+			if fw.closes != 1 {
+				t.Errorf("Close called %d times, want 1", fw.closes)
+			}
+			if !fileisdirty(f) || !f.mod {
+				t.Errorf("after failed w: fileisdirty=%v f.mod=%v, want both true", fileisdirty(f), f.mod)
+			}
+			if f.closeok {
+				t.Errorf("after failed w: f.closeok=true, want false")
+			}
+
+			// checkdisk must not reload the truncated file over the buffer.
+			errb.Reset()
+			s.checkdisk()
+			if string(f.b.c) != wantText {
+				t.Errorf("checkdisk overwrote buffer: got %q, want %q", string(f.b.c), wantText)
+			}
+
+			// First q must warn about changed files instead of exiting.
+			errb.Reset()
+			runCmds("q\n")
+			if !strings.Contains(errb.String(), "changed files") {
+				t.Errorf("q after failed w: stderr = %q, want changed files warning", errb.String())
+			}
+
+			// Retry w with real file writes must succeed without Wdate warning.
+			s.openWrite = nil
+			errb.Reset()
+			runCmds("w\n")
+			if strings.Contains(errb.String(), "write might change good version") {
+				t.Errorf("retry w: unexpected overwrite warning %q", errb.String())
+			}
+			if fileisdirty(f) || f.mod {
+				t.Errorf("after retry w: fileisdirty=%v f.mod=%v, want both false", fileisdirty(f), f.mod)
+			}
+		})
+	}
+}

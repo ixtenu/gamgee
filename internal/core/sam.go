@@ -77,9 +77,10 @@ type Sam struct {
 
 	// core editor state (sam.c).  The C global fd `io` becomes ioR/ioW/ioC.
 	genbuf   [BLOCKSIZE]rune
-	ioR      io.Reader
-	ioW      io.Writer
-	ioC      io.Closer
+	ioR       io.Reader
+	ioW       io.Writer
+	ioC       io.Closer
+	openWrite func(string) (io.WriteCloser, error) // test hook for writef; nil uses os.OpenFile
 	inbr     *bufio.Reader     // buffered command input (non-downloaded)
 	inpend   [utf8.UTFMax]byte // unread bytes after an invalid UTF-8 sequence in inbr
 	inpendn  int
