@@ -31,7 +31,7 @@ func (s *Sam) writef(f *File) {
 	di, ok := statfile(statName)
 	if !ok {
 		newfile = true
-	} else if samename && (f.disk.dev != di.dev || f.disk.qid != di.qid || f.disk.mtime.Before(di.mtime)) {
+	} else if samename && !f.disk.equal(di) {
 		f.setdisk(di)
 		s.warn_S(Wdate, s.tildeS(s.genstr))
 		return

@@ -813,8 +813,7 @@ func (s *Sam) getname1(f *File, t []rune, save, allowLine bool) (n, line Posn, h
 				s.quitok = false
 				s.loadok = false
 				f.closeok = false
-				f.disk.qid = 0
-				f.disk.mtime = time.Time{}
+				f.disk = diskInfo{}
 				s.state(f, Dirty) // if it's 'e', fix later
 			}
 		}

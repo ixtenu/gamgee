@@ -43,13 +43,13 @@ func (s *Sam) checkdisk() {
 			// With unsaved edits the text says nothing about what
 			// is on disk, so only a changed stat shows that the
 			// disk moved on.
-			if di != f.disk && di != f.diskwarned {
+			if !di.equal(f.disk) && !di.equal(f.diskwarned) {
 				f.diskwarned = di
 				s.warn_S(Wreload, s.tildeS(f.name))
 			}
 			continue
 		}
-		if di == f.disk && f.diskseen.Sub(f.disk.mtime) >= racyWindow {
+		if di.equal(f.disk) && f.diskseen.Sub(f.disk.mtime) >= racyWindow {
 			continue
 		}
 		// A clean file's text is what was on disk, so comparing it with

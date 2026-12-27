@@ -1025,3 +1025,112 @@ func TestFailedEditRollback(t *testing.T) {
 		}
 	})
 }
+
+// TestWriteOverwriteOlderMtimeAndSize checks that writef compares the full disk
+// record (including older timestamps and size changes with an unchanged
+// timestamp) rather than only checking whether mtime advanced.
+func TestWriteOverwriteOlderMtimeAndSize(t *testing.T) {
+	cases := []struct {
+		name      string
+		overwrite func(t *testing.T, path string, origMtime time.Time)
+	}{
+		{
+			name: "older mtime same inode",
+			overwrite: func(t *testing.T, path string, _ time.Time) {
+				if err := os.WriteFile(path, []byte("external-content\n"), 0o666); err != nil {
+					t.Fatal(err)
+				}
+				older := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+				if err := os.Chtimes(path, older, older); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "same mtime different size same inode",
+			overwrite: func(t *testing.T, path string, origMtime time.Time) {
+				if err := os.WriteFile(path, []byte("external-content\n"), 0o666); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(path, origMtime, origMtime); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("HOME", dir)
+			if err := os.WriteFile("a", []byte("old\n"), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			fi, err := os.Stat("a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			origMtime := fi.ModTime()
+
+			var out, errb bytes.Buffer
+			s := newSam(strings.NewReader("a/X/\n"), &out, &errb)
+			s.getcurwd()
+			f := s.newfile()
+			s.logsetname(f, []rune("a"))
+			s.seq++
+			s.current(f)
+			for {
+				if s.protect(func() { s.cmdloop() }) {
+					break
+				}
+			}
+
+			tc.overwrite(t, "a", origMtime)
+
+			// First write must warn and leave external-content intact.
+			s.inbr = bufio.NewReader(strings.NewReader("w\n"))
+			s.eof = false
+			s.linep = 0
+			s.line[0] = 0
+			errb.Reset()
+			for {
+				if s.protect(func() { s.cmdloop() }) {
+					break
+				}
+			}
+			if !strings.Contains(errb.String(), "write might change good version") {
+				t.Errorf("first w: expected overwrite warning, got stderr %q", errb.String())
+			}
+			gotDisk, err := os.ReadFile("a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(gotDisk) != "external-content\n" {
+				t.Errorf("first w overwrote disk: got %q, want %q", string(gotDisk), "external-content\n")
+			}
+
+			// Second write confirms and overwrites with the buffer.
+			s.inbr = bufio.NewReader(strings.NewReader("w\n"))
+			s.eof = false
+			s.linep = 0
+			s.line[0] = 0
+			errb.Reset()
+			for {
+				if s.protect(func() { s.cmdloop() }) {
+					break
+				}
+			}
+			if strings.Contains(errb.String(), "write might change good version") {
+				t.Errorf("second w: unexpected warning %q", errb.String())
+			}
+			gotDisk, err = os.ReadFile("a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(gotDisk) != "Xold\n" {
+				t.Errorf("second w: disk = %q, want %q", string(gotDisk), "Xold\n")
+			}
+		})
+	}
+}

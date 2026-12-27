@@ -100,6 +100,12 @@ type diskInfo struct {
 // after the file is renamed.
 func (d diskInfo) known() bool { return d.qid != 0 || !d.mtime.IsZero() }
 
+// equal reports whether d and o describe the same on-disk version (device,
+// file ID, size, and modification time).
+func (d diskInfo) equal(o diskInfo) bool {
+	return d.dev == o.dev && d.qid == o.qid && d.size == o.size && d.mtime.Equal(o.mtime)
+}
+
 // setdisk records di as the version on disk that f's text corresponds to.
 func (f *File) setdisk(di diskInfo) {
 	f.disk = di

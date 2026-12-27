@@ -216,9 +216,12 @@ uses a different protocol version, so the protocol cases do not apply.
   and reports `?address range`.  `D`, `r`, `w`, `f`, `cd`, `S`, and `L` treat
   their arguments literally.  sam always treats `:line` as part of the file
   name.  No recorded case is affected.
-- The write-time check ("write might change good version") compares full
-  modification timestamps rather than truncating to whole seconds, so it also
-  catches changes made within a second of the last read.
+- The write-time check ("write might change good version") compares the full
+  on-disk record (device, file ID, full modification timestamp in either
+  direction rather than truncating to whole seconds or checking only forward
+  advances, and size), so it also catches changes made within a second of the
+  last read, edits that restore an older timestamp, and edits that change size
+  while preserving the timestamp.
 - A failed command reverts every change it made.  sam forgets to discard pending
   edits still buffered in its change-merging cache: the next edit to that same
   file inadvertently applies those leftover changes too, while an edit to
