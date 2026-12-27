@@ -76,26 +76,26 @@ type Sam struct {
 	termlocked int
 
 	// core editor state (sam.c).  The C global fd `io` becomes ioR/ioW/ioC.
-	genbuf   [BLOCKSIZE]rune
+	genbuf    [BLOCKSIZE]rune
 	ioR       io.Reader
 	ioW       io.Writer
 	ioC       io.Closer
 	openWrite func(string) (io.WriteCloser, error) // test hook for writef; nil uses os.OpenFile
-	inbr     *bufio.Reader     // buffered command input (non-downloaded)
-	inpend   [utf8.UTFMax]byte // unread bytes after an invalid UTF-8 sequence in inbr
-	inpendn  int
-	genstr   []rune
-	rhs      []rune
-	curwd    []rune
-	badwd    bool // working directory is not valid UTF-8
-	cmdstr   []rune
-	genc     string
-	curfile  *File
-	loading  *File // the file load is reading, if an error comes while it does
-	flist    *File
-	cmd      *File
-	lastfile *File
-	seq      int
+	inbr      *bufio.Reader                        // buffered command input (non-downloaded)
+	inpend    [utf8.UTFMax]byte                    // unread bytes after an invalid UTF-8 sequence in inbr
+	inpendn   int
+	genstr    []rune
+	rhs       []rune
+	curwd     []rune
+	badwd     bool // working directory is not valid UTF-8
+	cmdstr    []rune
+	genc      string
+	curfile   *File
+	loading   *File // the file load is reading, if an error comes while it does
+	flist     *File
+	cmd       *File
+	lastfile  *File
+	seq       int
 
 	// command list / input buffer (cmd.c)
 	line      []rune // pending input line (runes), consumed via linep
