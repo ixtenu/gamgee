@@ -84,7 +84,8 @@ type File struct {
 	prevcloseok  bool
 	prevfound    OptionSet
 	prevopensize int64
-	prevsaved    int // s.seq when prev* was snapshotted, or 0
+	prevsaved    int  // s.seq when prev* was snapshotted, or 0
+	prevwrote    bool // writef wrote different bytes to f's own path at s.seq
 }
 
 // A diskInfo identifies one version of a file on disk.
@@ -645,6 +646,7 @@ func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {
 	s.fileundo1(f, false, !notrans, toterm, true, deltaStart)
 	f.mod = mod
 	f.prevsaved = 0
+	f.prevwrote = false
 
 	if len(f.delta) == 0 {
 		f.seq = 0
@@ -890,6 +892,7 @@ func (s *Sam) saveprev(f *File) {
 	f.prevfound = f.found
 	f.prevopensize = f.opensize
 	f.prevsaved = s.seq
+	f.prevwrote = false
 }
 
 func (s *Sam) filemark(f *File) {

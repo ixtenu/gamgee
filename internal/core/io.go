@@ -119,6 +119,19 @@ func (s *Sam) writef(f *File) {
 			f.setdisk(di)
 			s.checkqid(f)
 		}
+		if samename && f.prevsaved == s.seq && (len(skip) > 0 || nl || !whole) {
+			// The file on disk now holds what was written, which
+			// differs from the pre-command buffer.  If a later
+			// command in the same group or loop fails and rolls
+			// back pending edits, keep the buffer dirty against
+			// the new on-disk version.
+			f.prevcleanseq = -1
+			f.prevmod = true
+			f.prevcloseok = false
+			f.prevdisk = f.disk
+			f.prevdiskseen = f.diskseen
+			f.prevwrote = true
+		}
 	}
 }
 

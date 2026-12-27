@@ -331,6 +331,7 @@ func (s *Sam) rollbackPending() {
 			f.found = f.prevfound
 			f.opensize = f.prevopensize
 			f.prevsaved = 0
+			f.prevwrote = false
 		}
 	}
 }
@@ -551,6 +552,11 @@ func (s *Sam) hiccough(msg string) {
 			f.dot.r = f.prevdot
 			f.mark = f.prevmark
 			f.prevsaved = 0
+			if f.prevwrote {
+				s.quitok = false
+				s.loadok = false
+				f.prevwrote = false
+			}
 			if f.prevmod {
 				s.state(f, Dirty)
 			} else {
@@ -718,6 +724,7 @@ func (s *Sam) update() {
 			anymod = true
 		}
 		f.prevsaved = 0
+		f.prevwrote = false
 		if f.rasp.init {
 			s.telldot(f)
 		}

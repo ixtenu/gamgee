@@ -760,3 +760,80 @@ func TestLoadSessionExtraFileLine(t *testing.T) {
 		t.Errorf("dirty text in b.txt lost after out-of-range jump: got %q, want %q", out.String(), "B1\n")
 	}
 }
+
+// TestTidyGroupErrorSessionAndRescue verifies that a whole-file write with trim
+// inside a failed brace group leaves the buffer dirty for session saving and
+// rescue saving.
+func TestTidyGroupErrorSessionAndRescue(t *testing.T) {
+	dir, base := saveDir(t)
+	writeFile(t, "f", "old  \n")
+
+	var out, errb bytes.Buffer
+	sessPath := filepath.Join(dir, "after.toml")
+	status := Run(Config{Line: true, Files: []string{"f"}},
+		strings.NewReader("o trim\n{\nw\n999p\n}\nS "+sessPath+"\nL "+sessPath+"\nL "+sessPath+"\n,p\nq\nq\n"),
+		&out, &errb)
+	if status != "0" {
+		t.Fatalf("status = %q, stderr = %q", status, errb.String())
+	}
+	if out.String() != "old  \n" {
+		t.Errorf("reloaded buffer = %q, want %q", out.String(), "old  \n")
+	}
+	if !strings.Contains(errb.String(), "?changed files") {
+		t.Errorf("expected ?changed files on first L, stderr:\n%s", errb.String())
+	}
+
+	// Verify rescue eligibility as well: aborting after the failed group
+	// must write a rescue save containing the pre-tidy buffer.
+	writeFile(t, "f", "old  \n")
+	stop := make(chan struct{})
+	pr, pw := io.Pipe()
+	er, ew := io.Pipe()
+	done := make(chan string, 1)
+	go func() {
+		defer ew.Close()
+		done <- Run(Config{
+			Line:    true,
+			Files:   []string{"f"},
+			SaveDir: base,
+			Stop:    stop,
+		}, pr, io.Discard, ew)
+	}()
+	go func() {
+		_, _ = io.WriteString(pw, "o trim\n{\nw\n999p\n}\nP\n")
+	}()
+	var seen bytes.Buffer
+	buf := make([]byte, 256)
+	for !strings.Contains(seen.String(), "'-. f\n") {
+		n, err := er.Read(buf)
+		if n > 0 {
+			seen.Write(buf[:n])
+		}
+		if err != nil {
+			t.Fatalf("stderr ended before dirty P line: %q (%v)", seen.String(), err)
+		}
+	}
+	close(stop)
+	pw.Close()
+	_, _ = io.Copy(io.Discard, er)
+	<-done
+
+	saves := rescue.Pending(base)
+	if len(saves) != 1 {
+		t.Fatalf("rescue.Pending = %d saves, want 1", len(saves))
+	}
+	sv, err := rescue.Read(saves[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sv.Files) != 1 {
+		t.Fatalf("rescued files = %+v, want 1", sv.Files)
+	}
+	got, err := os.ReadFile(filepath.Join(saves[0], sv.Files[0].Text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "old  \n" {
+		t.Fatalf("rescued text = %q, want %q", got, "old  \n")
+	}
+}

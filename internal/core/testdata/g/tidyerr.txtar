@@ -1,0 +1,61 @@
+When a whole-file write with trim or finalnl succeeds inside a brace group and
+a later command in the group fails, rolling back the pending buffer edits leaves
+the buffer differing from what was written to disk.  The buffer must remain
+marked dirty (so P, D, and q agree) while keeping the updated on-disk metadata
+so a later write succeeds without a spurious modification warning.
+
+-- args --
+-d f g
+-- stdin --
+o trim
+{
+w
+999p
+}
+P
+,p
+D
+q
+b g
+o finalnl
+{
+w
+999p
+}
+P
+,p
+q
+w
+P
+b f
+w
+P
+q
+-- f --
+old  ^J
+-- g --
+noeol^D
+-- stdout --
+old  ^J
+noeol^D
+-- stderr --
+ -. f
+f: #4
+?address range
+'-. f
+?changes to "f"
+?changed files
+ -. g
+g: #6
+?address range
+'-. g
+?changed files
+g: #6
+ -. g
+'-. f
+f: #4
+ -. f
+-- f.out --
+old
+-- g.out --
+noeol
