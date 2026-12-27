@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -29,12 +30,14 @@ type StartConfig struct {
 
 // PTY is a running child process attached to a pseudo-terminal master.
 type PTY struct {
-	master *os.File
-	cmd    *exec.Cmd
-	pid    int
+	master    *os.File
+	slaveName string
+	cmd       *exec.Cmd
+	pid       int
 
 	mu     sync.Mutex
 	closed bool
+	eof    atomic.Bool
 
 	waitOnce sync.Once
 	waitCode int
@@ -81,11 +84,18 @@ func Start(cfg StartConfig) (*PTY, error) {
 		slave.Close()
 		return nil, err
 	}
-	slave.Close()
+	sname := slave.Name()
+	// Close the parent's copy of the slave asynchronously so a fast child
+	// that writes output and exits before this line cannot make our close
+	// the last close of the slave and block in the kernel's TTY drain wait
+	// (e.g., NetBSD's 5-second ttywait timeout) before the caller starts
+	// reading from master.
+	go slave.Close()
 	return &PTY{
-		master: master,
-		cmd:    cmd,
-		pid:    cmd.Process.Pid,
+		master:    master,
+		slaveName: sname,
+		cmd:       cmd,
+		pid:       cmd.Process.Pid,
 	}, nil
 }
 
@@ -117,7 +127,11 @@ func (p *PTY) Pid() int { return p.pid }
 
 // Read reads output from the PTY master.
 func (p *PTY) Read(b []byte) (int, error) {
-	return p.master.Read(b)
+	n, err := p.master.Read(b)
+	if err != nil {
+		p.eof.Store(true)
+	}
+	return n, err
 }
 
 // Write writes input to the PTY master.
@@ -149,7 +163,7 @@ func (p *PTY) EchoEnabled() bool {
 	if p.closed {
 		return true
 	}
-	t, err := getTermios(int(p.master.Fd()))
+	t, err := p.getTermios()
 	if err != nil {
 		return true
 	}
@@ -169,7 +183,7 @@ func (p *PTY) PasswordMode(promptHint bool) bool {
 	if p.closed {
 		return false
 	}
-	t, err := getTermios(int(p.master.Fd()))
+	t, err := p.getTermios()
 	if err != nil {
 		return false
 	}
@@ -196,7 +210,7 @@ func (p *PTY) EraseByte() byte {
 	if p.closed {
 		return 0x7f
 	}
-	t, err := getTermios(int(p.master.Fd()))
+	t, err := p.getTermios()
 	if err != nil || ccDisabled(t.Cc[unix.VERASE]) {
 		return 0x7f
 	}
@@ -211,7 +225,7 @@ func (p *PTY) ForegroundPgid() int {
 	if p.closed {
 		return p.pid
 	}
-	if pgid, err := getPgrp(int(p.master.Fd())); err == nil && pgid > 0 {
+	if pgid, err := p.getPgrp(); err == nil && pgid > 0 {
 		return pgid
 	}
 	return p.pid
@@ -239,9 +253,9 @@ func (p *PTY) Interrupt() error {
 		p.mu.Unlock()
 		return os.ErrClosed
 	}
-	t, err := getTermios(int(p.master.Fd()))
+	t, err := p.getTermios()
 	fg := p.pid
-	if pg, perr := getPgrp(int(p.master.Fd())); perr == nil && pg > 0 {
+	if pg, perr := p.getPgrp(); perr == nil && pg > 0 {
 		fg = pg
 	}
 	p.mu.Unlock()
@@ -261,7 +275,11 @@ func (p *PTY) SendEOF(atLineStart bool) error {
 		return os.ErrClosed
 	}
 	veof := byte(0x04)
-	if t, err := getTermios(int(p.master.Fd())); err == nil && !ccDisabled(t.Cc[unix.VEOF]) {
+	// c_cc[VEOF] is only meaningful in canonical mode; on System V /
+	// Solaris / illumos, VEOF shares its slot with VMIN, so reading VEOF
+	// while a raw-mode shell (such as ksh93) has cleared ICANON returns
+	// VMIN (typically 0x01) instead of ^D.
+	if t, err := p.getTermios(); err == nil && t.Lflag&unix.ICANON != 0 && !ccDisabled(t.Cc[unix.VEOF]) {
 		veof = t.Cc[unix.VEOF]
 	}
 	p.mu.Unlock()
@@ -282,7 +300,7 @@ func (p *PTY) Hangup() error {
 		return nil
 	}
 	fg := 0
-	if pg, err := getPgrp(int(p.master.Fd())); err == nil && pg > 0 {
+	if pg, err := p.getPgrp(); err == nil && pg > 0 {
 		fg = pg
 	}
 	p.closed = true

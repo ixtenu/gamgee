@@ -59,9 +59,15 @@ func TestCCDisabled(t *testing.T) {
 }
 
 func TestPTYBasicAndSize(t *testing.T) {
+	cmd := "stty size; echo hello"
+	wantSize := "33 95"
+	if runtime.GOOS == "illumos" || runtime.GOOS == "solaris" {
+		cmd = "stty -a; echo hello"
+		wantSize = "rows = 33; columns = 95;"
+	}
 	p, err := Start(StartConfig{
 		Path: "/bin/sh",
-		Args: []string{"sh", "-c", "stty size; echo hello"},
+		Args: []string{"sh", "-c", cmd},
 		Env:  append(os.Environ(), "TERM=dumb"),
 		Cols: 95,
 		Rows: 33,
@@ -77,7 +83,7 @@ func TestPTYBasicAndSize(t *testing.T) {
 		t.Fatalf("Wait = (%d, %v), out=%q", code, err, out)
 	}
 	got := string(out)
-	if !strings.Contains(got, "33 95") || !strings.Contains(got, "hello") {
+	if !strings.Contains(got, wantSize) || !strings.Contains(got, "hello") {
 		t.Fatalf("unexpected output: %q", got)
 	}
 }
@@ -159,11 +165,12 @@ func TestPTYEchoOffAndInterruptAndCWD(t *testing.T) {
 		t.Fatal("expected PasswordMode(false) == false at normal shell prompt")
 	}
 
-	// Change directory and check OS CWD lookup (on Linux/Darwin/FreeBSD/OpenBSD).
+	// Change directory and check OS CWD lookup on supported platforms.
 	send("cd sub && echo MOVED\n")
 	waitFor("MOVED")
 	waitFor("READY> ")
-	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" || runtime.GOOS == "freebsd" || runtime.GOOS == "openbsd" {
+	switch runtime.GOOS {
+	case "linux", "darwin", "freebsd", "openbsd", "netbsd", "dragonfly", "illumos", "solaris":
 		if got := p.CWD(); got != sub {
 			t.Fatalf("CWD = %q, want %q", got, sub)
 		}
