@@ -135,7 +135,10 @@ func (t *unixTTY) waitForeground() error {
 	if signal.Ignored(unix.SIGTTOU) {
 		return nil
 	}
-	pgrp := unix.Getpgrp()
+	pgrp, err := unix.Getpgid(0)
+	if err != nil {
+		return nil
+	}
 	for {
 		if t.stopped() {
 			return ErrStopped

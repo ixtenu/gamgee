@@ -7,9 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // TestCheckdiskSkipsFIFO verifies that automatic reloading skips FIFOs and
@@ -21,7 +22,7 @@ func TestCheckdiskSkipsFIFO(t *testing.T) {
 	t.Setenv("HOME", dir)
 
 	fifo := filepath.Join(dir, "pipe")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	writerDone := make(chan error, 1)
