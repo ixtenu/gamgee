@@ -125,6 +125,9 @@ func (s *Sam) b_cmd(f *File, cp *Cmd) bool {
 	if f.unread {
 		s.load(f)
 	} else if s.nest == 0 {
+		if cp.cmdc == 'B' {
+			s.genstr = slices.Clone(f.name)
+		}
 		s.filename(f)
 	}
 	for _, j := range jumps {

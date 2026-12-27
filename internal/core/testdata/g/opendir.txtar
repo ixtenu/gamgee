@@ -54,7 +54,7 @@ gamma
 ?warning: can't open "doc": Is a directory
  -. b.txt
 ?warning: can't open "doc": Is a directory
- -. ^J
+ -. a.txt
 !
 ?warning: can't open "doc": Is a directory
  -. c.txt

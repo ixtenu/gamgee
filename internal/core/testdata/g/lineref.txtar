@@ -119,32 +119,32 @@ b1
 2; #3,#6
  -  b.txt
  -. odd:12
- -. ^J
+ -. a.txt
 3; #6,#9
- -. ^J
- -. ^J
+ -. a.txt
+ -. a.txt
 1; #0
  -. my file.txt
- -. ^J
- -. ^J
+ -. a.txt
+ -. odd:12
 !
- -. ^J
+ -. b.txt
  -. sub/inner.txt
 !
- -. ^J
+ -. ~/a.txt
  -. ~/b.txt
 !
  -. scratch
 ?can't open "scratch": No such file or directory
  -. a.txt
-'-. ^J
+'-. scratch
 '-. scratch
  -. a.txt
- -. ^J
+ -. b.txt
 3; #6,#9
  -. a.txt
 2; #3,#6
- -. ^J
+ -. a.txt
 2; #3,#6
  -. b.txt
 1; #0,#3
@@ -160,7 +160,7 @@ b1
 1; #0
 ?can't open "missing:2": No such file or directory
 1; #0
- -. ^J
+ -. a.txt
 ?address range
 2; #3,#6
  -. odd:12
