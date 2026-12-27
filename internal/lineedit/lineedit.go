@@ -290,9 +290,21 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 		// Handle events that behave the same in search and edit modes.
 		switch ev.kind {
 		case keyResize:
+			oldCols := e.cols
 			if e.tty != nil {
 				if w := e.tty.width(); w > 0 {
 					e.cols = w
+				}
+			}
+			if e.cols != oldCols {
+				prefix := ""
+				if searching {
+					prefix = searchPrefix()
+				}
+				lay := layoutLine(prefix, buf, cursor, e.cols)
+				if e.wrapped || e.prevEndRow > 0 || lay.endRow > 0 || lay.exactEndFill {
+					_, _ = e.out.Write([]byte("\r\n"))
+					e.resetDisplay()
 				}
 			}
 			redrawCurrent()

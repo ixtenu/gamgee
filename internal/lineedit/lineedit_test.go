@@ -483,14 +483,22 @@ func TestWrappedEnterMovesToLastRow(t *testing.T) {
 // mockTTY lets unit tests exercise resize, Escape timeouts, and suspend.
 type mockTTY struct {
 	w          int
+	widths     []int   // optional per-width() sequence; falls back to w
 	events     []error // per poll() call; nil means data ready
 	suspended  int
 	suspendErr error
 }
 
-func (m *mockTTY) enterRaw() error              { return nil }
-func (m *mockTTY) leaveRaw()                    {}
-func (m *mockTTY) width() int                   { return m.w }
+func (m *mockTTY) enterRaw() error { return nil }
+func (m *mockTTY) leaveRaw()       {}
+func (m *mockTTY) width() int {
+	if len(m.widths) > 0 {
+		w := m.widths[0]
+		m.widths = m.widths[1:]
+		m.w = w
+	}
+	return m.w
+}
 func (m *mockTTY) setStop(stop <-chan struct{}) {}
 func (m *mockTTY) close() error                 { return nil }
 func (m *mockTTY) suspend(before func()) (bool, error) {
@@ -625,6 +633,51 @@ func TestIdleCallbackAndStopped(t *testing.T) {
 		}
 		if !strings.HasSuffix(out.String(), "\r\n") {
 			t.Errorf("output %q does not end with \\r\\n", out.String())
+		}
+	})
+}
+
+func TestResizeWrappedLine(t *testing.T) {
+	t.Run("widen_wrapped_does_not_move_cursor_up", func(t *testing.T) {
+		var out bytes.Buffer
+		tty := &mockTTY{
+			widths: []int{40, 80},
+			events: []error{nil, errResize, nil},
+		}
+		text := strings.Repeat("a", 50)
+		r := &chunkReader{chunks: []string{text, "\r"}}
+		ed := &Editor{in: r, out: &out, tty: tty, cols: 40}
+		line, err := ed.ReadLine(true)
+		if err != nil || line != text {
+			t.Fatalf("ReadLine = (%q, %v), want (%q, nil)", line, err, text)
+		}
+		raw := out.String()
+		idx := strings.Index(raw, "\r\n"+text)
+		if idx < 0 {
+			t.Fatalf("expected fresh-line redraw after widening wrapped line; output=%q", raw)
+		}
+		after := raw[idx:]
+		if strings.Contains(after, "A") {
+			t.Errorf("unexpected cursor-up sequence after widening wrapped line: %q", after)
+		}
+	})
+
+	t.Run("narrow_into_wrap_starts_fresh_line", func(t *testing.T) {
+		var out bytes.Buffer
+		tty := &mockTTY{
+			widths: []int{80, 40},
+			events: []error{nil, errResize, nil},
+		}
+		text := strings.Repeat("b", 50)
+		r := &chunkReader{chunks: []string{text, "\r"}}
+		ed := &Editor{in: r, out: &out, tty: tty, cols: 80}
+		line, err := ed.ReadLine(true)
+		if err != nil || line != text {
+			t.Fatalf("ReadLine = (%q, %v), want (%q, nil)", line, err, text)
+		}
+		raw := out.String()
+		if !strings.Contains(raw, "\r\n\r\x1b[J"+text) {
+			t.Fatalf("expected fresh-line redraw when narrowing causes wrap; output=%q", raw)
 		}
 	})
 }
