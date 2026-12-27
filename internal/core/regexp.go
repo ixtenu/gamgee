@@ -691,7 +691,7 @@ func (s *Sam) bexecute(f *File, startp Posn) bool {
 					goto Switchstmt
 				}
 			case EOL:
-				if p == f.b.nc() || filereadc(f, p) == '\n' {
+				if filereadc(f, p) == '\n' {
 					inst = inst.next
 					goto Switchstmt
 				}

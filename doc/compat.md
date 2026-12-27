@@ -276,6 +276,11 @@ uses a different protocol version, so the protocol cases do not apply.
   the full thread list (matching forward searches) instead of only from the
   current slot onward, so patterns with nested empty closures such as
   `?((a*)*)*?` succeed rather than failing with `?reg. exp. list overflow`.
+- In backward regular expression searches, `$` matches only immediately before a
+  newline, matching forward searches and the manual.  sam's `bexecute` also
+  matched at end of file (`p == f.b.nc()`), so `?c$?` matched a final line with
+  no trailing newline and `?\n$?` matched a trailing newline itself, whereas
+  `/c$/` and `/\n$/` failed.  `testdata/g/bsearcheol.txtar` tests this.
 - Shell commands (`!`, `<`, `>`, and `|`) receive five additional environment
   variables alongside `samfile` and `%`, all describing dot and the modified
   state of the current file (even when `<`, `>`, or `|` addresses another range
