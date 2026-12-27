@@ -378,8 +378,9 @@ func (s *Sam) handleShellOutput(f *File, sh *shellWin, data []byte) {
 			if len(op.Text) == 0 {
 				continue
 			}
-			atOutpt := f.dot.r.p1 == sh.outpt && f.dot.r.p2 == sh.outpt
-			p := sh.outpt
+			oldOutpt := sh.outpt
+			atOutpt := f.dot.r.p1 == oldOutpt && f.dot.r.p2 == oldOutpt
+			p := oldOutpt
 			for off := 0; off < len(op.Text); {
 				n := min(len(op.Text)-off, STRSIZE)
 				s.loginsert(f, p, op.Text[off:off+n])
@@ -387,7 +388,7 @@ func (s *Sam) handleShellOutput(f *File, sh *shellWin, data []byte) {
 			}
 			sh.outptadv = Posn(len(op.Text))
 			s.fileupdate(f, false, s.downloaded)
-			if atOutpt {
+			if atOutpt && f.dot.r.p1 == oldOutpt && f.dot.r.p2 == oldOutpt {
 				f.dot.r = Range{sh.outpt, sh.outpt}
 				f.ndot.r = f.dot.r
 				if f.rasp.init {
@@ -410,7 +411,7 @@ func (s *Sam) handleShellOutput(f *File, sh *shellWin, data []byte) {
 				atOutpt := f.dot.r.p1 == sh.outpt && f.dot.r.p2 == sh.outpt
 				s.logdelete(f, start, sh.outpt)
 				s.fileupdate(f, false, s.downloaded)
-				if atOutpt {
+				if atOutpt && f.dot.r.p1 == start && f.dot.r.p2 == start {
 					f.dot.r = Range{sh.outpt, sh.outpt}
 					f.ndot.r = f.dot.r
 					if f.rasp.init {
@@ -431,7 +432,7 @@ func (s *Sam) handleShellOutput(f *File, sh *shellWin, data []byte) {
 				atOutpt := f.dot.r.p1 == sh.outpt && f.dot.r.p2 == sh.outpt
 				s.logdelete(f, start, sh.outpt)
 				s.fileupdate(f, false, s.downloaded)
-				if atOutpt {
+				if atOutpt && f.dot.r.p1 == start && f.dot.r.p2 == start {
 					f.dot.r = Range{sh.outpt, sh.outpt}
 					f.ndot.r = f.dot.r
 					if f.rasp.init {
@@ -476,11 +477,12 @@ func (s *Sam) handleShellExit(f *File, sh *shellWin, code int) {
 		msg = "\n" + msg
 	}
 	runes := []rune(msg)
-	atOutpt := f.dot.r.p1 == sh.outpt && f.dot.r.p2 == sh.outpt
-	s.loginsert(f, sh.outpt, runes)
+	oldOutpt := sh.outpt
+	atOutpt := f.dot.r.p1 == oldOutpt && f.dot.r.p2 == oldOutpt
+	s.loginsert(f, oldOutpt, runes)
 	sh.outptadv = Posn(len(runes))
 	s.fileupdate(f, false, s.downloaded)
-	if atOutpt {
+	if atOutpt && f.dot.r.p1 == oldOutpt && f.dot.r.p2 == oldOutpt {
 		f.dot.r = Range{sh.outpt, sh.outpt}
 		f.ndot.r = f.dot.r
 		if f.rasp.init {
