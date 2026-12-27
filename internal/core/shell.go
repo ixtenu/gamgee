@@ -197,12 +197,13 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			c.Stdout = s.out
 			c.Stderr = s.err
 		}
-		if c.Start() == nil {
-			sp.afterStart()
-			finish := s.watchshell(sp)
-			_ = c.Wait()
-			stopped, interrupted = finish()
+		if err := c.Start(); err != nil {
+			s.error(Efork)
 		}
+		sp.afterStart()
+		finish := s.watchshell(sp)
+		_ = c.Wait()
+		stopped, interrupted = finish()
 		flushStripped()
 		retcode = exitcode(c)
 

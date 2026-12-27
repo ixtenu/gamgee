@@ -242,6 +242,13 @@ func TestShellWriteBrokenPipe(t *testing.T) {
 	}
 	out.Reset()
 	errb.Reset()
+	status = Run(Config{Line: true, Shell: filepath.Join(dir, "no-such-shell"), Files: []string{"big.txt"}},
+		strings.NewReader("!echo hi\nq\n"), &out, &errb)
+	if status != "0" || !strings.Contains(errb.String(), "can't fork") || strings.Contains(errb.String(), "!\n") {
+		t.Errorf("failed ! start: status=%q stderr=%q", status, errb.String())
+	}
+	out.Reset()
+	errb.Reset()
 	status = Run(Config{Line: true, Files: []string{"big.txt"}},
 		strings.NewReader("{\n10d\n1<echo hi\n}\nq\n"), &out, &errb)
 	if status != "0" || !strings.Contains(errb.String(), "changes not in sequence") {
