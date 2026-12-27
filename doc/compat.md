@@ -216,6 +216,12 @@ uses a different protocol version, so the protocol cases do not apply.
   and reports `?address range`.  `D`, `r`, `w`, `f`, `cd`, `S`, and `L` treat
   their arguments literally.  sam always treats `:line` as part of the file
   name.  No recorded case is affected.
+- Undoing past the last write marks the buffer modified in the menu and
+  requires confirmation before `D` closes it (and resets `q`/`L` confirmation);
+  redoing back to the written state marks it clean again.  sam restores the
+  historical modification bit from before the write, so `P` and the menu omit
+  the apostrophe and the first `D` closes the buffer without warning even though
+  the buffer differs from disk.
 - The write-time check ("write might change good version") compares the full
   on-disk record (device, file ID, full modification timestamp in either
   direction rather than truncating to whole seconds or checking only forward

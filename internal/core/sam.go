@@ -892,14 +892,15 @@ func (s *Sam) undostep(f *File, isundo bool) (q0, q1 Posn) {
 	mod := f.mod
 	q0, q1 = s.fileundo(f, isundo, true, true)
 	f.ndot = f.dot
-	if f.mod {
+	dirty := fileisdirty(f)
+	if dirty {
 		f.closeok = false
 		s.quitok = false
 		s.loadok = false
 	} else {
 		f.closeok = true
 	}
-	if f.mod != mod {
+	if dirty != mod {
 		f.mod = mod
 		var cd int
 		if mod {
@@ -908,6 +909,8 @@ func (s *Sam) undostep(f *File, isundo bool) (q0, q1 Posn) {
 			cd = Dirty
 		}
 		s.state(f, cd)
+	} else {
+		f.mod = dirty
 	}
 	return q0, q1
 }

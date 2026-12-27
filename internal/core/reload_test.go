@@ -224,9 +224,9 @@ func TestCheckdiskAfterWriteUndo(t *testing.T) {
 
 	// Edit to "new\n", write to disk, undo back to "old\n", then run shell
 	// commands that trigger checkdisk.  The buffer differs from disk
-	// (fileisdirty is true even though undo restored f.mod=false), so
-	// checkdisk must not silently reload over "old\n", and an external disk
-	// change must warn rather than overwrite the buffer.
+	// (both f.mod and fileisdirty are true), so checkdisk must not silently
+	// reload over "old\n", and an external disk change must warn rather
+	// than overwrite the buffer.
 	in := strings.Join([]string{
 		",c/new\\n/",
 		"w",

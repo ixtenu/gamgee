@@ -1,0 +1,28 @@
+Undoing past a write leaves the buffer differing from disk, so it must stay
+marked modified in P and the menu and require confirmation before D or q
+discards it.  Redoing back to the written state marks it clean again.
+
+-- args --
+-d a
+-- stdin --
+a/X/
+w
+u
+P
+D
+,p
+u-1
+P
+D
+-- a --
+old
+-- stdout --
+old
+-- stderr --
+ -. a
+a: #5
+'-. a
+?changes to "a"
+ -. a
+-- a.out --
+Xold
