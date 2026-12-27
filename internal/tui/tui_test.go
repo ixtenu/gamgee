@@ -25,11 +25,53 @@ import (
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
+// syncMockTty wraps a vt.MockTerm so Stop waits for any in-flight Read
+// goroutine left behind by tcell's inputLoop to return before a subsequent
+// Start reassigns the mock emulator's stopQ channel.
+type syncMockTty struct {
+	vt.MockTerm
+	mu      sync.Mutex
+	stopped bool
+	reads   sync.WaitGroup
+}
+
+func (s *syncMockTty) Read(p []byte) (int, error) {
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return 0, io.EOF
+	}
+	s.reads.Add(1)
+	s.mu.Unlock()
+	defer s.reads.Done()
+	return s.MockTerm.Read(p)
+}
+
+func (s *syncMockTty) Start() error {
+	s.reads.Wait()
+	err := s.MockTerm.Start()
+	if err == nil {
+		s.mu.Lock()
+		s.stopped = false
+		s.mu.Unlock()
+	}
+	return err
+}
+
+func (s *syncMockTty) Stop() error {
+	s.mu.Lock()
+	s.stopped = true
+	s.mu.Unlock()
+	err := s.MockTerm.Stop()
+	s.reads.Wait()
+	return err
+}
+
 func newMockScreen(t *testing.T, w, h int, opts ...vt.MockOpt) (vt.MockTerm, tcell.Screen) {
 	t.Helper()
 	all := append([]vt.MockOpt{vt.MockOptSize{X: vt.Col(w), Y: vt.Row(h)}}, opts...)
 	mt := vt.NewMockTerm(all...)
-	scr, err := tcell.NewTerminfoScreenFromTty(mt)
+	scr, err := tcell.NewTerminfoScreenFromTty(&syncMockTty{MockTerm: mt})
 	if err != nil {
 		t.Fatalf("NewTerminfoScreenFromTty: %v", err)
 	}
