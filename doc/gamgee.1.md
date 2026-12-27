@@ -501,12 +501,15 @@ file's path (using backslashes for `cmd.exe` on Windows), `samline`,
 file's modified state (see [ENVIRONMENT](#environment)), and
 `GAMGEE_SOCKET` and `GAMGEE_SHELL_TOKEN` set in graphical mode. Standard
 input for `!` and `<` is the null device (`/dev/null` on Unix). In
-graphical mode, unassigned output (stdout for `!` and `>`, stderr for
-all four) is written to `sam.`*user*`.err` in the system temporary
-directory (`/tmp` on Unix) and the first 200 lines (up to 32 KiB) are
-displayed in the command window, with a notice if more output remains in
-that file. In line-editor mode, unassigned output goes directly to
-standard output and standard error. After any shell command finishes,
+graphical and text modes, unassigned output (stdout for `!` and `>`,
+stderr for all four) is written to a private temporary file
+(`gamgee-*.err` in the system temporary directory) and the first 200
+lines (up to 32 KiB) are displayed in the command window, with a notice
+if more output remains in that file. The file is removed immediately
+when all output fits in the command window; otherwise the latest
+truncated file is kept until another command produces truncated output
+or `gamgee` exits. In line-editor mode, unassigned output goes directly
+to standard output and standard error. After any shell command finishes,
 `gamgee` checks loaded files for changes on disk (see
 [File options](#file-options)).
 
@@ -1595,9 +1598,10 @@ Fallback interactive shell for bare `W` when `[win].shell` is unset.
 When set to "dumb", disables interactive line editing in line-editor
 mode (`-d`) and prevents text mode (`-t`) from starting.
 
-`USER`  
-Used to name the shell diagnostic output file `/tmp/sam.`*user*`.err`
-(falls back to the login name, then "nobody").
+`TMPDIR`  
+Temporary directory on Unix used for shell diagnostic output files
+(`gamgee-*.err`) and for the fallback control-socket directory when
+`XDG_RUNTIME_DIR` is unset (defaults to `/tmp`).
 
 `XDG_CONFIG_HOME`  
 Base directory for `gamgee/config.toml` (defaults to `~/.config` on
@@ -1652,9 +1656,12 @@ Control socket for a running graphical or text-mode instance, used by
 `-B` and `-E` (`%LOCALAPPDATA%\gamgee\run\`*pid*`.sock` on Windows when
 `XDG_RUNTIME_DIR` is unset).
 
-`/tmp/sam.`*user*`.err`  
-Collected diagnostic and unassigned output of shell commands in
-graphical mode (in the system temporary directory on Windows).
+`$TMPDIR/gamgee-*.err`  
+Private temporary file holding truncated diagnostic and unassigned
+output of the latest shell command in graphical or text mode (under
+`/tmp` when `TMPDIR` is unset on Unix, or in the system temporary
+directory on Windows; removed when replaced by later truncated output or
+on exit).
 
 `.editorconfig`  
 Per-directory editing options consulted for opened files.

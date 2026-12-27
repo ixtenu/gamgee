@@ -940,16 +940,19 @@ and
 .Ic <
 is the null device
 .Pq Pa /dev/null No on Unix .
-In graphical mode, unassigned output
+In graphical and text modes, unassigned output
 .Pq stdout for Ic \&! No and Ic > , No stderr for all four
-is written to
-.Pa sam. Ns Ar user Ns Pa .err
-in the system temporary directory
-.Pq Pa /tmp No on Unix
+is written to a private temporary file
+.Pq Pa gamgee\-*.err No in the system temporary directory
 and the first 200 lines
 .Pq up to 32 KiB
 are displayed in the command window, with a notice if more output remains in
 that file.
+The file is removed immediately when all output fits in the command window;
+otherwise the latest truncated file is kept until another command produces
+truncated output or
+.Nm
+exits.
 In line-editor mode, unassigned output goes directly to standard output and
 standard error.
 After any shell command finishes,
@@ -2797,10 +2800,13 @@ disables interactive line editing in line-editor mode
 and prevents text mode
 .Pq Fl t
 from starting.
-.It Ev USER
-Used to name the shell diagnostic output file
-.Pa /tmp/sam. Ns Ar user Ns Pa .err
-.Pq falls back to the login name, then Qq nobody .
+.It Ev TMPDIR
+Temporary directory on Unix used for shell diagnostic output files
+.Pq Pa gamgee\-*.err
+and for the fallback control-socket directory when
+.Ev XDG_RUNTIME_DIR
+is unset
+.Pq defaults to Pa /tmp .
 .It Ev XDG_CONFIG_HOME
 Base directory for
 .Pa gamgee/config.toml
@@ -2893,9 +2899,17 @@ Control socket for a running graphical or text-mode instance, used by
 and
 .Fl E
 .Pq Pa %LOCALAPPDATA%\egamgee\erun\e Ns Ar pid Ns Pa .sock No on Windows when Ev XDG_RUNTIME_DIR No is unset .
-.It Pa /tmp/sam. Ns Ar user Ns Pa .err
-Collected diagnostic and unassigned output of shell commands in graphical mode
-.Pq in the system temporary directory on Windows .
+.It Pa $TMPDIR/gamgee\-*.err
+Private temporary file holding truncated diagnostic and unassigned output of the
+latest shell command in graphical or text mode
+.Po
+under
+.Pa /tmp
+when
+.Ev TMPDIR
+is unset on Unix, or in the system temporary directory on Windows; removed when
+replaced by later truncated output or on exit
+.Pc .
 .It Pa .editorconfig
 Per-directory editing options consulted for opened files.
 .El

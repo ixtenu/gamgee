@@ -110,16 +110,25 @@ func dotword(f *File, p1, p2 Posn) string {
 	return string(buf)
 }
 
-// getuser is unix.c getuser(): $USER if set, else the login name, else
-// "nobody".
-func getuser() string {
-	return defaultUser()
+// createShellErrFile creates a private temporary file to collect a shell
+// command's diagnostic output in downloaded mode.  Tests may override it for
+// deterministic file names in recorded protocol cases.
+var createShellErrFile = defaultCreateShellErrFile
+
+func defaultCreateShellErrFile() (*os.File, error) {
+	dir := os.TempDir()
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	return os.CreateTemp(dir, "gamgee-*.err")
 }
 
-// samerr is unix.c samerr(): the per-user file where a downloaded sam collects
-// a shell command's diagnostic output for checkerrs to display.
-func (s *Sam) samerr() string {
-	return filepath.Join(samErrDir(), "sam."+getuser()+".err")
+// cleanupErrFile removes any retained truncated shell output file on exit.
+func (s *Sam) cleanupErrFile() {
+	if s.errfile != "" {
+		os.Remove(s.errfile)
+		s.errfile = ""
+	}
 }
 
 func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
@@ -130,17 +139,19 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 	}
 
 	// In downloaded (GUI) mode the command's diagnostics must not reach the
-	// protocol stream on s.out, so C collects the child's stderr (and, for
-	// !  and >, its stdout) into an error file and shows it with checkerrs.
+	// protocol stream on s.out, so collect the child's stderr (and, for !
+	// and >, its stdout) into a private temporary file and show it with
+	// checkerrs.
 	var errf *os.File
 	errfile := ""
+	keepErr := false
 	if s.downloaded {
-		errfile = s.samerr()
-		os.Remove(errfile)
-		var err error
-		if errf, err = os.Create(errfile); err != nil {
-			// untested: /tmp is writable in the harness
-			errf, _ = os.Create(os.DevNull)
+		if f, err := createShellErrFile(); err == nil {
+			errf = f
+			errfile = f.Name()
+		} else {
+			// untested: os.TempDir() is writable in the harness
+			errf, _ = os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 		}
 	}
 	closeErrf := func() {
@@ -149,7 +160,12 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			errf = nil
 		}
 	}
-	defer closeErrf()
+	defer func() {
+		closeErrf()
+		if errfile != "" && !keepErr {
+			os.Remove(errfile)
+		}
+	}()
 
 	if typ == '|' {
 		s.snarf(f, s.addr.r.p1, s.addr.r.p2, &s.plan9buf, true)
@@ -376,7 +392,6 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 		retcode = exitcode(c)
 	}
 
-	closeErrf()
 	if stopped || s.stopped() {
 		s.abortstop()
 	}
@@ -388,9 +403,17 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 			s.warn(Wbadstatus)
 		}
 	}
-	if s.downloaded {
-		s.checkerrs(errfile)
+	if s.downloaded && errf != nil && errfile != "" {
+		if s.checkerrs(errf, errfile) {
+			keepErr = true
+			closeErrf()
+			if s.errfile != "" && s.errfile != errfile {
+				os.Remove(s.errfile)
+			}
+			s.errfile = errfile
+		}
 	}
+	closeErrf()
 	if nest == 0 && !s.stream && s.cmdin == nil {
 		s.dprint("!\n")
 	}
@@ -406,30 +429,28 @@ const (
 	errMaxBytes = 32 * 1024
 )
 
-// checkerrs shows the error file in the command window: up to errMaxLines lines
-// and errMaxBytes bytes, then a "(sam: more in ...)" note if more remains.  An
-// empty (or missing) file is removed.
-func (s *Sam) checkerrs(errfile string) {
-	fi, err := os.Stat(errfile)
+// checkerrs reads the open error file fd and shows its output in the command
+// window: up to errMaxLines lines and errMaxBytes bytes, then a
+// "(sam: more in ...)" note if more remains.  It reports whether output was
+// truncated and the file should be retained.
+func (s *Sam) checkerrs(fd *os.File, errfile string) bool {
+	if _, err := fd.Seek(0, io.SeekStart); err != nil {
+		return false
+	}
+	fi, err := fd.Stat()
 	if err != nil || fi.Size() == 0 {
-		os.Remove(errfile)
-		return
+		return false
 	}
-	fd, err := os.Open(errfile)
-	if err != nil {
-		// untested: the file we just stat'd opens
-		return
-	}
-	defer fd.Close()
 	buf := make([]byte, errMaxBytes)
 	n, err := io.ReadFull(fd, buf)
 	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-		return
+		return false
 	}
 	if n <= 0 {
 		// untested: a non-empty file yields a read
-		return
+		return false
 	}
+	size := max(fi.Size(), int64(n))
 	nl, p := 0, 0
 	for nl < errMaxLines && p < n {
 		if buf[p] == '\n' {
@@ -437,14 +458,14 @@ func (s *Sam) checkerrs(errfile string) {
 		}
 		p++
 	}
-	if p == n && int64(n) < fi.Size() {
+	if p == n && int64(n) < size {
 		p = trimPartialUTF8(buf[:p])
 	}
 	// Insert in chunks smaller than STRSIZE so loginsert never overflows.
 	shown := buf[:p]
 	if stripCRLFOnShell {
 		shown = bytes.ReplaceAll(shown, []byte("\r\n"), []byte("\n"))
-		if int64(p) < fi.Size() {
+		if int64(p) < size {
 			shown = bytes.TrimSuffix(shown, []byte("\r"))
 		}
 	}
@@ -456,12 +477,14 @@ func (s *Sam) checkerrs(errfile string) {
 		s.termwrite(string(chunk[:m]))
 		chunk = chunk[m:]
 	}
-	if int64(p) < fi.Size() {
+	if int64(p) < size {
 		if len(shown) > 0 && shown[len(shown)-1] != '\n' {
 			s.termwrite("\n")
 		}
 		s.dprint("(sam: more in %s)\n", errfile)
+		return true
 	}
+	return false
 }
 
 // trimPartialUTF8 returns len(b) minus any incomplete multi-byte UTF-8 sequence

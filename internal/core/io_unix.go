@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/user"
 	"path"
 	"path/filepath"
 	"slices"
@@ -30,24 +29,6 @@ const (
 
 func defaultShell() string {
 	return "/bin/sh"
-}
-
-func samErrDir() string {
-	return "/tmp"
-}
-
-func defaultUser() string {
-	if u := os.Getenv("USER"); u != "" {
-		return u
-	}
-	// untested: $USER is always set in the harness, so the fallbacks are
-	// unused
-	if u, err := user.Current(); err == nil && u.Username != "" {
-		// untested
-		return u.Username
-	}
-	// untested
-	return "nobody"
 }
 
 func isCmdExe(string) bool { return false }

@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -37,33 +36,6 @@ func defaultShell() string {
 		return s
 	}
 	return "cmd.exe"
-}
-
-func samErrDir() string {
-	return os.TempDir()
-}
-
-func defaultUser() string {
-	if u := os.Getenv("USER"); u != "" {
-		return sanitizeUserName(u)
-	}
-	if u := os.Getenv("USERNAME"); u != "" {
-		return sanitizeUserName(u)
-	}
-	if u, err := user.Current(); err == nil && u.Username != "" {
-		return sanitizeUserName(u.Username)
-	}
-	return "nobody"
-}
-
-func sanitizeUserName(u string) string {
-	if i := strings.LastIndexAny(u, `\/`); i >= 0 {
-		u = u[i+1:]
-	}
-	if u == "" {
-		return "nobody"
-	}
-	return u
 }
 
 func isCmdExe(prog string) bool {

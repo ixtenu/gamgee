@@ -250,6 +250,14 @@ func runScript(t *testing.T, dir, file string, run func(t *testing.T, dir string
 		args = strings.Fields(string(data))
 	}
 
+	if filepath.Base(file) == "shelltrunc.txtar" {
+		orig := createShellErrFile
+		createShellErrFile = func() (*os.File, error) {
+			return os.OpenFile("gamgee-test.err", os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
+		}
+		defer func() { createShellErrFile = orig }()
+	}
+
 	// Run sam.
 	output := make(map[string][]byte)
 	switch args[0] {

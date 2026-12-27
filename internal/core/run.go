@@ -265,6 +265,7 @@ func Run(cfg Config, in io.Reader, out, err io.Writer) (status string) {
 func (s *Sam) run(cfg *Config) (status string) {
 	defer func() {
 		s.closeAllShells()
+		s.cleanupErrFile()
 		if r := recover(); r != nil {
 			if e, ok := r.(samExit); ok {
 				status = e.status

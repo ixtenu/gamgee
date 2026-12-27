@@ -118,18 +118,9 @@ func TestScenario(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// The host works in the process's directory.  Give each
-			// test binary its own $USER so parallel test packages
-			// do not collide on /tmp/sam.<user>.err.
+			// The host works in the process's directory.
 			t.Chdir(dir)
 			t.Setenv("HOME", dir)
-			user := fmt.Sprintf("gamgee-term-%d", os.Getpid())
-			t.Setenv("USER", user)
-			errDir := "/tmp"
-			if runtime.GOOS == "windows" {
-				errDir = os.TempDir()
-			}
-			t.Cleanup(func() { os.Remove(filepath.Join(errDir, "sam."+user+".err")) })
 
 			got := runScenario(t, string(ar.ReadFile("script")))
 			if *updateScenarios {

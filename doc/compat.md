@@ -292,12 +292,18 @@ uses a different protocol version, so the protocol cases do not apply.
   strings when no current file is loaded (such as with no files open or during
   `B <command`).  sam sets only `samfile` and `%`.  No recorded case inspects
   the shell environment.
-- In graphical mode, unassigned shell command output shown in the command window
-  is capped at 200 lines and 32 KiB (respecting UTF-8 character boundaries),
-  with `(sam: more in /tmp/sam.<user>.err)` appended when more remains.  sam
-  truncates at 25 lines and roughly 2 KiB (`BLOCKSIZE - 11` bytes).  Because the
-  recorded case `shelltrunc` asserts sam's 25-line cap, it runs only against
-  another sam; `testdata/g/shelltrunc.txtar` tests Gamgee's higher limit.
+- In graphical and text modes, unassigned shell command output is collected in a
+  private per-command temporary file (`gamgee-*.err` in `os.TempDir()`, mode
+  `0600`) rather than the shared `/tmp/sam.<user>.err`, so concurrent editors do
+  not overwrite each other's diagnostics.  Output shown in the command window is
+  capped at 200 lines and 32 KiB (respecting UTF-8 character boundaries), with
+  `(sam: more in <path>)` appended when more remains (sam truncates at 25 lines
+  and roughly 2 KiB, `BLOCKSIZE - 11` bytes).  Empty and non-truncated files are
+  removed immediately, and the latest truncated file is kept until replaced by
+  another truncated command or removed when Gamgee exits.  Because the recorded
+  case `shelltrunc` asserts sam's 25-line cap and `/tmp/sam.<user>.err` path, it
+  runs only against another sam; `testdata/g/shelltrunc.txtar` tests Gamgee's
+  behavior.
 - Remote mode (`-r` and `-s`, along with sam's `-t` remote-terminal path flag)
   has been removed.  Gamgee reuses `-t` to select its built-in text-mode (TUI)
   interface, which renders sam's overlapping windows, menus, and scrollbars into

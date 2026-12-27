@@ -313,7 +313,6 @@ func startEditor(t *testing.T, home string, display map[string]string, args ...s
 			e.cmd.Process.Kill()
 			<-e.exited
 		}
-		os.Remove(filepath.Join("/tmp", "sam."+filepath.Base(e.run)+".err"))
 		if t.Failed() {
 			t.Logf("what gamgee %s wrote:\n%s", strings.Join(args, " "), e.output.String())
 		}

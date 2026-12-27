@@ -2,11 +2,16 @@ package core
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/ixtenu/gamgee/internal/proto"
 )
 
 func TestShellEnvEdgeCases(t *testing.T) {
@@ -137,7 +142,14 @@ func TestCheckErrsByteCap(t *testing.T) {
 	s.cmd.unread = false
 	s.seq = 1
 
-	s.checkerrs(errfile)
+	fd, err := os.Open(errfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fd.Close()
+	if !s.checkerrs(fd, errfile) {
+		t.Errorf("checkerrs reported truncated=false, want true")
+	}
 	s.fileupdate(s.cmd, false, false)
 
 	got := string(s.cmd.b.c)
@@ -155,12 +167,19 @@ func TestCheckErrsByteCap(t *testing.T) {
 	if err := os.WriteFile(errfile, []byte(exact), 0o666); err != nil {
 		t.Fatal(err)
 	}
+	fd2, err := os.Open(errfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fd2.Close()
 	s2 := newSam(strings.NewReader(""), &out, &errb)
 	s2.downloaded = true
 	s2.cmd = s2.newfile()
 	s2.cmd.unread = false
 	s2.seq = 1
-	s2.checkerrs(errfile)
+	if s2.checkerrs(fd2, errfile) {
+		t.Errorf("exact byte cap: checkerrs reported truncated=true, want false")
+	}
 	s2.fileupdate(s2.cmd, false, false)
 	if got2 := string(s2.cmd.b.c); got2 != exact {
 		t.Errorf("exact byte cap: len=%d, want %d; suffix=%q", len(got2), len(exact), got2[max(0, len(got2)-40):])
@@ -203,10 +222,9 @@ func TestShellWriteBrokenPipe(t *testing.T) {
 
 	// Graphical (downloaded) mode: checkerrs must still show head's output
 	// in the command window instead of unwinding through syserror.
-	t.Setenv("USER", "gamgee-test-bpipe")
 	var gout, gerr bytes.Buffer
 	s := newSam(strings.NewReader(""), &gout, &gerr)
-	t.Cleanup(func() { os.Remove(s.samerr()) })
+	t.Cleanup(s.cleanupErrFile)
 	s.downloaded = true
 	s.cmd = s.newfile()
 	s.cmd.unread = false
@@ -253,5 +271,271 @@ func TestShellWriteBrokenPipe(t *testing.T) {
 		strings.NewReader("{\n10d\n1<echo hi\n}\nq\n"), &out, &errb)
 	if status != "0" || !strings.Contains(errb.String(), "changes not in sequence") {
 		t.Errorf("out-of-order <: status=%q stderr=%q", status, errb.String())
+	}
+}
+
+// TestShellErrFileLifecycle checks that downloaded-mode shell commands use
+// private temporary files in os.TempDir(), remove empty/non-truncated and
+// interrupted files immediately, keep only the latest truncated file, and
+// clean it up on exit.
+func TestShellErrFileLifecycle(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX sh/awk commands")
+	}
+	dir := t.TempDir()
+	tmpDir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("TMPDIR", tmpDir)
+	t.Setenv("TMP", tmpDir)
+	t.Setenv("TEMP", tmpDir)
+
+	listErrFiles := func() []string {
+		entries, err := os.ReadDir(tmpDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), "gamgee-") && strings.HasSuffix(e.Name(), ".err") {
+				names = append(names, filepath.Join(tmpDir, e.Name()))
+			}
+		}
+		return names
+	}
+
+	var out, errb bytes.Buffer
+	s := newSam(strings.NewReader(""), &out, &errb)
+	t.Cleanup(s.cleanupErrFile)
+	s.downloaded = true
+	s.cmd = s.newfile()
+	s.cmd.unread = false
+	s.seq = 1
+
+	runShell := func(cmd string) string {
+		s.cmd.b.c = nil
+		s.seq++
+		if !s.protect(func() { s.shell(nil, '!', []rune(cmd), 0) }) {
+			t.Fatalf("shell %q unwound via hiccough", cmd)
+		}
+		s.fileupdate(s.cmd, false, false)
+		return string(s.cmd.b.c)
+	}
+
+	// Empty output leaves no temp file.
+	if got := runShell("true"); got != "!\n" {
+		t.Fatalf("empty output = %q, want %q", got, "!\n")
+	}
+	if files := listErrFiles(); len(files) != 0 {
+		t.Fatalf("empty output left temp files: %v", files)
+	}
+
+	// Short (non-truncated) output displays completely and removes its file.
+	if got := runShell("echo hello"); got != "hello\n!\n" {
+		t.Fatalf("short output = %q, want %q", got, "hello\n!\n")
+	}
+	if files := listErrFiles(); len(files) != 0 {
+		t.Fatalf("short output left temp files: %v", files)
+	}
+
+	// First truncated command keeps one mode-0600 file in tmpDir.
+	got1 := runShell("awk 'BEGIN{for(i=0;i<210;i++)printf \"first-%d\\n\", i}'")
+	files := listErrFiles()
+	if len(files) != 1 {
+		t.Fatalf("after first truncated command: files = %v, want 1", files)
+	}
+	firstFile := files[0]
+	if !strings.Contains(got1, "(sam: more in "+firstFile+")\n") {
+		t.Fatalf("command output missing path %q:\n%s", firstFile, got1[max(0, len(got1)-120):])
+	}
+	fi, err := os.Stat(firstFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := fi.Mode().Perm(); perm != 0o600 {
+		t.Errorf("error file mode = %o, want 0600", perm)
+	}
+	data, err := os.ReadFile(firstFile)
+	if err != nil || !strings.Contains(string(data), "first-209\n") {
+		t.Errorf("first truncated file missing full output: err=%v", err)
+	}
+
+	// A subsequent non-truncated command removes its own file and leaves
+	// the previously kept truncated file intact.
+	if got := runShell("echo brief"); got != "brief\n!\n" {
+		t.Fatalf("brief output = %q, want %q", got, "brief\n!\n")
+	}
+	if files = listErrFiles(); len(files) != 1 || files[0] != firstFile {
+		t.Fatalf("after brief command: files = %v, want [%s]", files, firstFile)
+	}
+
+	// An interrupted shell command removes its own file and keeps firstFile.
+	intr := make(chan struct{}, 1)
+	s.intr = intr
+	intr <- struct{}{}
+	s.seq++
+	if s.protect(func() { s.shell(nil, '!', []rune("sleep 5"), 0) }) {
+		t.Fatalf("interrupted shell did not unwind")
+	}
+	s.intr = nil
+	if files = listErrFiles(); len(files) != 1 || files[0] != firstFile {
+		t.Fatalf("after interrupted command: files = %v, want [%s]", files, firstFile)
+	}
+
+	// A second truncated command replaces and removes firstFile.
+	got2 := runShell("awk 'BEGIN{for(i=0;i<210;i++)printf \"second-%d\\n\", i}'")
+	files = listErrFiles()
+	if len(files) != 1 {
+		t.Fatalf("after second truncated command: files = %v, want 1", files)
+	}
+	secondFile := files[0]
+	if secondFile == firstFile {
+		t.Fatalf("second truncated command reused %s", firstFile)
+	}
+	if _, err := os.Stat(firstFile); !os.IsNotExist(err) {
+		t.Errorf("first truncated file %s still exists: %v", firstFile, err)
+	}
+	if !strings.Contains(got2, "(sam: more in "+secondFile+")\n") {
+		t.Fatalf("second command output missing path %q", secondFile)
+	}
+
+	// Cleanup on exit removes the retained truncated file.
+	s.cleanupErrFile()
+	if files = listErrFiles(); len(files) != 0 {
+		t.Fatalf("after cleanupErrFile: files = %v, want none", files)
+	}
+}
+
+// TestShellErrFileConcurrent verifies that two downloaded-mode editors running
+// shell commands concurrently do not clobber or cross-display each other's
+// diagnostic output, and clean up their truncated files when they exit.
+func TestShellErrFileConcurrent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX sh/awk commands")
+	}
+	dir := t.TempDir()
+	tmpDir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("TMPDIR", tmpDir)
+	t.Setenv("TMP", tmpDir)
+	t.Setenv("TEMP", tmpDir)
+
+	const editors = 2
+	const iters = 6
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make(chan error, editors)
+
+	for id := range editors {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			var out, errb bytes.Buffer
+			s := newSam(strings.NewReader(""), &out, &errb)
+			defer s.cleanupErrFile()
+			s.downloaded = true
+			s.cmd = s.newfile()
+			s.cmd.unread = false
+			s.seq = 1
+
+			<-start
+			tag := fmt.Sprintf("ED%d", id)
+			other := fmt.Sprintf("ED%d", 1-id)
+			for i := range iters {
+				s.cmd.b.c = nil
+				s.seq++
+				var cmd string
+				if i%2 == 0 {
+					cmd = fmt.Sprintf("printf '%s-short-%d\\n'", tag, i)
+				} else {
+					cmd = fmt.Sprintf("awk 'BEGIN{for(j=0;j<210;j++)printf \"%s-long-%d-%%d\\n\", j}'", tag, i)
+				}
+				if !s.protect(func() { s.shell(nil, '!', []rune(cmd), 0) }) {
+					errs <- fmt.Errorf("editor %d iter %d: hiccough", id, i)
+					return
+				}
+				s.fileupdate(s.cmd, false, false)
+				got := string(s.cmd.b.c)
+				if strings.Contains(got, other) {
+					errs <- fmt.Errorf("editor %d iter %d saw other editor's output: %q", id, i, got[:min(len(got), 120)])
+					return
+				}
+				wantSub := fmt.Sprintf("%s-short-%d\n", tag, i)
+				if i%2 == 1 {
+					wantSub = fmt.Sprintf("%s-long-%d-0\n", tag, i)
+				}
+				if !strings.Contains(got, wantSub) {
+					errs <- fmt.Errorf("editor %d iter %d missing %q in %q", id, i, wantSub, got[:min(len(got), 120)])
+					return
+				}
+				if i%2 == 1 {
+					data, err := os.ReadFile(s.errfile)
+					if err != nil {
+						errs <- fmt.Errorf("editor %d iter %d read errfile: %v", id, i, err)
+						return
+					}
+					if !strings.Contains(string(data), fmt.Sprintf("%s-long-%d-209\n", tag, i)) {
+						errs <- fmt.Errorf("editor %d iter %d errfile corrupted", id, i)
+						return
+					}
+				}
+			}
+		}(id)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+
+	// Verify Run()'s defer also cleans up retained truncated error files.
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	term := NewTerm(outR, inW)
+	var stderr bytes.Buffer
+	done := make(chan string, 1)
+	go func() {
+		done <- Run(Config{}, inR, outW, &stderr)
+		outW.Close()
+		inR.Close()
+	}()
+	waitUnlock := func() {
+		for m := range term.read {
+			term.update(m)
+			if m.Typ == proto.Hack {
+				term.Send(proto.Tack)
+			}
+			if m.Typ == proto.Hunlock {
+				return
+			}
+		}
+		t.Fatal("host closed before Hunlock")
+	}
+	term.Send(proto.Tversion, uint16(2))
+	term.Send(proto.Tstartcmdfile, uint64(CmdFile))
+	waitUnlock()
+	term.Cmd("!awk 'BEGIN{for(i=0;i<210;i++)print i}'\n")
+	waitUnlock()
+	entries, err := os.ReadDir(tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("while running after truncated shell: %d temp files, want 1", len(entries))
+	}
+	term.Send(proto.Texit)
+	term.ExpectEOF()
+	inW.Close()
+	outR.Close()
+	<-done
+
+	entries, err = os.ReadDir(tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("after Run exit: %d temp files remain, want 0", len(entries))
 	}
 }

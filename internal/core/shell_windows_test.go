@@ -19,11 +19,9 @@ func TestWindowsShellBackgroundSurvivesClose(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
-	t.Setenv("USER", "gamgee-test-winbg")
-
 	var out, errb bytes.Buffer
 	s := newSam(strings.NewReader(""), &out, &errb)
-	t.Cleanup(func() { os.Remove(s.samerr()) })
+	t.Cleanup(s.cleanupErrFile)
 	s.downloaded = true
 	s.cmd = s.newfile()
 	s.cmd.unread = false
