@@ -1,0 +1,21 @@
+Writing a file whose own name does not exist prints (new file); a later partial
+write of the same name marks the buffer modified, unlike plan9port's sam
+(testdata/d/writenew).
+
+-- args --
+-d new
+-- stdin --
+a
+hi
+there
+.
+w
+1w
+-- stderr --
+ -. new
+?can't open "new": No such file or directory
+new: (new file) #9
+new: #3
+?changed files
+-- new.out --
+hi

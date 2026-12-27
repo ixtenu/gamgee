@@ -1,0 +1,26 @@
+Writing only part of a clean file to its own name marks the buffer modified so
+P shows it dirty and D and q warn before discarding the unwritten lines.
+
+-- args --
+-d a
+-- stdin --
+1w
+,p
+P
+D
+q
+q
+-- a --
+one
+two
+-- stdout --
+one
+two
+-- stderr --
+ -. a
+a: #4
+'-. a
+?changes to "a"
+?changed files
+-- a.out --
+one

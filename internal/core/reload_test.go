@@ -375,3 +375,45 @@ func TestKeepSymlinkRetargetNoRescue(t *testing.T) {
 		t.Errorf("after retarget: o = %q, want trailing norescue", optLines[1])
 	}
 }
+
+// TestCheckdiskAfterPartialWrite verifies that an addressed partial write of a
+// clean file to its own name marks the buffer dirty so a subsequent shell
+// command and checkdisk (even inside racyWindow) do not silently reload the
+// truncated file and destroy the remaining lines.
+func TestCheckdiskAfterPartialWrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell syntax for $sammod")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	writeFile(t, "a", "one\ntwo\n")
+
+	in := strings.Join([]string{
+		"1w",
+		"P",
+		"!echo sammod=$sammod",
+		",p",
+		"q",
+		"q",
+		"",
+	}, "\n")
+	var out, errb bytes.Buffer
+	status := Run(Config{Line: true, Files: []string{"a"}}, strings.NewReader(in), &out, &errb)
+	if status != "0" && status != "" {
+		t.Fatalf("status = %q, stderr = %q", status, errb.String())
+	}
+	wantOut := "sammod=1\none\ntwo\n"
+	if out.String() != wantOut {
+		t.Errorf("stdout = %q, want %q (stderr=%q)", out.String(), wantOut, errb.String())
+	}
+	if !strings.Contains(errb.String(), "'-. a\n") {
+		t.Errorf("expected dirty menu line in stderr, got %q", errb.String())
+	}
+	if !strings.Contains(errb.String(), "?changed files") {
+		t.Errorf("expected ?changed files on first q, got %q", errb.String())
+	}
+	if strings.Contains(errb.String(), "reloaded") {
+		t.Errorf("partial write triggered unexpected reload: %q", errb.String())
+	}
+}

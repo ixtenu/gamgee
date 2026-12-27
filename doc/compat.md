@@ -9,7 +9,7 @@ records what has been tested and where Gamgee differs.
 `internal/core/testdata/d` (123 cases, line-editor mode) and
 `internal/core/testdata/r` (84 cases, terminal protocol) were recorded from
 plan9port's C sam by the authors of its Go port.  Every case runs in-process
-under `go test ./...`, except four that test behaviors Gamgee intentionally
+under `go test ./...`, except five that test behaviors Gamgee intentionally
 changes (`replacedCases` in `internal/core/script_test.go`), which run only
 against another sam.  Cases for Gamgee's own features live in
 `internal/core/testdata/g` and are not run against other sams.
@@ -216,6 +216,13 @@ uses a different protocol version, so the protocol cases do not apply.
   and reports `?address range`.  `D`, `r`, `w`, `f`, `cd`, `S`, and `L` treat
   their arguments literally.  sam always treats `:line` as part of the file
   name.  No recorded case is affected.
+- Writing only part of a clean file to its own name (such as `1w`) marks the
+  buffer modified, because the file on disk no longer holds the full buffer.
+  sam leaves `cleanseq` equal to `seq` when the buffer was already clean, so
+  the buffer stays marked clean and `q`, `D`, or automatic reload can discard
+  the unwritten lines.  Because the recorded case `writenew` asserts sam's
+  behavior, it runs only against another sam; `testdata/g/writenew.txtar` and
+  `testdata/g/writepartialclean.txtar` test Gamgee's behavior.
 - Undoing past the last write marks the buffer modified in the menu and
   requires confirmation before `D` closes it (and resets `q`/`L` confirmation);
   redoing back to the written state marks it clean again.  sam restores the

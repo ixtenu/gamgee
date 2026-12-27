@@ -73,11 +73,17 @@ func (s *Sam) writef(f *File) {
 	if len(f.name) == 0 || samename {
 		if whole {
 			f.cleanseq = f.seq
+		} else {
+			f.cleanseq = -1
 		}
 		if f.cleanseq == f.seq {
 			s.state(f, Clean)
+			f.closeok = true
 		} else {
 			s.state(f, Dirty)
+			f.closeok = false
+			s.quitok = false
+			s.loadok = false
 		}
 	}
 	if newfile {
