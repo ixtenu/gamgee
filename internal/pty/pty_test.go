@@ -166,7 +166,7 @@ func TestPTYEchoOffAndInterruptAndCWD(t *testing.T) {
 	}
 
 	// Change directory and check OS CWD lookup on supported platforms.
-	send("cd sub && echo MOVED\n")
+	send("cd sub && echo MOV\"\"ED\n")
 	waitFor("MOVED")
 	waitFor("READY> ")
 	switch runtime.GOOS {
@@ -177,7 +177,7 @@ func TestPTYEchoOffAndInterruptAndCWD(t *testing.T) {
 	}
 
 	// Standard canonical password prompt (ICANON on, ECHO off): PasswordMode(false) is true.
-	send("stty icanon -echo; printf 'PW? '; read pw; stty echo; echo GOT:$pw\n")
+	send("stty icanon -echo; printf '%s? ' PW; read pw; stty echo; echo GOT:$pw\n")
 	waitFor("PW? ")
 	if p.EchoEnabled() {
 		t.Fatal("expected EchoEnabled() == false during stty -echo read")
@@ -195,7 +195,7 @@ func TestPTYEchoOffAndInterruptAndCWD(t *testing.T) {
 	// Interrupt a sleeping child without killing the shell.  Print SLEEPING
 	// from inside the child so it already owns the foreground process group
 	// before Interrupt runs.
-	send("/bin/sh -c 'echo SLEEPING; exec sleep 30'\n")
+	send("/bin/sh -c 'echo SLEEP\"\"ING; exec sleep 30'\n")
 	waitFor("SLEEPING")
 	san.ClearEcho()
 	if err := p.Interrupt(); err != nil {
