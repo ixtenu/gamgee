@@ -483,6 +483,7 @@ func (s *Sam) cmdloop() {
 		s.cmdupdate()
 		s.update()
 		s.tidydone()
+		s.editjumpdone()
 		if s.diskcheck {
 			s.diskcheck = false
 			s.checkdisk()

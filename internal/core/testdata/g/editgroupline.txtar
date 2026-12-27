@@ -1,0 +1,46 @@
+A line-qualified e inside a brace group must not commit early before the rest
+of the group runs: a following d reports ?changes not in sequence without
+crashing, a failing subcommand rolls back the e, and a following a/hi/ applies
+in sequence and selects the requested line after the group commits.
+
+-- args --
+-d a
+-- stdin --
+1{
+e b:1
+d
+}
+,p
+{
+e b:1
+999p
+}
+,p
+1{
+e b:1
+a/hi/
+}
+=
+p
+,p
+q
+q
+-- a --
+original
+-- b --
+x
+-- stdout --
+original
+original
+x
+x
+hi^D
+-- stderr --
+ -. a
+ -. b
+?changes not in sequence
+ -. b
+?address range
+ -. b
+1; #0,#2
+?changed files

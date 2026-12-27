@@ -262,8 +262,13 @@ func (s *Sam) loginsert(f *File, p0 Posn, str []rune) {
 	}
 
 	f.hiposn = p0
-	if !f.unread && !f.mod {
-		s.state(f, Dirty)
+	if !f.unread {
+		if f != s.cmd && !f.isShell() && f.cleanseq == f.seq {
+			f.cleanseq = -1
+		}
+		if !f.mod {
+			s.state(f, Dirty)
+		}
 	}
 }
 
@@ -299,8 +304,13 @@ func (s *Sam) logdelete(f *File, p0, p1 Posn) {
 	merge.n = p1 - merge.p0
 
 	f.hiposn = p1
-	if !f.unread && !f.mod {
-		s.state(f, Dirty)
+	if !f.unread {
+		if f != s.cmd && !f.isShell() && f.cleanseq == f.seq {
+			f.cleanseq = -1
+		}
+		if !f.mod {
+			s.state(f, Dirty)
+		}
 	}
 }
 
@@ -331,8 +341,13 @@ func (s *Sam) logsetname(f *File, str []rune) {
 		n:   Posn(len(str)),
 		buf: slices.Clone(str),
 	})
-	if !f.unread && !f.mod {
-		s.state(f, Dirty)
+	if !f.unread {
+		if f != s.cmd && !f.isShell() && f.cleanseq == f.seq {
+			f.cleanseq = -1
+		}
+		if !f.mod {
+			s.state(f, Dirty)
+		}
 	}
 }
 

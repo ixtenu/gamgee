@@ -64,6 +64,7 @@ type Sam struct {
 	diskcheck     bool                       // a shell command ran: look for files changed on disk
 	termfeatures  uint32                     // the protocol additions the terminal understands
 	tidies        []tidy                     // changes made by w, awaiting tidydone
+	editjumps     []fileJump                 // pending :line jumps from e, awaiting editjumpdone
 
 	// compat makes error text match the C sam byte-for-byte (capitalized %r
 	// strings).  Off in ordinary use (Go's lowercase errors read better and
@@ -307,6 +308,7 @@ func (s *Sam) rollbackPending() {
 	}
 	s.merge = Merge{}
 	s.tidies = nil
+	s.editjumps = nil
 	for _, f := range s.file {
 		if f == s.cmd || f.isShell() {
 			continue
@@ -496,6 +498,7 @@ func (s *Sam) hiccough(msg string) {
 	s.resetxec()
 	s.resetsys()
 	s.tidies = nil
+	s.editjumps = nil
 	if s.ioC != nil {
 		// untested
 		s.ioC.Close()
@@ -622,6 +625,20 @@ func (s *Sam) gotoline(f *File, line Posn) {
 	a := s.lineaddr(line, f.dot, 0)
 	s.moveto(f, a.r)
 	f.ndot = f.dot
+}
+
+// editjumpdone resolves line jumps queued by line-qualified e commands once
+// update has committed each read to its file's buffer.
+func (s *Sam) editjumpdone() {
+	jumps := s.editjumps
+	s.editjumps = nil
+	for _, j := range jumps {
+		if j.f.deleted || s.whichmenu(j.f) < 0 {
+			continue
+		}
+		j.f.tdot.p1 = -1 // Hcut/Hgrow moved the terminal's selection
+		s.gotoline(j.f, j.line)
+	}
 }
 
 // resolveStartFile resolves a command-line file argument, splitting a trailing

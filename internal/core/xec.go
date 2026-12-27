@@ -235,14 +235,11 @@ func (s *Sam) e_cmd(f *File, cp *Cmd) bool {
 	}
 	s.edit(f, cp.cmdc)
 	if hasline {
-		// Commit the read before resolving the line so lineaddr counts
-		// lines in the new text and an out-of-range line leaves the
-		// file open rather than rolling e back.
-		if f.seq == s.seq && s.fileupdate(f, false, s.downloaded) {
-			s.seq++
-		}
-		f.tdot.p1 = -1 // Hcut/Hgrow moved the terminal's selection
-		s.gotoline(f, line)
+		// Defer resolving the line until cmdloop commits the read via
+		// update, so subcommands in a group or loop still see the
+		// pre-command buffer while an out-of-range line still leaves
+		// the file open.
+		s.editjumps = addJump(s.editjumps, f, line)
 	}
 	return true
 }
