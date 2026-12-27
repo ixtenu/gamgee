@@ -705,7 +705,7 @@ func (s *Sam) bexecute(f *File, startp Posn) bool {
 				}
 			case OR:
 				// evaluate right choice later
-				if addinst(tl[j:], inst.alt, &tl[j].se) {
+				if addinst(tl, inst.alt, &tl[j].se) {
 					if ntl++; ntl >= NLIST {
 						s.error(Eoverflow)
 					}

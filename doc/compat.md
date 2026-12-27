@@ -259,6 +259,10 @@ uses a different protocol version, so the protocol cases do not apply.
   retried).  Because line-editor mode loads the current file before each
   command, this difference is visible only with a terminal; the `unreaderror`
   scenario tests it.
+- Backward regular expression searches deduplicate epsilon transitions across
+  the full thread list (matching forward searches) instead of only from the
+  current slot onward, so patterns with nested empty closures such as
+  `?((a*)*)*?` succeed rather than failing with `?reg. exp. list overflow`.
 - Shell commands (`!`, `<`, `>`, and `|`) receive five additional environment
   variables alongside `samfile` and `%`, all describing dot and the modified
   state of the current file (even when `<`, `>`, or `|` addresses another range

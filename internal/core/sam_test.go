@@ -1349,3 +1349,26 @@ func TestWriteFailureMarksDirty(t *testing.T) {
 		})
 	}
 }
+
+// TestBackwardRegexpNestedClosure verifies that backward searches with nested
+// empty closures deduplicate across the whole thread list (like forward
+// searches) instead of overflowing NLIST.
+func TestBackwardRegexpNestedClosure(t *testing.T) {
+	for _, script := range []string{
+		"$\n-/((a*)*)*/\np\n",
+		"$\n?((a*)*)*?\np\n",
+	} {
+		var out, errb bytes.Buffer
+		status := Run(Config{
+			Stream:  true,
+			NoPrint: true,
+			Scripts: []ScriptSource{{Value: script}},
+		}, strings.NewReader("ac\n"), &out, &errb)
+		if status != "0" {
+			t.Errorf("script %q: status = %q, stderr = %q", script, status, errb.String())
+		}
+		if strings.Contains(errb.String(), "overflow") {
+			t.Errorf("script %q overflowed: stderr = %q", script, errb.String())
+		}
+	}
+}
