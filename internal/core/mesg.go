@@ -277,11 +277,18 @@ func (s *Sam) rcv() int {
 	return s.inmesg(t)
 }
 
-func (s *Sam) whichfile(tag int) *File {
+func (s *Sam) looktag(tag int) *File {
 	for _, f := range s.file {
 		if f.tag == tag {
 			return f
 		}
+	}
+	return nil
+}
+
+func (s *Sam) whichfile(tag int) *File {
+	if f := s.looktag(tag); f != nil {
+		return f
 	}
 	s.hiccough("") // C: hiccough((char*)0)
 	return nil
@@ -643,10 +650,14 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		tag := s.inshort()
 		p0 := s.inposn()
 		p1 := s.inposn()
-		if s.termfeatures&proto.FeatureShell != 0 {
-			if f := s.whichfile(tag); f.isShell() {
-				s.shellSend(f, p0, p1)
-				break
+		if s.termfeatures&proto.FeatureShell != 0 && tag != s.cmd.tag {
+			if f := s.looktag(tag); f != nil {
+				if f.isShell() {
+					s.shellSend(f, p0, p1)
+					break
+				}
+			} else if tag != 0 {
+				s.whichfile(tag)
 			}
 		}
 		s.setgenstr(s.cmd, p0, p1)

@@ -94,7 +94,7 @@ func (t *Term) menu2open(but int) {
 			}
 			t.outcmd()
 			if tx == &t.cmd {
-				t.outTsll(proto.Tsend, 0, t.which.p0, t.which.p1)
+				t.outTsll(proto.Tsend, tx.tag, t.which.p0, t.which.p1)
 			} else {
 				t.outT0(proto.Tsearch)
 			}
@@ -553,20 +553,19 @@ func (t *Term) startmenu(but int, items []string, lasthit *int, done func(int, b
 	r := image.Rect(0, 0, wid, m.nshown*ih).Inset(-t.met.MenuMargin)
 	r = r.Sub(image.Pt(wid/2, m.hi*ih+t.m.LineHeight()/2))
 	r = r.Add(anchor)
-	var d image.Point
 	if r.Max.X > t.screen.Max.X {
-		d.X = t.screen.Max.X - r.Max.X
-	}
-	if r.Max.Y > t.screen.Max.Y {
-		d.Y = t.screen.Max.Y - r.Max.Y
+		r = r.Sub(image.Pt(r.Max.X-t.screen.Max.X, 0))
 	}
 	if r.Min.X < t.screen.Min.X {
-		d.X = t.screen.Min.X - r.Min.X
+		r = r.Add(image.Pt(t.screen.Min.X-r.Min.X, 0))
+	}
+	if r.Max.Y > t.screen.Max.Y {
+		r = r.Sub(image.Pt(0, r.Max.Y-t.screen.Max.Y))
 	}
 	if r.Min.Y < t.screen.Min.Y {
-		d.Y = t.screen.Min.Y - r.Min.Y
+		r = r.Add(image.Pt(0, t.screen.Min.Y-r.Min.Y))
 	}
-	m.rect = r.Add(d)
+	m.rect = r
 	m.textr.Max.X = m.rect.Max.X - t.met.MenuMargin
 	m.textr.Min.X = m.textr.Max.X - maxwid
 	m.textr.Min.Y = m.rect.Min.Y + t.met.MenuMargin
@@ -927,9 +926,9 @@ func (s *sweepMode) applyPreset(t *Term, name string) {
 	}
 	switch name {
 	case "F":
-		s.r = t.clampSweepRect(ws)
-	case "M":
 		s.r = t.clampSweepRect(t.screen)
+	case "M":
+		s.r = t.clampSweepRect(ws)
 	case "L":
 		s.r = t.clampSweepRect(image.Rect(ws.Min.X, ws.Min.Y, ws.Min.X+ws.Dx()/2, ws.Max.Y))
 	case "R":

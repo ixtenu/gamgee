@@ -310,3 +310,49 @@ func TestIMEPreeditPreservedAcrossBusyCommit(t *testing.T) {
 		t.Fatalf("after queued delBefore commit + preedit: got %+v, want Composing=true Text=%q Comp=[1,2] Sel=[2,2]", st, "글자abc\n")
 	}
 }
+
+func TestIMEEmptyPreeditModeAndCRLF(t *testing.T) {
+	s := newIMESession(t, "end\n")
+
+	// Empty SetPreedit must clear composing state.
+	s.term.SetPreedit("ab", 2, 2)
+	if !s.term.IMEState().Composing {
+		t.Fatal("expected Composing=true")
+	}
+	s.term.SetPreedit("", 0, 0)
+	if s.term.IMEState().Composing {
+		t.Error("SetPreedit(\"\", 0, 0) left Composing=true")
+	}
+
+	// IMECommit normalizes CRLF to a single LF.
+	s.term.IMECommit(0, 0, "x\r\ny")
+	s.settle()
+	if got := s.term.IMEState().Text; got != "x\nyend\n" {
+		t.Errorf("after CRLF IMECommit: Text = %q, want %q", got, "x\nyend\n")
+	}
+
+	// While in keyboard sweep mode, SetPreedit is cleared and IMECommit
+	// routes to the mode instead of inserting into the buffer.
+	s.term.Key(keys.Key{Name: "F3"})
+	s.term.Key(keys.Key{Name: "Home"})
+	s.term.Key(keys.Key{Name: "Down"})
+	s.term.Key(keys.Key{Name: "Down"})
+	s.term.Key(keys.Key{Name: "Return"}) // resize -> pick
+	s.term.Key(keys.Key{Name: "Return"}) // pick -> sweep
+	if s.term.Scene().Cursor != term.CursorSweep {
+		t.Fatalf("cursor = %v, want CursorSweep", s.term.Scene().Cursor)
+	}
+	s.term.SetPreedit("z", 1, 1)
+	if s.term.IMEState().Composing {
+		t.Error("SetPreedit during sweep mode set Composing=true")
+	}
+	s.term.IMECommit(0, 0, "f") // full-screen preset
+	if s.term.Scene().Sweep == nil || *s.term.Scene().Sweep != image.Rect(0, 0, 40, 12) {
+		t.Errorf("IMECommit(\"f\") in sweep mode: Sweep = %v, want (0,0)-(40,12)", s.term.Scene().Sweep)
+	}
+	s.term.Key(keys.Key{Name: "Escape"})
+	s.settle()
+	if got := s.term.IMEState().Text; got != "x\nyend\n" {
+		t.Errorf("IMECommit in sweep mode modified buffer: %q", got)
+	}
+}

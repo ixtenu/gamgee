@@ -589,31 +589,41 @@ func (t *Term) Mouse(pt image.Point, buttons int, mods keys.Mod, msec uint32) {
 		t.chording = false
 	}
 	chorded := false
-	if c, ok := t.keys.Chord(mods, ob, buttons); ok && c.Action.Command != keys.None {
-		if c.Action.Command == keys.Suspend {
-			t.triggerSuspend()
-		} else {
-			t.dismissPopup()
-			if c.Action.Command != keys.ScrollUpLine && c.Action.Command != keys.ScrollDownLine {
-				t.ClearPreedit()
+	canChord := !t.untilUp
+	switch m := t.mode.(type) {
+	case nil, *selectMode:
+	case *menuMode:
+		canChord = canChord && m.but != 0
+	default:
+		canChord = false
+	}
+	if canChord {
+		if c, ok := t.keys.Chord(mods, ob, buttons); ok && c.Action.Command != keys.None {
+			if c.Action.Command == keys.Suspend {
+				t.triggerSuspend()
+			} else {
+				t.dismissPopup()
+				if c.Action.Command != keys.ScrollUpLine && c.Action.Command != keys.ScrollDownLine {
+					t.ClearPreedit()
+				}
+				if !t.chording {
+					t.gesture++
+				}
+				t.kbdq = append(t.kbdq, keystroke{
+					iscmd:  true,
+					cmd:    c.Action.Command,
+					arg:    c.Action.Arg,
+					target: c.Target,
+					pt:     pt,
+					chord:  t.gesture,
+				})
 			}
-			if !t.chording {
-				t.gesture++
-			}
-			t.kbdq = append(t.kbdq, keystroke{
-				iscmd:  true,
-				cmd:    c.Action.Command,
-				arg:    c.Action.Arg,
-				target: c.Target,
-				pt:     pt,
-				chord:  t.gesture,
-			})
+			chorded = true
+			// Keep ignoring buttons only while some are still held; when
+			// the chord itself ended with all buttons up (as with the
+			// scroll wheel), the next click must not be swallowed.
+			t.chording = buttons != 0
 		}
-		chorded = true
-		// Keep ignoring buttons only while some are still held; when
-		// the chord itself ended with all buttons up (as with the
-		// scroll wheel), the next click must not be swallowed.
-		t.chording = buttons != 0
 	}
 	if t.chording {
 		buttons = 0
@@ -680,7 +690,7 @@ func (t *Term) handlemouse(moved bool) {
 		}
 		return
 	}
-	if t.hostlock == 2 || !t.pt.In(t.screen) {
+	if t.hostlock >= 2 || !t.pt.In(t.screen) {
 		if t.popup != nil && !t.pt.In(t.screen) {
 			t.popup.hi = -1
 		}
@@ -711,7 +721,7 @@ func (t *Term) handlemouse(moved bool) {
 		nwhich != nil && nwhich != t.which && t.bound(nwhich) {
 		t.focus(nwhich)
 	}
-	scr := t.which != nil && t.pt.In(t.which.scroll)
+	scr := t.which != nil && nwhich == t.which && t.pt.In(t.which.scroll)
 	if t.buttons != 0 {
 		t.ClearPreedit()
 		t.flushtyping(true)
@@ -1304,43 +1314,49 @@ func (t *Term) raspc(r *Rasp, p int) rune {
 }
 
 func (t *Term) ctlw(r *Rasp, o, p int) int {
-	if p--; p < o {
-		return o
-	}
-	if t.raspc(r, p) == '\n' {
+	if p <= o || !t.have(r, p-1) {
 		return p
 	}
-	for ; p >= o; p-- {
-		c := t.raspc(r, p)
-		if alnum(c) {
+	if t.raspc(r, p-1) == '\n' {
+		return p - 1
+	}
+	for p > o && t.have(r, p-1) {
+		if t.raspc(r, p-1) == '\n' {
+			return p
+		}
+		prev := t.prevcluster(r, p)
+		if prev < o {
+			return o
+		}
+		if t.clusterIsWord(r, prev, p) {
 			break
 		}
-		if c == '\n' {
-			return p + 1
+		p = prev
+	}
+	for p > o && t.have(r, p-1) {
+		prev := t.prevcluster(r, p)
+		if prev < o {
+			return o
 		}
+		if !t.clusterIsWord(r, prev, p) {
+			break
+		}
+		p = prev
 	}
-	for ; p > o && alnum(t.raspc(r, p-1)); p-- {
-	}
-	if p >= o {
-		return p
-	}
-	return o
+	return p
 }
 
 func (t *Term) ctlu(r *Rasp, o, p int) int {
-	if p--; p < o {
-		return o
-	}
-	if t.raspc(r, p) == '\n' {
+	if p <= o || !t.have(r, p-1) {
 		return p
 	}
-	for p-1 >= o && t.raspc(r, p-1) != '\n' {
+	if t.raspc(r, p-1) == '\n' {
+		return p - 1
+	}
+	for p > o && t.have(r, p-1) && t.raspc(r, p-1) != '\n' {
 		p--
 	}
-	if p >= o {
-		return p
-	}
-	return o
+	return p
 }
 
 func (t *Term) center(l *Flayer, a int) bool {

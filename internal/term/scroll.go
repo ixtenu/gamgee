@@ -12,10 +12,11 @@ import (
 // p1 out of tot.  minh is the least height it may have.
 func scrpos(r image.Rectangle, p0, p1, tot, minh int) image.Rectangle {
 	q := r
-	h := q.Max.Y - q.Min.Y
-	if tot == 0 {
+	h := max(q.Max.Y-q.Min.Y, 0)
+	if tot == 0 || h == 0 {
 		return q
 	}
+	minh = min(minh, h)
 	if tot > 1024*1024 {
 		tot >>= 10
 		p0 >>= 10
@@ -34,7 +35,7 @@ func scrpos(r image.Rectangle, p0, p1, tot, minh int) image.Rectangle {
 			q.Min.Y = q.Max.Y - minh
 		}
 	}
-	return q
+	return q.Intersect(r)
 }
 
 // thumb returns where the scroll bar of l stands.
@@ -89,7 +90,7 @@ func (s *scrollMode) track(t *Term) {
 		p0 := l.origin + l.f.CharOf(image.Pt(sc.Max.X, s.my))
 		s.y = scrpos(sc, p0, p0+l.f.NumChars, s.tot, s.minthm).Min.Y
 	}
-	l.mark = s.scr.Add(image.Pt(0, s.y-s.scr.Min.Y))
+	l.mark = s.scr.Add(image.Pt(0, s.y-s.scr.Min.Y)).Intersect(sc)
 }
 
 func (s *scrollMode) mouse(t *Term) {
@@ -176,6 +177,7 @@ func (t *Term) flselect(l *Flayer) {
 	l.p0, l.p1 = q, q
 	l.selback = false
 	l.cleargoal()
+	clearLineNavs(tx, l)
 	l.f.P0, l.f.P1, _ = flfp0p1(l)
 	if dclick && t.hostlock == 0 && tx.lock == 0 && t.bound(l) {
 		l.click = 0

@@ -425,3 +425,45 @@ func TestLoadSessionClearsMenu2Search(t *testing.T) {
 		t.Fatalf("after L init.sess: button 2 still has search item %q", got)
 	}
 }
+
+func TestSweepPresetsFAndMAndResizeFromZero(t *testing.T) {
+	s := newMenuSession(t, image.Pt(400, 300), []string{"f.txt"})
+	s.term.Command("B f.txt")
+	s.settle()
+	s.term.Key(keys.Key{Mods: keys.Ctrl, Name: "K"})
+	s.settle()
+
+	// Enter keyboard sweep via F3 -> resize -> Return.
+	s.term.Key(keys.Key{Name: "F3"})
+	s.term.Key(keys.Key{Name: "Home"})
+	s.term.Key(keys.Key{Name: "Down"})
+	s.term.Key(keys.Key{Name: "Down"})
+	s.term.Key(keys.Key{Name: "Return"})
+	s.term.Key(keys.Key{Name: "Return"})
+	if s.term.Scene().Cursor != term.CursorSweep {
+		t.Fatalf("cursor = %v, want CursorSweep", s.term.Scene().Cursor)
+	}
+	// 'f' snaps to full screen (starting at Y=0).
+	s.term.Key(keys.Key{Name: "F"})
+	sw := s.term.Scene().Sweep
+	if sw == nil || *sw != image.Rect(0, 0, 400, 300) {
+		t.Errorf("preset 'f' = %v, want (0,0)-(400,300)", sw)
+	}
+	// 'm' snaps to main area below command window (Min.Y > 0).
+	s.term.Key(keys.Key{Name: "M"})
+	sw = s.term.Scene().Sweep
+	if sw == nil || sw.Min.Y == 0 || sw.Max.Y != 300 {
+		t.Errorf("preset 'm' = %v, want main area below command window", sw)
+	}
+	s.term.Key(keys.Key{Name: "Escape"})
+
+	// Resizing to 0x0 and back must restore non-empty window rectangles.
+	s.term.Resize(image.Rect(0, 0, 0, 0))
+	s.term.Resize(image.Rect(0, 0, 500, 350))
+	s.settle()
+	for _, w := range s.term.Scene().Windows {
+		if w.R.Empty() {
+			t.Errorf("window had empty rect after 0x0 -> 500x350 resize: %+v", w)
+		}
+	}
+}

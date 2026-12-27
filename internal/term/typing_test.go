@@ -395,3 +395,27 @@ func TestExpandTabWideChars(t *testing.T) {
 		})
 	}
 }
+
+func TestEscapeSyncsDotAndCtlwCombiningCluster(t *testing.T) {
+	// 1. Escape selects newly typed text and syncs dot with the host so an
+	// immediately following sam command operates on that selection.
+	s := newTypingSession(t, image.Pt(60, 20), "world\n")
+	s.term.Type("hello ")
+	s.term.Key(keys.Key{Name: "Escape"})
+	s.settle()
+	s.term.Command("c/HI /")
+	s.settle()
+	if got := fileFirstLine(t, s.term.Scene()); got != "HI world\n" {
+		t.Errorf("after Escape + c/HI /: first line = %q, want %q", got, "HI world\n")
+	}
+
+	// 2. C-w over a combining mark deletes the whole word cluster rather
+	// than splitting the combining mark from its base letter.
+	s2 := newTypingSession(t, image.Pt(60, 20), "a e\u0301\n")
+	s2.term.Key(keys.Key{Name: "End"})
+	s2.term.Key(keys.Key{Mods: keys.Ctrl, Name: "W"})
+	s2.settle()
+	if got := fileFirstLine(t, s2.term.Scene()); got != "a \n" {
+		t.Errorf("after C-w on combining cluster: first line = %q, want %q", got, "a \n")
+	}
+}

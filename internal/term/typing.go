@@ -1094,7 +1094,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		t.center(cl, t.cmd.rasp.nrunes)
 
 	case keys.Escape:
-		if t.typeesc >= 0 {
+		if l == t.which && t.typeesc >= 0 {
 			// Normally the typing began before the cursor, but be
 			// sure: a selection that runs backwards breaks
 			// everything after.
@@ -1109,9 +1109,12 @@ func (t *Term) command(l *Flayer, k keystroke) {
 				t.flsetselect(&tx.l[i], tx.l[i].p0, tx.l[i].p1)
 			}
 		}
+		if tx != &t.cmd {
+			t.outcmd()
+		}
 
 	case keys.DelWord, keys.DelWordFwd, keys.DelBol, keys.DelBS, keys.Del:
-		if k.cmd == keys.DelWordFwd && a != l.p1 {
+		if (k.cmd == keys.DelWordFwd || k.cmd == keys.DelBS || k.cmd == keys.Del) && a != l.p1 {
 			t.flushtyping(true)
 			t.cut(tx, w, keep, true)
 			return
@@ -1143,8 +1146,8 @@ func (t *Term) command(l *Flayer, k keystroke) {
 			}
 			break
 		}
-		l.p0, l.p1 = p0, p1
 		if p0 != p1 {
+			l.p0, l.p1 = p0, p1
 			// cut locally if possible
 			if l == t.which && t.typestart >= 0 && t.typestart <= p0 && p1 == t.typeend {
 				t.hcut(tx.tag, p0, p1-p0)
@@ -1158,9 +1161,9 @@ func (t *Term) command(l *Flayer, k keystroke) {
 				t.flushtyping(false)
 				t.cut(tx, w, discard, true)
 			}
-		}
-		if l == t.which {
-			t.trimtyping(l.p0)
+			if l == t.which {
+				t.trimtyping(l.p0)
+			}
 		}
 
 	case keys.Snarf:

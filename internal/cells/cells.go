@@ -339,10 +339,11 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 		} else {
 			g.box(r, thin, Border, w.Command, w.Shell, w.Current)
 		}
-		g.fill(w.Scroll.Add(off), barRune, Bar, w.Command, w.Shell, w.Current)
-		g.fill(w.Thumb.Add(off), thumbRune, Thumb, w.Command, w.Shell, w.Current)
+		scrollR := w.Scroll.Add(off)
+		g.fill(scrollR, barRune, Bar, w.Command, w.Shell, w.Current)
+		g.fill(w.Thumb.Add(off).Intersect(scrollR), thumbRune, Thumb, w.Command, w.Shell, w.Current)
 		if !w.Mark.Empty() {
-			g.fill(w.Mark.Add(off), markRune, Mark, w.Command, w.Shell, w.Current)
+			g.fill(w.Mark.Add(off).Intersect(scrollR), markRune, Mark, w.Command, w.Shell, w.Current)
 		}
 		for _, l := range w.Lines {
 			y := l.Y + off.Y
@@ -414,8 +415,9 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 			g.CurrentTick = nil
 		}
 		if !mn.Scroll.Empty() {
-			g.fill(mn.Scroll.Add(off), barRune, Bar, false, false, false)
-			g.fill(mn.Thumb.Add(off), thumbRune, Thumb, false, false, false)
+			mScroll := mn.Scroll.Add(off)
+			g.fill(mScroll, barRune, Bar, false, false, false)
+			g.fill(mn.Thumb.Add(off).Intersect(mScroll), thumbRune, Thumb, false, false, false)
 		}
 		menuClip := r.Inset(mn.Border).Intersect(screenRect)
 		for _, it := range mn.Items {

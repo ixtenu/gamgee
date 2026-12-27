@@ -126,9 +126,10 @@ func (t *Term) flnew(l *Flayer, tx *Text) {
 func (t *Term) flrect(l *Flayer, r image.Rectangle) image.Rectangle {
 	r = r.Intersect(t.screen)
 	l.entire = r
-	l.scroll = r.Inset(t.met.Margin)
-	l.scroll.Max.X = l.scroll.Min.X + t.met.ScrollWidth
-	r = r.Inset(t.met.Margin)
+	inner := r.Inset(t.met.Margin)
+	l.scroll = inner
+	l.scroll.Max.X = min(l.scroll.Min.X+t.met.ScrollWidth, inner.Max.X)
+	r = inner
 	r.Min.X = l.scroll.Max.X + t.met.Gap
 	if r.Max.X < r.Min.X {
 		r.Max.X = r.Min.X
@@ -356,7 +357,7 @@ func (t *Term) flresize(dr image.Rectangle) {
 		l.clearcenter()
 		l.clearjump()
 	}
-	if old.Dx() <= 0 || old.Dy() <= 0 || dr.Dx() <= 0 || dr.Dy() <= 0 {
+	if dr.Dx() <= 0 || dr.Dy() <= 0 {
 		return
 	}
 	for _, l := range t.llist {
@@ -364,8 +365,14 @@ func (t *Term) flresize(dr image.Rectangle) {
 		if dr != old {
 			if l.anchorScreen.X > 0 && l.anchorScreen.Y > 0 {
 				r = t.scaleRect(l.anchor, l.anchorScreen)
-			} else {
+			} else if old.Dx() > 0 && old.Dy() > 0 {
 				r = t.scaleRect(l.entire.Sub(old.Min), old.Size())
+			} else if l.text == &t.cmd {
+				r = t.cmdRect()
+			} else if pr, ok := t.placerect(); ok {
+				r = pr
+			} else {
+				r = t.screen
 			}
 		}
 		l.visible = visNone

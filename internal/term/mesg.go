@@ -339,7 +339,11 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 
 	case proto.Hsetdot:
 		if t.havetext(m) {
-			if tx := t.whichtext(m); tx.dclick == dclickCanceled {
+			tx := t.whichtext(m)
+			if tx.dclick == dclickCanceled {
+				break
+			}
+			if sm, ok := t.mode.(*selectMode); ok && sm.l == &tx.l[tx.front] && !sm.dclick {
 				break
 			}
 			t.hsetdot(m, l, t.inlong(6))

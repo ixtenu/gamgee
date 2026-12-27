@@ -34,11 +34,11 @@ const maxIMEContext = 2000
 // placing the caret there when sel0 == sel1.
 func (t *Term) SetPreedit(text string, sel0, sel1 int) {
 	l := t.which
-	if l == nil {
+	runes := []rune(text)
+	if l == nil || t.mode != nil || len(runes) == 0 {
 		t.ClearPreedit()
 		return
 	}
-	runes := []rune(text)
 	sel0 = min(max(sel0, 0), len(runes))
 	sel1 = min(max(sel1, 0), len(runes))
 	if sel0 > sel1 {
@@ -89,6 +89,15 @@ func (t *Term) IMECommit(delBefore, delAfter int, text string) {
 	t.dismissPopup()
 	t.ClearPreedit()
 	text = strings.ReplaceAll(text, "\x00", "")
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	if km, ok := t.mode.(keyMode); ok {
+		if delBefore == 0 && delAfter == 0 && text != "" {
+			km.typeText(t, text)
+			t.pump()
+		}
+		return
+	}
 	if delBefore > 0 || delAfter > 0 {
 		t.kbdq = append(t.kbdq, keystroke{
 			iscmd:     true,
@@ -104,9 +113,6 @@ func (t *Term) IMECommit(delBefore, delAfter int, text string) {
 		})
 	}
 	for _, r := range text {
-		if r == '\r' {
-			r = '\n'
-		}
 		t.kbdq = append(t.kbdq, keystroke{r: r})
 	}
 	t.pump()

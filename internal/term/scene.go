@@ -167,10 +167,15 @@ func (t *Term) menuscene(m *menuMode) *Menu {
 		n := len(m.items)
 		r.Min.Y = m.scrollr.Min.Y + m.scrollr.Dy()*m.off/n
 		r.Max.Y = m.scrollr.Min.Y + m.scrollr.Dy()*(m.off+m.nshown)/n
-		if r.Max.Y < r.Min.Y+t.met.MinThumb {
-			r.Max.Y = r.Min.Y + t.met.MinThumb
+		minh := min(t.met.MinThumb, max(m.scrollr.Dy(), 0))
+		if r.Max.Y < r.Min.Y+minh {
+			if r.Min.Y+minh <= m.scrollr.Max.Y {
+				r.Max.Y = r.Min.Y + minh
+			} else {
+				r.Min.Y = r.Max.Y - minh
+			}
 		}
-		sm.Thumb = r
+		sm.Thumb = r.Intersect(m.scrollr)
 	}
 	return sm
 }

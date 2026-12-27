@@ -76,6 +76,9 @@ func (t *Term) hsetlayout(data []byte) {
 	t.typeesc = -1
 	t.modified = false
 	t.chordedit = chordEdit{}
+	if t.mode != nil {
+		t.waitUp()
+	}
 	t.mode = nil
 	t.menu = nil
 	t.sweep = nil
@@ -118,7 +121,9 @@ func (t *Term) hsetlayout(data []byte) {
 	}
 	t.cmd.nwin = 0
 	t.cmd.front = 0
-	t.cmd.origins = nil
+	for i := range t.cmd.origins {
+		t.cmd.origins[i].stale = true
+	}
 	for i := range t.cmd.linenavs {
 		t.cmd.linenavs[i].stale = true
 	}
