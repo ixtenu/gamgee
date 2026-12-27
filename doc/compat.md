@@ -371,8 +371,9 @@ uses a different protocol version, so the protocol cases do not apply.
   the configured shell (`/s /c` for `cmd.exe`, `-NoProfile -Command` for
   `powershell.exe`/`pwsh.exe`, and `-c` for POSIX shells such as Git Bash),
   export `$samfile` and `$%` with native backslashes for `cmd.exe` and forward
-  slashes for other shells, run in a Windows Job Object
-  (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) with `CREATE_NO_WINDOW`, and convert
+  slashes for other shells, run in a Windows Job Object (terminated on
+  interrupt or stop, without killing detached background processes on normal
+  command exit) with `CREATE_NO_WINDOW`, and convert
   CR LF to LF on all shell command output (`!`, `<`, `>`, `|`, `B <`) as well as
   `-d` and `-f` command input.  Configuration, state, and runtime `AF_UNIX`
   socket directories honor `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, and
