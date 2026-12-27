@@ -6,6 +6,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -297,7 +298,11 @@ func TestShellTwinsizeAndControlCWithSelection(t *testing.T) {
 	s.settle()
 
 	// Verify stty size matches the shell window's initial text area size.
-	s.term.Type("stty size\n")
+	sizeCmd := "stty size\n"
+	if runtime.GOOS == "illumos" || runtime.GOOS == "solaris" {
+		sizeCmd = "stty -a | head -n 2\n"
+	}
+	s.term.Type(sizeCmd)
 	sc := s.term.Scene()
 	var sw term.Window
 	for _, w := range sc.Windows {
@@ -311,7 +316,7 @@ func TestShellTwinsizeAndControlCWithSelection(t *testing.T) {
 		string(rune('0' + wantRows/10)),
 	}, ""))
 	_ = wantSize
-	// Wait for exact "R C" output from stty size.
+	// Wait for exact size output from stty.
 	s.waitScreen(fmtSize(wantRows, wantCols))
 
 	// Resize screen larger and verify stty size updates via Twinsize.
@@ -323,7 +328,7 @@ func TestShellTwinsizeAndControlCWithSelection(t *testing.T) {
 			sw = w
 		}
 	}
-	s.term.Type("stty size\n")
+	s.term.Type(sizeCmd)
 	s.waitScreen(fmtSize(sw.Text.Dy(), sw.Text.Dx()))
 
 	// Selecting text and pressing C-c snarfs instead of interrupting.
@@ -354,6 +359,9 @@ func TestShellTwinsizeAndControlCWithSelection(t *testing.T) {
 }
 
 func fmtSize(rows, cols int) string {
+	if runtime.GOOS == "illumos" || runtime.GOOS == "solaris" {
+		return "rows = " + itoa(rows) + "; columns = " + itoa(cols) + ";"
+	}
 	return itoa(rows) + " " + itoa(cols)
 }
 

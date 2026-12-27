@@ -8,6 +8,7 @@ package core
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -833,7 +834,7 @@ func TestReadErrors(t *testing.T) {
 		if completed {
 			t.Fatal("bufload completed, want read error")
 		}
-		want := "read: ?I/O error: \"Input/output error\"\n"
+		want := fmt.Sprintf("read: ?I/O error: %q\n", s.oserr(syscall.EIO))
 		if errb.String() != want {
 			t.Errorf("stderr = %q, want %q", errb.String(), want)
 		}
@@ -858,7 +859,7 @@ func TestReadErrors(t *testing.T) {
 		if completed {
 			t.Fatal("readio completed, want read error")
 		}
-		want := "read: ?I/O error: \"Input/output error\"\n"
+		want := fmt.Sprintf("read: ?I/O error: %q\n", s.oserr(syscall.EIO))
 		if errb.String() != want {
 			t.Errorf("stderr = %q, want %q", errb.String(), want)
 		}

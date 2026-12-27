@@ -338,6 +338,18 @@ func TestWinInterruptAndSnarf(t *testing.T) {
 
 	// Empty selection + C-c sends SIGINT to the foreground process.
 	h.pressKey("C-c")
+	// Wait for the shell prompt to return before typing the next command so
+	// shells that reset the TTY with TCSAFLUSH on returning to their line
+	// editor (such as illumos ksh93) do not discard input typed mid-signal.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		h.settle()
+		sc := h.screen()
+		if i := strings.Index(sc, "SLEEPING_NOW"); i >= 0 && strings.Contains(sc[i+len("SLEEPING_NOW"):], "$ ") {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
 	h.term.Type("printf '%s_%s\\n' AFTER INTR\n")
 	h.waitScreen("AFTER_INTR")
 }

@@ -25,7 +25,7 @@ café  delta
 1,2
 !printf 'multiline: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
 #8
-,>printf 'pipeall: line=%s col=%s dot=%s word=%s mod=%s stdin=%d\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod" "$(wc -c)"
+,>printf 'pipeall: line=%s col=%s dot=%s word=%s mod=%s stdin=%d\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod" $(wc -c)
 #0a/x/
 !printf 'dirty: line=%s col=%s dot=%s word=%s mod=%s\n' "$samline" "$samcol" "$samdot" "$samword" "$sammod"
 u

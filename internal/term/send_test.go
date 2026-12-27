@@ -546,6 +546,21 @@ func TestBareSendShellWindow(t *testing.T) {
 		s := newSendSession(t, image.Pt(80, 44), map[string]string{"f.txt": "hello\n"}, []string{"f.txt"})
 		s.term.Command("W")
 		s.settle()
+		s.waitScreen("$ ")
+
+		waitPromptAfter := func(marker string) {
+			t.Helper()
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
+				s.settle()
+				sc := s.screen()
+				if i := strings.Index(sc, marker); i >= 0 && strings.Contains(sc[i+len(marker):], "$ ") {
+					return
+				}
+				time.Sleep(15 * time.Millisecond)
+			}
+			t.Fatalf("timed out waiting for prompt after %q:\n%s", marker, s.screen())
+		}
 
 		// Put marker in snarf buffer and verify shell send leaves it intact.
 		s.clipboard = []byte("KEEP_SNARF")
@@ -557,7 +572,7 @@ func TestBareSendShellWindow(t *testing.T) {
 		s.term.Command("/^printf '%s_%s\\\\n' SHELL KEY_OK$/")
 		s.settle()
 		s.press("A-Return")
-		s.waitScreen("SHELL_KEY_OK")
+		waitPromptAfter("SHELL_KEY_OK")
 
 		// Empty selection on a single non-whitespace token ("pwd") after a
 		// clean prompt expands and executes in the shell window.
@@ -571,7 +586,7 @@ func TestBareSendShellWindow(t *testing.T) {
 		// Collapse to the end of "pwd" (empty selection) and send.
 		s.press("Right")
 		s.press("A-Return")
-		s.waitScreen("/toksub")
+		waitPromptAfter("/toksub")
 
 		// Empty selection on blank space is a no-op (must not send snarf).
 		s.term.Type("   ")
@@ -588,12 +603,12 @@ func TestBareSendShellWindow(t *testing.T) {
 		// once: five pure-ASCII lines (~2300 bytes total, each well under the
 		// 1024-byte BSD/macOS MAX_CANON line limit) fit on screen so the rasp
 		// holds all of them while exceeding a single Tshelltype frame.
-		s.term.Type("awk 'BEGIN{for(i=0;i<4;i++){printf \"true \";for(j=0;j<450;j++)printf \"a\";printf \" &&\\n\"}printf \"true \";for(j=0;j<450;j++)printf \"a\";printf \" && printf %%s_%%s\\\\n LONG SENT\\nLONG_READY\\n\"}'\n")
+		s.term.Type("awk 'BEGIN{for(i=0;i<4;i++){printf \"true \";for(j=0;j<450;j++)printf \"a\";printf \" &&\\n\"}printf \"true \";for(j=0;j<450;j++)printf \"a\";printf \" && printf \\\"%%s_%%s\\\\n\\\" LONG SENT\\nLONG_READY\\n\"}'\n")
 		s.waitScreen("LONG_READY ")
-		s.term.Command("/^true a+ &&$/,/&& printf %s_%s\\\\n LONG SENT$/")
+		s.term.Command("/^true a+ &&$/,/&& printf \"%s_%s\\\\n\" LONG SENT$/")
 		s.settle()
 		s.press("A-Return")
-		s.waitScreen("LONG_SENT")
+		waitPromptAfter("LONG_SENT")
 
 		// Mouse-targeted send over an unfocused live shell window sends to
 		// that shell window's PTY while keeping focus on the file window.
