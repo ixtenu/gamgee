@@ -5,6 +5,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -95,7 +96,7 @@ func (e *Editor) readByte(timeout time.Duration) (byte, error) {
 		}
 		return 0, io.EOF
 	}
-	if e.tty != nil && errors.Is(err, io.EOF) {
+	if e.tty != nil && (errors.Is(err, io.EOF) || errors.Is(err, syscall.EIO)) {
 		return 0, ErrStopped
 	}
 	return 0, err

@@ -332,3 +332,59 @@ func TestPTYSetStopAndIdleAndHangup(t *testing.T) {
 		}
 	})
 }
+
+// TestUnixTTYPollSelectFallback verifies the select(2) fallback path used when
+// poll(2) returns POLLNVAL (such as on /dev/tty on macOS): timeouts, readable
+// input, wakeup signals, and EBADF on a closed descriptor.
+func TestUnixTTYPollSelectFallback(t *testing.T) {
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inW.Close()
+
+	tty := newUnixTTY(inR, inW).(*unixTTY)
+	defer tty.close()
+	tty.useSelect = true
+
+	// 1. Timeout when no data arrives.
+	if err := tty.poll(20 * time.Millisecond); !errors.Is(err, errTimeout) {
+		t.Fatalf("pollSelect timeout = %v, want errTimeout", err)
+	}
+
+	// 2. Wakeup pipe delivers resize signal while waiting.
+	done := make(chan error, 1)
+	go func() {
+		done <- tty.poll(-1)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	tty.resized.Store(true)
+	_, _ = unix.Write(tty.pipeW, []byte{1})
+	select {
+	case err := <-done:
+		if !errors.Is(err, errResize) {
+			t.Fatalf("pollSelect wakeup = %v, want errResize", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("pollSelect did not wake up on resize pipe")
+	}
+
+	// 3. Readable input returns nil.
+	if _, err := inW.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tty.poll(time.Second); err != nil {
+		t.Fatalf("pollSelect readable = %v, want nil", err)
+	}
+	var buf [1]byte
+	if _, err := inR.Read(buf[:]); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. Closed fd hits EBADF (via poll POLLNVAL -> pollSelect EBADF -> ErrStopped).
+	tty.useSelect = false
+	inR.Close()
+	if err := tty.poll(time.Second); !errors.Is(err, ErrStopped) {
+		t.Fatalf("poll on closed fd = %v, want ErrStopped", err)
+	}
+}

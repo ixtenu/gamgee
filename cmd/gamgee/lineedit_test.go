@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/rescue"
 )
 
@@ -991,5 +992,57 @@ func TestLineModeStartupNotice(t *testing.T) {
 	p2.send("q\r")
 	if code := p2.waitExit(); code != 0 {
 		t.Fatalf("p2 exit = %d", code)
+	}
+}
+
+func TestPollReaderSelectFallback(t *testing.T) {
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inW.Close()
+
+	stop := make(chan struct{})
+	intr := make(chan struct{}, 1)
+	pr, err := newPollReader(inR, stop, intr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pr.Close()
+	pr.useSelect = true
+
+	// 1. Readable bytes via select fallback.
+	if _, err := inW.WriteString("hi\n"); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 16)
+	n, err := pr.Read(buf)
+	if err != nil || string(buf[:n]) != "hi\n" {
+		t.Fatalf("Read = (%q, %v), want (\"hi\\n\", nil)", string(buf[:n]), err)
+	}
+
+	// 2. Wakeup pipe delivers interrupt while waiting in select.
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := pr.Read(buf)
+		errCh <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	intr <- struct{}{}
+	pr.wake()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, core.ErrInterrupt) {
+			t.Fatalf("Read after intr = %v, want core.ErrInterrupt", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("pollReader select did not wake on intr")
+	}
+
+	// 3. Closed fd via POLLNVAL -> waitSelect -> EBADF -> core.ErrStopped.
+	pr.useSelect = false
+	inR.Close()
+	if _, err := pr.Read(buf); !errors.Is(err, core.ErrStopped) {
+		t.Fatalf("Read on closed fd = %v, want core.ErrStopped", err)
 	}
 }

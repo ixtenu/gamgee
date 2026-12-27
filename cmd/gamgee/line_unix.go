@@ -147,12 +147,13 @@ func setupInteractiveLine(cfg *core.Config, stdin io.Reader, stdout, stderr io.W
 // lineedit is disabled) so blocking reads wake up on stop, interrupt, or TTY
 // hangup without setting O_NONBLOCK on standard input.
 type pollReader struct {
-	f     *os.File
-	fd    int
-	pipeR int
-	pipeW int
-	stop  <-chan struct{}
-	intr  <-chan struct{}
+	f         *os.File
+	fd        int
+	pipeR     int
+	pipeW     int
+	stop      <-chan struct{}
+	intr      <-chan struct{}
+	useSelect bool
 
 	mu     sync.Mutex
 	closed bool
@@ -248,6 +249,16 @@ func (r *pollReader) Read(p []byte) (int, error) {
 		if r.interrupted() {
 			return 0, core.ErrInterrupt
 		}
+		if r.useSelect {
+			if err := r.waitSelect(); err != nil {
+				return 0, err
+			}
+			n, err := r.f.Read(p)
+			if errors.Is(err, syscall.EIO) {
+				return 0, core.ErrStopped
+			}
+			return n, err
+		}
 		fds := []unix.PollFd{
 			{Fd: int32(r.fd), Events: unix.POLLIN},
 			{Fd: int32(r.pipeR), Events: unix.POLLIN},
@@ -275,8 +286,54 @@ func (r *pollReader) Read(p []byte) (int, error) {
 			}
 			return n, err
 		}
-		if fds[0].Revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) != 0 {
+		if fds[0].Revents&(unix.POLLHUP|unix.POLLERR) != 0 {
 			return 0, core.ErrStopped
+		}
+		if fds[0].Revents&unix.POLLNVAL != 0 {
+			// On macOS, poll(2) returns POLLNVAL for /dev/tty; fall back
+			// to select(2).
+			r.useSelect = true
+		}
+	}
+}
+
+func (r *pollReader) waitSelect() error {
+	if r.fd < 0 || r.fd >= unix.FD_SETSIZE || r.pipeR < 0 || r.pipeR >= unix.FD_SETSIZE {
+		return core.ErrStopped
+	}
+	nfds := max(r.fd, r.pipeR) + 1
+	for {
+		if r.stopped() {
+			return core.ErrStopped
+		}
+		if r.interrupted() {
+			return core.ErrInterrupt
+		}
+		var rfds unix.FdSet
+		rfds.Zero()
+		rfds.Set(r.fd)
+		rfds.Set(r.pipeR)
+		_, err := unix.Select(nfds, &rfds, nil, nil, nil)
+		if err != nil {
+			if err == unix.EINTR {
+				continue
+			}
+			if err == unix.EBADF {
+				return core.ErrStopped
+			}
+			return err
+		}
+		if rfds.IsSet(r.pipeR) {
+			r.drainPipe()
+			if r.stopped() {
+				return core.ErrStopped
+			}
+			if r.interrupted() {
+				return core.ErrInterrupt
+			}
+		}
+		if rfds.IsSet(r.fd) {
+			return nil
 		}
 	}
 }

@@ -35,6 +35,7 @@ type unixTTY struct {
 
 	orig      *unix.Termios
 	rawActive bool
+	useSelect bool
 
 	sigCh    chan os.Signal
 	stopSig  chan struct{}
@@ -309,6 +310,9 @@ func (t *unixTTY) drainPipe() {
 }
 
 func (t *unixTTY) poll(timeout time.Duration) error {
+	if t.useSelect {
+		return t.pollSelect(timeout)
+	}
 	var deadline time.Time
 	if timeout >= 0 {
 		deadline = time.Now().Add(timeout)
@@ -351,8 +355,73 @@ func (t *unixTTY) poll(timeout time.Duration) error {
 		if fds[0].Revents&unix.POLLIN != 0 {
 			return nil
 		}
-		if fds[0].Revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) != 0 {
+		if fds[0].Revents&(unix.POLLHUP|unix.POLLERR) != 0 {
 			return ErrStopped
+		}
+		if fds[0].Revents&unix.POLLNVAL != 0 {
+			// On macOS, poll(2) returns POLLNVAL for /dev/tty; fall back
+			// to select(2), which supports /dev/tty (and still returns
+			// EBADF if the descriptor is actually invalid).
+			t.useSelect = true
+			if timeout >= 0 {
+				rem := time.Until(deadline)
+				if rem <= 0 {
+					return errTimeout
+				}
+				return t.pollSelect(rem)
+			}
+			return t.pollSelect(-1)
+		}
+	}
+}
+
+func (t *unixTTY) pollSelect(timeout time.Duration) error {
+	if t.inFd < 0 || t.inFd >= unix.FD_SETSIZE || t.pipeR < 0 || t.pipeR >= unix.FD_SETSIZE {
+		return ErrStopped
+	}
+	var deadline time.Time
+	if timeout >= 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	nfds := max(t.inFd, t.pipeR) + 1
+	for {
+		if err := t.checkSignals(); err != nil {
+			return err
+		}
+		var tv *unix.Timeval
+		if timeout >= 0 {
+			rem := time.Until(deadline)
+			if rem <= 0 {
+				return errTimeout
+			}
+			v := unix.NsecToTimeval(max(rem.Nanoseconds(), int64(time.Microsecond)))
+			tv = &v
+		}
+		var rfds unix.FdSet
+		rfds.Zero()
+		rfds.Set(t.inFd)
+		rfds.Set(t.pipeR)
+		n, err := unix.Select(nfds, &rfds, nil, nil, tv)
+		if err != nil {
+			if err == unix.EINTR {
+				continue
+			}
+			if err == unix.EBADF {
+				return ErrStopped
+			}
+			return err
+		}
+		if rfds.IsSet(t.pipeR) {
+			t.drainPipe()
+			if err := t.checkSignals(); err != nil {
+				return err
+			}
+		}
+		if n == 0 {
+			return errTimeout
+		}
+		if rfds.IsSet(t.inFd) {
+			return nil
 		}
 	}
 }
