@@ -51,6 +51,12 @@ type comObject struct {
 	vtbl *[16]uintptr
 }
 
+// call invokes COM vtable slot with o as the implicit receiver.  The pragma
+// tells the compiler that uintptr(unsafe.Pointer(&local)) arguments escape to
+// the heap and stay live across syscall.SyscallN even if the goroutine stack
+// grows or shrinks inside call.
+//
+//go:uintptrescapes
 func (o *comObject) call(slot int, args ...uintptr) uintptr {
 	all := make([]uintptr, 1+len(args))
 	all[0] = uintptr(unsafe.Pointer(o))

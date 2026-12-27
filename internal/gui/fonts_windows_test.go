@@ -3,8 +3,10 @@
 package gui
 
 import (
+	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	"gioui.org/font"
 	"gioui.org/font/gofont"
@@ -55,6 +57,45 @@ func TestDirectWriteExtraFonts(t *testing.T) {
 		ag := shaper.ft.glyph(shaper.fontMap, g.gs[0])
 		if ag.fallback || ag.page == nil || ag.rect.Empty() {
 			t.Errorf("%s: rasterized 'M' glyph unexpectedly empty: %+v", want.spec, ag)
+		}
+	}
+}
+
+//go:noinline
+func growStackForDWriteTest(n int) byte {
+	var pad [200]byte
+	pad[n%64] = byte(n)
+	if n <= 0 {
+		return pad[0]
+	}
+	return growStackForDWriteTest(n-1) + pad[n%64]
+}
+
+// TestDirectWriteGCStackShrink stresses comObject.call under concurrent GC
+// stack shrinking to verify pointer arguments remain valid across DirectWrite
+// COM calls.
+func TestDirectWriteGCStackShrink(t *testing.T) {
+	want := len(dwriteExtraFontPaths())
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				runtime.GC()
+			}
+		}
+	}()
+	dur := time.Second
+	if testing.Short() {
+		dur = 100 * time.Millisecond
+	}
+	for start := time.Now(); time.Since(start) < dur; {
+		growStackForDWriteTest(400)
+		if got := len(dwriteExtraFontPaths()); got != want {
+			t.Fatalf("dwriteExtraFontPaths returned %d paths, want %d", got, want)
 		}
 	}
 }
