@@ -36,6 +36,11 @@ type imeState struct {
 	cancelPending bool
 	cancelling    key.Range
 
+	// suppressSel skips the SelectionEvent paired with a suppressed
+	// EditorInsert so it does not begin a batch and resurrect a cleared
+	// preedit.
+	suppressSel bool
+
 	// The last SelectionCmd and Snippet sent to Gio, so unchanged state is
 	// not resent every frame.
 	lastSel  key.SelectionCmd
@@ -96,6 +101,7 @@ func (m *imeState) begin() {
 // bound Option or printable key discards the text that interpretKeyEvents just
 // produced.
 func (m *imeState) discard() {
+	m.suppressSel = false
 	if !m.batch.active {
 		return
 	}
@@ -109,22 +115,34 @@ func (m *imeState) edit(e key.EditEvent, suppress bool) {
 	if suppress {
 		// Gio's EditorInsert already advanced Gio's selection and
 		// snippet; mark sent=false so sync restores the terminal's
-		// true state.
+		// true state, and ignore the paired SelectionEvent.
 		pos := r.Start + len(runes)
 		m.gioSel = key.Range{Start: pos, End: pos}
+		m.suppressSel = true
 		m.sent = false
 		return
 	}
+	m.suppressSel = false
 	m.begin()
 	b := &m.batch
 
-	// Swallow Gio's clearPreedit echo after an external cancellation.
-	if m.cancelPending && r == m.cancelling && len(runes) == 0 {
+	// Swallow Gio's clearPreedit echo after an external cancellation.  If a
+	// different edit arrives instead (for example, when Wayland skipped
+	// clearPreedit), abandon the stale cancellation so the new edit runs
+	// normally.
+	wasStaleCancel := false
+	if m.cancelPending {
+		if r == m.cancelling && len(runes) == 0 {
+			m.cancelPending = false
+			m.gioComposing = false
+			m.gioSel = key.Range{Start: r.Start, End: r.Start}
+			m.sent = false
+			return
+		}
 		m.cancelPending = false
 		m.gioComposing = false
-		m.gioSel = key.Range{Start: r.Start, End: r.Start}
 		m.sent = false
-		return
+		wasStaleCancel = true
 	}
 
 	// Clearing or replacing the active composing region.
@@ -148,7 +166,7 @@ func (m *imeState) edit(e key.EditEvent, suppress bool) {
 
 	b.flushPending()
 	sel := normRange(m.gioSel)
-	if !m.cancelPending && !m.gioComposing && (r.Start < sel.Start || r.End > sel.End) {
+	if !wasStaleCancel && !m.gioComposing && (r.Start < sel.Start || r.End > sel.End) {
 		// Surrounding-text deletion (Wayland delete_surrounding_text).
 		before := max(sel.Start-r.Start, 0)
 		after := max(r.End-sel.End, 0)
@@ -180,6 +198,7 @@ func (m *imeState) edit(e key.EditEvent, suppress bool) {
 }
 
 func (m *imeState) composition(e key.CompositionEvent) {
+	m.suppressSel = false
 	m.begin()
 	b := &m.batch
 	r := key.Range(e)
@@ -211,8 +230,14 @@ func (m *imeState) composition(e key.CompositionEvent) {
 }
 
 func (m *imeState) selection(e key.SelectionEvent) {
-	m.begin()
 	r := key.Range(e)
+	if m.suppressSel {
+		m.suppressSel = false
+		m.gioSel = r
+		m.sent = false
+		return
+	}
+	m.begin()
 	m.gioSel = r
 	if m.gioComposing {
 		s0 := min(max(r.Start-m.gioCompose.Start, 0), len(m.batch.preedit))
@@ -239,6 +264,7 @@ func (m *imeState) focus(gtx layout.Context, e key.FocusEvent) {
 
 // flush applies the collected IME event batch to t.
 func (m *imeState) flush(t *term.Term) {
+	m.suppressSel = false
 	b := &m.batch
 	if !b.active {
 		return
@@ -249,11 +275,11 @@ func (m *imeState) flush(t *term.Term) {
 		m.preeditRunes = nil
 		m.preeditSel = key.Range{}
 	}
-	if m.gioComposing {
+	if m.gioComposing && !m.cancelPending && len(b.preedit) > 0 {
 		t.SetPreedit(string(b.preedit), b.preeditSel.Start, b.preeditSel.End)
 		m.preeditRunes = slices.Clone(b.preedit)
 		m.preeditSel = b.preeditSel
-	} else if b.hadPreedit {
+	} else if b.hadPreedit || (m.gioComposing && !m.cancelPending) {
 		t.ClearPreedit()
 		m.preeditRunes = nil
 		m.preeditSel = key.Range{}

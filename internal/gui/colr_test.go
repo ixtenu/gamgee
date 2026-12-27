@@ -478,3 +478,75 @@ func TestColrSweepGradient(t *testing.T) {
 		t.Errorf("repeat 10..110 at 5 deg: r=%.2f b=%.2f, want mostly blue", got.r, got.b)
 	}
 }
+
+func TestColrRadialGradientEdgeCases(t *testing.T) {
+	red := colrRGBA{r: 1, a: 1}
+	blue := colrRGBA{b: 1, a: 1}
+	id := colrMat{xx: 1, yy: 1}
+
+	t.Run("degenerate_shrinking_concentric", func(t *testing.T) {
+		stops := []colrStop{{offset: 0.5, col: red}, {offset: 0.5, col: blue}}
+		dst := &colrBuf{w: 100, h: 100, pix: make([]colrRGBA, 100*100)}
+		(&colrRenderer{}).fillRadialGradient(dst, nil, id, stops, tables.ExtendPad, 50, 50, 40, 50, 50, 0)
+		// r(0.5) = 20.  Inside d < 20 has t > 0.5 (blue); outside d > 20 has t < 0.5 (red).
+		inside := dst.pix[50*100+55]
+		if inside.b < 0.9 || inside.r > 0.1 {
+			t.Errorf("inside shrinking cone: got %+v, want blue", inside)
+		}
+		outside := dst.pix[50*100+80]
+		if outside.r < 0.9 || outside.b > 0.1 {
+			t.Errorf("outside shrinking cone: got %+v, want red", outside)
+		}
+	})
+
+	t.Run("degenerate_eccentric_cone", func(t *testing.T) {
+		stops := []colrStop{{offset: 0.5, col: red}, {offset: 0.5, col: blue}}
+		dst := &colrBuf{w: 100, h: 100, pix: make([]colrRGBA, 100*100)}
+		(&colrRenderer{}).fillRadialGradient(dst, nil, id, stops, tables.ExtendPad, 20, 50, 0, 70, 50, 25)
+		// Left of the cone apex (x=5, y=50) is outside the cone and must stay transparent.
+		if p := dst.pix[50*100+5]; p.a != 0 {
+			t.Errorf("outside eccentric cone painted: got %+v, want transparent", p)
+		}
+		// Near apex (x=25, y=50) is inside the cone with t < 0.5 -> red.
+		if p := dst.pix[50*100+25]; p.r < 0.9 || p.b > 0.1 {
+			t.Errorf("before t0 in eccentric cone: got %+v, want red", p)
+		}
+		// At x=70, y=50 (t >= 0.5) -> blue.
+		if p := dst.pix[50*100+70]; p.b < 0.9 || p.r > 0.1 {
+			t.Errorf("past t0 in eccentric cone: got %+v, want blue", p)
+		}
+	})
+
+	t.Run("negative_normalized_radii_with_positive_cone", func(t *testing.T) {
+		// r0=0, r1=40 with stops at t0=-2, t1=-1 gives rad0=-80, rad1=-40,
+		// both negative but unequal; the valid cone (t >= 2) must still paint blue.
+		stops := []colrStop{{offset: -2, col: red}, {offset: -1, col: blue}}
+		dst := &colrBuf{w: 100, h: 100, pix: make([]colrRGBA, 100*100)}
+		(&colrRenderer{}).fillRadialGradient(dst, nil, id, stops, tables.ExtendPad, 50, 50, 0, 50, 50, 40)
+		if p := dst.pix[50*100+60]; p.b < 0.9 || p.r > 0.1 {
+			t.Errorf("valid cone with negative stop radii: got %+v, want blue", p)
+		}
+	})
+}
+
+func TestColrSetLumAndSampleStopsSafety(t *testing.T) {
+	for _, l := range []float64{-0.01, 1.01} {
+		r, g, b := setLum(0.5, 0.5, 0.5, l)
+		if math.IsNaN(r) || math.IsNaN(g) || math.IsNaN(b) {
+			t.Errorf("setLum(0.5, 0.5, 0.5, %v) produced NaN: (%v, %v, %v)", l, r, g, b)
+		}
+	}
+	if v := clamp01(math.NaN()); v != 0 {
+		t.Errorf("clamp01(NaN) = %v, want 0", v)
+	}
+	stops := []colrStop{
+		{offset: 0, col: colrRGBA{r: 1, a: 1}},
+		{offset: 1, col: colrRGBA{b: 1, a: 1}},
+	}
+	if c := sampleStops(stops, tables.Extend(99), -5); c != stops[0].col {
+		t.Errorf("sampleStops unknown extend at -5 = %+v, want %+v", c, stops[0].col)
+	}
+	if c := sampleStops(stops, tables.Extend(99), 5); c != stops[1].col {
+		t.Errorf("sampleStops unknown extend at 5 = %+v, want %+v", c, stops[1].col)
+	}
+}

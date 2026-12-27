@@ -746,13 +746,6 @@ func sampleStops(stops []colrStop, extend tables.Extend, t float64) colrRGBA {
 		return stops[0].col
 	}
 	switch extend {
-	case tables.ExtendPad:
-		if t <= 0 {
-			return stops[0].col
-		}
-		if t >= 1 {
-			return stops[len(stops)-1].col
-		}
 	case tables.ExtendRepeat:
 		t = t - math.Floor(t)
 	case tables.ExtendReflect:
@@ -762,6 +755,13 @@ func sampleStops(stops []colrStop, extend tables.Extend, t float64) colrRGBA {
 		}
 		if t > 1 {
 			t = 2 - t
+		}
+	default: // tables.ExtendPad
+		if t <= 0 {
+			return stops[0].col
+		}
+		if t >= 1 {
+			return stops[len(stops)-1].col
 		}
 	}
 	for i := 0; i < len(stops)-1; i++ {
@@ -836,6 +836,41 @@ func (r *colrRenderer) fillLinearGradient(dst *colrBuf, mask []uint8, m colrMat,
 	})
 }
 
+func solveRadialCone(lx, ly, cx0, cy0, rad0, cdx, cdy, dr, a float64) (float64, bool) {
+	pdx, pdy := lx-cx0, ly-cy0
+	bp := pdx*cdx + pdy*cdy + rad0*dr
+	c := pdx*pdx + pdy*pdy - rad0*rad0
+
+	if math.Abs(a) < 1e-12 {
+		if math.Abs(bp) < 1e-12 {
+			return 0, false
+		}
+		t := c / (2 * bp)
+		if rad0+t*dr < 0 {
+			return 0, false
+		}
+		return t, true
+	}
+	disc := bp*bp - a*c
+	if disc < 0 {
+		return 0, false
+	}
+	sq := math.Sqrt(disc)
+	tHi := (bp + sq) / a
+	tLo := (bp - sq) / a
+	if tLo > tHi {
+		tHi, tLo = tLo, tHi
+	}
+	switch {
+	case rad0+tHi*dr >= 0:
+		return tHi, true
+	case rad0+tLo*dr >= 0:
+		return tLo, true
+	default:
+		return 0, false
+	}
+}
+
 func (r *colrRenderer) fillRadialGradient(dst *colrBuf, mask []uint8, m colrMat, stops []colrStop, extend tables.Extend, x0, y0, r0, x1, y1, r1 float64) {
 	if len(stops) == 0 {
 		return
@@ -852,17 +887,22 @@ func (r *colrRenderer) fillRadialGradient(dst *colrBuf, mask []uint8, m colrMat,
 		if extend != tables.ExtendPad {
 			return
 		}
-		// Single-offset multi-stop radial cone under Pad.
-		cx, cy := x0+t0*(x1-x0), y0+t0*(y1-y0)
-		rad := r0 + t0*(r1-r0)
-		if rad < 0 {
+		if r0 < 0 && r1 < 0 && r0 == r1 {
 			return
 		}
-		r2 := rad * rad
+		// Single-offset multi-stop radial cone under Pad: solve the
+		// unnormalized cone so eccentric and shrinking cones paint only
+		// inside the cone and step across t0 in the right direction.
+		cdx, cdy := x1-x0, y1-y0
+		dr := r1 - r0
+		a := cdx*cdx + cdy*cdy - dr*dr
 		fillMaskFunc(dst, mask, func(px, py float64) (colrRGBA, bool) {
 			lx, ly := inv.apply(px, py)
-			dx, dy := lx-cx, ly-cy
-			if dx*dx+dy*dy <= r2 {
+			t, ok := solveRadialCone(lx, ly, x0, y0, r0, cdx, cdy, dr, a)
+			if !ok {
+				return colrRGBA{}, false
+			}
+			if t < t0 {
 				return stops[0].col, true
 			}
 			return stops[len(stops)-1].col, true
@@ -878,7 +918,7 @@ func (r *colrRenderer) fillRadialGradient(dst *colrBuf, mask []uint8, m colrMat,
 		cx1, cy1 = x0+t1*(x1-x0), y0+t1*(y1-y0)
 		rad1 = r0 + t1*(r1-r0)
 	}
-	if rad0 < 0 && rad1 < 0 {
+	if rad0 < 0 && rad1 < 0 && rad0 == rad1 {
 		return
 	}
 
@@ -888,38 +928,9 @@ func (r *colrRenderer) fillRadialGradient(dst *colrBuf, mask []uint8, m colrMat,
 
 	fillMaskFunc(dst, mask, func(px, py float64) (colrRGBA, bool) {
 		lx, ly := inv.apply(px, py)
-		pdx, pdy := lx-cx0, ly-cy0
-		bp := pdx*cdx + pdy*cdy + rad0*dr
-		c := pdx*pdx + pdy*pdy - rad0*rad0
-
-		var t float64
-		if math.Abs(a) < 1e-12 {
-			if math.Abs(bp) < 1e-12 {
-				return colrRGBA{}, false
-			}
-			t = c / (2 * bp)
-			if rad0+t*dr < 0 {
-				return colrRGBA{}, false
-			}
-		} else {
-			disc := bp*bp - a*c
-			if disc < 0 {
-				return colrRGBA{}, false
-			}
-			sq := math.Sqrt(disc)
-			tHi := (bp + sq) / a
-			tLo := (bp - sq) / a
-			if tLo > tHi {
-				tHi, tLo = tLo, tHi
-			}
-			switch {
-			case rad0+tHi*dr >= 0:
-				t = tHi
-			case rad0+tLo*dr >= 0:
-				t = tLo
-			default:
-				return colrRGBA{}, false
-			}
+		t, ok := solveRadialCone(lx, ly, cx0, cy0, rad0, cdx, cdy, dr, a)
+		if !ok {
+			return colrRGBA{}, false
 		}
 		return sampleStops(norm, extend, t), true
 	})
@@ -1191,14 +1202,22 @@ func setLum(r, g, b, l float64) (float64, float64, float64) {
 	n := math.Min(r, math.Min(g, b))
 	x := math.Max(r, math.Max(g, b))
 	if n < 0 {
-		r = nl + (r-nl)*nl/(nl-n)
-		g = nl + (g-nl)*nl/(nl-n)
-		b = nl + (b-nl)*nl/(nl-n)
+		if denom := nl - n; denom > 0 {
+			r = nl + (r-nl)*nl/denom
+			g = nl + (g-nl)*nl/denom
+			b = nl + (b-nl)*nl/denom
+		} else {
+			r, g, b = 0, 0, 0
+		}
 	}
 	if x > 1 {
-		r = nl + (r-nl)*(1-nl)/(x-nl)
-		g = nl + (g-nl)*(1-nl)/(x-nl)
-		b = nl + (b-nl)*(1-nl)/(x-nl)
+		if denom := x - nl; denom > 0 {
+			r = nl + (r-nl)*(1-nl)/denom
+			g = nl + (g-nl)*(1-nl)/denom
+			b = nl + (b-nl)*(1-nl)/denom
+		} else {
+			r, g, b = 1, 1, 1
+		}
 	}
 	return r, g, b
 }
@@ -1227,7 +1246,7 @@ func setSat(r, g, b, s float64) (float64, float64, float64) {
 }
 
 func clamp01(v float64) float64 {
-	if v < 0 {
+	if math.IsNaN(v) || v < 0 {
 		return 0
 	}
 	if v > 1 {

@@ -868,3 +868,38 @@ func TestPaintCustomColors(t *testing.T) {
 		t.Errorf("zero CmdText did not fall back to Text (%v)", th.Text)
 	}
 }
+
+func TestBorderSmallRectStaysInsideBounds(t *testing.T) {
+	win, err := headless.NewWindow(32, 32)
+	if err != nil {
+		t.Skipf("no way to draw off screen here: %v", err)
+	}
+	defer win.Release()
+
+	bg := color.NRGBA{R: 0x10, G: 0x20, B: 0x30, A: 0xFF}
+	red := color.NRGBA{R: 0xFF, G: 0x00, B: 0x00, A: 0xFF}
+	box := image.Rect(10, 10, 12, 12)
+
+	var ops op.Ops
+	fill(&ops, image.Rect(0, 0, 32, 32), bg)
+	border(&ops, box, 4, red)
+	if err := win.Frame(&ops); err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	if err := win.Screenshot(img); err != nil {
+		t.Fatal(err)
+	}
+	for y := range 32 {
+		for x := range 32 {
+			got := img.RGBAAt(x, y)
+			inside := image.Pt(x, y).In(box)
+			if inside && (got.R < 200 || got.G > 40) {
+				t.Fatalf("pixel (%d,%d) inside %v = %v, want red", x, y, box, got)
+			}
+			if !inside && got.R > 40 {
+				t.Fatalf("border painted outside %v at (%d,%d): got %v", box, x, y, got)
+			}
+		}
+	}
+}

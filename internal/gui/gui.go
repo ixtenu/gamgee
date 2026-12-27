@@ -713,7 +713,6 @@ func (u *ui) frame(gtx layout.Context) {
 	u.serve()
 	u.input(gtx)
 	u.tick(gtx)
-	u.bridge.ProcessOpens(u.term)
 	if !u.clipAsked.IsZero() {
 		if wait := clipboardTimeout - gtx.Now.Sub(u.clipAsked); wait <= 0 {
 			// The window system had nothing to give.
@@ -723,7 +722,6 @@ func (u *ui) frame(gtx layout.Context) {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(wait)})
 		}
 	}
-	u.commands(gtx)
 	if !gtx.Focused(u) {
 		// Gio gives the keyboard only to something that was in the last
 		// frame, so on the first frame this has no effect; ask again.
@@ -732,6 +730,8 @@ func (u *ui) frame(gtx layout.Context) {
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	u.serve() // what the input led to, if the host has already answered
+	u.bridge.ProcessOpens(u.term)
+	u.commands(gtx)
 
 	scene := u.term.Scene()
 	if gtx.Focused(u) {
@@ -823,12 +823,14 @@ func (u *ui) input(gtx layout.Context) {
 		}
 		switch e := ev.(type) {
 		case pointer.Event:
+			u.suppressText = false
 			u.ime.flush(u.term)
 			u.pointer(e)
 		case key.Event:
 			if e.State == key.Press {
 				u.key(e)
 			} else {
+				u.suppressText = false
 				u.ime.flush(u.term)
 			}
 		case key.EditEvent:
@@ -841,9 +843,11 @@ func (u *ui) input(gtx layout.Context) {
 		case key.SnippetEvent:
 			u.ime.snippet(e)
 		case key.FocusEvent:
+			u.suppressText = false
 			u.ime.flush(u.term)
 			u.ime.focus(gtx, e)
 		case transfer.DataEvent:
+			u.suppressText = false
 			u.ime.flush(u.term)
 			u.clipAsked = time.Time{}
 			var data []byte
@@ -1112,9 +1116,14 @@ func (u *ui) key(e key.Event) {
 		return
 	}
 	u.term.Key(k)
-	// On X11 and Wayland, a key that types a character sends that as text
-	// after key.Event.  If it ran a command instead, drop the text.
-	typesAfter := e.Modifiers&(key.ModCtrl|key.ModAlt|key.ModSuper|key.ModCommand) == 0 &&
+	// On X11, Wayland, and Windows, a key that types a character sends that
+	// as text after key.Event.  On Windows, AltGr is reported as Ctrl+Alt
+	// and can also produce WM_CHAR.  If the key ran a command instead, drop
+	// the text.
+	altGr := u.windows &&
+		e.Modifiers&(key.ModCtrl|key.ModAlt) == key.ModCtrl|key.ModAlt &&
+		e.Modifiers&(key.ModSuper|key.ModCommand) == 0
+	typesAfter := (e.Modifiers&(key.ModCtrl|key.ModAlt|key.ModSuper|key.ModCommand) == 0 || altGr) &&
 		(!named || e.Name == key.NameSpace)
 	u.suppressText = !u.textBeforeKey && typesAfter
 }

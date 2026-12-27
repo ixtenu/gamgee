@@ -630,3 +630,106 @@ func TestPointerCancel(t *testing.T) {
 		}
 	})
 }
+
+func TestIMESuppressSelectionDoesNotResurrectPreedit(t *testing.T) {
+	u, s, r := newIMETestUI(t, "hello\n")
+
+	kt := keys.Default()
+	k, err := keys.ParseKey("Space")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kt.Bind(k, keys.Action{Command: keys.CharRight})
+	u.term.SetKeys(kt)
+
+	// Start a preedit "あ".
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 0, End: 0}, Text: "あ"},
+		key.CompositionEvent{Start: 0, End: 1},
+		key.SelectionEvent{Start: 1, End: 1},
+	)
+	runIMETestFrame(u, r)
+	if st := u.term.IMEState(); !st.Composing || st.Text != "あhello\n" {
+		t.Fatalf("after starting preedit: got %+v", st)
+	}
+
+	// Press bound Space: u.key runs CharRight (which clears preedit) and
+	// sets suppressText.  Gio's following EditEvent + SelectionEvent pair
+	// must neither insert " " nor resurrect the cleared preedit.
+	r.Queue(
+		key.Event{Name: key.NameSpace, State: key.Press},
+		key.EditEvent{Range: key.Range{Start: 1, End: 1}, Text: " "},
+		key.SelectionEvent{Start: 2, End: 2},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	if st := u.term.IMEState(); st.Composing || st.Text != "hello\n" || st.Sel0 != 1 || st.Sel1 != 1 {
+		t.Fatalf("after bound Space during preedit: got %+v, want not composing text=%q sel=1", st, "hello\n")
+	}
+}
+
+func TestWindowsAltGrBoundSuppressesText(t *testing.T) {
+	u, s, r := newIMETestUI(t, "hello\n")
+	u.windows = true
+
+	kt := keys.Default()
+	k, err := keys.ParseKey("C-A-q")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kt.Bind(k, keys.Action{Command: keys.Eol})
+	u.term.SetKeys(kt)
+
+	// On Windows, AltGr+q arrives as Ctrl+Alt+Q followed by WM_CHAR "@".
+	r.Queue(
+		key.Event{Name: "Q", Modifiers: key.ModCtrl | key.ModAlt, State: key.Press},
+		key.EditEvent{Range: key.Range{Start: 0, End: 0}, Text: "@"},
+		key.SelectionEvent{Start: 1, End: 1},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	if st := u.term.IMEState(); st.Text != "hello\n" || st.Sel0 != 5 || st.Sel1 != 5 {
+		t.Fatalf("after bound Windows AltGr+q: got %+v, want text=%q sel=5", st, "hello\n")
+	}
+}
+
+func TestIMEStaleCancelPendingRecovery(t *testing.T) {
+	u, s, r := newIMETestUI(t, "")
+
+	// Start preedit in an empty file, then cancel externally via Escape so
+	// sync sets cancelPending and nudges gioSel.
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 0, End: 0}, Text: "あ"},
+		key.CompositionEvent{Start: 0, End: 1},
+		key.SelectionEvent{Start: 1, End: 1},
+	)
+	runIMETestFrame(u, r)
+	r.Queue(key.Event{Name: key.NameEscape, State: key.Press})
+	runIMETestFrame(u, r)
+	if !u.ime.cancelPending {
+		t.Fatal("expected cancelPending after Escape during preedit")
+	}
+
+	// A SelectionEvent arriving while cancelPending is set must not call
+	// SetPreedit.
+	r.Queue(key.SelectionEvent{Start: 0, End: 0})
+	runIMETestFrame(u, r)
+	if st := u.term.IMEState(); st.Composing {
+		t.Fatalf("SelectionEvent during cancelPending set preedit: %+v", st)
+	}
+
+	// If Gio never echoes clearPreedit and instead sends a new EditEvent,
+	// imeState must abandon the stale cancelPending and commit normally.
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 0, End: 0}, Text: "x"},
+		key.SelectionEvent{Start: 1, End: 1},
+	)
+	runIMETestFrame(u, r)
+	s.settle()
+	if u.ime.cancelPending || u.ime.gioComposing {
+		t.Fatalf("stale cancelPending did not clear: cancelPending=%v gioComposing=%v", u.ime.cancelPending, u.ime.gioComposing)
+	}
+	if st := u.term.IMEState(); st.Composing || st.Text != "x" || st.Sel0 != 1 || st.Sel1 != 1 {
+		t.Fatalf("after recovery edit: got %+v, want text=%q sel=1 not composing", st, "x")
+	}
+}

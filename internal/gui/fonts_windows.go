@@ -199,9 +199,10 @@ func dwriteExtraFontPaths() []string {
 	}
 	defer factory.release()
 
-	// IDWriteFactory::GetSystemFontCollection (slot 3).
+	// IDWriteFactory::GetSystemFontCollection (slot 3).  Pass checkForUpdates=TRUE
+	// so config reloads pick up newly installed MSIX/Store fonts.
 	var collection *comObject
-	if !hresultOK(factory.call(3, uintptr(unsafe.Pointer(&collection)), 0)) || collection == nil {
+	if !hresultOK(factory.call(3, uintptr(unsafe.Pointer(&collection)), 1)) || collection == nil {
 		return nil
 	}
 	defer collection.release()

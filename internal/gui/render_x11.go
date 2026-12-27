@@ -203,26 +203,54 @@ static int x11EGLMakeCurrent(x11EGL *e) {
 	return eglMakeCurrent(e->eglDisp, e->surf, e->surf, e->ctx) == EGL_TRUE;
 }
 
-static int x11EGLMakeCurrentForRelease(x11EGL *e) {
+static int x11IgnoreError(Display *dpy, XErrorEvent *ev) {
+	(void)dpy;
+	(void)ev;
+	return 0;
+}
+
+static int x11EGLMakeCurrentForRelease(x11EGL *e, int viewGone) {
 	if (e->surfaceless) {
 		return eglMakeCurrent(e->eglDisp, EGL_NO_SURFACE, EGL_NO_SURFACE, e->ctx) == EGL_TRUE;
 	}
-	return eglMakeCurrent(e->eglDisp, e->surf, e->surf, e->ctx) == EGL_TRUE;
+	if (viewGone) {
+		return 0;
+	}
+	int (*old)(Display *, XErrorEvent *) = NULL;
+	if (e->dpy != NULL) {
+		old = XSetErrorHandler(x11IgnoreError);
+	}
+	EGLBoolean ok = eglMakeCurrent(e->eglDisp, e->surf, e->surf, e->ctx);
+	if (e->dpy != NULL) {
+		XSync(e->dpy, False);
+		XSetErrorHandler(old);
+	}
+	return ok == EGL_TRUE;
 }
 
 static void x11EGLReleaseCurrent(x11EGL *e) {
 	eglMakeCurrent(e->eglDisp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
 }
 
-static int x11EGLSwapAndRelease(x11EGL *e) {
-	EGLBoolean ok = eglSwapBuffers(e->eglDisp, e->surf);
+static EGLint x11EGLSwapAndRelease(x11EGL *e) {
+	EGLint err = EGL_SUCCESS;
+	if (!eglSwapBuffers(e->eglDisp, e->surf)) {
+		err = eglGetError();
+		if (err == EGL_SUCCESS) {
+			err = EGL_BAD_SURFACE;
+		}
+	}
 	eglMakeCurrent(e->eglDisp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-	return ok == EGL_TRUE;
+	return err;
 }
 
 static void x11EGLDestroy(x11EGL *e) {
 	if (e == NULL) {
 		return;
+	}
+	int (*old)(Display *, XErrorEvent *) = NULL;
+	if (e->dpy != NULL) {
+		old = XSetErrorHandler(x11IgnoreError);
 	}
 	eglWaitClient();
 	eglMakeCurrent(e->eglDisp, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -234,7 +262,9 @@ static void x11EGLDestroy(x11EGL *e) {
 	}
 	eglTerminate(e->eglDisp);
 	if (e->dpy != NULL) {
+		XSync(e->dpy, False);
 		XCloseDisplay(e->dpy);
+		XSetErrorHandler(old);
 	}
 	free(e);
 }
@@ -293,7 +323,7 @@ func (r *fallbackRenderer) viewEvent(w *app.Window, e event.Event) bool {
 	w.Run(func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		r.releaseLocked()
+		r.releaseLocked(false)
 		var errBuf [256]C.char
 		reqAlpha := C.int(0)
 		if runtime.GOOS == "linux" {
@@ -336,7 +366,7 @@ func (r *fallbackRenderer) draw(w *app.Window, ops *op.Ops, size image.Point) {
 			if err != nil {
 				C.x11EGLReleaseCurrent(r.egl)
 				fmt.Fprintf(os.Stderr, "gamgee: X11 EGL renderer failed: %v\n", err)
-				r.releaseLocked()
+				r.releaseLocked(false)
 				return
 			}
 			r.gpu = g
@@ -347,8 +377,8 @@ func (r *fallbackRenderer) draw(w *app.Window, ops *op.Ops, size image.Point) {
 			fmt.Fprintf(os.Stderr, "gamgee: X11 EGL frame failed: %v\n", err)
 			return
 		}
-		if C.x11EGLSwapAndRelease(r.egl) == 0 {
-			fmt.Fprintf(os.Stderr, "gamgee: eglSwapBuffers failed: 0x%x\n", C.eglGetError())
+		if err := C.x11EGLSwapAndRelease(r.egl); err != C.EGL_SUCCESS {
+			fmt.Fprintf(os.Stderr, "gamgee: eglSwapBuffers failed: 0x%x\n", err)
 		}
 	})
 }
@@ -359,12 +389,16 @@ func (r *fallbackRenderer) release(w *app.Window) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	r.releaseLocked()
+	r.releaseLocked(true)
 }
 
-func (r *fallbackRenderer) releaseLocked() {
+func (r *fallbackRenderer) releaseLocked(viewGone bool) {
 	if r.gpu != nil {
-		if r.egl != nil && C.x11EGLMakeCurrentForRelease(r.egl) != 0 {
+		gone := C.int(0)
+		if viewGone {
+			gone = 1
+		}
+		if r.egl != nil && C.x11EGLMakeCurrentForRelease(r.egl, gone) != 0 {
 			r.gpu.Release()
 			C.x11EGLReleaseCurrent(r.egl)
 		}

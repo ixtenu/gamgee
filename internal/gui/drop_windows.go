@@ -32,6 +32,7 @@ var (
 
 const (
 	wmDropFiles       = 0x0233
+	wmCopyData        = 0x004A
 	wmCopyGlobalData  = 0x0049
 	wmNCDestroy       = 0x0082
 	msgfltAllow       = 1
@@ -80,6 +81,7 @@ func (d *fileDropper) viewEvent(w *app.Window, e event.Event) bool {
 		procDragAcceptFiles.Call(v.HWND, 1)
 		if procChangeWindowMessageFilterEx.Find() == nil {
 			procChangeWindowMessageFilterEx.Call(v.HWND, wmDropFiles, msgfltAllow, 0)
+			procChangeWindowMessageFilterEx.Call(v.HWND, wmCopyData, msgfltAllow, 0)
 			procChangeWindowMessageFilterEx.Call(v.HWND, wmCopyGlobalData, msgfltAllow, 0)
 		}
 	}

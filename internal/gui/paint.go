@@ -218,6 +218,10 @@ func border(ops *op.Ops, r image.Rectangle, w int, c color.NRGBA) {
 	if w <= 0 || r.Empty() {
 		return
 	}
+	if 2*w >= r.Dx() || 2*w >= r.Dy() {
+		fill(ops, r, c)
+		return
+	}
 	fill(ops, image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+w), c)
 	fill(ops, image.Rect(r.Min.X, r.Max.Y-w, r.Max.X, r.Max.Y), c)
 	fill(ops, image.Rect(r.Min.X, r.Min.Y+w, r.Min.X+w, r.Max.Y-w), c)

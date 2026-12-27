@@ -10,6 +10,7 @@ package gui
 #import <OpenGL/OpenGL.h>
 #import <OpenGL/gl3.h>
 #import <QuartzCore/QuartzCore.h>
+#import <dispatch/dispatch.h>
 #include <CoreFoundation/CoreFoundation.h>
 
 static CFTypeRef softGLCreateContext(void) {
@@ -85,11 +86,26 @@ static void softGLUnlock(CFTypeRef ctxRef) {
 static void softGLReleaseContext(CFTypeRef ctxRef) {
 	@autoreleasepool {
 		[NSOpenGLContext clearCurrentContext];
-		if (ctxRef != NULL) {
+		if (ctxRef == NULL) {
+			return;
+		}
+		if ([NSThread isMainThread]) {
 			NSOpenGLContext *ctx = (__bridge NSOpenGLContext *)ctxRef;
 			[ctx clearDrawable];
 			CFRelease(ctxRef);
+			return;
 		}
+		// -[NSOpenGLContext clearDrawable] touches the attached NSView
+		// and must run on AppKit's main thread.  Transfer ownership of
+		// ctxRef to the main queue so release cannot deadlock if the
+		// main thread is currently inside gio_onDestroy.
+		dispatch_async(dispatch_get_main_queue(), ^{
+			@autoreleasepool {
+				NSOpenGLContext *ctx = (__bridge NSOpenGLContext *)ctxRef;
+				[ctx clearDrawable];
+				CFRelease(ctxRef);
+			}
+		});
 	}
 }
 */
