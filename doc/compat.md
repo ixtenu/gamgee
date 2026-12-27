@@ -649,7 +649,7 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Texportsnarf` | Send the whole snarf buffer.  Answered by `Hsnarf`. |
 | `Hsnarf` n[4], then n bytes | The snarf buffer. |
 | `Timportsnarf` n[4], then n bytes | Replace the snarf buffer.  Answered by `Hsnarflen`. |
-| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`.  Bit 2: handle `Hgetlayout` and `Hsetlayout`.  Bit 3: handle `Hjumpto` and send `Tview`.  Bit 4: send `Hcandidates` on ambiguous `Tcomplete`.  Bit 5: support shell windows (`W`, `Hshell`, `Tshelltype`, `Tshellcut`, `Tshellsig`, `Twinsize`, and `Tsend` targeting a shell tag).  Bit 6: lock the terminal around `Tstartnewfile` and unlock it with `Hunlock` once the command window has updated. |
+| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`.  Bit 2: handle `Hgetlayout` and `Hsetlayout`.  Bit 3: handle `Hjumpto` and send `Tview`.  Bit 4: send `Hcandidates` on ambiguous `Tcomplete`.  Bit 5: support shell windows (`W`, `Hshell`, `Tshelltype`, `Tshellcut`, `Tshellsig`, `Twinsize`, and `Tsend` targeting a shell tag).  Bit 6: lock the terminal around `Tstartnewfile` and unlock it with `Hunlock` once the command window has updated.  Bit 7: support host line-boundary queries (`Tline` and `Hline`). |
 | `Hoptions` tag[2] tab[2] flags[2] | A file's tab width, and whether it expands tabs (bit 0) and indents (bit 1). |
 | `Hconfig` | The configuration file has been reloaded via `C`; the front end should apply the updated display settings once no pointer gesture is in progress. |
 | `Tcheckdisk` | Check for files that have changed on disk.  The host unlocks the terminal after sending any updates from reloading them. |
@@ -670,6 +670,8 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Tshellcut` tag[2] p0[4] p1[4] flags[2] | Host-routed deletion or cut in a shell window, with flags for Backspace in password mode (bit 0, sending the PTY's `VERASE` byte instead of cutting) and saving the cut text to the snarf buffer (bit 1).  The host updates the buffer, moves dot, and unlocks the file with `Hunlockfile`. |
 | `Tshellsig` tag[2] sig[2] | Deliver a terminal signal to a live shell window's PTY: `SIGINT` (0, also discarding uncommitted input after the output point) or `EOF` (1, flushing pending input and sending `VEOF`). |
 | `Twinsize` tag[2] cols[2] rows[2] | Update the PTY window size (`TIOCSWINSZ`) of a live shell window to `cols` by `rows`. |
+| `Tline` tag[2] p[4] kind[2] | Find a line boundary relative to `p` when the terminal's rasp hits unloaded text: start of line (0), end of line (1), start of previous line (2), or start of next line (3).  Answered by `Hline`. |
+| `Hline` tag[2] p[4] flags[2] | Line boundary position `p` for `Tline`, with `flags` reporting whether a target line exists (bit 0) and whether the queried offset lay at the start of a line (bit 1). |
 
 In addition, when bit 5 (`FeatureShell`) is enabled, `Tsend` uses its tag field
 to target a shell window (copying the selected text or snarf buffer to the end

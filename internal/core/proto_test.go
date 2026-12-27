@@ -975,6 +975,8 @@ func TestTransformDeferredShellMessages(t *testing.T) {
 		mkRange(Tworkfile, 5, 2, 5),
 		// 13: Different tag (9) -> untouched.
 		mkRange(Tshellcut, 9, 2, 5, 0, 0),
+		// 14: Tline at p=5 -> 12 -> 8.
+		mkPoint(Tline, 5, 5, byte(proto.LineEol), 0),
 	}
 
 	s.transformDeferred([]shellEdit{
@@ -1017,6 +1019,9 @@ func TestTransformDeferredShellMessages(t *testing.T) {
 	}
 	if p0, p1 := u32(s.deferred[11], 2), u32(s.deferred[11], 6); p0 != 5 || p1 != 8 || s.deferred[11].canceled {
 		t.Errorf("Tplumb = [%d,%d] canceled=%v, want [5,8] false", p0, p1, s.deferred[11].canceled)
+	}
+	if got := u32(s.deferred[14], 2); got != 8 {
+		t.Errorf("Tline p = %d, want 8", got)
 	}
 	if p0, p1 := u32(s.deferred[12], 2), u32(s.deferred[12], 6); p0 != 5 || p1 != 8 {
 		t.Errorf("Tworkfile = [%d,%d], want [5,8]", p0, p1)

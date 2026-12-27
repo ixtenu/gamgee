@@ -675,12 +675,15 @@ func TestUpDownScrollUnloaded(t *testing.T) {
 		if text, r, x := s.cursorLine(); text != "ab\n" || r != 2 || x != 20 {
 			t.Fatalf("on line 29: %q rune %d x=%d, want \"ab\\n\" rune 2 x=20", text, r, x)
 		}
-		// Up again loads line 28 without resetting goal; a second Up
-		// moves onto line 28 at x=350.
-		s.press("Up")
+		// First Up queries the host and moves directly onto line 28 at
+		// x=350 without resetting goal; second Up moves to line 27.
 		s.press("Up")
 		if _, r, x := s.cursorLine(); r != 35 || x != 350 {
 			t.Errorf("on newly loaded line 28: rune %d x=%d, want 35 x=350", r, x)
+		}
+		s.press("Up")
+		if _, r, x := s.cursorLine(); r != 35 || x != 350 {
+			t.Errorf("on line 27: rune %d x=%d, want 35 x=350", r, x)
 		}
 	})
 }
@@ -732,4 +735,106 @@ func TestUpDownClusters(t *testing.T) {
 	s.check(1, 12, 48)
 	s.press("Up")
 	s.check(0, 5, 50)
+}
+
+// TestLongLineNavigationUnloaded verifies that Home, End, Up, Down, S-Up, and
+// S-Down cross unloaded rasp boundaries on lines much longer than TBLOCKSIZE.
+func TestLongLineNavigationUnloaded(t *testing.T) {
+	m := &tableMeasurer{def: 10, height: 16}
+	line1 := "A" + strings.Repeat("a", 4998) + "Z" // 5000 runes (offsets 0..5000, '\n' at 5000)
+	line2 := "0123456789abcdef"                    // 16 runes (offsets 5001..5017, '\n' at 5017)
+	line3 := "B" + strings.Repeat("b", 4998) + "Y" // 5000 runes (offsets 5018..10018, no trailing '\n')
+	content := line1 + "\n" + line2 + "\n" + line3
+
+	// A small window so only a small prefix of line1 fits in the initial rasp.
+	s := newUpdownSessionSize(t, m, image.Pt(240, 140), content)
+
+	dotRange := func() (int, int) {
+		s.term.Command("=")
+		s.settle()
+		var cw term.Window
+		for _, w := range s.term.Scene().Windows {
+			if w.Command {
+				cw = w
+				break
+			}
+		}
+		var b strings.Builder
+		for _, ln := range cw.Lines {
+			b.WriteString(string(ln.Runes))
+		}
+		lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+		last := lines[len(lines)-1]
+		_, rest, ok := strings.Cut(last, "#")
+		if !ok {
+			t.Fatalf("could not parse = output %q", last)
+		}
+		var p0, p1 int
+		if left, right, hasComma := strings.Cut(rest, ",#"); hasComma {
+			for _, ch := range left {
+				p0 = p0*10 + int(ch-'0')
+			}
+			for _, ch := range right {
+				p1 = p1*10 + int(ch-'0')
+			}
+		} else {
+			for _, ch := range rest {
+				p0 = p0*10 + int(ch-'0')
+			}
+			p1 = p0
+		}
+		return p0, p1
+	}
+
+	// End from offset 0 must jump all the way to offset 5000, not stop at 512.
+	s.press("End")
+	if p0, p1 := dotRange(); p0 != 5000 || p1 != 5000 {
+		t.Fatalf("after End on 5000-rune line: dot = #%d,#%d, want #5000,#5000", p0, p1)
+	}
+
+	// Home from offset 5000 must jump all the way back to offset 0.
+	s.press("Home")
+	if p0, p1 := dotRange(); p0 != 0 || p1 != 0 {
+		t.Fatalf("after Home on 5000-rune line: dot = #%d,#%d, want #0,#0", p0, p1)
+	}
+
+	// Move to column 5 on line 1, then press Down across the unloaded remainder
+	// of line 1: cursor must land on line 2 at column 5 (offset 5006).
+	for range 5 {
+		s.press("Right")
+	}
+	s.press("Down")
+	if p0, p1 := dotRange(); p0 != 5006 || p1 != 5006 {
+		t.Fatalf("after Down across 5000-rune line: dot = #%d,#%d, want #5006,#5006", p0, p1)
+	}
+
+	// Pressing Up from line 2 col 5 must jump back across line 1 to offset 5.
+	s.press("Up")
+	if p0, p1 := dotRange(); p0 != 5 || p1 != 5 {
+		t.Fatalf("after Up back onto 5000-rune line: dot = #%d,#%d, want #5,#5", p0, p1)
+	}
+
+	// Shift-Down from line 1 col 5 must select across the long line to line 2 col 5.
+	s.press("S-Down")
+	if p0, p1 := dotRange(); p0 != 5 || p1 != 5006 {
+		t.Fatalf("after S-Down across 5000-rune line: dot = #%d,#%d, want #5,#5006", p0, p1)
+	}
+
+	// Shift-Up returns back to offset 5 (empty selection).
+	s.press("S-Up")
+	if p0, p1 := dotRange(); p0 != 5 || p1 != 5 {
+		t.Fatalf("after S-Up back across 5000-rune line: dot = #%d,#%d, want #5,#5", p0, p1)
+	}
+
+	// Down twice lands on line 3 col 5 (offset 5023), and Down again on the
+	// last line (which has no trailing newline and is mostly unloaded) stays put.
+	s.press("Down")
+	s.press("Down")
+	if p0, p1 := dotRange(); p0 != 5023 || p1 != 5023 {
+		t.Fatalf("on line 3 col 5: dot = #%d,#%d, want #5023,#5023", p0, p1)
+	}
+	s.press("Down")
+	if p0, p1 := dotRange(); p0 != 5023 || p1 != 5023 {
+		t.Fatalf("Down on final 5000-rune line moved cursor to #%d,#%d, want #5023,#5023", p0, p1)
+	}
 }

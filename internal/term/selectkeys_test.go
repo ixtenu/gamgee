@@ -308,14 +308,19 @@ func TestShiftSelectUnloaded(t *testing.T) {
 
 		// Select the entire file with ',': the active end is at EOF in
 		// unloaded text while the window still shows the top.  The
-		// first S-Up scrolls to and loads the end of the file; the
-		// second moves the active end up one line.
+		// first S-Up queries the host and moves the active end up one
+		// line immediately; the second moves up another line.
 		s.term.Command(",")
 		s.settle()
 		s.press("S-Up")
-		s.press("S-Up")
 		got := s.selected()
 		want := strings.Repeat(line83+"\n", 11)
+		if got != want {
+			t.Errorf("after , then S-Up: selected len=%d, want len=%d", len(got), len(want))
+		}
+		s.press("S-Up")
+		got = s.selected()
+		want = strings.Repeat(line83+"\n", 10)
 		if got != want {
 			t.Errorf("after , then S-Up x2: selected len=%d, want len=%d", len(got), len(want))
 		}
@@ -379,11 +384,13 @@ func TestShiftSelectUnloaded(t *testing.T) {
 		s.press("S-Up")
 		s.checkVisible("\n" + strings.Repeat("a", 35))
 
-		// First S-Up loads line 28 without disturbing goal or anchor;
-		// second S-Up extends to column 35 on line 28.
-		s.press("S-Up")
+		// First S-Up queries the host and extends directly to column 35
+		// on line 28 without disturbing goal or anchor; second S-Up
+		// extends to column 35 on line 27.
 		s.press("S-Up")
 		s.checkSelected("aWXYZ\nab\n" + strings.Repeat("a", 35))
+		s.press("S-Up")
+		s.checkSelected("aWXYZ\n" + longLine + "\nab\n" + strings.Repeat("a", 35))
 	})
 }
 

@@ -56,6 +56,7 @@ const (
 	Tshellcut    // tag[2] p0[4] p1[4] flags[2]: host-routed cut/delete in a shell window
 	Tshellsig    // tag[2] sig[2]: send SIGINT or EOF to a shell window's PTY
 	Twinsize     // tag[2] cols[2] rows[2]: update a shell window's PTY size
+	Tline        // tag[2] p[4] kind[2]: find a line boundary relative to p (answered by Hline)
 )
 
 // Bits of Tfeatures.
@@ -67,6 +68,7 @@ const (
 	FeatureCompleteList             // send Hcandidates on ambiguous Tcomplete
 	FeatureShell                    // understand Hshell, shell Tsend tags, and shell T messages
 	FeatureLockNewfile              // lock terminal around Tstartnewfile
+	FeatureLineNav                  // understand Tline and Hline for line navigation across unloaded text
 )
 
 // Bits of Tundo.
@@ -97,6 +99,20 @@ const (
 const (
 	ShellAlive = 1 << iota // process is still running
 	ShellFocus             // focus this shell window on Hcurrent
+)
+
+// Target kinds for Tline.
+const (
+	LineBol  = iota // start of the line containing p
+	LineEol         // end of the line containing p (before '\n' or EOF)
+	LinePrev        // start of the line before the line containing p
+	LineNext        // start of the line after the line containing p
+)
+
+// Bits of the flags of Hline.
+const (
+	LineFound = 1 << iota // a target line exists
+	LineAtBol             // queried position p was already at the start of a line
 )
 
 var tname = [...]string{
@@ -138,6 +154,7 @@ var tname = [...]string{
 	Tshellcut:     "Tshellcut",
 	Tshellsig:     "Tshellsig",
 	Twinsize:      "Twinsize",
+	Tline:         "Tline",
 }
 
 func (t Tmesg) String() string {
@@ -187,6 +204,7 @@ const (
 	Hjumpto     // tag[2] p0[4] origin[4]: jump to p0, keeping origin if p0 is visible
 	Hcandidates // tag[2] p[4] total[4] flags[2] prefix[2] names[]: ambiguous completion candidates (\n-separated)
 	Hshell      // tag[2] flags[2] pwd[]: announce a shell window's state and working directory
+	Hline       // tag[2] p[4] flags[2]: line boundary target for Tline
 )
 
 // Bits of the flags of Hoptions.
@@ -236,6 +254,7 @@ var hname = [...]string{
 	Hjumpto:     "Hjumpto",
 	Hcandidates: "Hcandidates",
 	Hshell:      "Hshell",
+	Hline:       "Hline",
 }
 
 func (t Hmesg) String() string {
@@ -368,6 +387,8 @@ func (m *Hframe) String() string {
 			pwd = string(d[4:])
 		}
 		return fmt.Sprintf("%s tag=%v flags=%v %q", name, short(d, 0), short(d, 2), pwd)
+	case Hline:
+		return fmt.Sprintf("%s tag=%v p=%v flags=%v", name, short(d, 0), long(d, 2), short(d, 6))
 	case Hgrowdata:
 		return fmt.Sprintf("%s tag=%v p=%v n=%v %q", name, short(d, 0), long(d, 2), long(d, 6), string(d[10:]))
 	default:

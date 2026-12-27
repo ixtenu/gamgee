@@ -476,6 +476,11 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 				}
 			}
 		}
+
+	case proto.Hline:
+		if len(t.indata) >= 8 {
+			t.hline(m, l, t.inshort(6))
+		}
 	}
 }
 
@@ -817,6 +822,7 @@ func (t *Term) setorigin(l *Flayer, p0 int) {
 func (t *Term) hmoveto(m, p0 int) {
 	tx := t.whichtext(m)
 	l := &tx.l[tx.front]
+	clearLineNavs(tx, l)
 	if tx == &t.cmd {
 		if p0 < l.origin || p0-l.origin > l.f.NumChars*9/10 {
 			t.outorigin(l, p0, 2)
@@ -840,6 +846,7 @@ func (t *Term) hmoveto(m, p0 int) {
 func (t *Term) hjumpto(m, p0, origin int) {
 	tx := t.whichtext(m)
 	l := &tx.l[tx.front]
+	clearLineNavs(tx, l)
 	if tx == &t.cmd {
 		t.hmoveto(m, p0)
 		return

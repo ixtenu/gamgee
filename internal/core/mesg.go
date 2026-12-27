@@ -66,6 +66,7 @@ const (
 	Tshellcut
 	Tshellsig
 	Twinsize
+	Tline
 	TMAX
 )
 
@@ -109,6 +110,7 @@ const (
 	Hjumpto
 	Hcandidates
 	Hshell
+	Hline
 	HMAX
 )
 
@@ -862,6 +864,17 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		rows := s.inshort()
 		s.shellWinsize(f, cols, rows)
 
+	case Tline:
+		f := s.whichfile(s.inshort())
+		p := s.inposn()
+		kind := s.inshort()
+		target, flags := s.linepos(f, p, kind)
+		s.outstart(Hline)
+		s.outshort(f.tag)
+		s.outlong(int(target))
+		s.outshort(flags)
+		s.outsend()
+
 	case Tack:
 		s.waitack = false
 
@@ -1247,7 +1260,10 @@ func transformShellMsg(msg *deferredMsg, ed shellEdit) {
 		p0 := Posn(binary.LittleEndian.Uint32(d[2:6]))
 		binary.LittleEndian.PutUint32(d[2:6], uint32(transformShellPos(p0, ed)))
 
-	case Tpaste, Tdclick, Tcomplete:
+	case Tpaste, Tdclick, Tcomplete, Tline:
+		if len(d) < 6 {
+			return
+		}
 		p0 := Posn(binary.LittleEndian.Uint32(d[2:6]))
 		binary.LittleEndian.PutUint32(d[2:6], uint32(transformShellPos(p0, ed)))
 

@@ -409,6 +409,102 @@ func (t *Term) delbs(tx *Text, a int) int {
 	return p
 }
 
+// lineNavReq records an in-flight Tline query for a window so hline can finish
+// moving or extending the selection once the host reports the target offset.
+type lineNavReq struct {
+	l         *Flayer
+	kind      int
+	extend    bool
+	hasGoal   bool
+	goal      int
+	localGoal int
+	stale     bool
+}
+
+func clearLineNavs(tx *Text, l *Flayer) {
+	if tx == nil {
+		return
+	}
+	for i := range tx.linenavs {
+		if tx.linenavs[i].l == l {
+			tx.linenavs[i].stale = true
+		}
+	}
+}
+
+// outline asks the host for a line boundary when local scanning hits an
+// unloaded rasp hole.
+func (t *Term) outline(l *Flayer, p, kind int, extend, hasGoal bool, goal, localGoal int) {
+	tx := l.text
+	tx.linenavs = append(tx.linenavs, lineNavReq{
+		l:         l,
+		kind:      kind,
+		extend:    extend,
+		hasGoal:   hasGoal,
+		goal:      goal,
+		localGoal: localGoal,
+	})
+	tx.lock++
+	t.outTsls(proto.Tline, tx.tag, p, kind)
+}
+
+// hline finishes a pending Tline navigation request once the host answers.
+func (t *Term) hline(m, target, flags int) {
+	if !t.havetext(m) {
+		return
+	}
+	tx := t.whichtext(m)
+	if tx.lock != 0 {
+		tx.lock--
+	}
+	if len(tx.linenavs) == 0 {
+		return
+	}
+	req := tx.linenavs[0]
+	tx.linenavs = tx.linenavs[1:]
+	if len(tx.linenavs) == 0 {
+		tx.linenavs = nil
+	}
+	l := req.l
+	if req.stale || !l.open {
+		return
+	}
+	found := flags&proto.LineFound != 0
+	target = min(max(target, 0), tx.rasp.nrunes)
+	switch req.kind {
+	case proto.LineBol, proto.LineEol:
+		t.moveto(l, target)
+	case proto.LinePrev, proto.LineNext:
+		goal := req.goal
+		if !req.hasGoal {
+			if flags&proto.LineAtBol != 0 {
+				goal = req.localGoal
+			} else {
+				goal = 0
+			}
+		}
+		a := target
+		pend := false
+		if !found {
+			if req.extend {
+				a = l.selactive()
+			} else if req.kind == proto.LinePrev {
+				a = l.p0
+			} else {
+				a = l.p1
+			}
+		} else if goal > 0 {
+			a, pend = t.tox(tx, target, goal)
+		}
+		if req.extend {
+			t.selectto(l, l.selanchor(), a)
+		} else {
+			t.moveto(l, a)
+		}
+		l.goal, l.goalat, l.goalpend, l.goalextend = goal, a, pend, req.extend
+	}
+}
+
 // updown moves the cursor, or the active end of the selection when extend is
 // true, in l to the line above or below, at the same horizontal offset.
 // Offsets are measured with the terminal's Measurer and the file's tab stops,
@@ -428,34 +524,51 @@ func (t *Term) updown(l *Flayer, up, extend bool) {
 		a = l.p1
 	}
 	bol := t.linestart(r, a)
+	bolHole := bol > 0 && !t.have(r, bol-1)
+	hasGoal := l.goalat == a && (extend || l.p0 == l.p1)
 	goal := l.goal
+	localGoal := 0
 	pend := false
-	if l.goalat != a || !extend && l.p0 != l.p1 {
-		goal = t.xoffset(tx, bol, a)
+	if !hasGoal {
+		localGoal = t.xoffset(tx, bol, a)
+		if !bolHole || bol == l.origin {
+			goal = localGoal
+		} else {
+			goal = 0
+		}
 	}
 	if up {
-		if bol > 0 && !t.have(r, bol-1) {
-			// The line above has not been loaded; bring it in and
-			// let the user try again.
-			if bol == l.origin {
-				t.scrollby(l, -1)
-			} else {
-				t.show(l, bol-1)
-			}
+		if bolHole {
+			t.outline(l, bol, proto.LinePrev, extend, hasGoal, goal, localGoal)
 			return
 		}
 		if bol > 0 {
-			a, _ = t.tox(tx, t.linestart(r, bol-1), goal)
+			prevbol := t.linestart(r, bol-1)
+			if prevbol > 0 && !t.have(r, prevbol-1) {
+				t.outline(l, bol, proto.LinePrev, extend, true, goal, goal)
+				return
+			}
+			a, pend = t.tox(tx, prevbol, goal)
 		}
 	} else {
 		eol := a
-		for eol < r.nrunes && t.have(r, eol) && t.raspc(r, eol) != '\n' {
+		eolHole := false
+		for eol < r.nrunes {
+			if !t.have(r, eol) {
+				eolHole = true
+				break
+			}
+			if t.raspc(r, eol) == '\n' {
+				break
+			}
 			eol++
 		}
-		if eol < r.nrunes && t.have(r, eol) {
+		if eolHole {
+			t.outline(l, eol, proto.LineNext, extend, true, goal, goal)
+			return
+		}
+		if eol < r.nrunes {
 			a, pend = t.tox(tx, eol+1, goal)
-		} else if eol < r.nrunes {
-			pend = l.goalpend && l.goalat == a && (extend || l.p0 == l.p1)
 		}
 	}
 	if extend {
@@ -920,17 +1033,41 @@ func (t *Term) command(l *Flayer, k keystroke) {
 	case keys.Eol:
 		t.flushtyping(true)
 		a = l.p1
-		for a < r.nrunes && t.have(r, a) && t.raspc(r, a) != '\n' {
+		hitHole := false
+		for a < r.nrunes {
+			if !t.have(r, a) {
+				hitHole = true
+				break
+			}
+			if t.raspc(r, a) == '\n' {
+				break
+			}
 			a++
 		}
-		t.moveto(l, a)
+		if hitHole {
+			t.outline(l, a, proto.LineEol, false, false, 0, 0)
+		} else {
+			t.moveto(l, a)
+		}
 
 	case keys.Bol:
 		t.flushtyping(true)
-		for a > 0 && t.have(r, a-1) && t.raspc(r, a-1) != '\n' {
+		hitHole := false
+		for a > 0 {
+			if !t.have(r, a-1) {
+				hitHole = true
+				break
+			}
+			if t.raspc(r, a-1) == '\n' {
+				break
+			}
 			a--
 		}
-		t.moveto(l, a)
+		if hitHole {
+			t.outline(l, a, proto.LineBol, false, false, 0, 0)
+		} else {
+			t.moveto(l, a)
+		}
 
 	case keys.LineUp, keys.LineDown:
 		t.flushtyping(true)

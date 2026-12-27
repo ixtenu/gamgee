@@ -119,6 +119,9 @@ func (t *Term) hsetlayout(data []byte) {
 	t.cmd.nwin = 0
 	t.cmd.front = 0
 	t.cmd.origins = nil
+	for i := range t.cmd.linenavs {
+		t.cmd.linenavs[i].stale = true
+	}
 	t.cmd.dclick = dclickNone
 	t.llist = nil
 

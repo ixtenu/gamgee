@@ -79,6 +79,59 @@ func (s *Sam) lookorigin(f *File, p0, ls Posn) {
 	s.outTsl(Horigin, f.tag, p0)
 }
 
+// linepos resolves a Tline boundary query relative to p in f without sending
+// line text over the wire.  flags reports LineFound when a target line exists
+// and LineAtBol when the clamped input position p lay at the start of a line.
+func (s *Sam) linepos(f *File, p Posn, kind int) (Posn, int) {
+	nc := f.b.nc()
+	if p < 0 {
+		p = 0
+	}
+	if p > nc {
+		p = nc
+	}
+	flags := 0
+	if p == 0 || filereadc(f, p-1) == '\n' {
+		flags |= proto.LineAtBol
+	}
+	switch kind {
+	case proto.LineBol:
+		for p > 0 && filereadc(f, p-1) != '\n' {
+			p--
+		}
+		return p, flags | proto.LineFound
+
+	case proto.LineEol:
+		for p < nc && filereadc(f, p) != '\n' {
+			p++
+		}
+		return p, flags | proto.LineFound
+
+	case proto.LinePrev:
+		for p > 0 && filereadc(f, p-1) != '\n' {
+			p--
+		}
+		if p == 0 {
+			return 0, flags
+		}
+		p--
+		for p > 0 && filereadc(f, p-1) != '\n' {
+			p--
+		}
+		return p, flags | proto.LineFound
+
+	case proto.LineNext:
+		for p < nc && filereadc(f, p) != '\n' {
+			p++
+		}
+		if p >= nc {
+			return nc, flags
+		}
+		return p + 1, flags | proto.LineFound
+	}
+	return p, flags
+}
+
 func alnum(c rune) bool {
 	// Hard to get absolutely right.  Use what we know about ASCII and
 	// assume anything above the Latin control characters is potentially an

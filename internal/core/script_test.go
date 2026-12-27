@@ -570,6 +570,8 @@ func runProtoLine(t *testing.T, term *ScriptTerm, a string) {
 		}
 	case "Tlook":
 		term.Send(Tlook, short(), long(), long())
+	case "Tline":
+		term.Send(Tline, short(), long(), short())
 	case "Torigin":
 		term.Send(Torigin, short(), long(), long())
 	case "Tpaste":

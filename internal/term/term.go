@@ -177,6 +177,10 @@ type Text struct {
 	// been answered, in the order made; each Horigin answers the first.
 	origins []originReq
 
+	// linenavs are the line-boundary queries to the host that have not been
+	// answered, in the order made; each Hline answers the first.
+	linenavs []lineNavReq
+
 	// reportedOrigin is the front window's scroll origin last known to the
 	// host, or -1 when it needs to be reported before the next jump-capable
 	// message.
@@ -399,7 +403,7 @@ func New(cfg Config) *Term {
 	t.cmd.tag = Untagged
 	t.outTs(proto.Tversion, VERSION)
 	t.outstart(proto.Tfeatures)
-	t.outlong(proto.FeatureOptions | proto.FeatureConfig | proto.FeatureLayout | proto.FeatureJumpOrigin | proto.FeatureCompleteList | proto.FeatureShell | proto.FeatureLockNewfile)
+	t.outlong(proto.FeatureOptions | proto.FeatureConfig | proto.FeatureLayout | proto.FeatureJumpOrigin | proto.FeatureCompleteList | proto.FeatureShell | proto.FeatureLockNewfile | proto.FeatureLineNav)
 	t.outsend()
 	t.startnewfile(proto.Tstartcmdfile, &t.cmd)
 	return t

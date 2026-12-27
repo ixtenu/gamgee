@@ -176,6 +176,7 @@ func (t *Term) flclose(l *Flayer) {
 	if t.popup != nil && t.popup.l == l {
 		t.dismissPopup()
 	}
+	clearLineNavs(l.text, l)
 	l.f.Clear()
 	t.lldelete(l)
 	l.open = false
@@ -266,6 +267,7 @@ func (t *Term) fldelete(l *Flayer, p0, p1 int) {
 
 // flsetselect sets the selection of l and shows it in the frame.
 func (t *Term) flsetselect(l *Flayer, p0, p1 int) {
+	clearLineNavs(l.text, l)
 	l.click = 0
 	l.selback = false
 	l.cleargoal()
@@ -349,6 +351,7 @@ func (t *Term) flresize(dr image.Rectangle) {
 	old := t.screen
 	t.screen = dr
 	for _, l := range t.llist {
+		clearLineNavs(l.text, l)
 		l.cleargoal()
 		l.clearcenter()
 		l.clearjump()
