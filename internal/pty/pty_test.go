@@ -4,6 +4,7 @@ package pty
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func readUntil(t *testing.T, p *PTY, sub string, timeout time.Duration) string {
@@ -380,4 +383,97 @@ func TestPTYBackgroundJobExit(t *testing.T) {
 	if err != nil || code != 0 {
 		t.Errorf("Wait() = (%d, %v), want (0, nil)", code, err)
 	}
+}
+
+// TestPTYFastExitRetainsOutput verifies that fast-exiting commands do not lose
+// their output even when the caller waits briefly before calling Read.
+func TestPTYFastExitRetainsOutput(t *testing.T) {
+	const runs = 30
+	for i := range runs {
+		want := "FAST_OUT_" + strconv.Itoa(i)
+		p, err := Start(StartConfig{
+			Path: "/bin/sh",
+			Args: []string{"sh", "-c", "echo " + want},
+			Env:  append(os.Environ(), "TERM=dumb"),
+		})
+		if err != nil {
+			t.Fatalf("run %d Start: %v", i, err)
+		}
+		if i%3 == 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		out, rerr := io.ReadAll(p)
+		code, werr := p.Wait()
+		_ = p.Close()
+		if rerr != nil && !errors.Is(rerr, unix.EIO) {
+			t.Fatalf("run %d ReadAll: %v", i, rerr)
+		}
+		if werr != nil || code != 0 {
+			t.Fatalf("run %d Wait = (%d, %v)", i, code, werr)
+		}
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("run %d output = %q, missing %q", i, string(out), want)
+		}
+	}
+}
+
+// TestPTYLargeOutputBackpressure checks that output larger than readBufLimit
+// transfers completely once Read drains it, and that Close unblocks promptly
+// even when the internal read buffer is full.
+func TestPTYLargeOutputBackpressure(t *testing.T) {
+	// Generate ~512 KiB of deterministic numbered lines (exceeding readBufLimit).
+	const lines = 16000
+	cmd := "awk 'BEGIN{for(i=0;i<" + strconv.Itoa(lines) + ";i++)printf \"LINE-%06d-0123456789abcdef\\n\", i}'"
+	p, err := Start(StartConfig{
+		Path: "/bin/sh",
+		Args: []string{"sh", "-c", cmd},
+		Env:  append(os.Environ(), "TERM=dumb"),
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer p.Close()
+
+	// Pause briefly so pumpRead fills up to readBufLimit before Read starts.
+	time.Sleep(30 * time.Millisecond)
+	out, err := io.ReadAll(p)
+	if err != nil && !errors.Is(err, unix.EIO) {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	code, werr := p.Wait()
+	if werr != nil || code != 0 {
+		t.Fatalf("Wait = (%d, %v)", code, werr)
+	}
+	got := string(out)
+	if !strings.Contains(got, "LINE-000000-0123456789abcdef\n") ||
+		!strings.Contains(got, "LINE-015999-0123456789abcdef\n") {
+		t.Fatalf("large output truncated: len=%d", len(out))
+	}
+	if n := strings.Count(got, "\n"); n != lines {
+		t.Fatalf("line count = %d, want %d", n, lines)
+	}
+
+	// Now fill the buffer and close without draining Read: Hangup must not block.
+	p2, err := Start(StartConfig{
+		Path: "/bin/sh",
+		Args: []string{"sh", "-c", "awk 'BEGIN{while(1)print \"0123456789abcdef0123456789abcdef\"}'"},
+		Env:  append(os.Environ(), "TERM=dumb"),
+	})
+	if err != nil {
+		t.Fatalf("Start p2: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	closed := make(chan error, 1)
+	go func() {
+		closed <- p2.Hangup()
+	}()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatalf("Hangup: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Hangup blocked while internal read buffer was full")
+	}
+	_, _ = p2.Wait()
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -21,6 +22,10 @@ import (
 // after the direct child process exits when a background process still holds
 // the slave open.
 const exitDrainTimeout = 75 * time.Millisecond
+
+// readBufLimit caps how much unread master output Start's background reader
+// buffers before pausing master reads to apply backpressure to the child.
+const readBufLimit = 256 * 1024
 
 // ErrUnsupported is returned on platforms without PTY support.
 var ErrUnsupported = errors.New("pty not supported on this platform")
@@ -63,6 +68,13 @@ type PTY struct {
 	writeMu  sync.Mutex
 	writeGen atomic.Uint64
 	writing  atomic.Int32
+
+	readMu     sync.Mutex
+	readCond   *sync.Cond
+	readBuf    []byte
+	readOff    int
+	readErr    error
+	readClosed bool
 
 	exited   chan struct{}
 	waitCode int
@@ -141,6 +153,28 @@ func Start(cfg StartConfig) (*PTY, error) {
 		return nil, err
 	}
 
+	p := &PTY{
+		master:    master,
+		mfd:       mfd,
+		slaveName: slave.Name(),
+		closeR:    closeR,
+		closeW:    closeW,
+		intrR:     intrR,
+		intrW:     intrW,
+		exitR:     exitR,
+		exitW:     exitW,
+		exited:    make(chan struct{}),
+	}
+	p.cond = sync.NewCond(&p.mu)
+	p.readCond = sync.NewCond(&p.readMu)
+
+	// Start draining the PTY master before spawning the child so output
+	// from a fast-exiting session leader is read before FreeBSD's
+	// VOP_REVOKE on exit can flush unread bytes in the kernel queue.
+	pumpReady := make(chan struct{})
+	go p.pumpRead(pumpReady)
+	<-pumpReady
+
 	cmd := &exec.Cmd{
 		Path:   cfg.Path,
 		Args:   cfg.Args,
@@ -156,38 +190,24 @@ func Start(cfg StartConfig) (*PTY, error) {
 		},
 	}
 	if err := cmd.Start(); err != nil {
-		_ = unix.Close(closeR)
-		_ = unix.Close(closeW)
-		_ = unix.Close(intrR)
-		_ = unix.Close(intrW)
-		_ = unix.Close(exitR)
-		_ = unix.Close(exitW)
-		master.Close()
-		slave.Close()
+		_ = p.Close()
+		_ = slave.Close()
 		return nil, err
 	}
-	sname := slave.Name()
-	// Close the parent's copy of the slave asynchronously so a fast child
-	// that writes output and exits before this line cannot make our close
-	// the last close of the slave and block in the kernel's TTY drain wait
-	// (e.g., NetBSD's 5-second ttywait timeout) before the caller starts
-	// reading from master.
-	go slave.Close()
-	p := &PTY{
-		master:    master,
-		mfd:       mfd,
-		slaveName: sname,
-		cmd:       cmd,
-		pid:       cmd.Process.Pid,
-		closeR:    closeR,
-		closeW:    closeW,
-		intrR:     intrR,
-		intrW:     intrW,
-		exitR:     exitR,
-		exitW:     exitW,
-		exited:    make(chan struct{}),
+	p.cmd = cmd
+	p.pid = cmd.Process.Pid
+	if runtime.GOOS == "netbsd" {
+		// On NetBSD, if a fast child writes more than readBufLimit and
+		// exits before Read drains it, a synchronous last close of
+		// slave can block in the kernel's 5-second ttywait drain wait.
+		go slave.Close()
+	} else {
+		// Close slave synchronously so the parent stops holding a
+		// reference to the controlling TTY as quickly as possible (on
+		// FreeBSD, holding slave across a session leader's exit lets
+		// VOP_REVOKE discard queued output).
+		_ = slave.Close()
 	}
-	p.cond = sync.NewCond(&p.mu)
 	go p.reap()
 	return p, nil
 }
@@ -255,46 +275,78 @@ func (p *PTY) cancelWrites() bool {
 // Pid returns the child process ID.
 func (p *PTY) Pid() int { return p.pid }
 
-// Read reads output from the PTY master.
-func (p *PTY) Read(b []byte) (int, error) {
-	if len(b) == 0 {
-		return 0, nil
+func (p *PTY) appendRead(data []byte) {
+	p.readMu.Lock()
+	if !p.readClosed {
+		p.readBuf = append(p.readBuf, data...)
 	}
+	p.readCond.Broadcast()
+	p.readMu.Unlock()
+}
+
+func (p *PTY) finishRead(err error) {
+	p.eof.Store(true)
+	p.readMu.Lock()
+	if p.readErr == nil {
+		p.readErr = err
+	}
+	p.readCond.Broadcast()
+	p.readMu.Unlock()
+}
+
+// pumpRead drains the PTY master into p.readBuf until EOF, an I/O error, or
+// Close/Hangup, pausing while readBuf holds at least readBufLimit unread bytes.
+func (p *PTY) pumpRead(ready chan<- struct{}) {
 	mfd, ok := p.acquireFD()
+	close(ready)
 	if !ok {
-		p.eof.Store(true)
-		return 0, os.ErrClosed
+		p.finishRead(os.ErrClosed)
+		return
 	}
 	defer p.releaseFD()
 
+	var tmp [16384]byte
 	hup := false
 	for {
-		n, err := unix.Read(mfd, b)
+		p.readMu.Lock()
+		for len(p.readBuf)-p.readOff >= readBufLimit && !p.readClosed {
+			p.readCond.Wait()
+		}
+		closed := p.readClosed
+		p.readMu.Unlock()
+		if closed {
+			p.finishRead(os.ErrClosed)
+			return
+		}
+
+		n, err := unix.Read(mfd, tmp[:])
 		if n > 0 {
-			return n, nil
+			hup = false
+			p.appendRead(tmp[:n])
+			continue
 		}
 		if err == nil {
-			p.eof.Store(true)
-			return 0, io.EOF
+			p.finishRead(io.EOF)
+			return
 		}
 		if err == unix.EINTR {
 			continue
 		}
 		if err != unix.EAGAIN && err != unix.EWOULDBLOCK {
-			p.eof.Store(true)
-			return 0, err
+			p.finishRead(err)
+			return
 		}
 		if hup {
-			p.eof.Store(true)
-			return 0, io.EOF
+			p.finishRead(io.EOF)
+			return
 		}
 		timeout := -1
 		var fds []unix.PollFd
 		if exitNano := p.exitAt.Load(); exitNano != 0 {
 			rem := time.Until(time.Unix(0, exitNano).Add(exitDrainTimeout))
 			if rem <= 0 {
-				p.eof.Store(true)
-				return 0, io.EOF
+				p.finishRead(io.EOF)
+				return
 			}
 			timeout = max(int(rem.Milliseconds()), 1)
 			fds = []unix.PollFd{
@@ -321,17 +373,47 @@ func (p *PTY) Read(b []byte) (int, error) {
 				continue
 			}
 			if perr != nil {
-				p.eof.Store(true)
-				return 0, perr
+				p.finishRead(perr)
+				return
 			}
 			break
 		}
 		if fds[1].Revents != 0 {
-			p.eof.Store(true)
-			return 0, os.ErrClosed
+			p.finishRead(os.ErrClosed)
+			return
 		}
 		hup = fds[0].Revents&unix.POLLIN == 0 && fds[0].Revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) != 0
 	}
+}
+
+// Read reads output from the PTY master.
+func (p *PTY) Read(b []byte) (int, error) {
+	if len(b) == 0 {
+		return 0, nil
+	}
+	p.readMu.Lock()
+	defer p.readMu.Unlock()
+	for len(p.readBuf)-p.readOff == 0 && p.readErr == nil && !p.readClosed {
+		p.readCond.Wait()
+	}
+	if p.readClosed {
+		return 0, os.ErrClosed
+	}
+	if avail := len(p.readBuf) - p.readOff; avail > 0 {
+		n := copy(b, p.readBuf[p.readOff:])
+		p.readOff += n
+		if p.readOff == len(p.readBuf) {
+			p.readBuf = p.readBuf[:0]
+			p.readOff = 0
+		} else if p.readOff >= cap(p.readBuf)/2 {
+			rem := copy(p.readBuf, p.readBuf[p.readOff:])
+			p.readBuf = p.readBuf[:rem]
+			p.readOff = 0
+		}
+		p.readCond.Broadcast()
+		return n, nil
+	}
+	return 0, p.readErr
 }
 
 // Write writes input to the PTY master.  It may be canceled mid-write by
@@ -608,6 +690,12 @@ func (p *PTY) closeMaster(hangup bool) error {
 	p.closed = true
 	_ = unix.Close(p.closeW)
 	p.closeW = -1
+	p.readMu.Lock()
+	p.readClosed = true
+	p.readBuf = nil
+	p.readOff = 0
+	p.readCond.Broadcast()
+	p.readMu.Unlock()
 	for p.inUse > 0 {
 		p.cond.Wait()
 	}
