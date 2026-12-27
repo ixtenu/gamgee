@@ -16,6 +16,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -184,6 +185,11 @@ func Write(path string, s *Session, createDir bool) error {
 		return err
 	}
 
+	var err error
+	path, err = resolveWriteTarget(path)
+	if err != nil {
+		return err
+	}
 	dir := filepath.Dir(path)
 	if createDir {
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -228,6 +234,40 @@ func Write(path string, s *Session, createDir bool) error {
 	}
 	cleanup = false
 	return nil
+}
+
+// resolveWriteTarget resolves symbolic links at path so atomic temp-file
+// replacement updates the link's target rather than replacing the link itself.
+// Dangling symlinks are followed to their intended target path; symlink loops
+// return syscall.ELOOP.
+func resolveWriteTarget(path string) (string, error) {
+	cur := path
+	for range 40 {
+		if real, err := filepath.EvalSymlinks(cur); err == nil {
+			return real, nil
+		}
+		fi, err := os.Lstat(cur)
+		if err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+			return cur, nil
+		}
+		target, err := os.Readlink(cur)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(target) {
+			dir := filepath.Dir(cur)
+			if realDir, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = realDir
+			}
+			if runtime.GOOS == "windows" && len(target) > 0 && os.IsPathSeparator(target[0]) {
+				target = filepath.VolumeName(dir) + target
+			} else {
+				target = filepath.Join(dir, target)
+			}
+		}
+		cur = target
+	}
+	return "", &os.PathError{Op: "open", Path: path, Err: syscall.ELOOP}
 }
 
 func validate(s *Session) error {

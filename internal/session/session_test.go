@@ -244,3 +244,74 @@ func TestReadErrorsAndWarnings(t *testing.T) {
 		t.Errorf("Read = %+v, warnings = %v", s, warnings)
 	}
 }
+
+func TestWriteFollowsSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks requires privileges on Windows")
+	}
+	dir := t.TempDir()
+	s := &Session{Version: Version, Cwd: "/tmp"}
+
+	// Symlink to existing target in another directory preserves the symlink
+	// and target permissions while updating the target's contents.
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(sub, "real.toml")
+	if err := os.WriteFile(target, []byte("old\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.toml")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(link, s, false); err != nil {
+		t.Fatalf("Write through symlink: %v", err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("link is no longer a symlink: fi=%v err=%v", fi, err)
+	}
+	if fi, err := os.Stat(target); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Errorf("target perms = %v (err %v), want 0640", fi.Mode().Perm(), err)
+	}
+	got, _, err := Read(target)
+	if err != nil || got.Cwd != "/tmp" {
+		t.Errorf("target Read = (%+v, %v), want cwd /tmp", got, err)
+	}
+
+	// Dangling symlink creates the target and preserves the symlink.
+	danglingTarget := filepath.Join(sub, "created.toml")
+	danglingLink := filepath.Join(dir, "dangling.toml")
+	if err := os.Symlink(filepath.Join("sub", "created.toml"), danglingLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(danglingLink, s, false); err != nil {
+		t.Fatalf("Write through dangling symlink: %v", err)
+	}
+	if fi, err := os.Lstat(danglingLink); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("danglingLink is no longer a symlink: fi=%v err=%v", fi, err)
+	}
+	if got, _, err := Read(danglingTarget); err != nil || got.Cwd != "/tmp" {
+		t.Errorf("dangling target Read = (%+v, %v), want cwd /tmp", got, err)
+	}
+
+	// Symlink loop fails with an error and leaves the symlink untouched.
+	loop1 := filepath.Join(dir, "loop1.toml")
+	loop2 := filepath.Join(dir, "loop2.toml")
+	if err := os.Symlink(loop2, loop1); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(loop1, loop2); err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(loop1, s, false); err == nil {
+		t.Errorf("Write through symlink loop succeeded, want error")
+	}
+	if fi, err := os.Lstat(loop1); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		t.Errorf("loop1 was replaced: fi=%v err=%v", fi, err)
+	}
+}
