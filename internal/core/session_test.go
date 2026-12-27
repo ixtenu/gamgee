@@ -865,3 +865,28 @@ func TestLoadSessionClearsLastPattern(t *testing.T) {
 		t.Errorf("second session LastPattern = %q, want empty", sess.LastPattern)
 	}
 }
+
+// TestSessionUnreadInitLine verifies that saving and restoring a session
+// preserves pending :line references on unread files.
+func TestSessionUnreadInitLine(t *testing.T) {
+	dir, _ := saveDir(t)
+	writeFile(t, "f", "orig\n")
+	writeFile(t, "g", "one\ntwo\n")
+	writeFile(t, "h", "first\nsecond\n")
+	snapPath := filepath.Join(dir, "snap.toml")
+
+	stdout, stderr, status := runLine(t, Config{Files: []string{"f"}},
+		"B g:2 h:0 f\nS "+snapPath+"\nL "+snapPath+"\nb g\n=\np\nb h\n=\nq\n")
+	if status != "0" {
+		t.Fatalf("status = %q, stderr = %q", status, stderr)
+	}
+	if stdout != "two\n" {
+		t.Errorf("stdout = %q, want %q", stdout, "two\n")
+	}
+	if !strings.Contains(stderr, "2; #4,#8\n") {
+		t.Errorf("missing line 2 selection for g in stderr:\n%s", stderr)
+	}
+	if !strings.Contains(stderr, "1; #0\n") {
+		t.Errorf("missing line 0 selection for h in stderr:\n%s", stderr)
+	}
+}

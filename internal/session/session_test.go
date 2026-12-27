@@ -79,8 +79,9 @@ func TestRoundTrip(t *testing.T) {
 				TextBase64: base64.StdEncoding.EncodeToString(raw),
 			},
 			{
-				Name:   "/home/u/project/unread.txt",
-				Unread: true,
+				Name:     "/home/u/project/unread.txt",
+				Unread:   true,
+				InitLine: intPtr(42),
 			},
 		},
 		Shells: []Shell{
@@ -141,7 +142,7 @@ func TestRoundTrip(t *testing.T) {
 	if got.Files[2].TextBase64 != want.Files[2].TextBase64 {
 		t.Errorf("file 2 TextBase64 = %q, want %q", got.Files[2].TextBase64, want.Files[2].TextBase64)
 	}
-	if !got.Files[3].Unread || got.Files[3].HasText() {
+	if !got.Files[3].Unread || got.Files[3].HasText() || got.Files[3].InitLine == nil || *got.Files[3].InitLine != 42 {
 		t.Errorf("file 3 = %+v", got.Files[3])
 	}
 	if len(got.Shells) != 1 || got.Shells[0].Dir != "/home/u/project/sub" {
@@ -206,6 +207,7 @@ func TestReadErrorsAndWarnings(t *testing.T) {
 		{"badb64", "version = 1\n[[file]]\ntext_base64 = \"!!!\"\n", "invalid text_base64"},
 		{"badtab", "version = 1\n[[file]]\n[file.options]\ntab = 99\n", "tab=99"},
 		{"baddot", "version = 1\n[[file]]\ndot = [5, 2]\n", "invalid range"},
+		{"badinitline", "version = 1\n[[file]]\nunread = true\ninit_line = -1\n", "negative init_line"},
 		{"badwinfile", "version = 1\n[[window]]\nfile = 0\nrect = [0, 0, 10, 10]\n", "out of range"},
 		{"badcmdfile", "version = 1\n[[file]]\nname = \"/a\"\n[[window]]\ncommand = true\nfile = 0\nrect = [0, 0, 10, 10]\n", "command window cannot reference a file"},
 		{"badcmdshell", "version = 1\n[[shell]]\ndir = \"/tmp\"\n[[window]]\ncommand = true\nshell = 0\nrect = [0, 0, 10, 10]\n", "command window cannot reference a shell"},

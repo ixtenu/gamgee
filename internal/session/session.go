@@ -77,6 +77,7 @@ type Screen struct {
 type File struct {
 	Name       string   `toml:"name,omitempty"`
 	Unread     bool     `toml:"unread,omitempty"`
+	InitLine   *int     `toml:"init_line,omitempty"`
 	Dirty      bool     `toml:"dirty,omitempty"`
 	Dot        []int    `toml:"dot,omitempty"`
 	Mark       []int    `toml:"mark,omitempty"`
@@ -310,6 +311,9 @@ func validate(s *Session) error {
 		}
 		if err := checkRange(what+" mark", f.Mark); err != nil {
 			return err
+		}
+		if f.InitLine != nil && *f.InitLine < 0 {
+			return fmt.Errorf("%s: negative init_line %d", what, *f.InitLine)
 		}
 		if f.Options != nil && f.Options.Tab != nil && (*f.Options.Tab < 1 || *f.Options.Tab > MaxTab) {
 			return fmt.Errorf("%s: tab=%d must be between 1 and %d", what, *f.Options.Tab, MaxTab)

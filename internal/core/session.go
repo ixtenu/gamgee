@@ -170,7 +170,12 @@ func (s *Sam) buildSession(layout *proto.Layout) *session.Session {
 		if len(g.name) > 0 {
 			sf.Name = cleanname(string(s.fullname(slices.Clone(g.name))))
 		}
-		if !g.unread {
+		if g.unread {
+			if g.hasinitline {
+				line := int(g.initline)
+				sf.InitLine = &line
+			}
+		} else {
 			if g.dot.r.p1 != 0 || g.dot.r.p2 != 0 {
 				sf.Dot = []int{int(g.dot.r.p1), int(g.dot.r.p2)}
 			}
@@ -341,6 +346,10 @@ func (s *Sam) loadSession(sess *session.Session, warnings []string, startup bool
 			s.restoreSessionClean(f, name)
 		default:
 			// Unread file with no window stays unread in the menu.
+			if sf.InitLine != nil {
+				f.initline = Posn(*sf.InitLine)
+				f.hasinitline = true
+			}
 		}
 		if !f.unread {
 			f.dot.r = clampRange(sf.Dot, f.b.nc())
