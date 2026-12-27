@@ -727,6 +727,29 @@ func TestLineModeSignals(t *testing.T) {
 			t.Errorf("saved text = %q, want %q", got, "hello\nsaved\n")
 		}
 	})
+
+	t.Run("ctrl_z_session_leader_no_hang", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		fPath := filepath.Join(dir, "notes.txt")
+		writeFile(t, fPath, "hello\n")
+
+		// startLineSubprocess runs gamgee -d with Setsid: true (session leader,
+		// orphaned process group).  Control-Z must be a no-op rather than
+		// hanging forever waiting for SIGCONT.
+		p := startLineSubprocess(t, dir, "xterm-256color", 0, "-d", "notes.txt")
+		waitForContains(t, &p.out, " -. notes.txt")
+		p.waitRaw()
+		p.send("\x1a")
+		p.send("=\r")
+		waitForContains(t, &p.out, "1; #0")
+		p.send("q\r")
+		if code := p.waitExit(); code != 0 {
+			t.Fatalf("exit code = %d, want 0; output:\n%q", code, p.out.String())
+		}
+	})
 }
 
 func TestLineModePeriodicSave(t *testing.T) {

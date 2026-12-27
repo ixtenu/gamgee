@@ -272,11 +272,29 @@ func (t *unixTTY) checkSignals() error {
 	return nil
 }
 
-// suspend calls before, restores cooked mode, stops the process with SIGTSTP,
-// and re-enters raw mode once resumed by SIGCONT.  It reports whether the
-// process was actually suspended (false when SIGTSTP is ignored).
-func (t *unixTTY) suspend(before func()) (bool, error) {
+const suspendFallback = 100 * time.Millisecond
+
+// canSuspend reports whether SIGTSTP can stop this process.  It returns false
+// when SIGTSTP is ignored or when this process group is led by the session
+// leader (for example, "xterm -e gamgee -d"), which is an orphaned process
+// group where Unix silently discards SIGTSTP.
+func canSuspend() bool {
 	if signal.Ignored(unix.SIGTSTP) {
+		return false
+	}
+	sid, err := unix.Getsid(0)
+	if err != nil {
+		return true
+	}
+	pgid, err := unix.Getpgid(0)
+	return err != nil || sid != pgid
+}
+
+// suspend calls before, restores cooked mode, stops the process group with
+// SIGTSTP, and re-enters raw mode once resumed by SIGCONT.  It reports whether
+// the process attempted to suspend (false when job control is unavailable).
+func (t *unixTTY) suspend(before func()) (bool, error) {
+	if !canSuspend() {
 		return false, nil
 	}
 	if before != nil {
@@ -285,8 +303,16 @@ func (t *unixTTY) suspend(before func()) (bool, error) {
 	t.leaveRaw()
 	contCh := make(chan os.Signal, 1)
 	signal.Notify(contCh, unix.SIGCONT)
-	_ = unix.Kill(os.Getpid(), unix.SIGTSTP)
-	<-contCh
+	// Signal the entire process group (0), matching terminal ^Z so a parent
+	// wrapper in the same job stops with gamgee.
+	_ = unix.Kill(0, unix.SIGTSTP)
+	timer := time.NewTimer(suspendFallback)
+	select {
+	case <-contCh:
+	case <-t.stop:
+	case <-timer.C:
+	}
+	timer.Stop()
 	signal.Stop(contCh)
 	return true, t.enterRaw()
 }
