@@ -948,3 +948,80 @@ func TestRunBracketedPasteSplitEndMarker(t *testing.T) {
 		t.Errorf("file = %q, want %q", string(got), wantFull)
 	}
 }
+
+type finiHookScreen struct {
+	tcell.Screen
+	onFini func()
+}
+
+func (s *finiHookScreen) Fini() {
+	if s.onFini != nil {
+		s.onFini()
+	}
+	s.Screen.Fini()
+}
+
+// TestRunSavesBeforeFini checks that host shutdown and rescue saving complete
+// before Screen.Fini is called, while host diagnostics remain buffered until
+// after Screen.Fini restores the terminal.
+func TestRunSavesBeforeFini(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	saveDir := filepath.Join(dir, "state")
+	if err := os.WriteFile("f.txt", []byte("before\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	const W, H = 60, 20
+	mt, baseScr := newMockScreen(t, W, H, vt.MockOptColors(256))
+	var errBuf bytes.Buffer
+	var (
+		finiCalled      bool
+		savesAtFini     int
+		stderrLenAtFini int
+	)
+	scr := &finiHookScreen{
+		Screen: baseScr,
+		onFini: func() {
+			finiCalled = true
+			savesAtFini = len(rescue.Pending(saveDir))
+			stderrLenAtFini = errBuf.Len()
+		},
+	}
+
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Core:      core.Config{Files: []string{"f.txt"}, SaveDir: saveDir},
+			Keys:      keys.Default(),
+			Commands:  []string{"B f.txt", ",c/unsaved\\n/"},
+			Screen:    scr,
+			Stderr:    &errBuf,
+			NoSignals: true,
+			NoRemote:  true,
+		})
+	}()
+	waitForScreen(t, mt, W, H, "unsaved")
+
+	scr.EventQ() <- tcell.NewEventError(io.EOF)
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Fatalf("Run exit code = %d, want 1 (stderr=%q)", code, errBuf.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("TUI hung after EventError")
+	}
+	if !finiCalled {
+		t.Fatal("Screen.Fini was not called")
+	}
+	if savesAtFini != 1 {
+		t.Errorf("rescue saves present when Screen.Fini ran = %d, want 1", savesAtFini)
+	}
+	if stderrLenAtFini != 0 {
+		t.Errorf("stderr bytes flushed before Screen.Fini = %d, want 0", stderrLenAtFini)
+	}
+	if errBuf.Len() == 0 {
+		t.Errorf("expected diagnostics on stderr after Screen.Fini")
+	}
+}

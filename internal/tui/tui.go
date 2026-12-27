@@ -230,11 +230,11 @@ func Run(o Options) (exitCode int) {
 
 	defer func() {
 		if r := recover(); r != nil {
-			u.finiScreen()
 			if u.bridge != nil {
 				u.bridge.StopHost(&u.hostErr)
 				u.bridge.CloseRemote()
 			}
+			u.finiScreen()
 			u.hostErr.Flush(errw)
 			fmt.Fprintf(errw, "gamgee: internal error: %v\n%s", r, debug.Stack())
 			exitCode = 2
@@ -476,11 +476,15 @@ loop:
 
 	stopTicker()
 	stopClipTimer()
-	u.finiScreen()
 
+	// Stop the host and write any rescue saves before calling screen.Fini
+	// so unwritten changes are preserved even if tcell's teardown blocks.
+	// Host diagnostics remain buffered in u.hostErr until finiScreen
+	// restores the terminal.
 	if gotSig != nil {
 		u.bridge.StopHost(&u.hostErr)
 		u.bridge.CloseRemote()
+		u.finiScreen()
 		u.hostErr.Flush(errw)
 		fmt.Fprintf(errw, "gamgee: %v\n", gotSig)
 		return 1
@@ -488,6 +492,7 @@ loop:
 
 	code := u.bridge.Shutdown(runErr, &u.hostErr)
 	u.bridge.CloseRemote()
+	u.finiScreen()
 	u.hostErr.Flush(errw)
 	if runErr != nil {
 		fmt.Fprintf(errw, "gamgee: %v\n", runErr)
