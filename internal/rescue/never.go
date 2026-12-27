@@ -10,7 +10,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/editorconfig/editorconfig-core-go/v2"
+	"github.com/ixtenu/gamgee/internal/editorconfig"
 )
 
 // CheckPattern reports what is wrong with p as a pattern of files never to be
@@ -25,9 +25,6 @@ func CheckPattern(p string) error {
 			return fmt.Errorf("%q does not start with /, ~/, **, or a drive letter", p)
 		}
 		return fmt.Errorf("%q does not start with /, ~/ or **", p)
-	}
-	if _, err := editorconfig.FnmatchCase(norm, "/"); err != nil {
-		return err
 	}
 	return nil
 }
@@ -207,12 +204,12 @@ func (m matcher) matchesOrIn(name string) bool {
 				return true
 			}
 		case prefix == "":
-			if ok, _ := editorconfig.FnmatchCase(glob, n); ok {
+			if editorconfig.Match(glob, n) {
 				return true
 			}
 		default:
 			if strings.HasPrefix(n, pfx+"/") {
-				if ok, _ := editorconfig.FnmatchCase(glob, n[len(pfx):]); ok {
+				if editorconfig.Match(glob, n[len(pfx):]) {
 					return true
 				}
 			}

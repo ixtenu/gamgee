@@ -9,7 +9,10 @@ import (
 )
 
 func TestCheckPattern(t *testing.T) {
-	valid := []string{"/dev/shm", "~", "~/Private", "~/Private/**", "**/secret", "/media/*/vault", "/a/{b,c}"}
+	valid := []string{
+		"/dev/shm", "~", "~/Private", "~/Private/**", "**/secret",
+		"/media/*/vault", "/a/{b,c}", "~/x[", "~/f{1..2000000000}",
+	}
 	if runtime.GOOS == "windows" {
 		valid = append(valid, "C:/Private", `C:\Private\**`, "d:/vault")
 	}
@@ -202,5 +205,17 @@ func TestExcludedTrailingSlashDanglingAndGlobHome(t *testing.T) {
 		if !Excluded([]string{"~/P*e"}, uhome, filepath.Join(uhome, "Private", "a.txt")) {
 			t.Errorf("home with unclosed '[' failed to match")
 		}
+	}
+
+	// Patterns ending in '[' and huge numeric ranges must not panic or
+	// stall.
+	if !Excluded([]string{"~/x["}, home, filepath.Join(home, "x[", "secret.txt")) {
+		t.Errorf("pattern ending in '[' failed to match literal directory")
+	}
+	if Excluded([]string{"~/x["}, home, filepath.Join(home, "x", "secret.txt")) {
+		t.Errorf("pattern ending in '[' matched unrelated path")
+	}
+	if !Excluded([]string{"~/f{1..2000000000}"}, home, filepath.Join(home, "f1234567890", "secret.txt")) {
+		t.Errorf("huge numeric range pattern failed to match")
 	}
 }

@@ -7,8 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/editorconfig/editorconfig-core-go/v2"
-
+	"github.com/ixtenu/gamgee/internal/editorconfig"
 	"github.com/ixtenu/gamgee/internal/proto"
 	"github.com/ixtenu/gamgee/internal/rescue"
 )
@@ -309,15 +308,12 @@ func (s *Sam) editorconfig(f *File, name []rune) OptionSet {
 // Problems with those files are ignored: they are not the editor's to report.
 func editorconfigOptions(path string) OptionSet {
 	var set OptionSet
-	def, _, err := editorconfig.GetDefinitionForFilenameGraceful(path)
-	if err != nil || def == nil {
-		return set
-	}
+	def := editorconfig.Lookup(path)
 	switch def.IndentStyle {
-	case editorconfig.IndentStyleSpaces:
+	case "space":
 		on := true
 		set.Expand = &on
-	case editorconfig.IndentStyleTab:
+	case "tab":
 		off := false
 		set.Expand = &off
 	}
@@ -326,7 +322,7 @@ func editorconfigOptions(path string) OptionSet {
 	// only the displayed width of a tab matters.
 	size, _ := strconv.Atoi(def.IndentSize) // 0 if unset or "tab"
 	tab := def.TabWidth
-	if def.IndentStyle == editorconfig.IndentStyleSpaces && size > 0 || tab <= 0 {
+	if def.IndentStyle == "space" && size > 0 || tab <= 0 {
 		tab = size
 	}
 	if tab >= 1 && tab <= MaxTab {
@@ -345,10 +341,10 @@ func editorconfigOptions(path string) OptionSet {
 	}
 	// Lines that end in CR alone are not provided for; "cr" is ignored.
 	switch def.EndOfLine {
-	case editorconfig.EndOfLineLf:
+	case "lf":
 		off := false
 		set.CRLF = &off
-	case editorconfig.EndOfLineCrLf:
+	case "crlf":
 		on := true
 		set.CRLF = &on
 	}
