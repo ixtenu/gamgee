@@ -698,3 +698,65 @@ func TestEditLineRangeErrorPreservesCmdpt(t *testing.T) {
 		}
 	})
 }
+
+// TestLoadSessionExtraFileLine verifies that `gamgee -l session file:line`
+// jumps to line even when file is already in the session (loaded or unread),
+// without changing the session's current file or rolling back restored dirty
+// text if line is out of range.
+func TestLoadSessionExtraFileLine(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	writeFile(t, "a.txt", "a1\na2\na3\na4\n")
+	writeFile(t, "b.txt", "b1\nb2\nb3\nb4\n")
+	writeFile(t, "c.txt", "c1\nc2\nc3\nc4\n")
+
+	// Save a session with a.txt (current, loaded), b.txt (loaded dirty),
+	// and c.txt (unread in menu).
+	var out, errb bytes.Buffer
+	status := Run(Config{Line: true, Files: []string{"a.txt", "b.txt", "c.txt"}},
+		strings.NewReader("b b.txt\n1c/B1\\n/\nb a.txt\nS s.sess\nq\nq\n"), &out, &errb)
+	if status != "0" {
+		t.Fatalf("save session status=%q stderr=%q", status, errb.String())
+	}
+
+	// Reopen with -l s.sess and line jumps on already-present files (loaded
+	// current, loaded dirty non-current, unread) plus an out-of-range jump.
+	out.Reset()
+	errb.Reset()
+	script := "P\n=\np\nb b.txt\n=\np\nb c.txt\n=\np\nq\nq\n"
+	status = Run(Config{
+		Line:  true,
+		Load:  "s.sess",
+		Files: []string{"b.txt:3", "c.txt:4", "a.txt:2"},
+	}, strings.NewReader(script), &out, &errb)
+	if status != "0" {
+		t.Fatalf("load session status=%q stderr=%q", status, errb.String())
+	}
+	// Focus must remain on a.txt (the session's current file), and each
+	// file must have jumped to its requested line.
+	if !strings.HasPrefix(errb.String(), " -. a.txt\n2; #3,#6\n") {
+		t.Errorf("expected focus on a.txt at line 2; stderr:\n%s", errb.String())
+	}
+	if out.String() != "a2\nb3\nc4\n" {
+		t.Errorf("stdout = %q, want %q (stderr:\n%s)", out.String(), "a2\nb3\nc4\n", errb.String())
+	}
+
+	// Out-of-range line jump on a session file must report ?address range
+	// without discarding restored dirty text in b.txt.
+	out.Reset()
+	errb.Reset()
+	status = Run(Config{
+		Line:  true,
+		Load:  "s.sess",
+		Files: []string{"a.txt:999", "b.txt:1"},
+	}, strings.NewReader("b b.txt\np\nq\nq\n"), &out, &errb)
+	if status != "0" {
+		t.Fatalf("out-of-range load status=%q stderr=%q", status, errb.String())
+	}
+	if !strings.Contains(errb.String(), "?address range") {
+		t.Errorf("expected ?address range warning, stderr:\n%s", errb.String())
+	}
+	if out.String() != "B1\n" {
+		t.Errorf("dirty text in b.txt lost after out-of-range jump: got %q, want %q", out.String(), "B1\n")
+	}
+}

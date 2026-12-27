@@ -387,9 +387,17 @@ func (s *Sam) run(cfg *Config) (status string) {
 		}
 		s.seq++
 		s.loadSession(startSess, startWarn, true)
+		var existingJumps []fileJump
 		for _, ex := range extras {
 			rel := s.fixname(slices.Clone(ex.name))
-			if s.lookfile(rel) != nil {
+			if f := s.lookfile(rel); f != nil {
+				if ex.hasline && !f.isShell() {
+					if f.unread {
+						f.initline, f.hasinitline = ex.line, true
+					} else {
+						existingJumps = addJump(existingJumps, f, ex.line)
+					}
+				}
 				continue
 			}
 			f := s.newfile()
@@ -397,6 +405,15 @@ func (s *Sam) run(cfg *Config) (status string) {
 				f.initline, f.hasinitline = ex.line, true
 			}
 			s.logsetname(f, rel)
+		}
+		if len(existingJumps) > 0 {
+			s.update()
+			s.seq++
+			for _, j := range existingJumps {
+				s.protect(func() {
+					s.gotoline(j.f, j.line)
+				})
+			}
 		}
 		s.layoutsent = false
 	} else {
