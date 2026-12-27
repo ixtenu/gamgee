@@ -482,9 +482,10 @@ func TestWrappedEnterMovesToLastRow(t *testing.T) {
 
 // mockTTY lets unit tests exercise resize, Escape timeouts, and suspend.
 type mockTTY struct {
-	w         int
-	events    []error // per poll() call; nil means data ready
-	suspended int
+	w          int
+	events     []error // per poll() call; nil means data ready
+	suspended  int
+	suspendErr error
 }
 
 func (m *mockTTY) enterRaw() error              { return nil }
@@ -497,7 +498,7 @@ func (m *mockTTY) suspend(before func()) (bool, error) {
 		before()
 	}
 	m.suspended++
-	return true, nil
+	return true, m.suspendErr
 }
 func (m *mockTTY) poll(timeout time.Duration) error {
 	if len(m.events) > 0 {
@@ -568,6 +569,15 @@ func TestResizeEscapeTimeoutAndSuspend(t *testing.T) {
 	}
 	if tty.suspended != 1 {
 		t.Errorf("suspended = %d, want 1", tty.suspended)
+	}
+
+	// Non-ErrStopped errors from suspend (such as a failed enterRaw after
+	// leaveRaw) must be propagated rather than silently leaving cooked mode.
+	wantErr := errors.New("termios failed")
+	ttyErr := &mockTTY{w: 80, suspendErr: wantErr}
+	edErr := &Editor{in: strings.NewReader("\x1a"), out: &out, tty: ttyErr, cols: 80}
+	if _, err := edErr.ReadLine(true); !errors.Is(err, wantErr) {
+		t.Errorf("ReadLine after suspend error = %v, want %v", err, wantErr)
 	}
 }
 

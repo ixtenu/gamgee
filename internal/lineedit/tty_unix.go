@@ -113,14 +113,7 @@ func (t *unixTTY) stopped() bool {
 	}
 }
 
-func (t *unixTTY) enterRaw() error {
-	if t.stopped() {
-		return ErrStopped
-	}
-	orig, err := getTermios(t.inFd)
-	if err != nil {
-		return err
-	}
+func makeRawTermios(orig *unix.Termios) unix.Termios {
 	raw := *orig
 	raw.Iflag &^= unix.IGNBRK | unix.BRKINT | unix.PARMRK | unix.ISTRIP |
 		unix.INLCR | unix.IGNCR | unix.ICRNL | unix.IXON
@@ -130,9 +123,74 @@ func (t *unixTTY) enterRaw() error {
 	raw.Cflag |= unix.CS8
 	raw.Cc[unix.VMIN] = 1
 	raw.Cc[unix.VTIME] = 0
+	return raw
+}
 
-	if err := setTermios(t.inFd, &raw); err != nil {
-		return err
+// waitForeground stops the process group with SIGTTOU while it is in the
+// background so getTermios does not snapshot another foreground process's
+// (such as a shell's) raw terminal settings.
+func (t *unixTTY) waitForeground() error {
+	if signal.Ignored(unix.SIGTTOU) {
+		return nil
+	}
+	pgrp := unix.Getpgrp()
+	for {
+		if t.stopped() {
+			return ErrStopped
+		}
+		fg, err := unix.IoctlGetInt(t.inFd, unix.TIOCGPGRP)
+		if err != nil || fg <= 0 || fg == pgrp {
+			return nil
+		}
+		contCh := make(chan os.Signal, 1)
+		signal.Notify(contCh, unix.SIGCONT)
+		_ = unix.Kill(0, unix.SIGTTOU)
+		timer := time.NewTimer(suspendFallback)
+		select {
+		case <-contCh:
+			timer.Stop()
+			signal.Stop(contCh)
+		case <-t.stop:
+			timer.Stop()
+			signal.Stop(contCh)
+			return ErrStopped
+		case <-timer.C:
+			signal.Stop(contCh)
+			// If SIGTTOU was discarded (orphaned process group), do not
+			// spin: let setTermios fail with EIO per POSIX.
+			return nil
+		}
+	}
+}
+
+func (t *unixTTY) enterRaw() error {
+	var orig *unix.Termios
+	for {
+		if t.stopped() {
+			return ErrStopped
+		}
+		if err := t.waitForeground(); err != nil {
+			return err
+		}
+		var err error
+		orig, err = getTermios(t.inFd)
+		if err != nil {
+			if err == unix.EINTR {
+				continue
+			}
+			return err
+		}
+		raw := makeRawTermios(orig)
+		if err := setTermios(t.inFd, &raw); err != nil {
+			if err == unix.EINTR {
+				// On FreeBSD, macOS, and OpenBSD, a SIGTTOU stop
+				// followed by fg interrupts tcsetattr with EINTR.
+				// Re-check foreground ownership and re-read orig.
+				continue
+			}
+			return err
+		}
+		break
 	}
 	t.orig = orig
 	t.rawActive = true
@@ -167,7 +225,8 @@ func (t *unixTTY) leaveRaw() {
 	t.drainPipe()
 	_, _ = t.out.WriteString(disableBracketedPaste)
 	if t.orig != nil {
-		_ = setTermios(t.inFd, t.orig)
+		for setTermios(t.inFd, t.orig) == unix.EINTR {
+		}
 	}
 	t.rawActive = false
 }

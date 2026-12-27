@@ -627,10 +627,7 @@ func (e *Editor) suspendAndRedraw(redraw func()) error {
 		e.finishLine("\r\n")
 	})
 	if err != nil {
-		if errors.Is(err, ErrStopped) {
-			return err
-		}
-		return nil
+		return err
 	}
 	if !suspended {
 		return nil

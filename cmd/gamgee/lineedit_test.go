@@ -750,6 +750,73 @@ func TestLineModeSignals(t *testing.T) {
 			t.Fatalf("exit code = %d, want 0; output:\n%q", code, p.out.String())
 		}
 	})
+
+	t.Run("ctrl_z_bg_fg_preserves_cooked_mode", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		writeFile(t, filepath.Join(dir, "notes.txt"), "hello\n")
+		jp := startJobCtlTUI(t, dir, filepath.Join(dir, "state"), 80, 24, "-d", "notes.txt")
+		waitForContains(t, &jp.rawOut, " -. notes.txt")
+		jp.waitRaw()
+
+		// 1. Control-Z stops the job and restores cooked mode.
+		jp.sendKeys("\x1a")
+		wantTSTP := fmt.Sprintf("stopped %d", syscall.SIGTSTP)
+		if ev := jp.waitEvent(); ev != wantTSTP {
+			t.Fatalf("after ^Z: event = %q, want %q", ev, wantTSTP)
+		}
+		jp.checkCooked()
+
+		// 2. Simulate shell taking foreground, entering raw mode (like bash
+		// readline), and running "bg" (SIGCONT while still in background).
+		_, _ = jp.ctrl.WriteString("shell-fg\n")
+		if ev := jp.waitEvent(); ev != "pgrp shell" {
+			t.Fatalf("shell-fg event = %q", ev)
+		}
+		shellRaw := *jp.orig
+		shellRaw.Iflag &^= unix.ICRNL
+		shellRaw.Lflag &^= unix.ICANON | unix.ECHO
+		if err := unix.IoctlSetTermios(int(jp.master.Fd()), unix.TCSETS, &shellRaw); err != nil {
+			t.Fatalf("set shell raw: %v", err)
+		}
+		if err := syscall.Kill(-jp.childPid, syscall.SIGCONT); err != nil {
+			t.Fatalf("bg SIGCONT: %v", err)
+		}
+		if ev := jp.waitEvent(); ev != "continued" {
+			t.Fatalf("after bg: event = %q, want continued", ev)
+		}
+		// Child must stop on SIGTTOU BEFORE snapshotting shellRaw as orig.
+		wantTTOU := fmt.Sprintf("stopped %d", syscall.SIGTTOU)
+		if ev := jp.waitEvent(); ev != wantTTOU {
+			t.Fatalf("in bg: event = %q, want %q", ev, wantTTOU)
+		}
+
+		// 3. Simulate shell "fg": restore cooked mode, give foreground back,
+		// send SIGCONT.
+		if err := unix.IoctlSetTermios(int(jp.master.Fd()), unix.TCSETS, jp.orig); err != nil {
+			t.Fatalf("restore cooked: %v", err)
+		}
+		_, _ = jp.ctrl.WriteString("child-fg\n")
+		if ev := jp.waitEvent(); ev != "pgrp child" {
+			t.Fatalf("child-fg event = %q", ev)
+		}
+		if err := syscall.Kill(-jp.childPid, syscall.SIGCONT); err != nil {
+			t.Fatalf("fg SIGCONT: %v", err)
+		}
+		if ev := jp.waitEvent(); ev != "continued" {
+			t.Fatalf("after fg: event = %q, want continued", ev)
+		}
+		jp.waitRaw()
+
+		// Quit and verify gamgee restored real cooked mode, not shellRaw.
+		jp.sendKeys("q\r")
+		if err := jp.waitExit(); err != nil {
+			t.Fatalf("gamgee -d exited with %v; output:\n%q", err, jp.rawOut.String())
+		}
+		jp.checkCooked()
+	})
 }
 
 func TestLineModePeriodicSave(t *testing.T) {

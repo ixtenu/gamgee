@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -32,6 +33,7 @@ func init() {
 			return
 		}
 		statusF := os.NewFile(3, "status")
+		ctrlF := os.NewFile(4, "ctrl")
 		var env []string
 		for _, kv := range os.Environ() {
 			if strings.HasPrefix(kv, runJobCtlEnv+"=") {
@@ -55,7 +57,21 @@ func init() {
 			os.Exit(2)
 		}
 		pid := cmd.Process.Pid
+		signal.Ignore(syscall.SIGTTOU)
 		fmt.Fprintf(statusF, "pid %d\n", pid)
+		go func() {
+			sc := bufio.NewScanner(ctrlF)
+			for sc.Scan() {
+				switch sc.Text() {
+				case "shell-fg":
+					_ = unix.IoctlSetPointerInt(0, unix.TIOCSPGRP, os.Getpid())
+					fmt.Fprintf(statusF, "pgrp shell\n")
+				case "child-fg":
+					_ = unix.IoctlSetPointerInt(0, unix.TIOCSPGRP, pid)
+					fmt.Fprintf(statusF, "pgrp child\n")
+				}
+			}
+		}()
 
 		for {
 			var ws unix.WaitStatus
@@ -437,6 +453,7 @@ type jobCtlTUI struct {
 	orig     *unix.Termios
 	childPid int
 	events   chan string
+	ctrl     *os.File
 }
 
 func startJobCtlTUI(t *testing.T, dir, stateDir string, cols, rows uint16, args ...string) *jobCtlTUI {
@@ -457,13 +474,17 @@ func startJobCtlTUI(t *testing.T, dir, stateDir string, cols, rows uint16, args 
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctrlR, ctrlW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Dir = dir
 	cmd.Stdin = slave
 	cmd.Stdout = slave
 	cmd.Stderr = slave
-	cmd.ExtraFiles = []*os.File{statusW}
+	cmd.ExtraFiles = []*os.File{statusW, ctrlR}
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setsid:  true,
 		Setctty: true,
@@ -515,6 +536,8 @@ func startJobCtlTUI(t *testing.T, dir, stateDir string, cols, rows uint16, args 
 	}
 	_ = slave.Close()
 	_ = statusW.Close()
+	_ = ctrlR.Close()
+	t.Cleanup(func() { _ = ctrlW.Close() })
 
 	events := make(chan string, 16)
 	go func() {
@@ -557,7 +580,7 @@ func startJobCtlTUI(t *testing.T, dir, stateDir string, cols, rows uint16, args 
 		close(p.done)
 	}()
 
-	jp := &jobCtlTUI{tuiProc: p, orig: orig, events: events}
+	jp := &jobCtlTUI{tuiProc: p, orig: orig, events: events, ctrl: ctrlW}
 	t.Cleanup(func() {
 		if jp.childPid > 0 {
 			_ = syscall.Kill(-jp.childPid, syscall.SIGKILL)
