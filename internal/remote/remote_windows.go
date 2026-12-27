@@ -3,17 +3,19 @@
 package remote
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // Dir returns the directory that holds the sockets of running editors.
 func Dir() string {
-	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" && filepath.IsAbs(dir) {
 		return filepath.Join(dir, "gamgee")
 	}
-	if dir := os.Getenv("LOCALAPPDATA"); dir != "" {
+	if dir := os.Getenv("LOCALAPPDATA"); dir != "" && filepath.IsAbs(dir) {
 		return filepath.Join(dir, "gamgee", "run")
 	}
 	if dir, err := os.UserCacheDir(); err == nil && dir != "" {
@@ -31,4 +33,13 @@ func checkDir(dir string) error {
 		return fmt.Errorf("%s is not a directory", dir)
 	}
 	return nil
+}
+
+func secureSocket(path string) error {
+	return nil
+}
+
+func isDeadSocket(err error) bool {
+	// WSAECONNREFUSED (10061) and WSAENOTSOCK (10038).
+	return errors.Is(err, syscall.Errno(10061)) || errors.Is(err, syscall.Errno(10038))
 }

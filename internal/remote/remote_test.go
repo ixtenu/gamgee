@@ -400,3 +400,106 @@ func TestListenRefusesSharedDir(t *testing.T) {
 		t.Error("Listen used a directory that others can write to")
 	}
 }
+
+func TestDirIgnoresRelative(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "relative/path")
+	if got := Dir(); !filepath.IsAbs(got) {
+		t.Errorf("Dir() = %q with relative XDG_RUNTIME_DIR, want absolute", got)
+	}
+	if runtime.GOOS == "windows" {
+		t.Setenv("XDG_RUNTIME_DIR", "")
+		t.Setenv("LOCALAPPDATA", `relative\path`)
+		if got := Dir(); !filepath.IsAbs(got) {
+			t.Errorf("Dir() = %q with relative LOCALAPPDATA, want absolute", got)
+		}
+	}
+}
+
+func TestSocketsWithGlobMetachars(t *testing.T) {
+	base := "/tmp"
+	if runtime.GOOS == "windows" {
+		base = ""
+	}
+	dir, err := os.MkdirTemp(base, "gg[1]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	t.Setenv(EnvSocket, "")
+	t.Setenv(EnvShellToken, "")
+
+	srv, err := Listen(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	if err := Send([]string{"hello"}); err != nil {
+		t.Fatalf("Send in dir %q = %v", dir, err)
+	}
+	if req, ok := srv.Next(); !ok || !slices.Equal(req.Commands, []string{"hello"}) {
+		t.Errorf("Next = %+v, %v; want hello", req, ok)
+	}
+}
+
+func TestSendSkipsSharedDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not use Unix directory mode bits")
+	}
+	runtimeDir(t)
+	srv, err := Listen(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	if fi, err := os.Lstat(srv.Path); err != nil {
+		t.Fatal(err)
+	} else if perm := fi.Mode().Perm(); perm != 0o600 {
+		t.Errorf("socket mode = %#o, want 0600", perm)
+	}
+	sockDir := filepath.Dir(srv.Path)
+	if err := os.Chmod(sockDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(sockDir, 0o700) })
+	if err := Send([]string{"hello"}); !errors.Is(err, ErrNoEditor) {
+		t.Errorf("Send into shared dir = %v, want ErrNoEditor", err)
+	}
+}
+
+func TestCloseWithFullQueue(t *testing.T) {
+	runtimeDir(t)
+	srv, err := Listen(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Fill srv.c so the next serve() blocks on sending into s.c.
+	for range cap(srv.c) {
+		srv.c <- &Request{}
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- Send([]string{"blocked"})
+	}()
+	// Give the client time to connect and block on s.c <- req.
+	time.Sleep(50 * time.Millisecond)
+	srv.Close()
+	srv.Close() // idempotent
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("Send succeeded after Close on full queue")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Send hung after Server.Close with full queue")
+	}
+}
+
+func TestIsDeadSocketPreservesTransientErrors(t *testing.T) {
+	if isDeadSocket(os.ErrDeadlineExceeded) {
+		t.Error("isDeadSocket(ErrDeadlineExceeded) = true, want false")
+	}
+	if isDeadSocket(os.ErrPermission) {
+		t.Error("isDeadSocket(ErrPermission) = true, want false")
+	}
+}

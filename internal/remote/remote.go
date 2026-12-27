@@ -57,6 +57,7 @@ type Server struct {
 	ln     net.Listener
 	notify func()
 	c      chan *Request
+	done   chan struct{}
 
 	mu      sync.Mutex
 	waiting map[*Request]bool // requests whose clients wait for an answer
@@ -96,11 +97,17 @@ func Listen(notify func()) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := secureSocket(path); err != nil {
+		ln.Close()
+		os.Remove(path)
+		return nil, err
+	}
 	s := &Server{
 		Path:    path,
 		ln:      ln,
 		notify:  notify,
 		c:       make(chan *Request, 64),
+		done:    make(chan struct{}),
 		waiting: make(map[*Request]bool),
 		shells:  make(map[string]bool),
 	}
@@ -157,8 +164,25 @@ func (s *Server) serve(conn net.Conn) {
 	}
 	req.s = s
 	if len(req.Wait) == 0 {
+		select {
+		case <-s.done:
+			conn.Close()
+			return
+		default:
+		}
 		if len(req.Commands) > 0 {
-			s.c <- req
+			select {
+			case s.c <- req:
+			case <-s.done:
+				conn.Close()
+				return
+			}
+			select {
+			case <-s.done:
+				conn.Close()
+				return
+			default:
+			}
 			s.notified()
 		}
 		fmt.Fprintf(conn, "ok %d\n", len(req.Commands))
@@ -177,13 +201,36 @@ func (s *Server) serve(conn net.Conn) {
 		conn.Close()
 		return
 	}
+	s.mu.Unlock()
+	// Write "waiting" before handing the request on, so that "done" cannot
+	// arrive first, and while the initial deadline is still active without
+	// holding s.mu.
+	if _, err := fmt.Fprintf(conn, "waiting\n"); err != nil {
+		conn.Close()
+		return
+	}
 	conn.SetDeadline(time.Time{}) // for as long as the user takes
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		conn.Close()
+		return
+	}
 	req.conn = conn
 	s.waiting[req] = true
-	// Before the request is handed on, so that "done" cannot come first.
-	fmt.Fprintf(conn, "waiting\n")
 	s.mu.Unlock()
-	s.c <- req
+	select {
+	case s.c <- req:
+	case <-s.done:
+		s.mu.Lock()
+		if c := req.conn; c != nil {
+			req.conn = nil
+			delete(s.waiting, req)
+			c.Close()
+		}
+		s.mu.Unlock()
+		return
+	}
 	s.notified()
 }
 
@@ -281,7 +328,10 @@ func (s *Server) Close() {
 	os.Remove(s.Path)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.closed = true
+	if !s.closed {
+		s.closed = true
+		close(s.done)
+	}
 	for r := range s.waiting {
 		r.conn.Close()
 		r.conn = nil
@@ -363,23 +413,46 @@ func send(cmds, wait []string, quiet bool) error {
 		if !errors.As(err, &dial) {
 			return err
 		}
-		// Nothing is listening: its editor died without tidying up.
-		os.Remove(path)
+		if isDeadSocket(dial.err) {
+			// Nothing is listening: its editor died without tidying up.
+			os.Remove(path)
+		}
 	}
 	return ErrNoEditor
 }
 
 // sockets returns the sockets in Dir, newest first.
 func sockets() []string {
-	paths, _ := filepath.Glob(filepath.Join(Dir(), "*.sock"))
-	mtime := func(p string) time.Time {
-		fi, err := os.Lstat(p)
-		if err != nil {
-			return time.Time{}
-		}
-		return fi.ModTime()
+	dir := Dir()
+	if err := checkDir(dir); err != nil {
+		return nil
 	}
-	slices.SortStableFunc(paths, func(a, b string) int { return mtime(b).Compare(mtime(a)) })
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	type entry struct {
+		path  string
+		mtime time.Time
+	}
+	var list []entry
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".sock") {
+			continue
+		}
+		p := filepath.Join(dir, name)
+		var mt time.Time
+		if fi, err := os.Lstat(p); err == nil {
+			mt = fi.ModTime()
+		}
+		list = append(list, entry{path: p, mtime: mt})
+	}
+	slices.SortStableFunc(list, func(a, b entry) int { return b.mtime.Compare(a.mtime) })
+	paths := make([]string, len(list))
+	for i, e := range list {
+		paths[i] = e.path
+	}
 	return paths
 }
 
