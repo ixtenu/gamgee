@@ -36,7 +36,7 @@ func (s *Sam) checkdisk() {
 		}
 		name := string(f.name)
 		di, ok := statfile(name)
-		if !ok {
+		if !ok || !di.regular {
 			continue
 		}
 		if f.mod || fileisdirty(f) {

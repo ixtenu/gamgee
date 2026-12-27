@@ -99,7 +99,7 @@ func statfd(r io.Reader) (di diskInfo, ok bool) {
 }
 
 func statFromInfo(fi os.FileInfo) diskInfo {
-	di := diskInfo{mtime: fi.ModTime(), size: fi.Size()}
+	di := diskInfo{mtime: fi.ModTime(), size: fi.Size(), regular: fi.Mode().IsRegular()}
 	if st, isStat := fi.Sys().(*syscall.Stat_t); isStat {
 		di.dev = uint32(st.Dev)
 		di.qid = uint64(st.Ino)

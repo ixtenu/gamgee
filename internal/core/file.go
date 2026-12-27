@@ -89,10 +89,11 @@ type File struct {
 
 // A diskInfo identifies one version of a file on disk.
 type diskInfo struct {
-	dev   uint32
-	qid   uint64
-	mtime time.Time
-	size  int64
+	dev     uint32
+	qid     uint64
+	mtime   time.Time
+	size    int64
+	regular bool
 }
 
 // known reports whether d describes a version that the file's text was read

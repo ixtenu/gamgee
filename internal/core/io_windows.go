@@ -108,7 +108,7 @@ func statfile(name string) (di diskInfo, ok bool) {
 	if err != nil {
 		return diskInfo{}, false
 	}
-	di = diskInfo{mtime: fi.ModTime(), size: fi.Size()}
+	di = diskInfo{mtime: fi.ModTime(), size: fi.Size(), regular: fi.Mode().IsRegular()}
 	p, err := windows.UTF16PtrFromString(name)
 	if err != nil {
 		return di, true
@@ -139,7 +139,7 @@ func statfd(r io.Reader) (di diskInfo, ok bool) {
 	if err != nil {
 		return diskInfo{}, false
 	}
-	di = diskInfo{mtime: fi.ModTime(), size: fi.Size()}
+	di = diskInfo{mtime: fi.ModTime(), size: fi.Size(), regular: fi.Mode().IsRegular()}
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(windows.Handle(f.Fd()), &info); err == nil {
 		di.dev = info.VolumeSerialNumber
