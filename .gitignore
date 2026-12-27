@@ -1,1 +1,13 @@
+# executable names
 /gamgee
+/gamgee.exe
+/gamgeew.exe
+
+# backup, lock, and autosave files
+*~
+.#*
+\#*\#
+
+# tags files
+tags
+TAGS
