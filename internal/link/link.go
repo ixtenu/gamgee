@@ -146,6 +146,16 @@ func (l *Link) Wake() {
 	l.mu.Unlock()
 }
 
+// HasInput reports whether terminal bytes are queued for the host or the link
+// has been closed.
+func (l *Link) HasInput() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.toHost) > 0 || l.closed
+}
+
+func (h host) HasInput() bool { return h.l.HasInput() }
+
 // expired reports whether the deadline has passed.
 func (l *Link) expired() bool {
 	return !l.deadline.IsZero() && !time.Now().Before(l.deadline)

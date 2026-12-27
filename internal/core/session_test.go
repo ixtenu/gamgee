@@ -890,3 +890,17 @@ func TestSessionUnreadInitLine(t *testing.T) {
 		t.Errorf("missing line 0 selection for h in stderr:\n%s", stderr)
 	}
 }
+
+func TestSessionTrailingWhitespaceUsesDefaultPath(t *testing.T) {
+	dir, stateDir := saveDir(t)
+	t.Setenv("XDG_STATE_HOME", filepath.Dir(stateDir))
+	writeFile(t, filepath.Join(dir, "f"), "hello\n")
+
+	_, stderr, status := runLine(t, Config{Files: []string{"f"}}, "S   \t\nL   \n,p\nq\n")
+	if status != "0" {
+		t.Fatalf("status = %q, stderr = %q", status, stderr)
+	}
+	if strings.Contains(stderr, "?") {
+		t.Errorf("S/L with trailing whitespace produced error:\n%s", stderr)
+	}
+}

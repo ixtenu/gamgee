@@ -48,7 +48,9 @@ func (b *Bridge) checkWaits(t *term.Term) {
 	}
 	if t.Exiting() {
 		for _, w := range b.waits {
-			w.req.Done(nil)
+			if w.found {
+				w.req.Done(w.err)
+			}
 		}
 		b.waits = nil
 		return

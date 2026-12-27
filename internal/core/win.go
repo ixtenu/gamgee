@@ -20,6 +20,7 @@ import (
 type waker interface {
 	SetWakeable(bool)
 	Wake()
+	HasInput() bool
 }
 
 // shellEvent is one asynchronous update pushed from a shell PTY reader
@@ -65,6 +66,15 @@ type shellWin struct {
 	exited      bool
 	exitCode    int
 	closed      bool
+	partialPwd  bool // password-mode bytes written without a trailing newline
+}
+
+func (sh *shellWin) notePasswordBytes(b []byte) {
+	if len(b) == 0 {
+		return
+	}
+	last := b[len(b)-1]
+	sh.partialPwd = last != '\n' && last != '\r'
 }
 
 const (
@@ -356,7 +366,10 @@ func (s *Sam) drainShells() bool {
 	}
 	did := false
 	for range shellDrainBatch {
-		if len(s.deferred) > 0 {
+		if s.stopped() {
+			s.abortstop()
+		}
+		if len(s.deferred) > 0 || s.rcvn > 0 || (s.wakein != nil && s.wakein.HasInput()) {
 			return did
 		}
 		select {
@@ -582,7 +595,9 @@ func (s *Sam) shellType(f *File, p0 Posn, flags int, str []rune) {
 	}
 	if sh.alive && p0 >= sh.outpt && s.shellPasswordMode(f, sh) {
 		if len(str) > 0 {
-			sh.enqueueWrite(shellWriteOp{data: []byte(string(str))})
+			raw := []byte(string(str))
+			sh.notePasswordBytes(raw)
+			sh.enqueueWrite(shellWriteOp{data: raw})
 		}
 		s.outTs(Hunlockfile, f.tag)
 		return
@@ -626,6 +641,7 @@ func (s *Sam) submitShellInput(f *File, sh *shellWin) {
 	s.bufread(&f.b, sh.outpt, runes)
 	raw := []byte(string(runes))
 	sh.outpt = end
+	sh.partialPwd = false
 	sh.san.RecordSent(raw)
 	sh.enqueueWrite(shellWriteOp{data: raw})
 	// Poll on the next non-echo output (such as the prompt after cd) and
@@ -710,6 +726,7 @@ func (s *Sam) shellSig(f *File, sig int) {
 	sh := f.shell
 	switch sig {
 	case proto.ShellSigIntr:
+		sh.partialPwd = false
 		sh.san.ClearEcho()
 		// Discard uncommitted input after outpt so the next prompt starts clean.
 		if nc := f.b.nc(); sh.outpt < nc {
@@ -724,7 +741,8 @@ func (s *Sam) shellSig(f *File, sig int) {
 		_ = sh.pty.Interrupt()
 
 	case proto.ShellSigEOF:
-		atStart := sh.outpt == 0 || filereadc(f, sh.outpt-1) == '\n'
+		atStart := !sh.partialPwd
+		sh.partialPwd = false
 		if nc := f.b.nc(); sh.outpt < nc {
 			runes := make([]rune, nc-sh.outpt)
 			s.bufread(&f.b, sh.outpt, runes)

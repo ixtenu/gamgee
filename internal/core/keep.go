@@ -56,18 +56,21 @@ func (s *Sam) keepdeadline() (files []*File, bufs []rescue.Buffer, deadline time
 // save (so the caller should flush output and loop); if false, terminal input
 // is ready or has ended.
 func (s *Sam) idlewait() bool {
-	if s.drainShells() {
-		return true
+	if s.stopped() {
+		s.abortstop()
 	}
-	if s.checkShellPWDs() {
-		return true
-	}
-	if s.rcvn > 0 {
+	if s.rcvn > 0 || (s.wakein != nil && s.wakein.HasInput()) {
 		return false
 	}
 	files, bufs, deadline, due := s.keepdeadline()
 	if due && !deadline.After(time.Now()) {
 		s.keep(files, bufs)
+		return true
+	}
+	if s.drainShells() {
+		return true
+	}
+	if s.checkShellPWDs() {
 		return true
 	}
 	cwdDeadline, cwdDue := s.shellCwdDeadline()

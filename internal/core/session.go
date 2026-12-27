@@ -93,14 +93,13 @@ func (s *Sam) L_cmd(f *File, cp *Cmd) bool {
 // sessionPath resolves the optional file argument of S or L to an absolute path
 // (when possible) and reports whether the default session file was chosen.
 func (s *Sam) sessionPath(ctext []rune) (path string, isDefault bool) {
-	if len(ctext) == 0 {
+	if len(ctext) == 0 || s.getname(nil, ctext, false) == 0 {
 		p, err := session.Path()
 		if err != nil {
 			s.hiccough("?can't find session file: " + err.Error())
 		}
 		return p, true
 	}
-	s.getname(nil, ctext, false)
 	p := s.genc
 	if len(s.curwd) > 0 {
 		p = cleanname(string(s.fullname(slices.Clone(s.genstr))))

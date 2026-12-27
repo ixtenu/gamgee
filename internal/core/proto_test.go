@@ -1030,3 +1030,188 @@ func TestTransformDeferredShellMessages(t *testing.T) {
 		t.Errorf("other-tag Tshellcut = [%d,%d], want [2,5]", p0, p1)
 	}
 }
+
+func TestTlookBadTagUnlocksTerminal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+		send := func(typ proto.Tmesg, args ...any) {
+			b := make([]byte, 3)
+			b[0] = byte(typ)
+			for _, x := range args {
+				switch x := x.(type) {
+				case uint16:
+					b = binary.LittleEndian.AppendUint16(b, x)
+				case uint32:
+					b = binary.LittleEndian.AppendUint32(b, x)
+				case uint64:
+					b = binary.LittleEndian.AppendUint64(b, x)
+				}
+			}
+			binary.LittleEndian.PutUint16(b[1:], uint16(len(b)-3))
+			if _, err := inW.Write(b); err != nil {
+				t.Fatal(err)
+			}
+		}
+		frames := make(chan *proto.Hframe, 64)
+		go func() {
+			for {
+				m, err := proto.ReadHframe(outR)
+				if err != nil {
+					close(frames)
+					return
+				}
+				frames <- m
+			}
+		}()
+		hostDone := make(chan string, 1)
+		go func() {
+			status := Run(Config{}, inR, outW, io.Discard)
+			outW.Close()
+			inR.Close()
+			hostDone <- status
+		}()
+		drain := func() []proto.Hmesg {
+			var seen []proto.Hmesg
+			for {
+				synctest.Wait()
+				select {
+				case m, ok := <-frames:
+					if !ok {
+						return seen
+					}
+					seen = append(seen, m.Typ)
+					if m.Typ == proto.Hack {
+						send(proto.Tack)
+					}
+				default:
+					return seen
+				}
+			}
+		}
+
+		send(proto.Tversion, uint16(VERSION))
+		send(proto.Tstartcmdfile, uint64(0x1000))
+		drain()
+
+		// Tlook referencing a nonexistent tag must still unlock the terminal.
+		send(proto.Tlook, uint16(0x99), uint32(0), uint32(0))
+		seen := drain()
+		unlocked := false
+		for _, typ := range seen {
+			if typ == proto.Hunlock {
+				unlocked = true
+			}
+		}
+		if !unlocked {
+			t.Errorf("bad-tag Tlook did not emit Hunlock; messages=%v", seen)
+		}
+
+		send(proto.Texit)
+		drain()
+		inW.Close()
+		<-hostDone
+	})
+}
+
+func TestStartSnarfMultiByteTruncation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		// 20000 3-byte runes = 60000 bytes (< 32000 runes, > SNARFSIZE bytes,
+		// and 30000 3-byte runes = 90000 bytes would overflow uint16).
+		payload := strings.Repeat("日", 30000) // 30000 runes, 90000 UTF-8 bytes
+		if err := os.WriteFile("u.txt", []byte(payload), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+		send := func(typ proto.Tmesg, args ...any) {
+			b := make([]byte, 3)
+			b[0] = byte(typ)
+			for _, x := range args {
+				switch x := x.(type) {
+				case uint16:
+					b = binary.LittleEndian.AppendUint16(b, x)
+				case uint32:
+					b = binary.LittleEndian.AppendUint32(b, x)
+				case uint64:
+					b = binary.LittleEndian.AppendUint64(b, x)
+				case string:
+					b = append(b, x...)
+				}
+			}
+			binary.LittleEndian.PutUint16(b[1:], uint16(len(b)-3))
+			if _, err := inW.Write(b); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		frames := make(chan *proto.Hframe, 128)
+		go func() {
+			for {
+				m, err := proto.ReadHframe(outR)
+				if err != nil {
+					close(frames)
+					return
+				}
+				frames <- m
+			}
+		}()
+		hostDone := make(chan string, 1)
+		go func() {
+			status := Run(Config{Files: []string{"u.txt"}}, inR, outW, io.Discard)
+			outW.Close()
+			inR.Close()
+			hostDone <- status
+		}()
+
+		var gotSnarf []byte
+		drain := func() {
+			for {
+				synctest.Wait()
+				select {
+				case m, ok := <-frames:
+					if !ok {
+						return
+					}
+					if m.Typ == proto.Hack {
+						send(proto.Tack)
+					}
+					if m.Typ == proto.Hsetsnarf {
+						gotSnarf = append([]byte(nil), m.Extra...)
+					}
+				default:
+					return
+				}
+			}
+		}
+
+		send(proto.Tversion, uint16(VERSION))
+		send(proto.Tstartcmdfile, uint64(0x1000))
+		drain()
+
+		// Bind u.txt (tag 0), snarf all 30000 3-byte runes, then export via Tstartsnarf.
+		send(proto.Tstartfile, uint16(0), uint64(0x2000))
+		drain()
+		send(proto.Tsnarf, uint16(0), uint32(0), uint32(30000))
+		send(proto.Tstartsnarf)
+		drain()
+
+		if len(gotSnarf) == 0 || len(gotSnarf) > SNARFSIZE {
+			t.Fatalf("Hsetsnarf length = %d, want in (0, %d]", len(gotSnarf), SNARFSIZE)
+		}
+		if !utf8.Valid(gotSnarf) {
+			t.Error("truncated Hsetsnarf payload is not valid UTF-8")
+		}
+		// Ensure protocol stayed synchronized by cleanly exiting.
+		send(proto.Texit)
+		drain()
+		inW.Close()
+		if status := <-hostDone; status != "0" {
+			t.Errorf("host exit status = %q, want 0", status)
+		}
+	})
+}

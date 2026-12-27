@@ -494,6 +494,22 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		if f.isShell() && p0 > f.b.nc() {
 			p0 = f.b.nc()
 		}
+		if f.isShell() && f.shell.alive && p0 >= f.shell.outpt && s.shellPasswordMode(f, f.shell) {
+			if n := s.snarfbuf.nc(); n > 0 {
+				var raw []byte
+				for l := Posn(0); l < n; {
+					s.checkstop()
+					m := min(n-l, BLOCKSIZE)
+					s.bufread(&s.snarfbuf, l, s.genbuf[:m])
+					raw = append(raw, string(s.genbuf[:m])...)
+					l += m
+				}
+				f.shell.notePasswordBytes(raw)
+				f.shell.enqueueWrite(shellWriteOp{data: raw})
+			}
+			s.outTs(Hunlockfile, f.tag)
+			break
+		}
 		for l := Posn(0); l < s.snarfbuf.nc(); {
 			s.checkstop()
 			m := min(s.snarfbuf.nc()-l, BLOCKSIZE)
@@ -577,8 +593,8 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		s.delete(f)
 
 	case Tlook:
-		f := s.whichfile(s.inshort())
 		s.termlocked++
+		f := s.whichfile(s.inshort())
 		p0 := s.inposn()
 		p1 := s.inposn()
 		if f.isShell() {
@@ -665,13 +681,21 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			break
 		}
 		m := s.snarfbuf.nc()
+		truncated := false
 		if m > SNARFSIZE {
 			m = SNARFSIZE
-			s.dprint("?warning: snarf buffer truncated\n")
+			truncated = true
 		}
 		rp := make([]rune, m)
 		s.bufread(&s.snarfbuf, 0, rp)
 		c := string(rp)
+		if len(c) > SNARFSIZE {
+			c = string(truncRunes(rp, SNARFSIZE))
+			truncated = true
+		}
+		if truncated {
+			s.dprint("?warning: snarf buffer truncated\n")
+		}
 		s.outTs(Hsetsnarf, len(c))
 		s.Write(s.out, []byte(c))
 

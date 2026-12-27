@@ -136,6 +136,9 @@ Again:
 	}
 	if s.downloaded {
 		for s.termoutp == s.terminp {
+			if s.stopped() {
+				s.abortstop()
+			}
 			if len(s.cmdq) > 0 {
 				cmd := s.cmdq[0]
 				s.cmdq[0] = nil

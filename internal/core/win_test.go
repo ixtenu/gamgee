@@ -575,3 +575,80 @@ func TestWinConfigReload(t *testing.T) {
 		t.Errorf("reloaded scrollback limit did not trim oldest lines (len=%d)", len(data))
 	}
 }
+
+func TestWinFloodResponsiveToInterruptAndStop(t *testing.T) {
+	stop := make(chan struct{})
+	h := newWinHarness(t, core.Config{Stop: stop}, nil)
+
+	// Start a command that floods output continuously; C-c must interrupt it
+	// promptly rather than livelocking inside drainShells.
+	h.cmd(`W awk 'BEGIN{while(1)print "flood-line-0123456789"}'`)
+	time.Sleep(80 * time.Millisecond)
+
+	// Send ShellSigIntr via C-c while output is flooding.
+	k, err := keys.ParseKey("C-c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.term.Key(k)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if data := h.link.Recv(); len(data) > 0 {
+			h.term.HostData(data)
+		}
+		if strings.Contains(h.screen(), "[exit") {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !strings.Contains(h.screen(), "[exit") {
+		t.Fatalf("flooding shell did not exit after C-c:\n%s", h.screen())
+	}
+
+	// Now start another flood and verify closing Stop + Link (as StopHost
+	// does) terminates promptly instead of timing out after 30s.
+	h.cmd(`W awk 'BEGIN{while(1)print "flood2-0123456789"}'`)
+	time.Sleep(80 * time.Millisecond)
+	close(stop)
+	h.link.Close()
+	select {
+	case status := <-h.done:
+		// Put status back so t.Cleanup's <-h.done succeeds too.
+		h.done <- status
+	case <-time.After(5 * time.Second):
+		t.Fatal("host did not stop promptly while shell window flooded output")
+	}
+}
+
+func TestWinPasswordPasteAndSingleEOF(t *testing.T) {
+	h := newWinHarness(t, core.Config{}, nil)
+
+	// 1. Pasting from the snarf buffer (Tpaste via C-v) into a shell window
+	// in password mode (ECHO off) must send the snarfed text to the PTY
+	// without inserting it into the buffer.
+	if err := os.WriteFile(filepath.Join(h.dir, "pw.txt"), []byte("s3cr3t\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.cmd("B pw.txt")
+	h.cmd("1") // select "s3cr3t\n" in pw.txt
+	h.pressKey("C-k")
+	h.pressKey("C-c") // snarf "s3cr3t\n" into host snarfbuf
+	h.pressKey("C-k")
+	h.cmd(`W sh -c 'stty -echo; printf "%s: " PW_PROMPT; read pw; stty echo; printf "\nGOT=%s\n" "$pw"'`)
+	h.waitScreen("PW_PROMPT:")
+	h.pressKey("C-v")
+	sc := h.waitScreen("GOT=s3cr3t")
+	for line := range strings.SplitSeq(sc, "\n") {
+		if strings.Contains(line, "PW_PROMPT:") && strings.Contains(line, "s3cr3t") {
+			t.Errorf("password leaked into shell buffer: %q", line)
+		}
+	}
+
+	// 2. C-d at a prompt without a trailing newline must send a single VEOF
+	// so the foreground cat exits while the parent shell survives.
+	h.cmd(`W sh -c 'printf "%s " PROMPT_EOF; cat; printf "%s_%s\n" AFTER CAT'`)
+	h.waitScreen("PROMPT_EOF ")
+	h.pressKey("C-d")
+	h.waitScreen("AFTER_CAT")
+}

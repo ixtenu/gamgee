@@ -173,7 +173,7 @@ func (b *Bridge) Serve(t *term.Term) (busy, raised bool) {
 		b.openFailed(t, err)
 		busy = true
 	}
-	if b.Remote != nil {
+	if b.Remote != nil && !t.Exiting() {
 		for {
 			req, ok := b.Remote.Next()
 			if !ok {
@@ -233,7 +233,9 @@ func (b *Bridge) Shutdown(err error, errw io.Writer) int {
 	}
 	if status == "0" {
 		for _, w := range b.waits {
-			w.req.Done(w.err)
+			if w.found {
+				w.req.Done(w.err)
+			}
 		}
 		b.waits = nil
 	}
