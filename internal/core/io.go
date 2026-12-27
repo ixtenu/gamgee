@@ -70,6 +70,13 @@ func (s *Sam) writef(f *File) {
 	// Now that the file is open, and so will be written.
 	whole := s.addr.r.p1 == 0 && s.addr.r.p2 == f.b.nc()
 	opts := s.options(f)
+	if !f.isShell() && len(f.name) == 0 {
+		// A nameless buffer acquires s.genstr as its own name on this
+		// write (logged by getname1, pending fileupdate); look up
+		// .editorconfig for that name so trim, finalnl, and crlf apply
+		// on the first write.
+		opts = s.optionsnamed(f, s.genstr, f.found, f.opensize)
+	}
 	var skip []Range
 	nl := false
 	if whole {

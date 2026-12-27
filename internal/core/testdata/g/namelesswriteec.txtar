@@ -1,0 +1,49 @@
+The first write of a nameless buffer gives it that name and must apply any
+matching .editorconfig settings (trim, finalnl, crlf) immediately rather than
+waiting until a second write.  Explicit o settings on the nameless buffer still
+override .editorconfig, and writing an already-named buffer to a different path
+keeps the buffer's own options.
+
+-- args --
+-d
+-- stdin --
+a/hello  /
+w a.txt
+o
+P
+B ^J
+a/world  /
+o nocrlf
+w b.txt
+o
+P
+b a.txt
+w copy.md
+q
+-- .editorconfig --
+root = true
+
+[*.txt]
+insert_final_newline = true
+trim_trailing_whitespace = true
+end_of_line = crlf
+
+[*.md]
+end_of_line = lf
+-- stderr --
+ -. ^J
+a.txt: (new file) #6
+tab=8 noexpand noindent trim finalnl reload crlf rescue
+ -. a.txt
+ -. ^J
+b.txt: (new file) #6
+tab=8 noexpand noindent trim finalnl reload nocrlf rescue
+ -. b.txt
+ -. a.txt
+copy.md: (new file) #6
+-- a.txt.out --
+hello^M
+-- b.txt.out --
+world
+-- copy.md.out --
+hello^M
