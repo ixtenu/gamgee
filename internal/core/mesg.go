@@ -122,8 +122,22 @@ func (s *Sam) mesginit() {
 // samname is the command window's file name.
 var samname = []rune("~~sam~~")
 
+// deferredMsg is a terminal message read from the wire while outflush was
+// waiting for Tack, queued so it runs in order once outflush returns instead
+// of re-entering fileupdate or outflush.
+type deferredMsg struct {
+	typ   Tmesg
+	data  []byte
+	extra []byte
+}
+
 // rcvchar reads one raw byte from the protocol input, buffering like mesg.c.
 func (s *Sam) rcvchar() int {
+	if s.deferextrap < len(s.deferextra) {
+		c := s.deferextra[s.deferextrap]
+		s.deferextrap++
+		return int(c)
+	}
 	if s.rcvn <= 0 {
 		n, _ := s.in.Read(s.rcvbuf[:])
 		if n <= 0 {
@@ -138,12 +152,48 @@ func (s *Sam) rcvchar() int {
 	return int(c)
 }
 
+// outflushSafe reports whether a terminal message of type typ can run while
+// outflush is waiting for Tack without mutating buffer/undo state or nesting
+// fileupdate/outflush.  Once any message has been deferred during the current
+// outflush, only Tack and Texit run immediately so strict FIFO wire order is
+// preserved across all other messages.
+func (s *Sam) outflushSafe(typ Tmesg) bool {
+	if typ == Tack || typ == Texit || typ > TMAX {
+		return true
+	}
+	if len(s.deferred) > 0 {
+		return false
+	}
+	switch typ {
+	case Tcheck, Trequest, Torigin, Tview, Tcmd, Tlayout, Tversion, Tfeatures:
+		return true
+	}
+	return false
+}
+
 // rcv reads one framed message (type byte, 2-byte count, count payload bytes)
 // and dispatches it, returning inmesg's result, or 0 at EOF.  rcvchar buffers
 // and blocks for input; it returns -1 only once the input has closed, which is
 // permanent, so unlike C's static state machine rcv need not resume a partial
 // message on a later call.
 func (s *Sam) rcv() int {
+	if !s.waitack && len(s.deferred) > 0 {
+		msg := s.deferred[0]
+		s.deferred[0] = deferredMsg{}
+		s.deferred = s.deferred[1:]
+		if len(s.deferred) == 0 {
+			s.deferred = nil
+		}
+		copy(s.indata, msg.data)
+		s.indata[len(msg.data)] = 0
+		s.deferextra = msg.extra
+		s.deferextrap = 0
+		defer func() {
+			s.deferextra = nil
+			s.deferextrap = 0
+		}()
+		return s.inmesg(msg.typ)
+	}
 	typ := s.rcvchar()
 	if typ == -1 {
 		return 0
@@ -168,7 +218,44 @@ func (s *Sam) rcv() int {
 		s.indata[i] = byte(c)
 	}
 	s.indata[count] = 0
-	return s.inmesg(Tmesg(typ))
+	t := Tmesg(typ)
+	if s.waitack && !s.outflushSafe(t) {
+		var extra []byte
+		switch t {
+		case Tsetsnarf:
+			if count >= 2 {
+				if m := int(binary.LittleEndian.Uint16(s.indata[:2])); m <= SNARFSIZE {
+					extra = make([]byte, m)
+					for i := range extra {
+						c := s.rcvchar()
+						if c == -1 {
+							return 0
+						}
+						extra[i] = byte(c)
+					}
+				}
+			}
+		case Timportsnarf, Tcmd, Tlayout:
+			if count >= 4 {
+				m := int(binary.LittleEndian.Uint32(s.indata[:4]))
+				extra = make([]byte, m)
+				for i := range extra {
+					c := s.rcvchar()
+					if c == -1 {
+						return 0
+					}
+					extra[i] = byte(c)
+				}
+			}
+		}
+		s.deferred = append(s.deferred, deferredMsg{
+			typ:   t,
+			data:  slices.Clone(s.indata[:count]),
+			extra: extra,
+		})
+		return 1
+	}
+	return s.inmesg(t)
 }
 
 func (s *Sam) whichfile(tag int) *File {
@@ -1041,6 +1128,9 @@ func (s *Sam) outflush() {
 	// flow control
 	s.outT0(Hack)
 	s.waitack = true
+	defer func() {
+		s.waitack = false
+	}()
 	for s.waitack {
 		if s.stopped() {
 			s.abortstop()

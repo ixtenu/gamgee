@@ -177,6 +177,9 @@ type Sam struct {
 	layoutdata  []byte
 	outbuffered bool
 	tversion    int
+	deferred    []deferredMsg // T messages received while outflush waited for Tack
+	deferextra  []byte        // raw trailing bytes for a deferred message
+	deferextrap int
 	// rcvchar's 64-byte read buffer (mesg.c rcvchar static locals)
 	rcvbuf [64]byte
 	rcvn   int
@@ -508,7 +511,19 @@ func (s *Sam) hiccough(msg string) {
 	}
 	// back out any logged changes & restore old sequences
 	for _, f := range s.file {
-		if f == s.cmd || f.isShell() {
+		if f == s.cmd {
+			continue
+		}
+		if f.isShell() {
+			if f.seq == s.seq {
+				if s.merge.f == f {
+					s.merge.f = nil
+					s.merge.n = 0
+					s.merge.nbuf = 0
+				}
+				f.epsilon = f.epsilon[:0]
+				f.seq = 0
+			}
 			continue
 		}
 		if f.seq == s.seq || f.prevsaved == s.seq {

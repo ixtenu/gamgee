@@ -736,3 +736,90 @@ func TestTermWriteLong(t *testing.T) {
 		})
 	})
 }
+
+// TestOutflushDeferral checks that outflush defers mutating terminal messages
+// (including trailing raw payloads) in strict FIFO order until Tack arrives,
+// and clears waitack if an allowed message triggers hiccough inside outflush.
+func TestOutflushDeferral(t *testing.T) {
+	t.Run("defers raw payloads and preserves FIFO order", func(t *testing.T) {
+		var wire bytes.Buffer
+		// 1. Timportsnarf("snarfed") — mutating, must be deferred.
+		wire.Write([]byte{byte(Timportsnarf), 4, 0})
+		wire.Write(binary.LittleEndian.AppendUint32(nil, 7))
+		wire.WriteString("snarfed")
+		// 2. Tcmd("1p\n") — normally outflushSafe, but must be deferred
+		//    after Timportsnarf so strict wire order is preserved.
+		wire.Write([]byte{byte(Tcmd), 4, 0})
+		wire.Write(binary.LittleEndian.AppendUint32(nil, 3))
+		wire.WriteString("1p\n")
+		// 3. Tack — ends outflush immediately.
+		wire.Write([]byte{byte(Tack), 0, 0})
+
+		var out bytes.Buffer
+		s := newSam(bytes.NewReader(wire.Bytes()), &out, io.Discard)
+		s.outbuffered = true
+		s.outT0(Hunlock) // give outflush something buffered to send
+		s.outflush()
+
+		// Neither deferred message should have run during outflush.
+		if got := string(s.snarfbuf.c); got != "" {
+			t.Fatalf("snarfbuf mutated during outflush: %q", got)
+		}
+		if len(s.cmdq) != 0 || s.termlocked != 0 {
+			t.Fatalf("Tcmd ran ahead of deferred Timportsnarf: cmdq=%v termlocked=%d", s.cmdq, s.termlocked)
+		}
+		if len(s.deferred) != 2 {
+			t.Fatalf("len(deferred) = %d, want 2", len(s.deferred))
+		}
+
+		// Draining deferred messages replays them in exact wire order.
+		if r := s.rcv(); r == 0 {
+			t.Fatal("first deferred rcv returned 0")
+		}
+		if got := string(s.snarfbuf.c); got != "snarfed" {
+			t.Errorf("snarfbuf = %q, want %q", got, "snarfed")
+		}
+		if len(s.cmdq) != 0 {
+			t.Errorf("cmdq = %v after first rcv, want empty", s.cmdq)
+		}
+
+		if r := s.rcv(); r == 0 {
+			t.Fatal("second deferred rcv returned 0")
+		}
+		if len(s.cmdq) != 1 || string(s.cmdq[0]) != "1p\n" || s.termlocked != 1 {
+			t.Errorf("cmdq=%q termlocked=%d, want [\"1p\\n\"] and 1", s.cmdq, s.termlocked)
+		}
+		if len(s.deferred) != 0 {
+			t.Errorf("len(deferred) = %d, want 0", len(s.deferred))
+		}
+	})
+
+	t.Run("hiccough inside outflush clears waitack", func(t *testing.T) {
+		var wire bytes.Buffer
+		// Tcheck with a bogus tag triggers whichfile -> hiccough("").
+		wire.Write([]byte{byte(Tcheck), 2, 0, 0x99, 0x00})
+
+		var out bytes.Buffer
+		s := newSam(bytes.NewReader(wire.Bytes()), &out, io.Discard)
+		s.outbuffered = true
+		s.outT0(Hunlock)
+
+		unwound := false
+		func() {
+			defer func() {
+				if r := recover(); r == (mainloopJump{}) {
+					unwound = true
+				} else if r != nil {
+					panic(r)
+				}
+			}()
+			s.outflush()
+		}()
+		if !unwound {
+			t.Fatal("expected hiccough unwind from bad Tcheck tag")
+		}
+		if s.waitack {
+			t.Error("waitack remained true after hiccough inside outflush")
+		}
+	})
+}

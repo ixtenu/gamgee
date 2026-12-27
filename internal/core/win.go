@@ -354,6 +354,9 @@ func (s *Sam) drainShells() bool {
 	}
 	did := false
 	for range shellDrainBatch {
+		if len(s.deferred) > 0 {
+			return did
+		}
 		select {
 		case ev := <-s.shellEv:
 			did = true

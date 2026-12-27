@@ -89,8 +89,7 @@ func (s *Sam) raspdone(f *File, toterm bool) {
 		return
 	}
 	if f.isShell() {
-		// Advance outpt and sync ndot before outflush, which calls rcv
-		// while waiting for Tack and can re-enter shellType/shellCut.
+		// Advance outpt and sync ndot before outflush.
 		f.shell.outpt += f.shell.outptadv
 		f.shell.outptadv = 0
 		if f.shell.outpt > f.b.nc() {
