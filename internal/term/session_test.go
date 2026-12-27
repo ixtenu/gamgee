@@ -445,3 +445,83 @@ func TestSessionDirtyNamelessRestoreAndClose(t *testing.T) {
 		}
 	}
 }
+
+// TestResizeRoundTripPreservesBounds verifies that repeatedly resizing back and
+// forth (including through small sizes that trigger minimum-dimension clamping)
+// does not progressively drift window boundaries.
+func TestResizeRoundTripPreservesBounds(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("sample\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	h := startSessionTerm(t, image.Pt(40, 20), 1.0, core.Config{Files: []string{"f.txt"}})
+	defer h.stop()
+	h.cmd("B f.txt")
+
+	findRects := func() (cmdR, fileR image.Rectangle) {
+		for _, w := range h.term.Scene().Windows {
+			if w.Command {
+				cmdR = w.R
+			} else {
+				fileR = w.R
+			}
+		}
+		return cmdR, fileR
+	}
+
+	wantCmd := image.Rect(0, 0, 40, 4)
+	wantFile := image.Rect(0, 4, 40, 20)
+	cmdR, fileR := findRects()
+	if cmdR != wantCmd || fileR != wantFile {
+		t.Fatalf("initial rects = (cmd=%v, file=%v), want (%v, %v)", cmdR, fileR, wantCmd, wantFile)
+	}
+
+	for range 20 {
+		h.term.Resize(image.Rect(0, 0, 40, 21))
+		h.settle()
+		h.term.Resize(image.Rect(0, 0, 40, 20))
+		h.settle()
+	}
+	cmdR, fileR = findRects()
+	if cmdR != wantCmd || fileR != wantFile {
+		t.Fatalf("after 20 resize cycles: rects = (cmd=%v, file=%v), want (%v, %v)", cmdR, fileR, wantCmd, wantFile)
+	}
+
+	// Shrinking to a very short screen clamps the command window to minimum
+	// height (3 rows) rather than full height, and restoring recovers the
+	// exact original bounds.
+	h.term.Resize(image.Rect(0, 0, 40, 6))
+	h.settle()
+	cmdR, _ = findRects()
+	if cmdR != image.Rect(0, 0, 40, 3) {
+		t.Fatalf("at 40x6: cmd rect = %v, want (0,0)-(40,3)", cmdR)
+	}
+	h.term.Resize(image.Rect(0, 0, 40, 20))
+	h.settle()
+	cmdR, fileR = findRects()
+	if cmdR != wantCmd || fileR != wantFile {
+		t.Fatalf("after restore from 40x6: rects = (cmd=%v, file=%v), want (%v, %v)", cmdR, fileR, wantCmd, wantFile)
+	}
+
+	// Explicitly reshaping the file window updates its resize anchor.
+	var msec uint32 = 100
+	h.menuHit(keys.B3, 20, 10, "resize", &msec)
+	h.click(keys.B3, 20, 10, &msec)
+	h.drag(keys.B3, 0, 10, 40, 20, &msec)
+	wantReshaped := image.Rect(0, 10, 40, 20)
+	_, fileR = findRects()
+	if fileR != wantReshaped {
+		t.Fatalf("after reshape: file rect = %v, want %v", fileR, wantReshaped)
+	}
+	h.term.Resize(image.Rect(0, 0, 40, 21))
+	h.settle()
+	h.term.Resize(image.Rect(0, 0, 40, 20))
+	h.settle()
+	_, fileR = findRects()
+	if fileR != wantReshaped {
+		t.Fatalf("after reshape + resize cycle: file rect = %v, want %v", fileR, wantReshaped)
+	}
+}

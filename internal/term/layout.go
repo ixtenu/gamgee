@@ -199,6 +199,13 @@ func (t *Term) hsetlayout(data []byte) {
 		l.clearjump()
 		l.clearfollow()
 		l.f.Init(t.flrect(l, r), t.m, t.tabwidth(l))
+		if from.X > 0 && from.Y > 0 {
+			l.anchor = saved
+			l.anchorScreen = from
+		} else {
+			l.anchor = l.entire.Sub(t.screen.Min)
+			l.anchorScreen = t.screen.Size()
+		}
 
 		if tx == &t.cmd || tx.shell {
 			end := tx.rasp.nrunes
@@ -254,6 +261,8 @@ func (t *Term) hsetlayout(data []byte) {
 		l.clearcenter()
 		l.clearjump()
 		l.f.Init(t.flrect(l, r), t.m, t.tabwidth(l))
+		l.anchor = l.entire.Sub(t.screen.Min)
+		l.anchorScreen = t.screen.Size()
 		end := t.cmd.rasp.nrunes
 		l.origin = 0
 		l.p0 = end

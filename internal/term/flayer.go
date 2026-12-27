@@ -21,19 +21,21 @@ const defaultClickTime = 500 // milliseconds between the clicks of a double clic
 // A Flayer is one window on a Text: a frame of text with a scroll bar, stacked
 // among the other windows.
 type Flayer struct {
-	f          frame.Frame
-	origin     int  // offset in the file of the first rune in the frame
-	p0, p1     int  // selection, as offsets in the file
-	selback    bool // selection runs backward: anchor is p1, active end is p0
-	click      uint32
-	goal       int  // horizontal offset Up and Down aim for while the active end is at goalat
-	goalat     int  // where Up or Down last left the active end, or -1
-	goalpend   bool // Down stopped at unloaded text; finish moving to goal once loaded
-	goalextend bool // the pending Down is extending a selection from its anchor
-	open       bool
-	text       *Text
-	entire     image.Rectangle
-	scroll     image.Rectangle
+	f            frame.Frame
+	origin       int  // offset in the file of the first rune in the frame
+	p0, p1       int  // selection, as offsets in the file
+	selback      bool // selection runs backward: anchor is p1, active end is p0
+	click        uint32
+	goal         int  // horizontal offset Up and Down aim for while the active end is at goalat
+	goalat       int  // where Up or Down last left the active end, or -1
+	goalpend     bool // Down stopped at unloaded text; finish moving to goal once loaded
+	goalextend   bool // the pending Down is extending a selection from its anchor
+	open         bool
+	text         *Text
+	entire       image.Rectangle
+	anchor       image.Rectangle // entire relative to anchorScreen when explicitly placed
+	anchorScreen image.Point     // screen size when anchor was recorded
+	scroll       image.Rectangle
 
 	color int // counts up as windows are made; see Window.Color
 
@@ -165,6 +167,8 @@ func (t *Term) flinit(l *Flayer, r image.Rectangle) {
 	l.clearjump()
 	l.clearfollow()
 	l.f.Init(t.flrect(l, r), t.m, t.tabwidth(l))
+	l.anchor = l.entire.Sub(t.screen.Min)
+	l.anchorScreen = t.screen.Size()
 	t.newvisibilities()
 }
 
@@ -296,11 +300,18 @@ func flfp0p1(l *Flayer) (pp0, pp1 int, ticked bool) {
 	return p0, p1, ticked
 }
 
+func scaleCoord(v, old, new int) int {
+	if v >= 0 {
+		return (v*new + old/2) / old
+	}
+	return (v*new - old/2) / old
+}
+
 func rscale(r image.Rectangle, old, new image.Point) image.Rectangle {
-	r.Min.X = r.Min.X * new.X / old.X
-	r.Min.Y = r.Min.Y * new.Y / old.Y
-	r.Max.X = r.Max.X * new.X / old.X
-	r.Max.Y = r.Max.Y * new.Y / old.Y
+	r.Min.X = scaleCoord(r.Min.X, old.X, new.X)
+	r.Min.Y = scaleCoord(r.Min.Y, old.Y, new.Y)
+	r.Max.X = scaleCoord(r.Max.X, old.X, new.X)
+	r.Max.Y = scaleCoord(r.Max.Y, old.Y, new.Y)
 	return r
 }
 
@@ -315,16 +326,17 @@ func (t *Term) scaleRect(r image.Rectangle, old image.Point) image.Rectangle {
 	r = r.Add(dr.Min)
 	r = r.Intersect(dr)
 	if r.Dx() < t.met.MinWidth {
-		r.Min.X = dr.Min.X
+		r.Max.X = min(r.Min.X+t.met.MinWidth, dr.Max.X)
 	}
 	if r.Dx() < t.met.MinWidth {
-		r.Max.X = dr.Max.X
+		r.Min.X = max(r.Max.X-t.met.MinWidth, dr.Min.X)
 	}
-	if r.Dy() < 2*t.met.Margin+t.m.LineHeight() {
-		r.Min.Y = dr.Min.Y
+	minH := 2*t.met.Margin + t.m.LineHeight()
+	if r.Dy() < minH {
+		r.Max.Y = min(r.Min.Y+minH, dr.Max.Y)
 	}
-	if r.Dy() < 2*t.met.Margin+t.m.LineHeight() {
-		r.Max.Y = dr.Max.Y
+	if r.Dy() < minH {
+		r.Min.Y = max(r.Max.Y-minH, dr.Min.Y)
 	}
 	return r
 }
@@ -347,7 +359,11 @@ func (t *Term) flresize(dr image.Rectangle) {
 	for _, l := range t.llist {
 		r := l.entire
 		if dr != old {
-			r = t.scaleRect(l.entire.Sub(old.Min), old.Size())
+			if l.anchorScreen.X > 0 && l.anchorScreen.Y > 0 {
+				r = t.scaleRect(l.anchor, l.anchorScreen)
+			} else {
+				r = t.scaleRect(l.entire.Sub(old.Min), old.Size())
+			}
 		}
 		l.visible = visNone
 		l.ready = false
