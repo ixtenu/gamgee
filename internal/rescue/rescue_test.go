@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -316,5 +317,89 @@ func TestPending(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(filepath.Join(base, "restored")); err == nil && len(entries) != 0 {
 		t.Errorf("Pending unexpectedly moved saves to restored/: %v", entries)
+	}
+}
+
+// TestWriteNonLocalNames verifies that names which filepath.IsLocal rejects
+// (such as names with colons or DOS device names on Windows, or degenerate
+// traversal paths) fall back to other/ rather than creating unreadable entries,
+// and that Read skips a non-local entry without hiding later files in the
+// index.
+func TestWriteNonLocalNames(t *testing.T) {
+	prefix := "/home/u"
+	if runtime.GOOS == "windows" {
+		prefix = "C:/Users/u"
+	}
+	bufs := []Buffer{
+		{Name: prefix + "/src/new.txt:10", Text: []byte("colon\n"), Version: 1},
+		{Name: prefix + "/src/prn", Text: []byte("prn\n"), Version: 2},
+		{Name: prefix + "/src/nul", Text: []byte("nul\n"), Version: 3},
+		{Name: "/", Text: []byte("root\n"), Version: 4},
+		{Name: "/../../escape", Text: []byte("escape\n"), Version: 5},
+		{Name: prefix + "/src/b.c", Text: []byte("normal\n"), Version: 6},
+	}
+
+	// Test Write + Read.
+	dir, err := Write(t.TempDir(), when, 1, bufs)
+	if err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	s, err := Read(dir)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if len(s.Files) != len(bufs) {
+		t.Fatalf("Write/Read returned %d files, want %d", len(s.Files), len(bufs))
+	}
+	for i, f := range s.Files {
+		if got := readFile(t, s.TextPath(f)); got != string(bufs[i].Text) {
+			t.Errorf("Write/Read file %d (%q, text %q) = %q, want %q", i, f.Name, f.Text, got, bufs[i].Text)
+		}
+		if runtime.GOOS == "windows" && i < 3 && !strings.HasPrefix(f.Text, "other/") {
+			t.Errorf("Windows file %d (%q) stored at %q, want other/", i, f.Name, f.Text)
+		}
+	}
+
+	// Test Keeper.Update + Read.
+	kbase := t.TempDir()
+	k := NewKeeper(kbase, 2)
+	if err := k.Update(when, bufs); err != nil {
+		t.Fatalf("Keeper.Update: %v", err)
+	}
+	k.Close()
+	dirs, err := Claim(kbase)
+	if err != nil || len(dirs) != 1 {
+		t.Fatalf("Claim = %q, %v", dirs, err)
+	}
+	ks, err := Read(dirs[0])
+	if err != nil {
+		t.Fatalf("Keeper Read: %v", err)
+	}
+	if len(ks.Files) != len(bufs) {
+		t.Fatalf("Keeper Read returned %d files, want %d", len(ks.Files), len(bufs))
+	}
+	for i, f := range ks.Files {
+		if got := readFile(t, ks.TextPath(f)); got != string(bufs[i].Text) {
+			t.Errorf("Keeper file %d (%q) = %q, want %q", i, f.Name, got, bufs[i].Text)
+		}
+	}
+
+	// Test Read skipping non-local entries while preserving later entries.
+	badDir := t.TempDir()
+	index := `{"time":"2026-12-02T14:30:05Z","pid":1}
+{"name":"/bad1","text":"../escape"}
+{"name":"/bad2","text":"."}
+{"name":"/bad3","text":""}
+{"name":"/good","text":"files/good"}
+`
+	if err := os.WriteFile(filepath.Join(badDir, "index"), []byte(index), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bs, err := Read(badDir)
+	if err != nil {
+		t.Fatalf("Read with bad entries: %v", err)
+	}
+	if len(bs.Files) != 1 || bs.Files[0].Name != "/good" || bs.Files[0].Text != "files/good" {
+		t.Errorf("Read = %+v, want only /good", bs.Files)
 	}
 }

@@ -180,12 +180,16 @@ func writeBuffer(dir, prefix string, b Buffer, i, nameless int, used map[string]
 		rel = path.Join(prefix, "nameless", strconv.Itoa(nameless))
 	}
 	err := errors.New("used")
-	if !used[rel] {
+	ok := !used[rel] && local(rel)
+	if b.Name != "" {
+		ok = ok && strings.HasPrefix(rel, path.Join(prefix, "files")+"/")
+	}
+	if ok {
 		err = writeText(dir, rel, b.Text)
 	}
 	if err != nil {
-		// Two files of the same name, or a name that is also the
-		// directory of another.
+		// Two files of the same name, a name that is also the directory of
+		// another, or a name that cannot be stored directly under files/.
 		rel = path.Join(prefix, "other", strconv.Itoa(i+1))
 		err = writeText(dir, rel, b.Text)
 	}
@@ -276,8 +280,11 @@ func Read(dir string) (*Save, error) {
 			continue
 		}
 		var f File
-		if json.Unmarshal(line, &f) != nil || !local(f.Text) {
+		if json.Unmarshal(line, &f) != nil {
 			break // the end, or where writing stopped
+		}
+		if !local(f.Text) {
+			continue
 		}
 		s.Files = append(s.Files, f)
 	}
@@ -286,7 +293,8 @@ func Read(dir string) (*Save, error) {
 
 // local reports whether rel names something inside a save.
 func local(rel string) bool {
-	return rel != "" && filepath.IsLocal(filepath.FromSlash(rel))
+	p := filepath.FromSlash(rel)
+	return rel != "" && filepath.IsLocal(p) && filepath.Clean(p) != "."
 }
 
 // Claim moves every save under base to where saves that have been restored are
