@@ -423,6 +423,14 @@ func (s *Sam) s_cmd(f *File, cp *Cmd) bool {
 }
 
 func (s *Sam) u_cmd(f *File, cp *Cmd) bool {
+	if s.inbrace > 0 || s.nest > s.glooping {
+		s.hiccough("?u is not allowed inside a brace group or x/y loop")
+	}
+	for _, g := range s.file {
+		if g != s.cmd && !g.isShell() && g.seq == s.seq {
+			s.hiccough("?can't undo while changing")
+		}
+	}
 	n := cp.num
 	if n >= 0 {
 		for range n {

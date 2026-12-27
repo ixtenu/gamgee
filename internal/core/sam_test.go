@@ -1372,3 +1372,84 @@ func TestBackwardRegexpNestedClosure(t *testing.T) {
 		}
 	}
 }
+
+// TestUndoInCompoundCommand verifies that u is rejected inside brace groups and
+// x/y loops (preventing flushmerge panics and stale-range corruption) while
+// still working in X and g commands.
+func TestUndoInCompoundCommand(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	var lines strings.Builder
+	for i := 1; i <= 5; i++ {
+		lines.WriteString(strconv.Itoa(i))
+		lines.WriteByte('\n')
+	}
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if err := os.WriteFile(name, []byte(lines.String()), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Brace groups with an edit followed by u (across two files and within
+	// one file) and x loops with u must fail and roll back cleanly.
+	cases := []struct {
+		name    string
+		files   []string
+		script  string
+		wantOut string
+		wantErr string
+	}{
+		{
+			name:    "brace two files",
+			files:   []string{"a.txt", "b.txt"},
+			script:  "1d\n{\n1d\nu\nb b.txt\n1d\n}\nb a.txt\n,p\nq\nq\n",
+			wantOut: "2\n3\n4\n5\n",
+			wantErr: "u is not allowed inside a brace group or x/y loop",
+		},
+		{
+			name:    "brace same file",
+			files:   []string{"a.txt"},
+			script:  "1d\n{\n1d\nu\n3d\n}\n,p\nq\nq\n",
+			wantOut: "2\n3\n4\n5\n",
+			wantErr: "u is not allowed inside a brace group or x/y loop",
+		},
+		{
+			name:    "x loop",
+			files:   []string{"a.txt"},
+			script:  "1d\n,x/./ u\n,p\nq\nq\n",
+			wantOut: "2\n3\n4\n5\n",
+			wantErr: "u is not allowed inside a brace group or x/y loop",
+		},
+		{
+			name:    "X loop allowed",
+			files:   []string{"a.txt"},
+			script:  "1d\nX/a\\.txt/ u\n,p\nq\n",
+			wantOut: "1\n2\n3\n4\n5\n",
+		},
+		{
+			name:    "g command allowed",
+			files:   []string{"a.txt"},
+			script:  "1d\n,g/2/ u\n,p\nq\n",
+			wantOut: "1\n2\n3\n4\n5\n",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			status := Run(Config{Line: true, Files: tc.files}, strings.NewReader(tc.script), &out, &errb)
+			if status != "0" {
+				t.Fatalf("status = %q, stderr = %q", status, errb.String())
+			}
+			if out.String() != tc.wantOut {
+				t.Errorf("stdout = %q, want %q (stderr=%q)", out.String(), tc.wantOut, errb.String())
+			}
+			if tc.wantErr != "" && !strings.Contains(errb.String(), tc.wantErr) {
+				t.Errorf("stderr = %q, want substring %q", errb.String(), tc.wantErr)
+			}
+			if tc.wantErr == "" && strings.Contains(errb.String(), "?") {
+				t.Errorf("unexpected error in stderr: %q", errb.String())
+			}
+		})
+	}
+}

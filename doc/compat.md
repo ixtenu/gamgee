@@ -250,6 +250,11 @@ uses a different protocol version, so the protocol cases do not apply.
   subsequent edit from `q`, `D`, and rescue saves or defeat the write-time
   overwrite check.  The `errormerge` and `erroredit` cases in `testdata/g`
   exercise these scenarios.
+- `u` is rejected inside brace groups (`{ ... }`) and `x`/`y` loops, or when
+  any file already has uncommitted changes in the current command sequence.
+  sam allows `u` in compound commands, which lowers `f.seq` while edits remain
+  buffered in the change-merging cache and causes either a panic (`flushmerge
+  seq mismatch`) or corrupted text.  `X/pat/ u` and `g/pat/ u` remain allowed.
 - A failed command leaves the current file marked unread if it has not yet been
   loaded (as with a file named on the command line at startup before any command
   needs its contents).  sam marks the current file as read on any error without
