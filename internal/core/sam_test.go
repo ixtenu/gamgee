@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // The test binary compares the in-process Go sam against the C sam, so it
@@ -1130,6 +1131,72 @@ func TestWriteOverwriteOlderMtimeAndSize(t *testing.T) {
 			}
 			if string(gotDisk) != "Xold\n" {
 				t.Errorf("second w: disk = %q, want %q", string(gotDisk), "Xold\n")
+			}
+		})
+	}
+}
+
+// TestRegexpClassMaxRune checks that a literal U+10FFFF (utf8.MaxRune) inside a
+// regular expression character class does not collide with the internal range
+// sentinel and panic in classmatch, and that quoted range endpoints work.
+func TestRegexpClassMaxRune(t *testing.T) {
+	maxStr := string(utf8.MaxRune)
+	cases := []struct {
+		name   string
+		script string
+		input  string
+		want   string
+	}{
+		{
+			name:   "literal max rune no match",
+			script: "s/[" + maxStr + "]/X/",
+			input:  "a\n",
+			want:   "a\n",
+		},
+		{
+			name:   "literal max rune match",
+			script: "s/[" + maxStr + "]/X/",
+			input:  maxStr + "\n",
+			want:   "X\n",
+		},
+		{
+			name:   "negated max rune class",
+			script: "s/[^" + maxStr + "]/X/",
+			input:  "a" + maxStr + "\n",
+			want:   "X" + maxStr + "\n",
+		},
+		{
+			name:   "range ending at max rune",
+			script: "s/[a-" + maxStr + "]/X/g",
+			input:  "0" + maxStr + "\n",
+			want:   "0X\n",
+		},
+		{
+			name:   "backward search with max rune class",
+			script: "?[" + maxStr + "]?c/X/",
+			input:  "a" + maxStr + "b\n",
+			want:   "aXb\n",
+		},
+		{
+			name:   "quoted range endpoint",
+			script: `s/[\--0]/X/g`,
+			input:  "-./01\n",
+			want:   "XXXX1\n",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			status := Run(Config{
+				Stream:  true,
+				Scripts: []ScriptSource{{Value: tc.script}},
+			}, strings.NewReader(tc.input), &out, &errb)
+			if status != "0" {
+				t.Fatalf("status = %q, stderr = %q", status, errb.String())
+			}
+			if out.String() != tc.want {
+				t.Errorf("got %q, want %q", out.String(), tc.want)
 			}
 		})
 	}

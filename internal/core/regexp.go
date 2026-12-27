@@ -37,7 +37,8 @@ const (
 	ISATOR = OPERATOR
 	ISAND  = ANY
 
-	QUOTED = 0x4000000 // bit set for \-ed lex characters
+	QUOTED     = 0x4000000        // bit set for \-ed lex characters
+	CLASSRANGE = utf8.MaxRune + 1 // sentinel for (lo, hi) range in compiled class
 
 	DCLASS = 10 // class allocation increment (unused size detail in Go)
 )
@@ -405,7 +406,7 @@ func (s *Sam) bldcclass() {
 			if c2 == ']' {
 				s.regerror(Ebadclass)
 			}
-			classp = append(classp, utf8.MaxRune, c1, c2)
+			classp = append(classp, CLASSRANGE, c1&^QUOTED, c2&^QUOTED)
 		} else {
 			classp = append(classp, c1&^QUOTED)
 		}
@@ -427,7 +428,7 @@ func (s *Sam) classmatch(classno int, c rune, negate bool) bool {
 	p := s.class[classno]
 	i := 0
 	for i < len(p) {
-		if p[i] == utf8.MaxRune {
+		if p[i] == CLASSRANGE {
 			if p[i+1] <= c && c <= p[i+2] {
 				return !negate
 			}
