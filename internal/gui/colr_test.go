@@ -405,6 +405,25 @@ func TestRasterizeCOLRv0AndCOLRv1(t *testing.T) {
 			t.Errorf("COLRv1 rendered pixels: sawRed=%v sawBlue=%v, want both", sawRed, sawBlue)
 		}
 	})
+
+	t.Run("oversized_clamped_and_upscaled", func(t *testing.T) {
+		face := buildSyntheticCOLRFont(t, buildCOLRv1(uint16(gidM), uint16(gidM)), cpal)
+		data, ok := face.GlyphData(gidM).(gotextfont.GlyphColor)
+		if !ok {
+			t.Fatalf("GlyphData = %T, want GlyphColor", face.GlyphData(gidM))
+		}
+		// 1200 ppem makes the glyph exceed maxColrGlyph (512 px).
+		cg := rasterizeCOLR(face, gidM, fixed.I(1200), color.NRGBA{A: 0xFF}, data.Paint)
+		if cg.size.X <= 0 || cg.size.Y <= 0 {
+			t.Fatalf("oversized COLR glyph produced empty image: %+v", cg)
+		}
+		if cg.size.X > maxColrGlyph || cg.size.Y > maxColrGlyph {
+			t.Errorf("rasterized size %v exceeds maxColrGlyph=%d", cg.size, maxColrGlyph)
+		}
+		if cg.draw.X <= maxColrGlyph && cg.draw.Y <= maxColrGlyph {
+			t.Errorf("expected draw size %v to exceed maxColrGlyph=%d", cg.draw, maxColrGlyph)
+		}
+	})
 }
 
 func TestColrSweepGradient(t *testing.T) {

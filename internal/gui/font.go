@@ -945,10 +945,21 @@ func (s *Shaper) drawColorVector(ops *op.Ops, g shapedGlyph, xBase fixed.Int26_6
 	penX := ((g.x - xBase) + g.offset.X).Round()
 	penY := -g.offset.Y.Round()
 	off := op.Offset(image.Pt(penX+cg.offset.X, penY+cg.offset.Y)).Push(ops)
+	var aff op.TransformStack
+	scaled := cg.draw != cg.size && cg.draw.X > 0 && cg.draw.Y > 0
+	if scaled {
+		aff = op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Point{
+			X: float32(cg.draw.X) / float32(cg.size.X),
+			Y: float32(cg.draw.Y) / float32(cg.size.Y),
+		})).Push(ops)
+	}
 	cl := clip.Rect{Max: cg.size}.Push(ops)
 	cg.img.Add(ops)
 	paint.PaintOp{}.Add(ops)
 	cl.Pop()
+	if scaled {
+		aff.Pop()
+	}
 	off.Pop()
 }
 

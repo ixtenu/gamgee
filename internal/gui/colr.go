@@ -35,7 +35,8 @@ type colrKey struct {
 type colrGlyph struct {
 	img    paint.ImageOp
 	offset image.Point // top-left pixel offset from the glyph baseline origin
-	size   image.Point
+	size   image.Point // rasterized image dimensions in pixels
+	draw   image.Point // target display dimensions in pixels
 }
 
 // colrMat is a 2x3 affine matrix mapping (x, y) to:
@@ -195,27 +196,39 @@ func rasterizeCOLR(face *gotextfont.Face, gid gotextfont.GID, ppem fixed.Int26_6
 	maxPx := int(math.Ceil(maxX * scale))
 	minPy := int(math.Floor(-maxY * scale))
 	maxPy := int(math.Ceil(-minY * scale))
-	w, h := maxPx-minPx, maxPy-minPy
-	if w <= 0 || h <= 0 || w > maxColrGlyph || h > maxColrGlyph {
+	drawW, drawH := maxPx-minPx, maxPy-minPy
+	if drawW <= 0 || drawH <= 0 {
 		return colrGlyph{}
 	}
 
-	rootMat := colrMat{
-		xx: scale,
-		yy: -scale,
-		dx: -float64(minPx),
-		dy: -float64(minPy),
+	rastW, rastH := drawW, drawH
+	filter := paint.FilterNearest
+	if drawW > maxColrGlyph || drawH > maxColrGlyph {
+		fit := float64(maxColrGlyph) / float64(max(drawW, drawH))
+		rastW = min(max(1, int(math.Round(float64(drawW)*fit))), maxColrGlyph)
+		rastH = min(max(1, int(math.Round(float64(drawH)*fit))), maxColrGlyph)
+		filter = paint.FilterLinear
 	}
-	dst := newColrBuf(w, h)
+
+	sx := float64(rastW) / float64(drawW)
+	sy := float64(rastH) / float64(drawH)
+	rootMat := colrMat{
+		xx: scale * sx,
+		yy: -scale * sy,
+		dx: -float64(minPx) * sx,
+		dy: -float64(minPy) * sy,
+	}
+	dst := newColrBuf(rastW, rastH)
 	r.ops = 0
 	r.paint(dst, root, rootMat, 0)
 
 	opImg := paint.NewImageOp(dst.toRGBA())
-	opImg.Filter = paint.FilterNearest
+	opImg.Filter = filter
 	return colrGlyph{
 		img:    opImg,
 		offset: image.Pt(minPx, minPy),
-		size:   image.Pt(w, h),
+		size:   image.Pt(rastW, rastH),
+		draw:   image.Pt(drawW, drawH),
 	}
 }
 
