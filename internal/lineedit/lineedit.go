@@ -231,6 +231,8 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 			buf = slices.Clone(savedBuf)
 			cursor = savedCursor
 			histIdx = savedHistIdx
+		} else if histIdx != savedHistIdx {
+			histEdits[savedHistIdx] = slices.Clone(savedBuf)
 		}
 	}
 
@@ -254,7 +256,7 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 		if len(killed) == 0 {
 			return
 		}
-		if e.lastKill == dir {
+		if e.lastKill != killNone {
 			if dir == killFwd {
 				e.killBuf = append(e.killBuf, killed...)
 			} else {

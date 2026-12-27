@@ -99,6 +99,10 @@ func TestKillAndYank(t *testing.T) {
 		{"noop_kill_preserves_buf", "abc def\x17\x0b\x19\r", "abc def"},
 		// Non-kill between kills replaces kill buffer rather than appending.
 		{"non_kill_breaks_streak", "a b c\x17\x02\x06\x17\x19\r", "a b "},
+		// Opposite-direction consecutive kills accumulate in order.
+		{"ctrl_k_then_ctrl_u", "abc def\x01\x1bf\x0b\x15\x19\r", "abc def"},
+		{"ctrl_u_then_ctrl_k", "abc def\x01\x1bf\x15\x0b\x19\r", "abc def"},
+		{"alt_d_then_ctrl_w", "one two three\x01\x1bf\x06\x1bd\x17\x19\r", "one two three"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -245,6 +249,22 @@ func TestReverseSearch(t *testing.T) {
 			"café alpha", "beta two",
 			"draft!", "beta two", "café ", "beta two!",
 		}
+		if len(lines) != len(want) {
+			t.Fatalf("got %q, want %q", lines, want)
+		}
+		for i := range want {
+			if lines[i] != want[i] {
+				t.Errorf("line %d = %q, want %q", i, lines[i], want[i])
+			}
+		}
+	})
+
+	t.Run("accept_match_preserves_draft", func(t *testing.T) {
+		// Type a draft, search back two entries, accept with Ctrl-E, then
+		// navigate forward twice with Ctrl-N back to the draft.
+		in := "alpha one\rbeta two\rmy draft\x12alpha\x05\x0e\x0e\r"
+		lines, _, _ := runSession(t, 80, in)
+		want := []string{"alpha one", "beta two", "my draft"}
 		if len(lines) != len(want) {
 			t.Fatalf("got %q, want %q", lines, want)
 		}
