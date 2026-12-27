@@ -709,7 +709,7 @@ func (s *Sam) edit(f *File, cmd rune) {
 	if cmd == 'e' || cmd == 'I' {
 		s.logdelete(f, 0, f.b.nc())
 		s.addr.r.p2 = f.b.nc()
-	} else if f.b.nc() != 0 || (len(f.name) != 0 && runesCompare(s.genstr, f.name) != 0) {
+	} else if f.b.nc() != 0 || (len(f.name) != 0 && !runesPathEqual(s.genstr, f.name)) {
 		empty = false
 	}
 	fd, err := os.Open(s.genc)

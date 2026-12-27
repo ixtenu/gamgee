@@ -166,3 +166,76 @@ func TestWindowsShellWindowUnsupported(t *testing.T) {
 		t.Errorf("W on Windows stderr = %q, want an error", errb.String())
 	}
 }
+
+func TestWindowsWriteCaseInsensitive(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("note.txt", []byte("original\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	// Changing the case of the write target on Windows must still trigger the
+	// overwrite warning when the file changed on disk, preserve the external
+	// edit on the first write, and mark the buffer clean after the second.
+	in := strings.Join([]string{
+		"a/X/",
+		"!echo external edit > note.txt",
+		"w NOTE.txt",
+		"P",
+		"w NOTE.txt",
+		"P",
+		"q",
+		"",
+	}, "\n")
+	var out, errb bytes.Buffer
+	status := Run(Config{Line: true, Files: []string{"note.txt"}}, strings.NewReader(in), &out, &errb)
+	if status != "0" {
+		t.Fatalf("status = %q, stderr = %q", status, errb.String())
+	}
+	if !strings.Contains(errb.String(), "write might change good version") {
+		t.Errorf("first w NOTE.txt missing overwrite warning; stderr = %q", errb.String())
+	}
+	if !strings.Contains(errb.String(), "'-. note.txt\n") {
+		t.Errorf("expected buffer dirty after warned first w NOTE.txt; stderr = %q", errb.String())
+	}
+	if !strings.HasSuffix(errb.String(), " -. note.txt\n") {
+		t.Errorf("expected buffer clean after second w NOTE.txt; stderr = %q", errb.String())
+	}
+	if strings.Contains(errb.String(), "?changed files") {
+		t.Errorf("unexpected ?changed files after second w NOTE.txt; stderr = %q", errb.String())
+	}
+	got, err := os.ReadFile("note.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "Xoriginal\n" {
+		t.Errorf("final note.txt = %q, want %q", string(got), "Xoriginal\n")
+	}
+
+	// Verify the first w NOTE.txt leaves the external edit intact on disk.
+	if err := os.WriteFile("note2.txt", []byte("original\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	in2 := strings.Join([]string{
+		"a/X/",
+		"!echo external edit > note2.txt",
+		"w NOTE2.txt",
+		"q",
+		"q",
+		"",
+	}, "\n")
+	out.Reset()
+	errb.Reset()
+	status = Run(Config{Line: true, Files: []string{"note2.txt"}}, strings.NewReader(in2), &out, &errb)
+	if status != "0" {
+		t.Fatalf("second run status = %q, stderr = %q", status, errb.String())
+	}
+	got2, err := os.ReadFile("note2.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got2), "external edit") {
+		t.Errorf("first w NOTE2.txt overwrote external edit; got %q", string(got2))
+	}
+}
