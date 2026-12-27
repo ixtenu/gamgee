@@ -297,6 +297,15 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 			}
 			redrawCurrent()
 			continue
+		case keyResumed:
+			if e.tty != nil {
+				if w := e.tty.width(); w > 0 {
+					e.cols = w
+				}
+			}
+			e.resetDisplay()
+			redrawCurrent()
+			continue
 		case keyPasteStart:
 			if searching {
 				exitSearch(false)
@@ -580,11 +589,14 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 						}
 						return "", err
 					}
-					if lev.kind == keyResize {
+					if lev.kind == keyResize || lev.kind == keyResumed {
 						if e.tty != nil {
 							if w := e.tty.width(); w > 0 {
 								e.cols = w
 							}
+						}
+						if lev.kind == keyResumed {
+							e.resetDisplay()
 						}
 						e.redraw("", buf, cursor)
 						continue

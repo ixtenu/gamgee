@@ -41,6 +41,7 @@ type unixTTY struct {
 	sigDone  chan struct{}
 	stop     <-chan struct{}
 	resized  atomic.Bool
+	resumed  atomic.Bool
 	fatalSig atomic.Int32
 }
 
@@ -197,6 +198,7 @@ func (t *unixTTY) enterRaw() error {
 	_, _ = t.out.WriteString(enableBracketedPaste)
 
 	t.resized.Store(false)
+	t.resumed.Store(false)
 	t.fatalSig.Store(0)
 	t.drainPipe()
 
@@ -204,11 +206,47 @@ func (t *unixTTY) enterRaw() error {
 	t.stopSig = make(chan struct{})
 	t.sigDone = make(chan struct{})
 	if t.stop != nil {
-		signal.Notify(t.sigCh, unix.SIGWINCH)
+		signal.Notify(t.sigCh, unix.SIGWINCH, unix.SIGCONT)
 	} else {
-		signal.Notify(t.sigCh, unix.SIGWINCH, unix.SIGTERM, unix.SIGHUP, unix.SIGINT)
+		signal.Notify(t.sigCh, unix.SIGWINCH, unix.SIGCONT, unix.SIGTERM, unix.SIGHUP, unix.SIGINT)
 	}
 	go t.watchSignals()
+	return nil
+}
+
+// reenterRaw restores raw mode and bracketed paste after an external stop
+// (such as SIGSTOP) and SIGCONT, reusing the original cooked settings saved
+// in t.orig rather than overwriting them.
+func (t *unixTTY) reenterRaw() error {
+	for {
+		if t.stopped() {
+			return ErrStopped
+		}
+		if err := t.waitForeground(); err != nil {
+			return err
+		}
+		orig := t.orig
+		if orig == nil {
+			var err error
+			orig, err = getTermios(t.inFd)
+			if err != nil {
+				if err == unix.EINTR {
+					continue
+				}
+				return err
+			}
+			t.orig = orig
+		}
+		raw := makeRawTermios(orig)
+		if err := setTermios(t.inFd, &raw); err != nil {
+			if err == unix.EINTR {
+				continue
+			}
+			return err
+		}
+		break
+	}
+	_, _ = t.out.WriteString(enableBracketedPaste)
 	return nil
 }
 
@@ -237,10 +275,15 @@ func (t *unixTTY) watchSignals() {
 	for {
 		select {
 		case sig := <-t.sigCh:
-			if sig == unix.SIGWINCH {
+			switch sig {
+			case unix.SIGWINCH:
 				t.resized.Store(true)
-			} else if s, ok := sig.(syscall.Signal); ok {
-				t.fatalSig.CompareAndSwap(0, int32(s))
+			case unix.SIGCONT:
+				t.resumed.Store(true)
+			default:
+				if s, ok := sig.(syscall.Signal); ok {
+					t.fatalSig.CompareAndSwap(0, int32(s))
+				}
 			}
 			_, _ = unix.Write(t.pipeW, b[:])
 		case <-t.stop:
@@ -324,6 +367,12 @@ func (t *unixTTY) checkSignals() error {
 		signal.Reset(sig)
 		_ = unix.Kill(os.Getpid(), sig)
 		return io.EOF
+	}
+	if t.resumed.Swap(false) {
+		if err := t.reenterRaw(); err != nil {
+			return err
+		}
+		return errResumed
 	}
 	if t.resized.Swap(false) {
 		return errResize

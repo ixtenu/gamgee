@@ -35,6 +35,7 @@ const (
 	keyPasteStart
 	keyPasteEnd
 	keyResize
+	keyResumed
 	keyEOF
 )
 
@@ -45,6 +46,7 @@ type keyEvent struct {
 
 var (
 	errResize  = errors.New("resize")
+	errResumed = errors.New("resumed")
 	errTimeout = errors.New("timeout")
 )
 
@@ -126,6 +128,9 @@ func (e *Editor) readKey() (keyEvent, error) {
 			}
 			if errors.Is(err, errResize) {
 				return keyEvent{kind: keyResize}, nil
+			}
+			if errors.Is(err, errResumed) {
+				return keyEvent{kind: keyResumed}, nil
 			}
 			if errors.Is(err, io.EOF) {
 				return keyEvent{kind: keyEOF}, nil

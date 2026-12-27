@@ -841,3 +841,62 @@ func TestTUIPTYLargeClipboard(t *testing.T) {
 		t.Fatalf("TUI exited with %v", err)
 	}
 }
+
+// TestTUIPTYExternalStopRestoresRawMode checks that an external SIGSTOP
+// (where the shell restores cooked mode while stopped) followed by SIGCONT
+// re-enters raw mode and terminal modes so arrow keys and editing keep working.
+func TestTUIPTYExternalStopRestoresRawMode(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, "state")
+	aPath := filepath.Join(dir, "notes.txt")
+	writeFile(t, aPath, "hello\n")
+
+	jp := startJobCtlTUI(t, dir, stateDir, 80, 24, "-t", "notes.txt")
+	sock := jp.waitSocket()
+	jp.waitRaw()
+	t.Setenv(remote.EnvSocket, sock)
+	if err := remote.Send([]string{"B " + aPath}); err != nil {
+		t.Fatalf("remote.Send: %v", err)
+	}
+	jp.waitScreen("hello")
+
+	// Externally stop the process group with SIGSTOP and restore cooked mode
+	// (simulating an interactive shell reclaiming the terminal after kill -STOP).
+	if err := syscall.Kill(-jp.childPid, syscall.SIGSTOP); err != nil {
+		t.Fatalf("SIGSTOP: %v", err)
+	}
+	wantStop := fmt.Sprintf("stopped %d", syscall.SIGSTOP)
+	if ev := jp.waitEvent(); ev != wantStop {
+		t.Fatalf("after SIGSTOP: event = %q, want %q", ev, wantStop)
+	}
+	if err := unix.IoctlSetTermios(int(jp.master.Fd()), unix.TCSETS, jp.orig); err != nil {
+		t.Fatalf("restore cooked: %v", err)
+	}
+	jp.checkCooked()
+
+	// Resume with SIGCONT (as shell "fg" does): TUI must re-enter raw mode.
+	if err := syscall.Kill(-jp.childPid, syscall.SIGCONT); err != nil {
+		t.Fatalf("SIGCONT: %v", err)
+	}
+	if ev := jp.waitEvent(); ev != "continued" {
+		t.Fatalf("after SIGCONT: event = %q, want continued", ev)
+	}
+	jp.waitRaw()
+
+	// Verify editing and arrow keys still work (not echoing ^[OD in cooked mode).
+	jp.sendKeys("\x0bAC\x1b[DB\x13")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if data, err := os.ReadFile(aPath); err == nil && string(data) == "ABChello\n" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if data, err := os.ReadFile(aPath); err != nil || string(data) != "ABChello\n" {
+		t.Fatalf("file after external stop/resume = %q (%v), want %q", data, err, "ABChello\n")
+	}
+	jp.sendKeys("\x0bq\r")
+	if err := jp.waitExit(); err != nil {
+		t.Fatalf("TUI exited with %v", err)
+	}
+}

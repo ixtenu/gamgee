@@ -817,6 +817,47 @@ func TestLineModeSignals(t *testing.T) {
 		}
 		jp.checkCooked()
 	})
+
+	t.Run("external_sigstop_restores_raw_mode", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		writeFile(t, filepath.Join(dir, "notes.txt"), "hello\n")
+		jp := startJobCtlTUI(t, dir, filepath.Join(dir, "state"), 80, 24, "-d", "notes.txt")
+		waitForContains(t, &jp.rawOut, " -. notes.txt")
+		jp.waitRaw()
+
+		if err := syscall.Kill(-jp.childPid, syscall.SIGSTOP); err != nil {
+			t.Fatalf("SIGSTOP: %v", err)
+		}
+		wantStop := fmt.Sprintf("stopped %d", syscall.SIGSTOP)
+		if ev := jp.waitEvent(); ev != wantStop {
+			t.Fatalf("after SIGSTOP: event = %q, want %q", ev, wantStop)
+		}
+		if err := unix.IoctlSetTermios(int(jp.master.Fd()), unix.TCSETS, jp.orig); err != nil {
+			t.Fatalf("restore cooked: %v", err)
+		}
+		jp.checkCooked()
+
+		if err := syscall.Kill(-jp.childPid, syscall.SIGCONT); err != nil {
+			t.Fatalf("SIGCONT: %v", err)
+		}
+		if ev := jp.waitEvent(); ev != "continued" {
+			t.Fatalf("after SIGCONT: event = %q, want continued", ev)
+		}
+		jp.waitRaw()
+
+		// Left arrow must move the cursor in raw mode (turning "1c/AC/"
+		// + Left + Left + "B" into "1c/ABC/"), not echo "^[[D".
+		jp.sendKeys("1c/AC/\x1b[D\x1b[DB\r,p\r")
+		waitForContains(t, &jp.rawOut, "ABC")
+		jp.sendKeys("q\rq\r")
+		if err := jp.waitExit(); err != nil {
+			t.Fatalf("gamgee -d exited with %v; output:\n%q", err, jp.rawOut.String())
+		}
+		jp.checkCooked()
+	})
 }
 
 func TestLineModePeriodicSave(t *testing.T) {

@@ -365,8 +365,34 @@ loop:
 			break loop
 
 		case <-contCh:
-			// Resumed after an external stop (such as SIGSTOP or SIGTSTP);
-			// sync the terminal size, refresh the screen, and check disk.
+			// Resumed after an external stop (such as SIGSTOP or SIGTSTP):
+			// if a termination signal arrived too, exit without flashing
+			// the alternate screen back up; otherwise re-enter raw mode
+			// and terminal modes, sync the size, and check disk.
+			select {
+			case sig := <-sigCh:
+				gotSig = sig
+				break loop
+			default:
+			}
+			stopTicker()
+			stopClipTimer()
+			if u.clipWaiting {
+				u.clipWaiting = false
+				u.term.Clipboard(nil)
+			}
+			u.pasting = false
+			u.pasteEatLF = false
+			u.pasteEndMatch = 0
+			u.pasteBuf.Reset()
+			if err := u.screen.Suspend(); err != nil {
+				runErr = fmt.Errorf("suspend terminal: %w", err)
+				break loop
+			}
+			if err := resumeScreen(u.screen); err != nil {
+				runErr = fmt.Errorf("resume terminal: %w", err)
+				break loop
+			}
 			if sz := screenSize(u.screen); sz != u.size {
 				u.size = sz
 				u.term.Resize(image.Rectangle{Max: sz})
