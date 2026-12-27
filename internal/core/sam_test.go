@@ -6,6 +6,7 @@
 package core
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -887,6 +888,140 @@ func TestReadErrors(t *testing.T) {
 		}
 		if errb.Len() != 0 {
 			t.Errorf("unexpected stderr = %q", errb.String())
+		}
+	})
+}
+
+// TestFailedEditRollback verifies that a failed command containing e restores
+// cleanseq, disk metadata, and closeok so subsequent edits remain dirty for
+// rescue and quit, external disk edits still trigger the overwrite warning, and
+// even a no-op e on an empty buffer rolls back cleanly.
+func TestFailedEditRollback(t *testing.T) {
+	t.Run("rescue and overwrite protection after failed group", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		if err := os.WriteFile("a", []byte("old\n"), 0o666); err != nil {
+			t.Fatal(err)
+		}
+
+		// Step 1: edit a, fail a group containing e, edit again, and verify
+		// savelist still includes the buffer.
+		var out, errb bytes.Buffer
+		s := newSam(strings.NewReader("a/X/\n{\ne\n999p\n}\na/Y/\n"), &out, &errb)
+		s.getcurwd()
+		f := s.newfile()
+		s.logsetname(f, []rune("a"))
+		s.seq++
+		s.current(f)
+		for {
+			if s.protect(func() { s.cmdloop() }) {
+				break
+			}
+		}
+		if got := string(f.b.c); got != "XYold\n" {
+			t.Fatalf("buffer = %q, want %q", got, "XYold\n")
+		}
+		if !fileisdirty(f) || !f.mod {
+			t.Fatalf("dirty=%v mod=%v, want both true (seq=%d cleanseq=%d)", fileisdirty(f), f.mod, f.seq, f.cleanseq)
+		}
+		files, _, _ := s.savelist()
+		if len(files) != 1 || files[0] != f {
+			t.Fatalf("savelist() = %v, want [%v]", files, f)
+		}
+
+		// S/L must record the modified buffer and L must warn before replacing it.
+		s.inbr = bufio.NewReader(strings.NewReader("S snapshot\nL snapshot\nL snapshot\n,p\n"))
+		s.eof = false
+		s.linep = 0
+		s.line[0] = 0
+		out.Reset()
+		errb.Reset()
+		for {
+			if s.protect(func() { s.cmdloop() }) {
+				break
+			}
+		}
+		if !strings.Contains(errb.String(), "?changed files") {
+			t.Errorf("expected ?changed files on first L, got stderr %q", errb.String())
+		}
+		if got := out.String(); got != "XYold\n" {
+			t.Errorf("after L snapshot: ,p = %q, want %q", got, "XYold\n")
+		}
+		f = s.curfile
+
+		// Step 2: modify a externally, run another failing group containing e,
+		// then write; w must warn and preserve the external edit.
+		if err := os.WriteFile("a", []byte("external\n"), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		future := time.Now().Add(10 * time.Second)
+		if err := os.Chtimes("a", future, future); err != nil {
+			t.Fatal(err)
+		}
+		s.inbr = bufio.NewReader(strings.NewReader("{\ne\n999p\n}\nw\n"))
+		s.eof = false
+		s.linep = 0
+		s.line[0] = 0
+		errb.Reset()
+		for {
+			if s.protect(func() { s.cmdloop() }) {
+				break
+			}
+		}
+		if !strings.Contains(errb.String(), "write might change good version") {
+			t.Errorf("expected overwrite warning, got stderr %q", errb.String())
+		}
+		gotDisk, err := os.ReadFile("a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(gotDisk) != "external\n" {
+			t.Errorf("disk = %q, want %q preserved", string(gotDisk), "external\n")
+		}
+	})
+
+	t.Run("failed e on empty buffer restores dirty state", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		if err := os.WriteFile("a", []byte("old\n"), 0o666); err != nil {
+			t.Fatal(err)
+		}
+
+		var out, errb bytes.Buffer
+		s := newSam(strings.NewReader(",d\n"), &out, &errb)
+		s.getcurwd()
+		f := s.newfile()
+		s.logsetname(f, []rune("a"))
+		s.seq++
+		s.current(f)
+		for {
+			if s.protect(func() { s.cmdloop() }) {
+				break
+			}
+		}
+		if err := os.WriteFile("a", nil, 0o666); err != nil {
+			t.Fatal(err)
+		}
+		s.inbr = bufio.NewReader(strings.NewReader("{\ne\n999p\n}\nP\nD\n"))
+		s.eof = false
+		s.linep = 0
+		s.line[0] = 0
+		errb.Reset()
+		for {
+			if s.protect(func() { s.cmdloop() }) {
+				break
+			}
+		}
+		if !fileisdirty(f) || !f.mod {
+			t.Errorf("after failed empty e: dirty=%v mod=%v, want both true", fileisdirty(f), f.mod)
+		}
+		if !strings.Contains(errb.String(), "'-. a\n") {
+			t.Errorf("expected dirty menu line from P, got stderr %q", errb.String())
+		}
+		if !strings.Contains(errb.String(), `?changes to "a"`) {
+			t.Errorf("expected ?changes to warning from D, got stderr %q", errb.String())
 		}
 	})
 }

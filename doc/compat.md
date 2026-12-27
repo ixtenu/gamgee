@@ -225,8 +225,11 @@ uses a different protocol version, so the protocol cases do not apply.
   another file first causes sam to panic (`flushmerge seq mismatch`).  With a
   terminal attached, sam first writes the error message to the command window,
   which flushes the merge cache into the rollback log before discarding it, so
-  the bug appears mainly in line-editor mode.  The `errormerge` case in
-  `testdata/g` exercises both scenarios.
+  the bug appears mainly in line-editor mode.  sam also leaves behind `cleanseq`,
+  `closeok`, and on-disk metadata updated by a rolled-back `e`, which can hide a
+  subsequent edit from `q`, `D`, and rescue saves or defeat the write-time
+  overwrite check.  The `errormerge` and `erroredit` cases in `testdata/g`
+  exercise these scenarios.
 - A failed command leaves the current file marked unread if it has not yet been
   loaded (as with a file named on the command line at startup before any command
   needs its contents).  sam marks the current file as read on any error without

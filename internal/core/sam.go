@@ -308,15 +308,22 @@ func (s *Sam) rollbackPending() {
 	s.merge = Merge{}
 	s.tidies = nil
 	for _, f := range s.file {
-		if f == s.cmd {
+		if f == s.cmd || f.isShell() {
 			continue
 		}
-		if f.seq == s.seq {
-			f.epsilon = f.epsilon[:0]
-			f.seq = f.prevseq
+		if f.seq == s.seq || f.prevsaved == s.seq {
+			if f.seq == s.seq {
+				f.epsilon = f.epsilon[:0]
+				f.seq = f.prevseq
+			}
 			f.cleanseq = f.prevcleanseq
 			f.disk = f.prevdisk
+			f.diskseen = f.prevdiskseen
 			f.mod = f.prevmod
+			f.closeok = f.prevcloseok
+			f.found = f.prevfound
+			f.opensize = f.prevopensize
+			f.prevsaved = 0
 		}
 	}
 }
@@ -341,12 +348,16 @@ func (s *Sam) rollbackInterruptedUndo() {
 		s.loadok = s.prevLoadok
 	}
 	for _, f := range s.file {
-		if f == s.cmd {
+		if f == s.cmd || f.isShell() {
 			continue
 		}
-		if f.seq == s.seq {
+		if f.seq == s.seq || f.prevsaved == s.seq {
 			f.cleanseq = f.prevcleanseq
 			f.disk = f.prevdisk
+			f.diskseen = f.prevdiskseen
+			f.closeok = f.prevcloseok
+			f.found = f.prevfound
+			f.opensize = f.prevopensize
 		}
 	}
 }
@@ -493,23 +504,32 @@ func (s *Sam) hiccough(msg string) {
 	}
 	// back out any logged changes & restore old sequences
 	for _, f := range s.file {
-		if f == s.cmd {
+		if f == s.cmd || f.isShell() {
 			continue
 		}
-		if f.seq == s.seq {
-			if s.merge.f == f {
-				// The changes still being merged go too: left,
-				// they would be logged with the next change to
-				// f, or crash the host at the next change to
-				// another file.  sam leaves them.
-				s.merge.f = nil
-				s.merge.n = 0
-				s.merge.nbuf = 0
+		if f.seq == s.seq || f.prevsaved == s.seq {
+			if f.seq == s.seq {
+				if s.merge.f == f {
+					// The changes still being merged go too: left,
+					// they would be logged with the next change to
+					// f, or crash the host at the next change to
+					// another file.  sam leaves them.
+					s.merge.f = nil
+					s.merge.n = 0
+					s.merge.nbuf = 0
+				}
+				f.epsilon = f.epsilon[:0]
+				f.seq = f.prevseq
 			}
-			f.epsilon = f.epsilon[:0]
-			f.seq = f.prevseq
+			f.cleanseq = f.prevcleanseq
+			f.disk = f.prevdisk
+			f.diskseen = f.prevdiskseen
+			f.closeok = f.prevcloseok
+			f.found = f.prevfound
+			f.opensize = f.prevopensize
 			f.dot.r = f.prevdot
 			f.mark = f.prevmark
+			f.prevsaved = 0
 			if f.prevmod {
 				s.state(f, Dirty)
 			} else {
@@ -662,6 +682,7 @@ func (s *Sam) update() {
 		if f.seq == s.seq && s.fileupdate(f, false, s.downloaded) {
 			anymod = true
 		}
+		f.prevsaved = 0
 		if f.rasp.init {
 			s.telldot(f)
 		}
@@ -677,6 +698,9 @@ func (s *Sam) current(f *File) *File {
 }
 
 func (s *Sam) edit(f *File, cmd rune) {
+	if !f.unread {
+		s.saveprev(f)
+	}
 	empty := true
 	if cmd == 'r' {
 		s.logdelete(f, s.addr.r.p1, s.addr.r.p2)

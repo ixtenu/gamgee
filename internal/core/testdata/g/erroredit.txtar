@@ -1,0 +1,30 @@
+A failed group containing e restores cleanseq and closeok along with the
+logged text edits.  Without that, D right after the failed group closes the
+modified buffer without warning, and the next edit reuses the rolled-back
+sequence and appears clean to q and D.
+
+-- args --
+-d a
+-- stdin --
+a/X/
+{
+e
+999p
+}
+D
+a/Y/
+,p
+P
+q
+q
+-- a --
+old
+-- stdout --
+XYold
+-- stderr --
+ -. a
+ -. a
+?address range
+?changes to "a"
+'-. a
+?changed files

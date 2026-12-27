@@ -79,7 +79,12 @@ type File struct {
 	prevseq      int
 	prevcleanseq int
 	prevdisk     diskInfo
+	prevdiskseen time.Time
 	prevmod      bool
+	prevcloseok  bool
+	prevfound    OptionSet
+	prevopensize int64
+	prevsaved    int // s.seq when prev* was snapshotted, or 0
 }
 
 // A diskInfo identifies one version of a file on disk.
@@ -463,6 +468,7 @@ type undoGuard struct {
 	origCloseok  bool
 	origCleanseq int
 	origDisk     diskInfo
+	origDiskSeen time.Time
 	origName     []rune
 	nameChanged  bool
 	origFound    OptionSet
@@ -494,6 +500,7 @@ func (g *undoGuard) rollback(s *Sam, keep bool) {
 	f.closeok = g.origCloseok
 	f.cleanseq = g.origCleanseq
 	f.disk = g.origDisk
+	f.diskseen = g.origDiskSeen
 	f.found = g.origFound
 	f.opensize = g.origOpensize
 	f.dot.r = g.origDot
@@ -615,6 +622,7 @@ func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {
 	f.dot = f.ndot
 	s.fileundo1(f, false, !notrans, toterm, true, deltaStart)
 	f.mod = mod
+	f.prevsaved = 0
 
 	if len(f.delta) == 0 {
 		f.seq = 0
@@ -688,6 +696,7 @@ func (s *Sam) fileundo1(f *File, isundo, canredo, flag, fromUpdate bool, deltaSt
 			guard.origMod = f.prevmod
 			guard.origCleanseq = f.prevcleanseq
 			guard.origDisk = f.prevdisk
+			guard.origDiskSeen = f.prevdiskseen
 			guard.origDot = f.prevdot
 			guard.origMark = f.prevmark
 		} else {
@@ -695,6 +704,7 @@ func (s *Sam) fileundo1(f *File, isundo, canredo, flag, fromUpdate bool, deltaSt
 			guard.origMod = f.mod
 			guard.origCleanseq = f.cleanseq
 			guard.origDisk = f.disk
+			guard.origDiskSeen = f.diskseen
 			guard.origDot = f.dot.r
 			guard.origMark = f.mark
 		}
@@ -840,6 +850,26 @@ func (s *Sam) fileclose(f *File) {
 	f.rasp = Rasp{}
 }
 
+// saveprev snapshots f's rollback state once per command sequence so hiccough
+// and rollbackPending can restore metadata changed by edit or getname1 even if
+// no text edits were logged.
+func (s *Sam) saveprev(f *File) {
+	if f == s.cmd || f.isShell() || f.prevsaved == s.seq {
+		return
+	}
+	f.prevdot = f.dot.r
+	f.prevmark = f.mark
+	f.prevseq = f.seq
+	f.prevcleanseq = f.cleanseq
+	f.prevdisk = f.disk
+	f.prevdiskseen = f.diskseen
+	f.prevmod = f.mod
+	f.prevcloseok = f.closeok
+	f.prevfound = f.found
+	f.prevopensize = f.opensize
+	f.prevsaved = s.seq
+}
+
 func (s *Sam) filemark(f *File) {
 	if f.unread {
 		// unreachable: a file is always loaded (unread=false) before
@@ -860,14 +890,7 @@ func (s *Sam) filemark(f *File) {
 		f.epsilon = f.epsilon[:0]
 	}
 
-	if f != s.cmd {
-		f.prevdot = f.dot.r
-		f.prevmark = f.mark
-		f.prevseq = f.seq
-		f.prevcleanseq = f.cleanseq
-		f.prevdisk = f.disk
-		f.prevmod = f.mod
-	}
+	s.saveprev(f)
 
 	f.ndot = f.dot
 	f.seq = s.seq
