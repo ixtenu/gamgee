@@ -38,7 +38,11 @@ func canSuspend() bool {
 		return false
 	}
 	sid, err := unix.Getsid(0)
-	return err != nil || sid != unix.Getpgrp()
+	if err != nil {
+		return true
+	}
+	pgid, err := unix.Getpgid(0)
+	return err != nil || sid != pgid
 }
 
 // stopWithTSTP stops the current process group with SIGTSTP and waits for
