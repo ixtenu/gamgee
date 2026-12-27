@@ -187,6 +187,7 @@ func TestPaintEastAsianAmbiguous(t *testing.T) {
 }
 
 func TestPaintStylesAndBadge(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
 	m := cells.WideMeasurer{}
 	var f frame.Frame
 	textR := image.Rect(2, 1, 29, 3)
@@ -337,8 +338,6 @@ func TestRunEditingMouseKeyboardAndReload(t *testing.T) {
 	const W, H = 60, 20
 	mt, scr := newMockScreen(t, W, H, vt.MockOptColors(256))
 
-	var mu sync.Mutex
-	reloaded := false
 	customKeys := keys.Default()
 	f8, _ := keys.ParseKey("F8")
 	customKeys.Bind(f8, keys.Action{Command: keys.Cmd, Arg: "o"})
@@ -349,10 +348,13 @@ func TestRunEditingMouseKeyboardAndReload(t *testing.T) {
 		done <- Run(Options{
 			Core: core.Config{Files: []string{"f.txt"}},
 			ReloadConfig: func() (core.HostConfig, DisplayConfig, error) {
-				mu.Lock()
-				reloaded = true
-				mu.Unlock()
-				return core.HostConfig{}, DisplayConfig{
+				// Returning a warning lets the test wait until
+				// the host has sent Hconfig and cmdupdate has
+				// rendered in ~~sam~~, guaranteeing applyReloads
+				// has installed customKeys before F8 is sent.
+				return core.HostConfig{
+					Warnings: []string{"config-reloaded"},
+				}, DisplayConfig{
 					Keys:              customKeys,
 					WheelLines:        2,
 					DoubleClick:       600,
@@ -454,16 +456,7 @@ func TestRunEditingMouseKeyboardAndReload(t *testing.T) {
 	sendEv(tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl))
 	sendEv(tcell.NewEventKey(tcell.KeyRune, "C", tcell.ModNone))
 	sendEv(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
-	deadline = time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		ok := reloaded
-		mu.Unlock()
-		if ok {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitForScreen(t, mt, W, H, "config-reloaded")
 	sendEv(tcell.NewEventKey(tcell.KeyF8, "", tcell.ModNone))
 	waitForScreen(t, mt, W, H, "tab=8")
 
