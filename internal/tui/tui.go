@@ -445,18 +445,7 @@ loop:
 	u.finiScreen()
 
 	if gotSig != nil {
-		// Stop the host (saving unwritten changes), aborting immediately if a
-		// second fatal signal arrives while waiting.
-		done := make(chan struct{})
-		go func() {
-			u.bridge.StopHost(&u.hostErr)
-			close(done)
-		}()
-		select {
-		case <-done:
-		case <-sigCh:
-			fmt.Fprintf(&u.hostErr, "gamgee: gave up waiting for unwritten changes to be saved\n")
-		}
+		u.bridge.StopHost(&u.hostErr)
 		u.bridge.CloseRemote()
 		u.hostErr.Flush(errw)
 		fmt.Fprintf(errw, "gamgee: %v\n", gotSig)

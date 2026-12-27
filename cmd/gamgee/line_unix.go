@@ -98,22 +98,13 @@ func setupInteractiveLine(cfg *core.Config, stdin io.Reader, stdout, stderr io.W
 				}
 				timer := time.NewTimer(lineStopTimeout)
 				defer timer.Stop()
-				for {
-					select {
-					case <-runDone:
-						return
-					case sig2 := <-sigCh:
-						if sig2 == syscall.SIGINT {
-							continue
-						}
-						fmt.Fprintf(stderr, "gamgee: gave up waiting for unwritten changes to be saved\n")
-						exitProcess(1)
-						return
-					case <-timer.C:
-						fmt.Fprintf(stderr, "gamgee: gave up waiting for unwritten changes to be saved\n")
-						exitProcess(1)
-						return
-					}
+				select {
+				case <-runDone:
+					return
+				case <-timer.C:
+					fmt.Fprintf(stderr, "gamgee: gave up waiting for unwritten changes to be saved\n")
+					exitProcess(1)
+					return
 				}
 			case <-runDone:
 				return

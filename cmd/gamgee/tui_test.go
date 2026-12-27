@@ -401,6 +401,34 @@ func TestTUIPTYTermRescueSave(t *testing.T) {
 	if err != nil || string(got) != "unsaved text\n" {
 		t.Fatalf("restored notes.txt = %q, %v; want %q", got, err, "unsaved text\n")
 	}
+
+	// Two rapid SIGHUPs (as delivered when closing a terminal running bash)
+	// must not abort the rescue save.
+	dir2 := t.TempDir()
+	stateDir2 := filepath.Join(dir2, "state")
+	aPath2 := filepath.Join(dir2, "hup.txt")
+	writeFile(t, aPath2, "before\n")
+	p3 := startTUIProc(t, dir2, stateDir2, 80, 24, "-t", "hup.txt")
+	sock3 := p3.waitSocket()
+	t.Setenv(remote.EnvSocket, sock3)
+	if err := remote.Send([]string{"B " + aPath2, ",c/after hup\\n/"}); err != nil {
+		t.Fatalf("remote.Send: %v", err)
+	}
+	p3.waitScreen("after hup")
+	if err := p3.cmd.Process.Signal(syscall.SIGHUP); err != nil {
+		t.Fatalf("first SIGHUP: %v", err)
+	}
+	_ = p3.cmd.Process.Signal(syscall.SIGHUP)
+	if err := p3.waitExit(); err == nil {
+		t.Fatalf("gamgee TUI exited 0 on double SIGHUP, want non-zero")
+	}
+	if strings.Contains(p3.rawOut.String(), "gave up waiting") {
+		t.Errorf("second SIGHUP aborted TUI rescue save:\n%q", p3.rawOut.String())
+	}
+	waitForContains(t, &p3.rawOut, "unwritten changes saved in")
+	if saves := rescue.Pending(filepath.Join(stateDir2, "gamgee")); len(saves) == 0 {
+		t.Fatalf("double SIGHUP left no rescue save")
+	}
 }
 
 type jobCtlTUI struct {

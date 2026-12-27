@@ -692,6 +692,41 @@ func TestLineModeSignals(t *testing.T) {
 			t.Errorf("saved text len = %d, want pre-command len %d", len(got), len(bigText+"keep\n"))
 		}
 	})
+
+	t.Run("double_sighup_still_rescues", func(t *testing.T) {
+		dir := t.TempDir()
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		fPath := filepath.Join(dir, "notes.txt")
+		writeFile(t, fPath, "hello\n")
+		base := filepath.Join(dir, ".local", "state", "gamgee")
+
+		p := startLineSubprocess(t, dir, "xterm-256color", 0, "-d", "notes.txt")
+		waitForContains(t, &p.out, " -. notes.txt")
+		p.waitRaw()
+		p.send("$a/saved\\n/\r")
+		p.send("=\r")
+		waitForContains(t, &p.out, "2; #6,#12")
+		p.waitRaw()
+
+		// Closing a terminal running an interactive shell often delivers two
+		// SIGHUPs back-to-back; the second must not abort the rescue save.
+		if err := p.cmd.Process.Signal(syscall.SIGHUP); err != nil {
+			t.Fatal(err)
+		}
+		_ = p.cmd.Process.Signal(syscall.SIGHUP)
+		if code := p.waitExit(); code != 1 {
+			t.Fatalf("exit code = %d, want 1; output:\n%q", code, p.out.String())
+		}
+		p.checkCooked()
+		if strings.Contains(p.out.String(), "gave up waiting") {
+			t.Errorf("second SIGHUP aborted rescue save:\n%q", p.out.String())
+		}
+		if got := readSingleSavedFile(t, base, fPath); got != "hello\nsaved\n" {
+			t.Errorf("saved text = %q, want %q", got, "hello\nsaved\n")
+		}
+	})
 }
 
 func TestLineModePeriodicSave(t *testing.T) {
