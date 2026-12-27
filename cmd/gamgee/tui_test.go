@@ -633,6 +633,27 @@ func (jp *jobCtlTUI) waitRaw() {
 	jp.t.Fatalf("PTY did not enter raw mode")
 }
 
+// waitRawOutputSince waits until raw PTY output written after offset contains
+// substr, ensuring post-resume initialization (including tcell's tcFlushInput)
+// and screen redraw have completed before sending further keys.
+func (jp *jobCtlTUI) waitRawOutputSince(offset int, substr string) {
+	jp.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		raw := jp.rawOut.String()
+		if len(raw) >= offset && strings.Contains(raw[offset:], substr) {
+			return
+		}
+		select {
+		case <-jp.done:
+			jp.t.Fatalf("jobctl TUI exited early (%v) waiting for post-resume %q", jp.waitErr, substr)
+		default:
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	jp.t.Fatalf("timed out waiting for post-resume output %q; screen:\n%s", substr, jp.screenText())
+}
+
 func (jp *jobCtlTUI) checkCooked() {
 	jp.t.Helper()
 	cur, err := unix.IoctlGetTermios(int(jp.master.Fd()), unix.TCGETS)
@@ -703,6 +724,7 @@ func TestTUIPTYSuspendAndResume(t *testing.T) {
 	}
 	jp.checkCooked()
 
+	rawMark := len(jp.rawOut.String())
 	if err := syscall.Kill(-jp.childPid, syscall.SIGCONT); err != nil {
 		t.Fatalf("second SIGCONT: %v", err)
 	}
@@ -710,6 +732,7 @@ func TestTUIPTYSuspendAndResume(t *testing.T) {
 		t.Fatalf("after second SIGCONT, event = %q, want continued", ev)
 	}
 	jp.waitRaw()
+	jp.waitRawOutputSince(rawMark, "notes.txt")
 
 	// Verify editor stays responsive and exits cleanly.
 	jp.sendKeys("q\r")
@@ -875,6 +898,7 @@ func TestTUIPTYExternalStopRestoresRawMode(t *testing.T) {
 	jp.checkCooked()
 
 	// Resume with SIGCONT (as shell "fg" does): TUI must re-enter raw mode.
+	rawMark := len(jp.rawOut.String())
 	if err := syscall.Kill(-jp.childPid, syscall.SIGCONT); err != nil {
 		t.Fatalf("SIGCONT: %v", err)
 	}
@@ -882,6 +906,7 @@ func TestTUIPTYExternalStopRestoresRawMode(t *testing.T) {
 		t.Fatalf("after SIGCONT: event = %q, want continued", ev)
 	}
 	jp.waitRaw()
+	jp.waitRawOutputSince(rawMark, "notes.txt")
 
 	// Verify editing and arrow keys still work (not echoing ^[OD in cooked mode).
 	jp.sendKeys("\x0bAC\x1b[DB\x13")
