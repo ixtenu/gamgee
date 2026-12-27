@@ -343,3 +343,55 @@ func TestTypeIgnoresNUL(t *testing.T) {
 		t.Fatalf("saved file = %q, want %q", got, want)
 	}
 }
+
+// TestExpandTabWideChars verifies that Tab with expand enabled advances to the
+// next visual tab stop after double-width characters on cell and monospace
+// measurers, matching where a literal tab places following text.
+func TestExpandTabWideChars(t *testing.T) {
+	cases := []struct {
+		name     string
+		measurer *updownSession
+	}{
+		{name: "wide_cell", measurer: newUpdownSession(t, cells.WideMeasurer{}, "漢z\n漢az\n漢abz\n漢漢z\n", "o tab=4 expand")},
+		{name: "mono_px", measurer: newUpdownSession(t, &tableMeasurer{widths: map[rune]int{'漢': 20}, def: 10, height: 16, scale: 1}, "漢z\n漢az\n漢abz\n漢漢z\n", "o tab=4 expand")},
+	}
+	wantLines := []string{"漢  z", "漢a z", "漢ab    z", "漢漢    z"}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := tc.measurer
+			// Line 0: 漢|z -> 2 spaces
+			s.press("Right")
+			s.press("Tab")
+			// Line 1: 漢a|z -> 1 space
+			s.press("Down")
+			s.press("Home")
+			s.press("Right")
+			s.press("Right")
+			s.press("Tab")
+			// Line 2: 漢ab|z -> 4 spaces (already at stop 4)
+			s.press("Down")
+			s.press("Home")
+			s.press("Right")
+			s.press("Right")
+			s.press("Right")
+			s.press("Tab")
+			// Line 3: 漢漢|z -> 4 spaces (already at stop 4)
+			s.press("Down")
+			s.press("Home")
+			s.press("Right")
+			s.press("Right")
+			s.press("Tab")
+
+			w := s.fileWindow()
+			for i, want := range wantLines {
+				if i >= len(w.Lines) {
+					t.Fatalf("line %d missing (only %d lines)", i, len(w.Lines))
+				}
+				got := strings.TrimSuffix(string(w.Lines[i].Runes), "\n")
+				if got != want {
+					t.Errorf("line %d = %q, want %q", i, got, want)
+				}
+			}
+		})
+	}
+}

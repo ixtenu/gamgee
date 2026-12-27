@@ -324,6 +324,11 @@ func (t *Term) typing(l *Flayer) {
 	t.command(l, k)
 }
 
+var (
+	iCluster = []rune{'i'}
+	wCluster = []rune{'W'}
+)
+
 // tabrunes returns what a tab typed at a inserts: a tab, or the spaces that
 // reach the next tab stop if the file expands tabs.
 func (t *Term) tabrunes(tx *Text, a int) []keystroke {
@@ -332,10 +337,22 @@ func (t *Term) tabrunes(tx *Text, a int) []keystroke {
 	}
 	bol := t.linestart(&tx.rasp, a)
 	line := t.load(&tx.rasp, bol, a)
+	zero := 0
+	mono := false
+	if t.m != nil {
+		zero = t.m.Advance(zeroCluster)
+		mono = zero > 0 &&
+			t.m.Advance(spaceCluster) == zero &&
+			t.m.Advance(iCluster) == zero &&
+			t.m.Advance(wCluster) == zero
+	}
 	col := 0
 	frame.EachCluster(line, func(start, end int) bool {
-		if end-start == 1 && line[start] == '\t' {
+		cluster := line[start:end]
+		if len(cluster) == 1 && cluster[0] == '\t' {
 			col += tx.tab - col%tx.tab
+		} else if mono {
+			col += max((t.m.Advance(cluster)+zero/2)/zero, 1)
 		} else {
 			col++
 		}
