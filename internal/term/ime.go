@@ -69,6 +69,19 @@ func (t *Term) ClearPreedit() {
 	t.preedit = preedit{}
 }
 
+// syncPreeditAnchor keeps an active preedit on l anchored to l's updated
+// selection after queued local edits (such as an IMECommit drained once the
+// host unlocks) shift the cursor.
+func (t *Term) syncPreeditAnchor(l *Flayer) {
+	if t.preedit.l != l {
+		return
+	}
+	r := &l.text.rasp
+	t.preedit.p0 = l.p0
+	t.preedit.p1 = l.p1
+	t.preedit.local = l.p1-l.p0 > 2*maxIMEContext || r.contig(l.p0, l.p1, true) < l.p1-l.p0
+}
+
 // IMECommit clears any active preedit, optionally deletes delBefore runes
 // before the selection and delAfter runes after it (along with any existing
 // selection), and inserts text.

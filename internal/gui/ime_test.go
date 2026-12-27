@@ -530,3 +530,34 @@ func TestDarwinTextBeforeKey(t *testing.T) {
 		t.Fatalf("after ModCommand keys: got %+v, want unchanged", st)
 	}
 }
+
+// TestIMEPreeditQueuedWhileBusy verifies that committing one syllable and
+// starting the next in one event batch while the host is busy neither drops
+// the preedit when kbdq drains nor pushes a mismatched pre-commit snippet to
+// Gio during the busy frame.
+func TestIMEPreeditQueuedWhileBusy(t *testing.T) {
+	u, s, r := newIMETestUI(t, "abc\n")
+	s.term.Command("!true")
+	r.Queue(
+		key.EditEvent{Range: key.Range{Start: 0, End: 0}, Text: "한"},
+		key.SelectionEvent{Start: 1, End: 1},
+		key.EditEvent{Range: key.Range{Start: 1, End: 1}, Text: "그"},
+		key.CompositionEvent{Start: 1, End: 2},
+		key.SelectionEvent{Start: 2, End: 2},
+	)
+	runIMETestFrame(u, r)
+	// During the busy frame, sync must not overwrite Gio's editor state with
+	// the pre-commit snippet ("그abc\n").
+	if es := r.EditorState(); es.Snippet.Text == "그abc\n" {
+		t.Fatalf("sync pushed mismatched pre-commit snippet while busy: %+v", es)
+	}
+	s.settle()
+	runIMETestFrame(u, r)
+	st := u.term.IMEState()
+	if !st.Composing || st.Text != "한그abc\n" || st.Comp0 != 1 || st.Comp1 != 2 || st.Sel0 != 2 || st.Sel1 != 2 {
+		t.Fatalf("after host unlocks: got %+v, want Composing=true Text=%q Comp=[1,2] Sel=[2,2]", st, "한그abc\n")
+	}
+	if es := r.EditorState(); es.Snippet.Text != "한그abc\n" || es.Selection.Range != (key.Range{Start: 2, End: 2}) {
+		t.Fatalf("Gio editor state after settle = %+v, want snippet %q sel [2,2]", es, "한그abc\n")
+	}
+}

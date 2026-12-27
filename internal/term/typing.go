@@ -235,6 +235,7 @@ func (t *Term) typing(l *Flayer) {
 			// stays queued until the file unlocks.
 			t.flushtyping(true)
 			t.cut(tx, tx.front, keep, true)
+			t.syncPreeditAnchor(l)
 			if t.hostlock != 0 || tx.lock != 0 {
 				t.kbdblock()
 				return
@@ -305,6 +306,7 @@ func (t *Term) typing(l *Flayer) {
 		if tx.indent && last == '\n' && tx != &t.cmd && !pasted {
 			a = t.autoindent(l, a)
 		}
+		t.syncPreeditAnchor(l)
 		if last == '\n' || t.typeend-t.typestart > 100 {
 			t.flushtyping(false)
 		}
@@ -823,6 +825,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 				l.p0, l.p1 = p0, p1
 				t.cut(tx, w, discard, true)
 			}
+			t.syncPreeditAnchor(l)
 		}
 		return
 	}

@@ -244,6 +244,9 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 
 	case proto.Hgrow:
 		if t.havetext(m) {
+			if t.preedit.l != nil && t.preedit.l.text.tag == m {
+				t.ClearPreedit()
+			}
 			t.hgrow(m, l, t.inlong(6), true)
 		}
 
@@ -344,6 +347,9 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		if !t.havetext(m) {
 			break
 		}
+		if t.preedit.l != nil && t.preedit.l.text.tag == m {
+			t.ClearPreedit()
+		}
 		t.hgrow(m, l, t.inlong(6), false)
 		t.whichtext(m).lock++ // fake the request
 		l += t.hdata(m, l, t.indata[10:])
@@ -371,6 +377,9 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 
 	case proto.Hcut:
 		if t.havetext(m) {
+			if t.preedit.l != nil && t.preedit.l.text.tag == m {
+				t.ClearPreedit()
+			}
 			t.hcut(m, l, t.inlong(6))
 		}
 
@@ -1085,9 +1094,6 @@ func (t *Term) hgrow(m, a, new int, req bool) {
 	if t.popup != nil && t.popup.l.text.tag == m {
 		t.dismissPopup()
 	}
-	if t.preedit.l != nil && t.preedit.l.text.tag == m {
-		t.ClearPreedit()
-	}
 	tx := t.whichtext(m)
 	clearCenterReqs(tx)
 	if tx.shell {
@@ -1189,9 +1195,6 @@ func (t *Term) hdatarune(m, a int, r []rune) int {
 func (t *Term) hcut(m, a, old int) {
 	if t.popup != nil && t.popup.l.text.tag == m {
 		t.dismissPopup()
-	}
-	if t.preedit.l != nil && t.preedit.l.text.tag == m {
-		t.ClearPreedit()
 	}
 	tx := t.whichtext(m)
 	clearCenterReqs(tx)

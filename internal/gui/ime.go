@@ -265,6 +265,13 @@ func (m *imeState) flush(t *term.Term) {
 // to Gio so the input method can place its candidate window and stay in sync.
 func (m *imeState) sync(gtx layout.Context, tag event.Tag, t *term.Term, caret key.Caret, compBounds image.Rectangle) {
 	st := t.IMEState()
+	if st.Composing && t.Busy() {
+		// While queued IME commits wait behind a busy host, hold off on
+		// pushing a pre-commit snippet/selection so Gio does not cancel
+		// the active composition before the commit drains.
+		m.sent = false
+		return
+	}
 
 	// If Gio still believes a composition is active but the terminal has
 	// cleared it (for example, on a click or a bound key), tell Gio so it

@@ -282,3 +282,31 @@ func TestIMELargeSelectionLocal(t *testing.T) {
 		t.Fatalf("preedit over large selection: got %+v", st)
 	}
 }
+
+// TestIMEPreeditPreservedAcrossBusyCommit checks that committing one syllable
+// and starting the next composition while the host is busy keeps the new
+// preedit anchored after the committed text once the host unlocks.
+func TestIMEPreeditPreservedAcrossBusyCommit(t *testing.T) {
+	s := newIMESession(t, "abc\n")
+	// Lock the host via a command, then queue a commit and start a new preedit.
+	s.term.Command("!true")
+	s.term.IMECommit(0, 0, "한")
+	s.term.SetPreedit("그", 1, 1)
+	s.settle()
+
+	st := s.term.IMEState()
+	if !st.Composing || st.Text != "한그abc\n" || st.Comp0 != 1 || st.Comp1 != 2 || st.Sel0 != 2 || st.Sel1 != 2 {
+		t.Fatalf("after queued commit + preedit: got %+v, want Composing=true Text=%q Comp=[1,2] Sel=[2,2]", st, "한그abc\n")
+	}
+
+	// Same check when the queued commit also deletes a rune before the cursor.
+	s.term.Command("!true")
+	s.term.IMECommit(1, 0, "글")
+	s.term.SetPreedit("자", 1, 1)
+	s.settle()
+
+	st = s.term.IMEState()
+	if !st.Composing || st.Text != "글자abc\n" || st.Comp0 != 1 || st.Comp1 != 2 || st.Sel0 != 2 || st.Sel1 != 2 {
+		t.Fatalf("after queued delBefore commit + preedit: got %+v, want Composing=true Text=%q Comp=[1,2] Sel=[2,2]", st, "글자abc\n")
+	}
+}
