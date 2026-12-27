@@ -151,3 +151,80 @@ func TestSanitizerCoalesce(t *testing.T) {
 		t.Fatalf("expected single coalesced OpText, got %+v", res.Ops)
 	}
 }
+
+func TestSanitizerEchoMismatchPreservesBytes(t *testing.T) {
+	// Partial match within one chunk returns the tentatively matched bytes.
+	s := NewSanitizer("host")
+	s.RecordSent([]byte("ls\n"))
+	got := string(applyOps(nil, s.Feed([]byte("late output\n")).Ops))
+	if got != "late output\n" {
+		t.Errorf("single-chunk mismatch: got %q, want %q", got, "late output\n")
+	}
+
+	// Partial match across chunks returns bytes held from the first chunk.
+	s = NewSanitizer("host")
+	s.RecordSent([]byte("ls\n"))
+	r1 := s.Feed([]byte("l"))
+	r2 := s.Feed([]byte("ate output\n"))
+	got = string(applyOps(applyOps(nil, r1.Ops), r2.Ops))
+	if got != "late output\n" {
+		t.Errorf("cross-chunk mismatch: got %q, want %q", got, "late output\n")
+	}
+
+	// Skipped CR before mismatch is preserved too.
+	s = NewSanitizer("host")
+	s.RecordSent([]byte("ls\n"))
+	got = string(applyOps(nil, s.Feed([]byte("ls\rfoo\n")).Ops))
+	if got != "foo\n" {
+		t.Errorf("CR mismatch: got %q, want %q", got, "foo\n")
+	}
+
+	// Line 1 committed before line 2 mismatches keeps line 1 canceled.
+	s = NewSanitizer("host")
+	s.RecordSent([]byte("ls\npwd\n"))
+	got = string(applyOps(nil, s.Feed([]byte("ls\r\nother\n")).Ops))
+	if got != "other\n" {
+		t.Errorf("multi-line mismatch: got %q, want %q", got, "other\n")
+	}
+}
+
+func TestSanitizerStringsIntermediatesAndEraseLine(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"nF ESC % G", "a\x1b%Gb", "ab"},
+		{"nF ESC # 8", "a\x1b#8b", "ab"},
+		{"DCS", "a\x1bP1$r0m\x1b\\b", "ab"},
+		{"APC", "a\x1b_app data\x1b\\b", "ab"},
+		{"PM", "a\x1b^private\x1b\\b", "ab"},
+		{"SOS", "a\x1bXstart\x1b\\b", "ab"},
+		{"screen title", "a\x1bkmy title\x1b\\b", "ab"},
+		{"CR CSI K NL", "abc\r\x1b[K\n", "\n"},
+		{"CR CSI 0 K NL", "abc\r\x1b[0K\n", "\n"},
+		{"CSI 2 K NL", "abc\x1b[2K\n", "\n"},
+		{"CR CSI K text", "abc\r\x1b[Kdef", "def"},
+		{"CSI K at EOL", "abc\x1b[K\n", "abc\n"},
+		{"CSI 1 K", "abc\x1b[1Kdef", "def"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Whole chunk.
+			s := NewSanitizer("host")
+			got := string(applyOps(nil, s.Feed([]byte(tc.in)).Ops))
+			if got != tc.want {
+				t.Errorf("whole %q: got %q, want %q", tc.in, got, tc.want)
+			}
+			// One byte at a time.
+			s = NewSanitizer("host")
+			var buf []rune
+			for i := 0; i < len(tc.in); i++ {
+				buf = applyOps(buf, s.Feed([]byte{tc.in[i]}).Ops)
+			}
+			if string(buf) != tc.want {
+				t.Errorf("byte-by-byte %q: got %q, want %q", tc.in, string(buf), tc.want)
+			}
+		})
+	}
+}

@@ -51,7 +51,9 @@ const (
 	stateCSI
 	stateOSC
 	stateOSCEsc
-	stateCharset
+	stateEscInter
+	stateString
+	stateStringEsc
 )
 
 // LooksLikePasswordPrompt reports whether line (typically the text between the
@@ -74,11 +76,13 @@ func LooksLikePasswordPrompt(line string) bool {
 type Sanitizer struct {
 	hostname string
 
-	echo    []byte
-	echoPos int
+	echo     []byte
+	echoPos  int
+	echoHeld []byte
 
 	state     escState
 	escBuf    []byte
+	escInterN int
 	pendingCR bool
 	utf8Buf   [utf8.UTFMax]byte
 	utf8Len   int
@@ -107,6 +111,7 @@ func (s *Sanitizer) RecordSent(b []byte) {
 	if len(s.echo)+len(b) > maxEchoBuf {
 		s.echo = s.echo[:0]
 		s.echoPos = 0
+		s.echoHeld = s.echoHeld[:0]
 		if len(b) > maxEchoBuf {
 			return
 		}
@@ -118,6 +123,7 @@ func (s *Sanitizer) RecordSent(b []byte) {
 func (s *Sanitizer) ClearEcho() {
 	s.echo = s.echo[:0]
 	s.echoPos = 0
+	s.echoHeld = s.echoHeld[:0]
 }
 
 // Feed processes raw PTY output bytes and returns the resulting buffer
@@ -195,22 +201,38 @@ func (s *Sanitizer) cancelEcho(p []byte) []byte {
 	i := 0
 	for i < len(p) && s.echoPos < len(s.echo) {
 		if p[i] == s.echo[s.echoPos] {
+			if p[i] == '\n' {
+				// Completed an echoed line: commit its suppression.
+				s.echoHeld = s.echoHeld[:0]
+			} else {
+				s.echoHeld = append(s.echoHeld, p[i])
+			}
 			s.echoPos++
 			i++
 			continue
 		}
 		if s.echo[s.echoPos] == '\n' && p[i] == '\r' {
+			s.echoHeld = append(s.echoHeld, p[i])
 			i++
 			continue
 		}
-		// Mismatch: stop suppressing echo.
+		// Mismatch: stop suppressing echo and return any tentatively
+		// matched bytes from the incomplete line.
 		s.echo = s.echo[:0]
 		s.echoPos = 0
+		if len(s.echoHeld) > 0 {
+			out := make([]byte, len(s.echoHeld)+len(p)-i)
+			copy(out, s.echoHeld)
+			copy(out[len(s.echoHeld):], p[i:])
+			s.echoHeld = s.echoHeld[:0]
+			return out
+		}
 		break
 	}
 	if s.echoPos >= len(s.echo) {
 		s.echo = s.echo[:0]
 		s.echoPos = 0
+		s.echoHeld = s.echoHeld[:0]
 	}
 	return p[i:]
 }
@@ -218,25 +240,76 @@ func (s *Sanitizer) cancelEcho(p []byte) []byte {
 func (s *Sanitizer) feedEsc(c byte, res *Result) {
 	switch s.state {
 	case stateEsc:
-		switch c {
-		case '[':
+		switch {
+		case c == '[':
 			s.state = stateCSI
 			s.escBuf = s.escBuf[:0]
-		case ']':
+		case c == ']':
 			s.state = stateOSC
 			s.escBuf = s.escBuf[:0]
-		case '(', ')', '*', '+':
-			s.state = stateCharset
+		case c == 'P' || c == 'X' || c == '^' || c == '_' || c == 'k':
+			// DCS, SOS, PM, APC, and screen/tmux title strings end at ST (ESC \).
+			s.state = stateString
+		case c >= 0x20 && c <= 0x2f:
+			// ECMA-48 nF intermediate sequence (e.g., ESC ( B, ESC % G, ESC # 8).
+			s.state = stateEscInter
+			s.escInterN = 1
 		default:
 			// Two-byte escape sequence (e.g. ESC =, ESC >, ESC M): drop.
 			s.state = stateNormal
 		}
 
-	case stateCharset:
+	case stateEscInter:
+		if c >= 0x20 && c <= 0x2f && s.escInterN < 16 {
+			s.escInterN++
+			return
+		}
+		if c == 0x1b {
+			s.state = stateEsc
+			s.escBuf = s.escBuf[:0]
+			return
+		}
 		s.state = stateNormal
 
+	case stateString:
+		if c == 0x1b {
+			s.state = stateStringEsc
+		} else if c == 0x18 || c == 0x1a {
+			s.state = stateNormal
+		}
+
+	case stateStringEsc:
+		if c == '\\' {
+			s.state = stateNormal
+			return
+		}
+		s.state = stateEsc
+		s.escBuf = s.escBuf[:0]
+		s.feedEsc(c, res)
+
 	case stateCSI:
-		if len(s.escBuf) >= 256 || (c >= 0x40 && c <= 0x7e) {
+		if c >= 0x40 && c <= 0x7e {
+			if c == 'K' && len(s.escBuf) < 256 {
+				switch string(s.escBuf) {
+				case "2":
+					s.pendingCR = false
+					s.emitClearLine(res)
+				case "", "0":
+					if s.pendingCR {
+						s.pendingCR = false
+						s.emitClearLine(res)
+					}
+				case "1":
+					if !s.pendingCR {
+						s.emitClearLine(res)
+					}
+				}
+			}
+			s.state = stateNormal
+			s.escBuf = s.escBuf[:0]
+			return
+		}
+		if len(s.escBuf) >= 256 {
 			s.state = stateNormal
 			s.escBuf = s.escBuf[:0]
 			return
