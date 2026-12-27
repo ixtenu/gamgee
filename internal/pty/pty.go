@@ -7,6 +7,7 @@ package pty
 import (
 	"errors"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"runtime"
@@ -64,7 +65,7 @@ type PTY struct {
 	closed   bool
 	inUse    int
 	eof      atomic.Bool
-	exitAt   atomic.Int64
+	exitAt   atomic.Pointer[time.Time]
 	writeMu  sync.Mutex
 	writeGen atomic.Uint64
 	writing  atomic.Int32
@@ -83,11 +84,16 @@ type PTY struct {
 
 func makeNonblockPipe() (r, w int, err error) {
 	var fds [2]int
-	if err := unix.Pipe(fds[:]); err != nil {
+	syscall.ForkLock.RLock()
+	err = unix.Pipe(fds[:])
+	if err == nil {
+		unix.CloseOnExec(fds[0])
+		unix.CloseOnExec(fds[1])
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
 		return -1, -1, err
 	}
-	unix.CloseOnExec(fds[0])
-	unix.CloseOnExec(fds[1])
 	if err := unix.SetNonblock(fds[0], true); err != nil {
 		_ = unix.Close(fds[0])
 		_ = unix.Close(fds[1])
@@ -99,6 +105,17 @@ func makeNonblockPipe() (r, w int, err error) {
 		return -1, -1, err
 	}
 	return fds[0], fds[1], nil
+}
+
+// ioctlPgrp32 extracts the 32-bit pid_t returned by unix.IoctlGetInt(...,
+// unix.TIOCGPGRP).  unix.IoctlGetInt passes &int (64 bits on 64-bit
+// platforms), so on 64-bit big-endian architectures a non-zero 32-bit pid_t
+// lands in the upper 32 bits while the low 32 bits remain zero.
+func ioctlPgrp32(v int) int {
+	if v64 := int64(v); v64 > math.MaxInt32 && v64&0xffffffff == 0 {
+		return int(v64 >> 32)
+	}
+	return v
 }
 
 // Start allocates a PTY, configures its terminal attributes for dumb-terminal
@@ -342,8 +359,8 @@ func (p *PTY) pumpRead(ready chan<- struct{}) {
 		}
 		timeout := -1
 		var fds []unix.PollFd
-		if exitNano := p.exitAt.Load(); exitNano != 0 {
-			rem := time.Until(time.Unix(0, exitNano).Add(exitDrainTimeout))
+		if exitAt := p.exitAt.Load(); exitAt != nil {
+			rem := time.Until(exitAt.Add(exitDrainTimeout))
 			if rem <= 0 {
 				p.finishRead(io.EOF)
 				return
@@ -364,7 +381,7 @@ func (p *PTY) pumpRead(ready chan<- struct{}) {
 			_, perr := unix.Poll(fds, timeout)
 			if perr == unix.EINTR {
 				if timeout > 0 {
-					rem := time.Until(time.Unix(0, p.exitAt.Load()).Add(exitDrainTimeout))
+					rem := time.Until(p.exitAt.Load().Add(exitDrainTimeout))
 					if rem <= 0 {
 						break
 					}
@@ -594,7 +611,7 @@ func (p *PTY) ForegroundPgid() int {
 // CWD inspects the OS for the current working directory of the PTY's foreground
 // process group leader, falling back to the shell child process itself.
 func (p *PTY) CWD() string {
-	if p.exitAt.Load() != 0 {
+	if p.exitAt.Load() != nil {
 		return ""
 	}
 	fg := p.ForegroundPgid()
@@ -622,9 +639,12 @@ func (p *PTY) Interrupt() error {
 	defer p.releaseFD()
 
 	t, err := p.getTermiosFD(mfd)
-	fg := p.pid
+	fg := 0
 	if pg, perr := p.getPgrpFD(mfd); perr == nil && pg > 0 {
 		fg = pg
+	}
+	if fg == 0 && p.exitAt.Load() == nil {
+		fg = p.pid
 	}
 	if err == nil && t.Lflag&unix.ISIG != 0 && !ccDisabled(t.Cc[unix.VINTR]) {
 		if t.Lflag&unix.NOFLSH == 0 {
@@ -635,6 +655,9 @@ func (p *PTY) Interrupt() error {
 				return nil
 			}
 		}
+	}
+	if fg <= 0 || (fg == p.pid && p.exitAt.Load() != nil) {
+		return nil
 	}
 	kerr := unix.Kill(-fg, unix.SIGINT)
 	if kerr != nil && err == nil && t.Lflag&unix.ISIG != 0 && !ccDisabled(t.Cc[unix.VINTR]) {
@@ -711,7 +734,7 @@ func (p *PTY) closeMaster(hangup bool) error {
 	p.closeR, p.intrR, p.intrW, p.exitR = -1, -1, -1, -1
 	p.mu.Unlock()
 
-	if hangup && p.exitAt.Load() == 0 {
+	if hangup && p.exitAt.Load() == nil {
 		if fg > 0 && fg != p.pid {
 			_ = unix.Kill(-fg, unix.SIGHUP)
 		}
@@ -751,7 +774,8 @@ func (p *PTY) reap() {
 	} else if err != nil {
 		p.waitCode = 1
 	}
-	p.exitAt.Store(time.Now().UnixNano())
+	now := time.Now()
+	p.exitAt.Store(&now)
 	close(p.exited)
 
 	p.mu.Lock()

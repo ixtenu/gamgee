@@ -112,7 +112,8 @@ func setTermios(fd int, t *unix.Termios) error {
 }
 
 func getPgrp(fd int) (int, error) {
-	return unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+	v, err := unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+	return ioctlPgrp32(v), err
 }
 
 // On Solaris/illumos STREAMS PTYs, ptem and ldterm live on the slave stream, so

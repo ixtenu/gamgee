@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"runtime"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -44,29 +45,37 @@ func openPTY() (master, slave *os.File, err error) {
 
 	var cfd, sfd int
 	var cname, sname string
+	var errno syscall.Errno
+	syscall.ForkLock.RLock()
 	if runtime.GOOS == "netbsd" {
 		var ptm ptmgetNetBSD
 		// TIOCPTMGET = _IOR('t', 70, struct ptmget) = 0x48087446.
 		// Computed directly because x/sys/unix has the stale COMPAT_60 value
 		// on some NetBSD architectures.
 		ioctl := uintptr(0x40000000) | (unsafe.Sizeof(ptm) << 16) | (uintptr('t') << 8) | 70
-		if _, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(pfd), ioctl, uintptr(unsafe.Pointer(&ptm))); errno != 0 {
-			return nil, nil, errno
+		_, _, errno = unix.Syscall(unix.SYS_IOCTL, uintptr(pfd), ioctl, uintptr(unsafe.Pointer(&ptm)))
+		if errno == 0 {
+			cfd, sfd = int(ptm.cfd), int(ptm.sfd)
+			cname, sname = cString(ptm.cn[:]), cString(ptm.sn[:])
 		}
-		cfd, sfd = int(ptm.cfd), int(ptm.sfd)
-		cname, sname = cString(ptm.cn[:]), cString(ptm.sn[:])
 	} else {
 		var ptm ptmgetOpenBSD
 		// PTMGET = _IOR('t', 1, struct ptmget) = 0x40287401.
 		ioctl := uintptr(0x40000000) | (unsafe.Sizeof(ptm) << 16) | (uintptr('t') << 8) | 1
-		if _, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(pfd), ioctl, uintptr(unsafe.Pointer(&ptm))); errno != 0 {
-			return nil, nil, errno
+		_, _, errno = unix.Syscall(unix.SYS_IOCTL, uintptr(pfd), ioctl, uintptr(unsafe.Pointer(&ptm)))
+		if errno == 0 {
+			cfd, sfd = int(ptm.cfd), int(ptm.sfd)
+			cname, sname = cString(ptm.cn[:]), cString(ptm.sn[:])
 		}
-		cfd, sfd = int(ptm.cfd), int(ptm.sfd)
-		cname, sname = cString(ptm.cn[:]), cString(ptm.sn[:])
 	}
-	unix.CloseOnExec(cfd)
-	unix.CloseOnExec(sfd)
+	if errno == 0 {
+		unix.CloseOnExec(cfd)
+		unix.CloseOnExec(sfd)
+	}
+	syscall.ForkLock.RUnlock()
+	if errno != 0 {
+		return nil, nil, errno
+	}
 	return os.NewFile(uintptr(cfd), cname), os.NewFile(uintptr(sfd), sname), nil
 }
 
@@ -79,5 +88,6 @@ func setTermios(fd int, t *unix.Termios) error {
 }
 
 func getPgrp(fd int) (int, error) {
-	return unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+	v, err := unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+	return ioctlPgrp32(v), err
 }

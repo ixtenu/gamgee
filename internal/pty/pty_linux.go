@@ -43,7 +43,8 @@ func setTermios(fd int, t *unix.Termios) error {
 }
 
 func getPgrp(fd int) (int, error) {
-	return unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+	v, err := unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+	return ioctlPgrp32(v), err
 }
 
 // flushSlaveInput discards unread bytes queued on the slave side of the PTY so

@@ -243,3 +243,49 @@ func TestSanitizerStringsIntermediatesAndEraseLine(t *testing.T) {
 		})
 	}
 }
+
+func TestSanitizerEscEdgeCasesAndUTF8(t *testing.T) {
+	// Back-to-back ESC followed by CSI must strip the CSI sequence.
+	s := NewSanitizer("host")
+	if got := string(applyOps(nil, s.Feed([]byte("a\x1b\x1b[31mb\x1b[0mc")).Ops)); got != "abc" {
+		t.Errorf("double ESC: got %q, want %q", got, "abc")
+	}
+
+	// Overflowed OSC 7 must not report a truncated path.
+	longPath := "/" + strings.Repeat("a", maxEscLen+100)
+	s = NewSanitizer("host")
+	res := s.Feed([]byte("\x1b]7;file://" + longPath + "\x07"))
+	if res.PWD != "" {
+		t.Errorf("overflowed OSC 7 reported PWD %q, want empty", res.PWD)
+	}
+	// A subsequent valid OSC 7 must still work after escOverflow resets.
+	res = s.Feed([]byte("\x1b]7;file:///tmp\x07"))
+	if res.PWD != "/tmp" {
+		t.Errorf("valid OSC 7 after overflow: got %q, want /tmp", res.PWD)
+	}
+
+	// Control characters (including percent-encoded NUL/newline) in OSC 7
+	// and awd paths must be rejected.
+	for _, seq := range []string{
+		"\x1b]7;file:///tmp/bad%00dir\x07",
+		"\x1b]7;file:///tmp/bad%0adir\x07",
+		"\x1b];/tmp/bad\x00dir\x07",
+		"\x1b];/tmp/bad\ndir\x07",
+		"\x1b];/tmp/bad\x7fdir\x07",
+	} {
+		s = NewSanitizer("host")
+		if got := s.Feed([]byte(seq)).PWD; got != "" {
+			t.Errorf("control char in %q reported PWD %q, want empty", seq, got)
+		}
+	}
+
+	// Invalid UTF-8 lead bytes must emit U+FFFD immediately without
+	// stalling in utf8Buf.
+	for _, b := range []byte{0xC0, 0xC1, 0xF5, 0xFF} {
+		s = NewSanitizer("host")
+		got := string(applyOps(nil, s.Feed([]byte{b}).Ops))
+		if got != "\uFFFD" {
+			t.Errorf("invalid lead byte 0x%02x: got %q, want U+FFFD", b, got)
+		}
+	}
+}

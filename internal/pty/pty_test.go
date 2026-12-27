@@ -503,3 +503,37 @@ func TestPTYLargeOutputBackpressure(t *testing.T) {
 	}
 	_, _ = p2.Wait()
 }
+
+func TestIoctlPgrp32(t *testing.T) {
+	if got := ioctlPgrp32(0); got != 0 {
+		t.Errorf("ioctlPgrp32(0) = %d, want 0", got)
+	}
+	if got := ioctlPgrp32(12345); got != 12345 {
+		t.Errorf("ioctlPgrp32(12345) = %d, want 12345", got)
+	}
+	if strconv.IntSize == 64 {
+		shifted := int(int64(12345) << 32)
+		if got := ioctlPgrp32(shifted); got != 12345 {
+			t.Errorf("ioctlPgrp32(12345<<32) = %d, want 12345", got)
+		}
+	}
+}
+
+func TestInterruptAfterExitDoesNotSignalReapedPid(t *testing.T) {
+	p, err := Start(StartConfig{
+		Path: "/bin/sh",
+		Args: []string{"sh", "-c", "exit 0"},
+		Env:  append(os.Environ(), "TERM=dumb"),
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer p.Close()
+	_, _ = io.ReadAll(p)
+	if code, err := p.Wait(); err != nil || code != 0 {
+		t.Fatalf("Wait = (%d, %v)", code, err)
+	}
+	if err := p.Interrupt(); err != nil {
+		t.Errorf("Interrupt after Wait = %v, want nil", err)
+	}
+}

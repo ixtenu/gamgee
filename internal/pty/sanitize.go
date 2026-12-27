@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -80,12 +81,13 @@ type Sanitizer struct {
 	echoPos  int
 	echoHeld []byte
 
-	state     escState
-	escBuf    []byte
-	escInterN int
-	pendingCR bool
-	utf8Buf   [utf8.UTFMax]byte
-	utf8Len   int
+	state       escState
+	escBuf      []byte
+	escOverflow bool
+	escInterN   int
+	pendingCR   bool
+	utf8Buf     [utf8.UTFMax]byte
+	utf8Len     int
 }
 
 // NewSanitizer returns a Sanitizer for a local shell.  hostname is used to
@@ -141,9 +143,13 @@ func (s *Sanitizer) Feed(raw []byte) Result {
 				s.utf8Buf[s.utf8Len] = c
 				s.utf8Len++
 				if utf8.FullRune(s.utf8Buf[:s.utf8Len]) {
-					r, _ := utf8.DecodeRune(s.utf8Buf[:s.utf8Len])
+					buf := s.utf8Buf[:s.utf8Len]
 					s.utf8Len = 0
-					s.emitRune(r, &res)
+					for len(buf) > 0 {
+						r, sz := utf8.DecodeRune(buf)
+						s.emitRune(r, &res)
+						buf = buf[sz:]
+					}
 				}
 				continue
 			}
@@ -157,7 +163,7 @@ func (s *Sanitizer) Feed(raw []byte) Result {
 				s.pendingCR = false
 				s.emitClearLine(&res)
 			}
-			if c&0xC0 == 0x80 {
+			if c < 0xC2 || c > 0xF4 {
 				s.emitRune(utf8.RuneError, &res)
 				continue
 			}
@@ -249,12 +255,17 @@ func (s *Sanitizer) feedEsc(c byte, res *Result) {
 	switch s.state {
 	case stateEsc:
 		switch {
+		case c == 0x1b:
+			// Back-to-back ESC: remain in stateEsc so the second
+			// ESC introduces the following sequence.
+			s.escBuf = s.escBuf[:0]
 		case c == '[':
 			s.state = stateCSI
 			s.escBuf = s.escBuf[:0]
 		case c == ']':
 			s.state = stateOSC
 			s.escBuf = s.escBuf[:0]
+			s.escOverflow = false
 		case c == 'P' || c == 'X' || c == '^' || c == '_' || c == 'k':
 			// DCS, SOS, PM, APC, and screen/tmux title strings end at ST (ESC \).
 			s.state = stateString
@@ -331,9 +342,12 @@ func (s *Sanitizer) feedEsc(c byte, res *Result) {
 
 	case stateOSC:
 		if c == 0x07 {
-			s.finishOSC(res)
+			if !s.escOverflow {
+				s.finishOSC(res)
+			}
 			s.state = stateNormal
 			s.escBuf = s.escBuf[:0]
+			s.escOverflow = false
 			return
 		}
 		if c == 0x1b {
@@ -342,18 +356,24 @@ func (s *Sanitizer) feedEsc(c byte, res *Result) {
 		}
 		if len(s.escBuf) < maxEscLen {
 			s.escBuf = append(s.escBuf, c)
+		} else {
+			s.escOverflow = true
 		}
 
 	case stateOSCEsc:
 		if c == '\\' {
-			s.finishOSC(res)
+			if !s.escOverflow {
+				s.finishOSC(res)
+			}
 			s.state = stateNormal
 			s.escBuf = s.escBuf[:0]
+			s.escOverflow = false
 			return
 		}
 		// Not ST: terminate OSC and treat c as start of a new escape.
 		s.state = stateEsc
 		s.escBuf = s.escBuf[:0]
+		s.escOverflow = false
 		s.feedEsc(c, res)
 	}
 }
@@ -385,10 +405,22 @@ func parseOSC7(payload, localHost string) (string, bool) {
 		return "", false
 	}
 	p := u.Path
-	if !path.IsAbs(p) || !utf8.ValidString(p) {
+	if !validPWDPath(p) {
 		return "", false
 	}
 	return path.Clean(p), true
+}
+
+func validPWDPath(p string) bool {
+	if !path.IsAbs(p) || !utf8.ValidString(p) {
+		return false
+	}
+	for _, r := range p {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
 }
 
 func sameHost(a, b string) bool {
@@ -415,7 +447,7 @@ func parseAWD(payload string) (string, bool) {
 			rest = rest[:i]
 		}
 	}
-	if !path.IsAbs(rest) || !utf8.ValidString(rest) {
+	if !validPWDPath(rest) {
 		return "", false
 	}
 	return path.Clean(rest), true
