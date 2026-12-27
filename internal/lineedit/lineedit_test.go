@@ -160,6 +160,32 @@ func TestGraphemeClustersAndWideChars(t *testing.T) {
 			}
 		})
 	}
+	// Verify all cluster widths directly, including text-presentation
+	// pictographic symbols (such as U+1F321 thermometer) that are 1 column
+	// without VS16 and 2 columns with VS16.
+	for _, tc := range []struct {
+		cluster []rune
+		want    int
+	}{
+		{[]rune{'a'}, 1},
+		{[]rune{'\t'}, 8},
+		{[]rune{'\x01'}, 2},
+		{[]rune{'中'}, 2},
+		{[]rune{'\U0001F321'}, 1},            // thermometer (text default)
+		{[]rune{'\U0001F321', '\uFE0F'}, 2},  // thermometer + VS16
+		{[]rune{'\U0001F44D'}, 2},            // thumbs up (emoji default)
+		{[]rune{'\u2600'}, 1},                // sun (text default)
+		{[]rune{'\u2600', '\uFE0F'}, 2},      // sun + VS16
+		{[]rune{'\u2615'}, 2},                // hot beverage (emoji default)
+		{[]rune{'\U0001F1FA', '\U0001F1F8'}, 2}, // US flag
+		{[]rune{'\U0001F468', '\u200D', '\U0001F4BB'}, 2}, // ZWJ emoji
+		{[]rune{'e', '\u0301'}, 1},           // combining acute
+		{[]rune{'\u0301'}, 0},                // standalone combining mark
+	} {
+		if got := clusterWidth(tc.cluster, 0); got != tc.want {
+			t.Errorf("clusterWidth(%q) = %d, want %d", string(tc.cluster), got, tc.want)
+		}
+	}
 }
 
 func TestHistoryNavigation(t *testing.T) {

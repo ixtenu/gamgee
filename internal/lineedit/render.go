@@ -3,9 +3,8 @@ package lineedit
 import (
 	"bytes"
 	"strconv"
-	"unicode"
 
-	"golang.org/x/text/width"
+	"github.com/clipperhouse/displaywidth"
 
 	"github.com/ixtenu/gamgee/internal/frame"
 )
@@ -25,69 +24,7 @@ func clusterWidth(cluster []rune, col int) int {
 			return 2
 		}
 	}
-	// Regional indicator pairs (flags) and emoji-presentation clusters
-	// (containing U+FE0F) occupy two columns in modern terminals.
-	if isRegionalIndicator(cluster[0]) {
-		return 2
-	}
-	for _, r := range cluster[1:] {
-		if r == '\uFE0F' {
-			return 2
-		}
-		if r == '\uFE0E' {
-			return 1
-		}
-	}
-	// Base rune determines width for remaining clusters.
-	r := cluster[0]
-	if isZeroWidth(r) {
-		return 0
-	}
-	if isWideEmoji(r) {
-		return 2
-	}
-	switch width.LookupRune(r).Kind() {
-	case width.EastAsianWide, width.EastAsianFullwidth:
-		return 2
-	default:
-		return 1
-	}
-}
-
-func isRegionalIndicator(r rune) bool {
-	return r >= 0x1F1E6 && r <= 0x1F1FF
-}
-
-func isZeroWidth(r rune) bool {
-	if r == '\u200D' || r == '\u200B' || r == '\u200C' || r == '\uFEFF' {
-		return true
-	}
-	return unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || unicode.Is(unicode.Cf, r)
-}
-
-// isWideEmoji reports whether r is a pictographic emoji whose default
-// presentation is wide (2 columns) even without U+FE0F.
-func isWideEmoji(r rune) bool {
-	switch {
-	case r >= 0x1F300 && r <= 0x1F9FF:
-		return true
-	case r >= 0x1FA00 && r <= 0x1FAFF:
-		return true
-	case r >= 0x2600 && r <= 0x26FF:
-		// Miscellaneous Symbols; most are narrow unless followed by
-		// U+FE0F, except common default-emoji code points.
-		return r == 0x2614 || r == 0x2615 || (r >= 0x2648 && r <= 0x2653) ||
-			r == 0x267F || r == 0x2693 || r == 0x26A1 ||
-			r == 0x26AA || r == 0x26AB || r == 0x26BD || r == 0x26BE ||
-			r == 0x26C4 || r == 0x26C5 || r == 0x26CE || r == 0x26D4 ||
-			r == 0x26EA || r == 0x26F2 || r == 0x26F3 || r == 0x26F5 ||
-			r == 0x26FA || r == 0x26FD
-	case r >= 0x2700 && r <= 0x27BF:
-		return r == 0x2705 || r == 0x270A || r == 0x270B || r == 0x2728 ||
-			r == 0x274C || r == 0x274E || (r >= 0x2753 && r <= 0x2755) ||
-			r == 0x2757 || (r >= 0x2795 && r <= 0x2797) || r == 0x27B0 || r == 0x27BF
-	}
-	return false
+	return displaywidth.String(string(cluster))
 }
 
 // writeCluster appends the terminal rendering of cluster to dst and returns its
