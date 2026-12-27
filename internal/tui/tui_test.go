@@ -115,14 +115,74 @@ func TestWideMeasurerMatchesTcell(t *testing.T) {
 	}
 	defer scr.Fini()
 
-	m := cells.WideMeasurer{}
-	samples := []string{"a", " ", "e\u0301", "漢", "Ａ", "🇺🇸", "👨‍👩‍👧‍👦", "❤️", "\uFFFD"}
+	m := cells.NewWideMeasurer()
+	samples := []string{"a", " ", "e\u0301", "漢", "Ａ", "🇺🇸", "👨‍👩‍👧‍👦", "❤️", "\uFFFD", "─", "█", "…"}
 	for _, s := range samples {
 		want := m.Advance([]rune(s))
 		_, got := scr.Put(0, 0, s, tcell.StyleDefault)
 		if got != want {
 			t.Errorf("cluster %q: WideMeasurer=%d, tcell.Put=%d", s, want, got)
 		}
+	}
+}
+
+func TestPaintEastAsianAmbiguous(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	m := cells.WideMeasurer{EastAsianWidth: true}
+	var f frame.Frame
+	textR := image.Rect(2, 1, 29, 3)
+	f.Init(textR, m, 8)
+	f.Insert([]rune("hello 漢"), 0)
+
+	scene := &term.Scene{
+		Screen: image.Rect(0, 0, 30, 8),
+		Cursor: term.CursorSweep,
+		Windows: []term.Window{
+			{
+				R:       image.Rect(0, 0, 30, 4),
+				Border:  1,
+				Command: true,
+				Current: false,
+				Scroll:  image.Rect(1, 1, 2, 3),
+				Thumb:   image.Rect(1, 1, 2, 2),
+				Text:    textR,
+				Lines:   []frame.Line{f.Line(0)},
+			},
+			{
+				R:       image.Rect(0, 4, 30, 8),
+				Border:  1,
+				Current: true,
+				Scroll:  image.Rect(1, 5, 2, 7),
+				Thumb:   image.Rect(1, 5, 2, 7),
+				Text:    image.Rect(2, 5, 29, 7),
+			},
+		},
+	}
+
+	mt, scr := newMockScreen(t, 30, 8, vt.MockOptColors(256))
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer scr.Fini()
+	paint(scr, scene, m)
+	scr.Show()
+
+	screen := screenText(mt, 30, 8)
+	lines := strings.Split(strings.TrimSuffix(screen, "\n"), "\n")
+	if len(lines) < 8 {
+		t.Fatalf("expected 8 rows, got %d:\n%s", len(lines), screen)
+	}
+	if !strings.HasPrefix(lines[0], "+-") || !strings.HasSuffix(lines[0], "[sweep]") {
+		t.Errorf("top row = %q; want ASCII border ending in [sweep]", lines[0])
+	}
+	if !strings.HasPrefix(lines[1], "|#hello 漢") || !strings.HasSuffix(lines[1], "|") {
+		t.Errorf("row 1 = %q; want intact left border, '#' thumb, text, and right border", lines[1])
+	}
+	if !strings.HasPrefix(lines[2], "|: ") || !strings.HasSuffix(lines[2], "|") {
+		t.Errorf("row 2 = %q; want intact ':' scrollbar track and borders", lines[2])
+	}
+	if !strings.HasPrefix(lines[4], "+=") || !strings.HasSuffix(lines[4], "=+") {
+		t.Errorf("row 4 = %q; want intact current-window ASCII border", lines[4])
 	}
 }
 
@@ -655,6 +715,13 @@ func TestRunSuspendResume(t *testing.T) {
 	close(resume)
 	waitForScreen(t, mt, W2, H2, "after suspend")
 
+	isFullTopBorder := func(row string, width int) bool {
+		if len([]rune(row)) != width {
+			return false
+		}
+		return (strings.HasPrefix(row, "╔") && strings.HasSuffix(row, "╗")) ||
+			(strings.HasPrefix(row, "+") && strings.HasSuffix(row, "+"))
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	var first string
 	for time.Now().Before(deadline) {
@@ -666,7 +733,7 @@ func TestRunSuspendResume(t *testing.T) {
 				row.WriteString(s)
 			}
 			first = row.String()
-			if len([]rune(first)) == W2 && strings.HasPrefix(first, "╔") && strings.HasSuffix(first, "╗") {
+			if isFullTopBorder(first, W2) {
 				break
 			}
 		}
@@ -675,7 +742,7 @@ func TestRunSuspendResume(t *testing.T) {
 	if sw, sh := scr.Size(); sw != W2 || sh != H2 {
 		t.Fatalf("scr.Size() = (%d, %d), want (%d, %d)", sw, sh, W2, H2)
 	}
-	if len([]rune(first)) != W2 || !strings.HasPrefix(first, "╔") || !strings.HasSuffix(first, "╗") {
+	if !isFullTopBorder(first, W2) {
 		t.Fatalf("did not reflow to %d columns after resume; top row = %q", W2, first)
 	}
 
@@ -699,7 +766,7 @@ func TestRunSuspendResume(t *testing.T) {
 		s, _, _ := scr.Get(x, 0)
 		afterStale.WriteString(s)
 	}
-	if row := afterStale.String(); len([]rune(row)) != W2 || !strings.HasPrefix(row, "╔") || !strings.HasSuffix(row, "╗") {
+	if row := afterStale.String(); !isFullTopBorder(row, W2) {
 		t.Fatalf("stale EventResize shrank top row to %q", row)
 	}
 

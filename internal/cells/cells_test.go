@@ -193,3 +193,38 @@ func TestRenderWideNarrowClip(t *testing.T) {
 		t.Errorf("border cell(3,1) = %+v; want intact '║' border", *c)
 	}
 }
+
+func TestRenderEastAsianASCII(t *testing.T) {
+	m := WideMeasurer{EastAsianWidth: true}
+	textRect := image.Rect(2, 1, 3, 2) // 1 column wide
+	line := makeFrameLine(textRect, m, "漢")
+	sweep := image.Rect(0, 0, 5, 3)
+	scene := &term.Scene{
+		Screen: image.Rect(0, 0, 5, 3),
+		Windows: []term.Window{
+			{
+				R:       image.Rect(0, 0, 4, 3),
+				Border:  1,
+				Current: true,
+				Scroll:  image.Rect(1, 1, 2, 2),
+				Thumb:   image.Rect(1, 1, 2, 2),
+				Text:    textRect,
+				Lines:   []frame.Line{line},
+			},
+		},
+		Sweep: &sweep,
+	}
+	g := RenderWith(scene, m)
+	if c := g.at(2, 1); c.R != '>' || c.Width != 1 {
+		t.Errorf("narrow-clipped wide cell = %+v; want '>' width 1", *c)
+	}
+	if c := g.at(1, 1); c.R != '#' || c.Width != 1 || c.Style != Thumb {
+		t.Errorf("thumb cell(1,1) = %+v; want '#' width 1 Thumb", *c)
+	}
+	if c := g.at(3, 1); c.R != '|' || c.Width != 1 || c.Style != Border {
+		t.Errorf("border cell(3,1) = %+v; want '|' width 1 Border", *c)
+	}
+	if c := g.at(0, 0); c.R != '+' || c.Width != 1 || c.Style != SweepEdge {
+		t.Errorf("sweep corner cell(0,0) = %+v; want '+' width 1 SweepEdge", *c)
+	}
+}

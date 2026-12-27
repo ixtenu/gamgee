@@ -54,6 +54,16 @@ func (m WideMeasurer) Advance(cluster []rune) int {
 	return w
 }
 
+func replacementWidth(opts displaywidth.Options) int {
+	if !opts.EastAsianWidth {
+		return 1
+	}
+	if w := opts.String("\uFFFD"); w == 2 {
+		return 2
+	}
+	return 1
+}
+
 // measureCluster returns the sanitized terminal string and display width (1 or
 // 2; 0 only for an empty cluster) for a grapheme cluster.
 func measureCluster(cluster []rune, opts displaywidth.Options) (string, int) {
@@ -72,7 +82,7 @@ func measureCluster(cluster []rune, opts displaywidth.Options) (string, int) {
 			return "", 1
 		}
 		if unicode.IsControl(r) {
-			return "\uFFFD", 1
+			return "\uFFFD", replacementWidth(opts)
 		}
 	}
 	s := string(cluster)
@@ -85,7 +95,7 @@ func measureCluster(cluster []rune, opts displaywidth.Options) (string, int) {
 		w = g.Width()
 	}
 	if w <= 0 {
-		return "\uFFFD", 1
+		return "\uFFFD", replacementWidth(opts)
 	}
 	if w > 2 {
 		w = 2
@@ -198,7 +208,7 @@ func (g *Grid) setCell(x, y int, r rune, s Style, cmd, shell, cur bool) {
 	}
 }
 
-func (g *Grid) putCluster(x, y int, r rune, cluster string, w int, s Style, cmd, shell, cur bool, clip image.Rectangle) {
+func (g *Grid) putCluster(x, y int, r rune, cluster string, w int, s Style, cmd, shell, cur bool, clip image.Rectangle, trunc rune) {
 	if y < clip.Min.Y || y >= clip.Max.Y || x < clip.Min.X || x >= clip.Max.X {
 		return
 	}
@@ -208,7 +218,7 @@ func (g *Grid) putCluster(x, y int, r rune, cluster string, w int, s Style, cmd,
 	if w > 1 && x+w > clip.Max.X {
 		// A wide character at the last column of its clip rectangle
 		// would bleed into the border; substitute a single-width mark.
-		g.setCell(x, y, '…', s, cmd, shell, cur)
+		g.setCell(x, y, trunc, s, cmd, shell, cur)
 		return
 	}
 	if !g.inBounds(x, y) {
@@ -277,6 +287,12 @@ const (
 	thinBox  = "─│┌┐┘└"
 	thickBox = "═║╔╗╝╚"
 	dotBox   = "┄┆┌┐┘└"
+
+	// ASCII chrome for terminals with East Asian ambiguous width (where
+	// box-drawing, block, and ellipsis characters occupy two columns).
+	asciiThinBox  = "-|++++"
+	asciiThickBox = "=|++++"
+	asciiDotBox   = ".:++++"
 )
 
 // Render draws a scene using the unit-width Measurer.  The scene's coordinates
@@ -296,6 +312,12 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 	if isWide {
 		dwOpts = wm.opts()
 	}
+	thin, thick, dot := thinBox, thickBox, dotBox
+	barRune, thumbRune, markRune, truncRune := '░', '█', '▒', '…'
+	if isWide && wm.EastAsianWidth {
+		thin, thick, dot = asciiThinBox, asciiThickBox, asciiDotBox
+		barRune, thumbRune, markRune, truncRune = ':', '#', '=', '>'
+	}
 
 	g := &Grid{Size: s.Screen.Size()}
 	g.Cells = make([]Cell, g.Size.X*g.Size.Y)
@@ -313,14 +335,14 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 			g.CurrentTick = nil
 		}
 		if w.Current {
-			g.box(r, thickBox, Border, w.Command, w.Shell, w.Current)
+			g.box(r, thick, Border, w.Command, w.Shell, w.Current)
 		} else {
-			g.box(r, thinBox, Border, w.Command, w.Shell, w.Current)
+			g.box(r, thin, Border, w.Command, w.Shell, w.Current)
 		}
-		g.fill(w.Scroll.Add(off), '░', Bar, w.Command, w.Shell, w.Current)
-		g.fill(w.Thumb.Add(off), '█', Thumb, w.Command, w.Shell, w.Current)
+		g.fill(w.Scroll.Add(off), barRune, Bar, w.Command, w.Shell, w.Current)
+		g.fill(w.Thumb.Add(off), thumbRune, Thumb, w.Command, w.Shell, w.Current)
 		if !w.Mark.Empty() {
-			g.fill(w.Mark.Add(off), '▒', Mark, w.Command, w.Shell, w.Current)
+			g.fill(w.Mark.Add(off), markRune, Mark, w.Command, w.Shell, w.Current)
 		}
 		for _, l := range w.Lines {
 			y := l.Y + off.Y
@@ -343,13 +365,13 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 					} else if isWide {
 						str, dw := measureCluster(cluster, dwOpts)
 						r0, _ := utf8.DecodeRuneInString(str)
-						g.putCluster(x, y, r0, str, dw, Text, w.Command, w.Shell, w.Current, textClip)
+						g.putCluster(x, y, r0, str, dw, Text, w.Command, w.Shell, w.Current, textClip, truncRune)
 					} else {
 						str := ""
 						if n > 1 {
 							str = string(cluster)
 						}
-						g.putCluster(x, y, c, str, cw, Text, w.Command, w.Shell, w.Current, textClip)
+						g.putCluster(x, y, c, str, cw, Text, w.Command, w.Shell, w.Current, textClip, truncRune)
 					}
 				}
 				i += n
@@ -387,13 +409,13 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 	if mn := s.Menu; mn != nil {
 		r := mn.R.Add(off)
 		g.fill(r, ' ', MenuText, false, false, false)
-		g.box(r, thinBox, MenuBorder, false, false, false)
+		g.box(r, thin, MenuBorder, false, false, false)
 		if g.CurrentTick != nil && (!mn.Popup || g.CurrentTick.In(r)) {
 			g.CurrentTick = nil
 		}
 		if !mn.Scroll.Empty() {
-			g.fill(mn.Scroll.Add(off), '░', Bar, false, false, false)
-			g.fill(mn.Thumb.Add(off), '█', Thumb, false, false, false)
+			g.fill(mn.Scroll.Add(off), barRune, Bar, false, false, false)
+			g.fill(mn.Thumb.Add(off), thumbRune, Thumb, false, false, false)
 		}
 		menuClip := r.Inset(mn.Border).Intersect(screenRect)
 		for _, it := range mn.Items {
@@ -410,7 +432,7 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 				if isWide {
 					str, dw := measureCluster(cluster, dwOpts)
 					r0, _ := utf8.DecodeRuneInString(str)
-					g.putCluster(x, y, r0, str, dw, style, false, false, false, menuClip)
+					g.putCluster(x, y, r0, str, dw, style, false, false, false, menuClip, truncRune)
 					x += dw
 				} else {
 					cw := max(m.Advance(cluster), 1)
@@ -418,7 +440,7 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 					if end-start > 1 {
 						str = string(cluster)
 					}
-					g.putCluster(x, y, cluster[0], str, cw, style, false, false, false, menuClip)
+					g.putCluster(x, y, cluster[0], str, cw, style, false, false, false, menuClip, truncRune)
 					x += cw
 				}
 				return true
@@ -426,7 +448,7 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 		}
 	}
 	if s.Sweep != nil {
-		g.box(s.Sweep.Add(off), dotBox, SweepEdge, false, false, false)
+		g.box(s.Sweep.Add(off), dot, SweepEdge, false, false, false)
 	}
 	return g
 }
