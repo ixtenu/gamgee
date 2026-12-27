@@ -18,7 +18,7 @@ func Dir() string {
 	if dir := os.Getenv("LOCALAPPDATA"); dir != "" && filepath.IsAbs(dir) {
 		return filepath.Join(dir, "gamgee", "run")
 	}
-	if dir, err := os.UserCacheDir(); err == nil && dir != "" {
+	if dir, err := os.UserCacheDir(); err == nil && dir != "" && filepath.IsAbs(dir) {
 		return filepath.Join(dir, "gamgee", "run")
 	}
 	return filepath.Join(os.TempDir(), "gamgee")
