@@ -26,6 +26,9 @@ var (
 // save up to date and moves it to where the saves of sessions that have ended
 // are.
 func (s *Sam) savefiles() {
+	for _, f := range s.file {
+		f.nrpath = ""
+	}
 	files, bufs, unsaved := s.savelist()
 	s.addtexts(files, bufs)
 	var dir string

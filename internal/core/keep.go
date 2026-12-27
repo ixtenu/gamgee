@@ -141,6 +141,16 @@ func (s *Sam) keepstep(timedOut bool) time.Duration {
 // reported (deferred in s.keepwarn when deferWarn is true so output does not
 // disturb a raw-mode LineReader).
 func (s *Sam) keep(files []*File, bufs []rescue.Buffer, deferWarn bool) {
+	if len(s.norescue) > 0 {
+		for _, f := range s.file {
+			f.nrpath = ""
+		}
+		files, bufs, _ = s.savelist()
+		if sameSave(bufs, s.kept) {
+			s.keepsince = time.Time{}
+			return
+		}
+	}
 	s.kept = slices.Clone(bufs)
 	s.keepsince = time.Time{}
 	s.addtexts(files, bufs)

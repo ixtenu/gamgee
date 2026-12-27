@@ -385,6 +385,7 @@ func (s *Sam) rescue() {
 	var save *os.File
 	nblank := 0
 	for _, f := range s.file {
+		f.nrpath = ""
 		if f == s.cmd || f.isShell() || f.b.nc() == 0 || !fileisdirty(f) || !s.options(f).Rescue {
 			continue
 		}

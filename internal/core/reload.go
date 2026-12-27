@@ -27,7 +27,11 @@ func (s *Sam) checkdisk() {
 			s.abortstop()
 		}
 		if f == s.cmd || f.isShell() || f.unread || f.rescuing || f.deleted ||
-			len(f.name) == 0 || !f.disk.known() || !s.options(f).Reload {
+			len(f.name) == 0 {
+			continue
+		}
+		f.nrpath = ""
+		if !f.disk.known() || !s.options(f).Reload {
 			continue
 		}
 		name := string(f.name)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -247,5 +248,130 @@ func TestCheckdiskAfterWriteUndo(t *testing.T) {
 	}
 	if !strings.Contains(errb.String(), "not reloading modified file") {
 		t.Errorf("expected not reloading modified file warning, got stderr %q", errb.String())
+	}
+}
+
+// TestKeepSymlinkRetargetNoRescue checks that retargeting a symbolic link into
+// a norescue directory invalidates the cached exclusion decision for both
+// automatic reload (Tcheckdisk), the o command, and periodic/exit rescue saves.
+func TestKeepSymlinkRetargetNoRescue(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symbolic links requires elevated privileges on Windows")
+	}
+	dir, base := saveDir(t)
+	if err := os.MkdirAll("Private", 0o777); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, "ordinary", "public\n")
+	writeFile(t, "Private/a", "hidden\n")
+	if err := os.Symlink("ordinary", "link"); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := cleanname(filepath.Join(dir, "link"))
+	privatePat := cleanname(filepath.Join(dir, "Private"))
+
+	synctest.Test(t, func(t *testing.T) {
+		k := startKeepConfig(t, Config{
+			Files:    []string{"link"},
+			SaveDir:  base,
+			SaveIdle: 2 * time.Second,
+			NoRescue: []string{privatePat},
+		})
+
+		// Initially link -> ordinary: rescue is on and edits are saved.
+		k.cmd("b link")
+		k.cmd("a/X/")
+		k.sleep(2 * time.Second)
+		k.want("initial ordinary target", map[string]string{
+			linkPath: "Xpublic\n in 1",
+		})
+
+		// Undo back to clean, retarget link -> Private/a, and run Tcheckdisk.
+		k.cmd("u")
+		if err := os.Remove("link"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("Private/a", "link"); err != nil {
+			t.Fatal(err)
+		}
+		k.term.Send(Tcheckdisk)
+		k.settle()
+
+		// Edit the reloaded Private/a text; periodic save must not copy it
+		// into running/.
+		k.cmd("a/Y/")
+		k.sleep(2 * time.Second)
+		k.want("after retargeting into Private", nil)
+		filepath.WalkDir(filepath.Join(base, "running"), func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err == nil && strings.Contains(string(data), "hidden") {
+				t.Errorf("excluded text leaked into %s: %q", path, data)
+			}
+			return nil
+		})
+
+		// Retarget back to ordinary and reload so rescue is active again, then
+		// edit and retarget to Private/a BEFORE the periodic save fires
+		// (without Tcheckdisk): keep() must re-evaluate norescue and omit it.
+		k.cmd("u")
+		if err := os.Remove("link"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("ordinary", "link"); err != nil {
+			t.Fatal(err)
+		}
+		k.term.Send(Tcheckdisk)
+		k.settle()
+		k.cmd("a/Z/")
+		if err := os.Remove("link"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("Private/a", "link"); err != nil {
+			t.Fatal(err)
+		}
+		k.sleep(2 * time.Second)
+		k.want("retarget without Tcheckdisk before keep", nil)
+
+		k.end()
+	})
+
+	// Also check in line-editor mode that o reflects the retargeted symlink
+	// after automatic reload (not only after C).
+	if err := os.Remove("link"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("ordinary", "link"); err != nil {
+		t.Fatal(err)
+	}
+	in := strings.Join([]string{
+		"o",
+		"!rm -f link && ln -s Private/a link",
+		"o",
+		"q",
+		"",
+	}, "\n")
+	var out, errb bytes.Buffer
+	status := Run(Config{Line: true, Files: []string{"link"}, NoRescue: []string{privatePat}}, strings.NewReader(in), &out, &errb)
+	if status != "0" && status != "" {
+		t.Fatalf("line mode status = %q, stderr = %q", status, errb.String())
+	}
+	lines := strings.Split(strings.TrimSpace(errb.String()), "\n")
+	var optLines []string
+	for _, line := range lines {
+		if strings.HasPrefix(line, "tab=") {
+			optLines = append(optLines, line)
+		}
+	}
+	if len(optLines) != 2 {
+		t.Fatalf("expected 2 option lines, got %q (stderr=%q)", optLines, errb.String())
+	}
+	if !strings.HasSuffix(optLines[0], " rescue") {
+		t.Errorf("before retarget: o = %q, want trailing rescue", optLines[0])
+	}
+	if !strings.HasSuffix(optLines[1], " norescue") {
+		t.Errorf("after retarget: o = %q, want trailing norescue", optLines[1])
 	}
 }

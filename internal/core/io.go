@@ -160,6 +160,9 @@ func (s *Sam) readio(f *File, setdate, toterm bool, ends *lineends) Posn {
 	if f != s.flist {
 		s.warnraw(raw)
 	}
+	if setdate {
+		f.nrpath = ""
+	}
 	if setdate && ends != nil {
 		found := ends.found()
 		s.logfound(f, found, nbytes)

@@ -192,7 +192,7 @@ func (s *Sam) optionsnamed(f *File, name []rune, found OptionSet, opensize int64
 	found.apply(&o)
 	s.editorconfig(f, name).apply(&o)
 	f.opts.apply(&o)
-	if s.stream || s.norescued(f, name) || s.unrescuable(name) {
+	if o.Rescue && (s.stream || s.norescued(f, name) || s.unrescuable(name)) {
 		o.Rescue = false // whatever o says
 	}
 	return o
@@ -265,10 +265,11 @@ func (s *Sam) unrescuable(name []rune) bool {
 }
 
 // norescued reports whether the configuration file's norescue patterns name f
-// if it has the given name, the name that a save would record.  As with
-// .editorconfig, the answer is worked out again only when that name changes.  A
-// name that cannot be made absolute counts as named, since where the file is
-// cannot be known.
+// if it has the given name, the name that a save would record.  The result is
+// cached for that path and invalidated when f is read, checked on disk,
+// queried by o, or saved for rescue, so retargeted symbolic links cannot bypass
+// norescue.  A name that cannot be made absolute counts as named, since where
+// the file is cannot be known.
 func (s *Sam) norescued(f *File, name []rune) bool {
 	if len(s.norescue) == 0 || len(name) == 0 {
 		return false

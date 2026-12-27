@@ -311,6 +311,7 @@ func (s *Sam) o_cmd(f *File, cp *Cmd) bool {
 	if err != nil {
 		s.error_s(Eoption, err.Error())
 	}
+	f.nrpath = ""
 	if set == (OptionSet{}) {
 		s.dprint("%s\n", s.options(f))
 		return true
