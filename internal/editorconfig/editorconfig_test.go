@@ -205,3 +205,50 @@ func TestLookupSpecCompliance(t *testing.T) {
 		}
 	})
 }
+
+func TestDoubleStarInBracesAndChained(t *testing.T) {
+	cases := []struct {
+		pat  string
+		name string
+		want bool
+	}{
+		{"{**/foo.go,bar.go}", "foo.go", true},
+		{"{**/foo.go,bar.go}", "a/b/foo.go", true},
+		{"{**/foo.go,bar.go}", "bar.go", true},
+		{"src/{**/a,**/b}", "src/a", true},
+		{"src/{**/a,**/b}", "src/x/y/a", true},
+		{"src/{**/a,**/b}", "src/b", true},
+		{"src/{**/a,**/b}", "src/x/b", true},
+		{"/{**/a,b}", "/a", true},
+		{"/{**/a,b}", "/x/a", true},
+		{"src/{**/a,{**/b,c}}", "src/b", true},
+		{"src/{**/a,{**/b,c}}", "src/x/b", true},
+		{"**/**/a", "a", true},
+		{"**/**/a", "x/a", true},
+		{"**/**/a", "x/y/a", true},
+		{"foo{**/a,b}", "fooa", false},
+		{"foo{**/a,b}", "foo/a", true},
+		{"foo{**/a,b}", "foox/a", true},
+	}
+	for _, tc := range cases {
+		if got := Match(tc.pat, tc.name); got != tc.want {
+			t.Errorf("Match(%q, %q) = %v, want %v", tc.pat, tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestMaxLenSlashlessSection(t *testing.T) {
+	// A 4096-byte slashless pattern is accepted by parseFile and must still
+	// match when matchSection prepends "**/".
+	pad := maxPatternBytes - len("{,x.go}")
+	pat := "{" + strings.Repeat("a", pad) + ",x.go}"
+	if len(pat) != maxPatternBytes {
+		t.Fatalf("len(pat) = %d, want %d", len(pat), maxPatternBytes)
+	}
+	if !matchSection(pat, "dir/x.go") {
+		t.Error("matchSection rejected 4096-byte slashless section")
+	}
+	if !matchSection(pat, "x.go") {
+		t.Error("matchSection rejected top-level 4096-byte slashless section")
+	}
+}

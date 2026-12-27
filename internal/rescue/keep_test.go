@@ -547,3 +547,62 @@ func TestKeeperFailureNameless(t *testing.T) {
 		t.Errorf("renamed ID test: texts = %q, want draft", got)
 	}
 }
+
+func TestKeeperFinishWithoutIndexRemovesDir(t *testing.T) {
+	base := t.TempDir()
+	k := NewKeeper(base, 11)
+	if err := k.create(when); err != nil {
+		t.Fatal(err)
+	}
+	// Block writeIndex from renaming index.new onto index by putting a
+	// non-empty directory at index.
+	block := filepath.Join(k.dir(), "index", "block")
+	if err := os.MkdirAll(filepath.Dir(block), 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, block, "x")
+	dir, err := k.Finish(when, []Buffer{{Name: "/a", Text: []byte("hi\n"), Version: 1}})
+	if err == nil || dir != "" {
+		t.Fatalf("Finish without index = %q, %v; want empty dir and error", dir, err)
+	}
+	if got := entries(t, filepath.Join(base, "saved")); len(got) != 0 {
+		t.Errorf("saved unexpectedly holds %q", got)
+	}
+	if got := entries(t, filepath.Join(base, "running")); len(got) != 0 {
+		t.Errorf("running still holds %q", got)
+	}
+}
+
+func TestKeeperCollisions(t *testing.T) {
+	base := t.TempDir()
+	k1 := NewKeeper(base, 12)
+	if err := k1.Update(when, []Buffer{{Name: "/a", Text: []byte("a\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	k2 := NewKeeper(base, 12)
+	if err := k2.Update(when, []Buffer{{Name: "/b", Text: []byte("b\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if k1.name == k2.name {
+		t.Fatalf("two Keepers collided on name %q", k1.name)
+	}
+	// Pre-populate saved/ with k1.name so Finish must disambiguate.
+	if _, err := Write(base, when, 12, []Buffer{{Name: "/pre", Text: []byte("pre\n")}}); err != nil {
+		t.Fatal(err)
+	}
+	d1, err := k1.Finish(when, []Buffer{{Name: "/a", Version: 1}})
+	if err != nil {
+		t.Fatalf("k1.Finish: %v", err)
+	}
+	d2, err := k2.Finish(when, []Buffer{{Name: "/b", Version: 1}})
+	if err != nil {
+		t.Fatalf("k2.Finish: %v", err)
+	}
+	if d1 == d2 {
+		t.Fatalf("Finish dirs collided: %q", d1)
+	}
+	dirs, err := Claim(base)
+	if err != nil || len(dirs) != 3 {
+		t.Fatalf("Claim = %q, %v; want 3 saves", dirs, err)
+	}
+}

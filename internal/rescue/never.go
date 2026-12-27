@@ -93,9 +93,17 @@ type matcher struct {
 	glob   string
 }
 
+func isWindowsVolumeRoot(p string) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	vol := filepath.ToSlash(filepath.VolumeName(filepath.FromSlash(p)))
+	return vol != "" && len(p) == len(vol)+1 && p[len(vol)] == '/'
+}
+
 func trimTrailingSlashes(p string) string {
 	for len(p) > 1 && strings.HasSuffix(p, "/") {
-		if runtime.GOOS == "windows" && len(p) == 3 && isDriveLetter(p[0]) && p[1] == ':' {
+		if isWindowsVolumeRoot(p) {
 			break
 		}
 		p = p[:len(p)-1]
@@ -108,8 +116,11 @@ func trimTrailingSlashes(p string) string {
 // element.
 func splitPattern(p, home string) (lit, glob string, ok bool) {
 	p = trimTrailingSlashes(normPattern(p))
-	if runtime.GOOS == "windows" && len(p) == 2 && isDriveLetter(p[0]) && p[1] == ':' {
-		p += "/"
+	if runtime.GOOS == "windows" {
+		vol := filepath.ToSlash(filepath.VolumeName(filepath.FromSlash(p)))
+		if vol != "" && p == vol {
+			p += "/"
+		}
 	}
 	if p == "~" || strings.HasPrefix(p, "~/") {
 		if home == "" {
@@ -140,10 +151,14 @@ func literal(glob string) (lit, rest string) {
 	if j <= 0 {
 		return "", glob
 	}
-	// On Windows, keep the trailing slash on a drive root ("C:/") so
-	// realpath does not treat "C:" as drive-relative.
-	if runtime.GOOS == "windows" && j == 2 && isDriveLetter(glob[0]) && glob[1] == ':' {
-		return glob[:3], glob[2:]
+	// On Windows, keep the trailing slash on a drive or UNC share root
+	// ("C:/" or "//server/share/") so realpath and matchesOrIn treat it as
+	// a volume root.
+	if runtime.GOOS == "windows" {
+		vol := filepath.ToSlash(filepath.VolumeName(filepath.FromSlash(glob)))
+		if vol != "" && j == len(vol) {
+			return glob[:j+1], glob[j:]
+		}
 	}
 	return glob[:j], glob[j:]
 }
@@ -200,7 +215,7 @@ func (m matcher) matchesOrIn(name string) bool {
 		}
 		switch {
 		case glob == "":
-			if n == prefix {
+			if n == prefix || (runtime.GOOS == "windows" && pfx != "" && n == pfx) {
 				return true
 			}
 		case prefix == "":

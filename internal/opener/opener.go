@@ -134,7 +134,19 @@ func abs(name, base string) string {
 	name = core.ExpandName(name)
 	base = core.ExpandName(base)
 	if !filepath.IsAbs(name) && base != "" {
-		name = filepath.Join(filepath.Dir(base), name)
+		if runtime.GOOS == "windows" {
+			if filepath.VolumeName(name) == "" {
+				if len(name) > 0 && os.IsPathSeparator(name[0]) {
+					if vol := filepath.VolumeName(base); vol != "" {
+						name = vol + name
+					}
+				} else {
+					name = filepath.Join(filepath.Dir(base), name)
+				}
+			}
+		} else {
+			name = filepath.Join(filepath.Dir(base), name)
+		}
 	}
 	if a, err := core.Abs(name); err == nil {
 		return a

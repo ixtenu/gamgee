@@ -117,7 +117,7 @@ func out1Ref(id int) int { return -(id + 1) }
 // compileSeq compiles pat into an NFA fragment and returns its start state and
 // list of dangling exits.  An empty pattern produces an epsilon pass-through
 // state.
-func (b *globBuilder) compileSeq(pat []rune, depth int, topLevel bool) (int, []int) {
+func (b *globBuilder) compileSeq(pat []rune, depth int, segStart bool) (int, []int) {
 	start := -1
 	var exits []int
 	appendFrag := func(fStart int, fExits []int) {
@@ -131,14 +131,17 @@ func (b *globBuilder) compileSeq(pat []rune, depth int, topLevel bool) (int, []i
 
 	i := 0
 	n := len(pat)
-	if topLevel && n >= 3 && pat[0] == '*' && pat[1] == '*' && pat[2] == '/' {
-		// Leading "**/": match nothing or any prefix ending in "/".
-		s, e := b.starSlash()
-		appendFrag(s, e)
-		i = 3
-	}
+	atSegStart := segStart
 
 	for i < n {
+		if atSegStart && i+2 < n && pat[i] == '*' && pat[i+1] == '*' && pat[i+2] == '/' {
+			// Segment-initial "**/": match nothing or any prefix
+			// ending in "/".
+			s, e := b.starSlash()
+			appendFrag(s, e)
+			i += 3
+			continue
+		}
 		r := pat[i]
 		switch r {
 		case '\\':
@@ -151,10 +154,12 @@ func (b *globBuilder) compileSeq(pat []rune, depth int, topLevel bool) (int, []i
 				appendFrag(id, []int{id})
 				i++
 			}
+			atSegStart = false
 		case '?':
 			id := b.add(state{op: stAnyNonSlash})
 			appendFrag(id, []int{id})
 			i++
+			atSegStart = false
 		case '*':
 			if i+1 < n && pat[i+1] == '*' {
 				s, e := b.anyLoop(stAny)
@@ -165,6 +170,7 @@ func (b *globBuilder) compileSeq(pat []rune, depth int, topLevel bool) (int, []i
 				appendFrag(s, e)
 				i++
 			}
+			atSegStart = false
 		case '/':
 			// "/**/" matches "/" or "/.../", leaving the second
 			// "/" in pat so chained "/**/**/" patterns work.
@@ -172,10 +178,12 @@ func (b *globBuilder) compileSeq(pat []rune, depth int, topLevel bool) (int, []i
 				s, e := b.slashStar()
 				appendFrag(s, e)
 				i += 3
+				atSegStart = false
 			} else {
 				id := b.add(state{op: stLit, lit: '/'})
 				appendFrag(id, []int{id})
 				i++
+				atSegStart = true
 			}
 		case '[':
 			if cc, end, ok := parseClass(pat, i); ok {
@@ -189,19 +197,22 @@ func (b *globBuilder) compileSeq(pat []rune, depth int, topLevel bool) (int, []i
 				appendFrag(id, []int{id})
 				i++
 			}
+			atSegStart = false
 		case '{':
 			if depth < maxBraceDepth {
 				if end, branches, ok := parseBraces(pat, i); ok {
 					if len(branches) > 1 {
-						s, e := b.compileAlt(branches, depth+1)
+						s, e := b.compileAlt(branches, depth+1, atSegStart)
 						appendFrag(s, e)
 						i = end + 1
+						atSegStart = false
 						continue
 					}
 					if lo, hi, ok := parseNumRange(branches[0]); ok {
 						id := b.add(state{op: stNumRange, lo: lo, hi: hi})
 						appendFrag(id, []int{id})
 						i = end + 1
+						atSegStart = false
 						continue
 					}
 					// Single non-range "{inner}": literal
@@ -213,16 +224,19 @@ func (b *globBuilder) compileSeq(pat []rune, depth int, topLevel bool) (int, []i
 					cl := b.add(state{op: stLit, lit: '}'})
 					appendFrag(cl, []int{cl})
 					i = end + 1
+					atSegStart = false
 					continue
 				}
 			}
 			id := b.add(state{op: stLit, lit: '{'})
 			appendFrag(id, []int{id})
 			i++
+			atSegStart = false
 		default:
 			id := b.add(state{op: stLit, lit: r})
 			appendFrag(id, []int{id})
 			i++
+			atSegStart = false
 		}
 	}
 
@@ -261,10 +275,10 @@ func (b *globBuilder) slashStar() (int, []int) {
 	return sp, append(loopExits, out1Ref(sp))
 }
 
-func (b *globBuilder) compileAlt(branches [][]rune, depth int) (int, []int) {
-	s, exits := b.compileSeq(branches[0], depth, false)
+func (b *globBuilder) compileAlt(branches [][]rune, depth int, segStart bool) (int, []int) {
+	s, exits := b.compileSeq(branches[0], depth, segStart)
 	for _, br := range branches[1:] {
-		bs, be := b.compileSeq(br, depth, false)
+		bs, be := b.compileSeq(br, depth, segStart)
 		sp := b.add(state{op: stSplit, out: s, out1: bs})
 		s = sp
 		exits = append(exits, be...)

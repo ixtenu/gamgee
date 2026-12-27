@@ -307,3 +307,18 @@ func TestResolveSymlinkCwd(t *testing.T) {
 		}
 	}
 }
+
+func TestAbsWindowsPaths(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows path semantics")
+	}
+	if got := abs(`\foo\bar.txt`, `D:\work\sub\main.go`); !strings.EqualFold(got, `D:\foo\bar.txt`) {
+		t.Errorf("abs(\\foo\\bar.txt, D:\\work\\sub\\main.go) = %q, want D:\\foo\\bar.txt", got)
+	}
+	if got := abs(`/foo/bar.txt`, `D:/work/sub/main.go`); !strings.EqualFold(got, `D:\foo\bar.txt`) {
+		t.Errorf("abs(/foo/bar.txt, D:/work/sub/main.go) = %q, want D:\\foo\\bar.txt", got)
+	}
+	if got := abs(`C:rel.txt`, `D:\work\sub\main.go`); strings.Contains(strings.ToLower(got), `\work\sub\`) {
+		t.Errorf("abs(C:rel.txt, D:\\work\\sub\\main.go) = %q, incorrectly joined onto base", got)
+	}
+}

@@ -403,3 +403,59 @@ func TestWriteNonLocalNames(t *testing.T) {
 		t.Errorf("Read = %+v, want only /good", bs.Files)
 	}
 }
+
+func TestSaveNameCollisions(t *testing.T) {
+	base := t.TempDir()
+	// Two Write calls with the same timestamp and pid must both succeed.
+	d1, err := Write(base, when, 42, []Buffer{{Name: "/a", Text: []byte("one\n")}})
+	if err != nil {
+		t.Fatalf("first Write: %v", err)
+	}
+	d2, err := Write(base, when, 42, []Buffer{{Name: "/b", Text: []byte("two\n")}})
+	if err != nil {
+		t.Fatalf("second Write: %v", err)
+	}
+	if d1 == d2 {
+		t.Fatalf("colliding Writes returned the same dir %q", d1)
+	}
+	dirs, err := Claim(base)
+	if err != nil || len(dirs) != 2 {
+		t.Fatalf("first Claim = %q, %v; want 2 dirs", dirs, err)
+	}
+	// Another save with the same timestamp and pid after restored/ already
+	// holds that name must still be claimed without error.
+	if _, err := Write(base, when, 42, []Buffer{{Name: "/c", Text: []byte("three\n")}}); err != nil {
+		t.Fatalf("third Write: %v", err)
+	}
+	dirs2, err := Claim(base)
+	if err != nil || len(dirs2) != 1 {
+		t.Fatalf("second Claim = %q, %v; want 1 dir", dirs2, err)
+	}
+}
+
+func TestClaimRunningGoneSharesLockStem(t *testing.T) {
+	base := t.TempDir()
+	k := NewKeeper(base, 7)
+	if err := k.Update(when, []Buffer{{Name: "/x", Text: []byte("keep\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	name := k.name
+	k.Close()
+	// Simulate a leftover .NAME.gone directory sharing the same lock stem.
+	gone := filepath.Join(base, "running", "."+name+".gone")
+	if err := os.MkdirAll(gone, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if lockInsideDir {
+		if err := os.WriteFile(filepath.Join(gone, lockName), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dirs, err := Claim(base)
+	if err != nil || len(dirs) != 1 {
+		t.Fatalf("Claim = %q, %v; want 1 claimed save", dirs, err)
+	}
+	if got := entries(t, filepath.Join(base, "running")); len(got) != 0 {
+		t.Errorf("running still holds %q", got)
+	}
+}

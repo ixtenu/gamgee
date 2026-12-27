@@ -111,10 +111,29 @@ func Write(base string, when time.Time, pid int, bufs []Buffer) (dir string, err
 	if err := os.MkdirAll(saved, 0700); err != nil {
 		return "", err
 	}
-	name := when.Format("20060102-150405") + "-" + strconv.Itoa(pid)
-	part := filepath.Join(saved, "."+name+".part")
-	if err := os.Mkdir(part, 0700); err != nil {
+	baseName := when.Format("20060102-150405") + "-" + strconv.Itoa(pid)
+	var name, part string
+	for n := 1; n <= 1000; n++ {
+		cand := baseName
+		if n > 1 {
+			cand = fmt.Sprintf("%s-%d", baseName, n)
+		}
+		if _, err := os.Lstat(filepath.Join(saved, cand)); err == nil {
+			continue
+		}
+		p := filepath.Join(saved, "."+cand+".part")
+		err := os.Mkdir(p, 0700)
+		if err == nil {
+			name, part = cand, p
+			break
+		}
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
 		return "", err
+	}
+	if part == "" {
+		return "", fmt.Errorf("too many saves named %s", baseName)
 	}
 	index, err := os.OpenFile(filepath.Join(part, "index"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -144,9 +163,9 @@ func Write(base string, when time.Time, pid int, bufs []Buffer) (dir string, err
 		return part, errors.Join(append(errs, err)...)
 	}
 	syncDir(part)
-	dir = filepath.Join(saved, name)
-	if err := os.Rename(part, dir); err != nil {
-		return part, errors.Join(append(errs, err)...)
+	dir, rerr := renameUnique(part, saved, name)
+	if rerr != nil {
+		return part, errors.Join(append(errs, rerr)...)
 	}
 	syncDir(saved)
 	return dir, errors.Join(errs...)
@@ -423,9 +442,6 @@ func (c *claim) running(dir string) {
 		}
 		if lock != nil {
 			lock.Close()
-			if !lockInsideDir {
-				os.Remove(lockPathFor(path))
-			}
 		}
 	}
 	if !lockInsideDir {
@@ -491,14 +507,15 @@ func (c *claim) list(dir string) []string {
 	return names
 }
 
-// take moves the save in dir to restored, under name.
+// take moves the save in dir to restored, under name (disambiguated if a save
+// with that name already exists).
 func (c *claim) take(dir, name string) {
 	if err := os.MkdirAll(c.restored, 0700); err != nil {
 		c.errs = append(c.errs, err)
 		return
 	}
-	to := filepath.Join(c.restored, name)
-	if err := os.Rename(dir, to); err != nil {
+	to, err := renameUnique(dir, c.restored, name)
+	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			c.errs = append(c.errs, err)
 		}
@@ -508,6 +525,33 @@ func (c *claim) take(dir, name string) {
 	now := time.Now()
 	os.Chtimes(to, now, now)
 	c.dirs = append(c.dirs, to)
+}
+
+// renameUnique renames from into dir under name, appending -2, -3, ... when
+// that destination already exists.
+func renameUnique(from, dir, name string) (string, error) {
+	for n := 1; n <= 1000; n++ {
+		cand := name
+		if n > 1 {
+			cand = fmt.Sprintf("%s-%d", name, n)
+		}
+		to := filepath.Join(dir, cand)
+		if _, err := os.Lstat(to); err == nil {
+			continue
+		}
+		err := os.Rename(from, to)
+		if err == nil {
+			return to, nil
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if _, serr := os.Lstat(to); serr == nil {
+			continue
+		}
+		return "", err
+	}
+	return "", fmt.Errorf("too many saves named %s", name)
 }
 
 // takeLock takes the lock of the save in dir, a directory of running, and

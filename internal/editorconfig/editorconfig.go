@@ -157,16 +157,18 @@ func isKnownKey(k string) bool {
 // slash-separated and relative to the directory containing the .editorconfig
 // file (without a leading slash).
 func matchSection(sec, rel string) bool {
-	if sec == "" {
+	if sec == "" || len(sec) > maxPatternBytes {
 		return false
 	}
 	if !strings.ContainsRune(sec, '/') {
-		return Match("**/"+sec, rel)
+		p := compileGlob("**/" + sec)
+		return p.match(rel)
 	}
 	if sec[0] == '/' {
 		sec = sec[1:]
 	}
-	return Match(sec, rel)
+	p := compileGlob(sec)
+	return p.match(rel)
 }
 
 func resolveDefinition(props map[string]string) Definition {

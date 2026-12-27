@@ -49,6 +49,7 @@ type Keeper struct {
 	lockPath string   // sibling lock path when !lockInsideDir
 	update   int      // the number of the last update
 	index    []kept   // what the index lists
+	hasIndex bool     // whether an index has been written
 	done     bool     // Finish, Discard, or Close has been called
 }
 
@@ -140,6 +141,7 @@ func (k *Keeper) Update(when time.Time, bufs []Buffer) error {
 		return errors.Join(append(errs, err)...)
 	}
 	k.index = index
+	k.hasIndex = true
 	k.tidy()
 	return errors.Join(errs...)
 }
@@ -171,55 +173,82 @@ func (k *Keeper) create(when time.Time) error {
 	if err := os.MkdirAll(running, 0700); err != nil {
 		return err
 	}
-	name := when.Format("20060102-150405") + "-" + strconv.Itoa(k.pid)
-	part := filepath.Join(running, "."+name+".part")
-	if lockInsideDir {
-		if err := os.Mkdir(part, 0700); err != nil {
-			return err
+	baseName := when.Format("20060102-150405") + "-" + strconv.Itoa(k.pid)
+	for n := 1; n <= 1000; n++ {
+		name := baseName
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d", baseName, n)
 		}
-		lock, err := os.OpenFile(filepath.Join(part, lockName), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
-		if err == nil {
-			if err = lockFile(lock); err == nil {
-				err = os.Rename(part, filepath.Join(running, name))
+		dst := filepath.Join(running, name)
+		if _, err := os.Lstat(dst); err == nil {
+			continue
+		}
+		part := filepath.Join(running, "."+name+".part")
+		if lockInsideDir {
+			if err := os.Mkdir(part, 0700); err != nil {
+				if errors.Is(err, fs.ErrExist) {
+					continue
+				}
+				return err
+			}
+			lock, err := os.OpenFile(filepath.Join(part, lockName), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+			if err == nil {
+				if err = lockFile(lock); err == nil {
+					err = os.Rename(part, dst)
+				}
+				if err != nil {
+					lock.Close()
+				}
 			}
 			if err != nil {
-				lock.Close()
+				os.RemoveAll(part)
+				if _, serr := os.Lstat(dst); serr == nil {
+					continue
+				}
+				return err
 			}
+			syncDir(running)
+			k.name, k.lock, k.lockPath, k.update, k.index, k.hasIndex = name, lock, "", 0, nil, false
+			return nil
 		}
+		// On Windows, hold the lock in a sibling file outside the
+		// directory so part can be renamed and later removed or moved
+		// to saved/ while locked.
+		lp := filepath.Join(running, name+".lock")
+		lock, err := os.OpenFile(lp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				continue
+			}
+			return err
+		}
+		if err := lockFile(lock); err != nil {
+			lock.Close()
+			os.Remove(lp)
+			return err
+		}
+		if err := os.Mkdir(part, 0700); err != nil {
+			lock.Close()
+			os.Remove(lp)
+			if errors.Is(err, fs.ErrExist) {
+				continue
+			}
+			return err
+		}
+		if err := os.Rename(part, dst); err != nil {
 			os.RemoveAll(part)
+			lock.Close()
+			os.Remove(lp)
+			if _, serr := os.Lstat(dst); serr == nil {
+				continue
+			}
 			return err
 		}
 		syncDir(running)
-		k.name, k.lock, k.lockPath, k.update, k.index = name, lock, "", 0, nil
+		k.name, k.lock, k.lockPath, k.update, k.index, k.hasIndex = name, lock, lp, 0, nil, false
 		return nil
 	}
-	// On Windows, hold the lock in a sibling file outside the directory so
-	// part can be renamed and later removed or moved to saved/ while locked.
-	lp := filepath.Join(running, name+".lock")
-	lock, err := os.OpenFile(lp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	if err := lockFile(lock); err != nil {
-		lock.Close()
-		os.Remove(lp)
-		return err
-	}
-	if err := os.Mkdir(part, 0700); err != nil {
-		lock.Close()
-		os.Remove(lp)
-		return err
-	}
-	if err := os.Rename(part, filepath.Join(running, name)); err != nil {
-		os.RemoveAll(part)
-		lock.Close()
-		os.Remove(lp)
-		return err
-	}
-	syncDir(running)
-	k.name, k.lock, k.lockPath, k.update, k.index = name, lock, lp, 0, nil
-	return nil
+	return fmt.Errorf("too many saves named %s", baseName)
 }
 
 // writeIndex replaces the index in dir with one that lists files.
@@ -342,7 +371,7 @@ func (k *Keeper) release(removeLock bool) {
 	if removeLock && k.lockPath != "" {
 		os.Remove(k.lockPath)
 	}
-	k.name, k.lock, k.lockPath, k.index = "", nil, "", nil
+	k.name, k.lock, k.lockPath, k.index, k.hasIndex = "", nil, "", nil, false
 }
 
 // Finish ends the save as the editor stops: it updates the save to hold bufs,
@@ -359,12 +388,15 @@ func (k *Keeper) Finish(when time.Time, bufs []Buffer) (dir string, err error) {
 	if k.lock == nil {
 		return "", err
 	}
+	if !k.hasIndex {
+		return "", errors.Join(err, k.remove())
+	}
 	from := k.dir()
 	saved := filepath.Join(k.base, "saved")
-	to := filepath.Join(saved, k.name)
+	var to string
 	merr := os.MkdirAll(saved, 0700)
 	if merr == nil {
-		merr = os.Rename(from, to)
+		to, merr = renameUnique(from, saved, k.name)
 	}
 	k.release(merr == nil)
 	if merr != nil {

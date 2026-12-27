@@ -218,4 +218,34 @@ func TestExcludedTrailingSlashDanglingAndGlobHome(t *testing.T) {
 	if !Excluded([]string{"~/f{1..2000000000}"}, home, filepath.Join(home, "f1234567890", "secret.txt")) {
 		t.Errorf("huge numeric range pattern failed to match")
 	}
+	// "**/..." inside brace alternation after a literal prefix must match
+	// zero intermediate directories.
+	for _, p := range []string{
+		filepath.Join(home, "secret", "key.txt"),
+		filepath.Join(home, "sub", "secret", "key.txt"),
+		filepath.Join(home, "vault", "pw.txt"),
+	} {
+		if !Excluded([]string{"~/{**/secret,**/vault}"}, home, p) {
+			t.Errorf("brace **/ pattern failed to exclude %q", p)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		for _, tc := range []struct {
+			pat  string
+			path string
+			want bool
+		}{
+			{`//server/share`, `\\server\share\secret.txt`, true},
+			{`\\server\share`, `\\server\share\sub\secret.txt`, true},
+			{`//server/share/`, `\\server\share\secret.txt`, true},
+			{`//server/share`, `\\server\share`, true},
+			{`//server/share`, `\\server\share2\secret.txt`, false},
+			{`//server/share/*.txt`, `\\server\share\a.txt`, true},
+			{`//server/share/*.txt`, `\\server\share2\a.txt`, false},
+		} {
+			if got := Excluded([]string{tc.pat}, home, tc.path); got != tc.want {
+				t.Errorf("UNC Excluded(%q, %q) = %v, want %v", tc.pat, tc.path, got, tc.want)
+			}
+		}
+	}
 }

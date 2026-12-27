@@ -5,7 +5,8 @@ package rescue
 import (
 	"os"
 	"path/filepath"
-	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // lockInsideDir is true on Unix, where a directory can be renamed or removed
@@ -15,13 +16,13 @@ const lockInsideDir = true
 // lockFile takes an exclusive lock on f without waiting for it.  The lock lasts
 // until f is closed, or the process ends however it ends.
 func lockFile(f *os.File) error {
-	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	return unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 }
 
 // probeLock reports whether f is free of an exclusive lock by briefly taking a
 // non-blocking shared lock; the caller closes f right away.
 func probeLock(f *os.File) error {
-	return syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	return unix.Flock(int(f.Fd()), unix.LOCK_SH|unix.LOCK_NB)
 }
 
 // defaultStateDir returns the default Unix state directory:
