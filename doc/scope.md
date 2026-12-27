@@ -83,11 +83,11 @@ Supporting additional desktop and Unix platforms is generally in scope:
 
 - **Unix parity and Microsoft Windows.**  Plan 9 from User Space is already
   broadly portable across Unix systems, so supporting Linux, macOS, FreeBSD, and
-  OpenBSD (along with `-tags nogui` on NetBSD and DragonFly BSD) is simply
-  parity.  The only genuinely new operating system target is native Microsoft
-  Windows (built in pure Go with no WSL or Cygwin dependency).  Although
-  [WSL][wsl] provides a better experience in many ways than the native Windows
-  port, the author personally uses Windows inside virtual machines where
+  OpenBSD (along with `-tags nogui` on NetBSD, DragonFly BSD, and illumos) is
+  simply parity.  The only genuinely new operating system target is native
+  Microsoft Windows (built in pure Go with no WSL or Cygwin dependency).
+  Although [WSL][wsl] provides a better experience in many ways than the native
+  Windows port, the author personally uses Windows inside virtual machines where
   installing WSL is impractical for disk-space reasons—a primary motivation for
   supporting it natively.
 - **The text-mode interface (`-t`).**  Gamgee's pure-Go TUI serves two purposes:

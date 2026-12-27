@@ -75,8 +75,9 @@ and text-mode interfaces are original.
 - Tier 3: **Windows** is supported but without certain Unix-specific features
   (`W` shell windows, built-in raw-mode `-d` line editing, and TUI `suspend`).
   Lightly tested.
-- Tier 4: **NetBSD and DragonFly BSD** _may_ work, but only with `-tags nogui`,
-  since Gio (the GUI library used by Gamgee) does not support them.  Untested.
+- Tier 4: **NetBSD, DragonFly BSD, and illumos (OpenIndiana)** are supported
+  with `-tags nogui` (text-mode and line-editor interfaces), since Gio (the GUI
+  library used by Gamgee) does not support them.  Lightly tested.
 - Anything else is completely unsupported.
 
 ## New features in brief

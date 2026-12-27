@@ -104,6 +104,13 @@ differences from sam, and [TODO.md](../TODO.md) lists planned work.
 
 ## Text-mode (`-t`) limitations
 
+- **Text mode requires a modern UTF-8, xterm-compatible terminal emulator.**
+  `tcell/v3` sends VT/xterm escape sequences directly rather than consulting
+  terminfo, and treats an unset locale as UTF-8.  Legacy 8-bit consoles (such as
+  DragonFly BSD's `cons25`) or `xterm` started without UTF-8 mode (for example,
+  plain `xterm` with `LANG`/`LC_CTYPE` unset) display garbled output; use a
+  UTF-8 terminal emulator (such as `uxterm`, `xterm -u8`, or a `*.UTF-8`
+  locale).
 - **Keyboard chords and modifier keys depend on the hosting terminal emulator.**
   Without a modern keyboard protocol (such as the Kitty keyboard protocol or
   xterm `modifyOtherKeys`), legacy terminal encoding cannot distinguish certain
@@ -138,11 +145,6 @@ differences from sam, and [TODO.md](../TODO.md) lists planned work.
   bindings, a separate event queue, and shared-memory buffers, and is not
   supported by all compositors—is not worth the complexity just for uninstalled
   runs.
-- **On Unix systems other than Linux, macOS, FreeBSD, and OpenBSD (such as
-  NetBSD), shell windows (`W`) rely on escape sequences for live PWD tracking.**
-  Automatic OS-level process inspection is implemented only on those four
-  systems; elsewhere, live PWD updates require the shell to emit OSC 7 or
-  plan9port's `awd` escape sequence (`ESC];...BEL`).
 - **On Windows, Unix-terminal features are not supported.** Interactive shell
   windows (`W`, which require a Unix PTY rather than ConPTY), built-in raw-mode
   line editing in `-d` (which reads directly from the console or stdin on
