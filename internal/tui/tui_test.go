@@ -670,3 +670,73 @@ func TestRunSuspendResume(t *testing.T) {
 		t.Fatal("TUI did not exit after q")
 	}
 }
+
+// TestRunBracketedPasteNewlines checks raw bracketed pastes through tcell's
+// input parser for LF (0x0A, reported by tcell v3 as KeyCtrlJ), CR, CRLF,
+// CRLF+LF, and CR+CR line endings.
+func TestRunBracketedPasteNewlines(t *testing.T) {
+	cases := []struct {
+		name  string
+		paste string
+		want  string
+	}{
+		{"LF", "one\ntwo\nthree\n", "one\ntwo\nthree\n"},
+		{"CR", "one\rtwo\r", "one\ntwo\n"},
+		{"CRLF", "one\r\ntwo\r\n", "one\ntwo\n"},
+		{"CRLF_LF", "one\r\n\ntwo\n", "one\n\ntwo\n"},
+		{"CR_CR", "one\r\rtwo\n", "one\n\ntwo\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("HOME", dir)
+			if err := os.WriteFile("f.txt", []byte("END\n"), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			const W, H = 60, 20
+			mt, scr := newMockScreen(t, W, H, vt.MockOptColors(256))
+			var errBuf bytes.Buffer
+			done := make(chan int, 1)
+			go func() {
+				done <- Run(Options{
+					Core:      core.Config{Files: []string{"f.txt"}},
+					Keys:      keys.Default(),
+					Commands:  []string{"B f.txt"},
+					Screen:    scr,
+					Stderr:    &errBuf,
+					NoSignals: true,
+					NoRemote:  true,
+				})
+			}()
+			waitForScreen(t, mt, W, H, "END")
+			// C-k switches focus to f.txt, paste raw bracketed sequence, C-s saves.
+			mt.SendRaw([]byte("\x0b\x1b[200~" + tc.paste + "\x1b[201~\x13"))
+			deadline := time.Now().Add(5 * time.Second)
+			wantFull := tc.want + "END\n"
+			for time.Now().Before(deadline) {
+				if data, err := os.ReadFile("f.txt"); err == nil && string(data) == wantFull {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			// Quit via C-k back to ~~sam~~ and q.
+			mt.SendRaw([]byte("\x0bq\r"))
+			select {
+			case code := <-done:
+				if code != 0 {
+					t.Fatalf("Run exit code = %d, stderr=%q", code, errBuf.String())
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("TUI did not exit")
+			}
+			got, err := os.ReadFile("f.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != wantFull {
+				t.Errorf("pasted file = %q, want %q", string(got), wantFull)
+			}
+		})
+	}
+}

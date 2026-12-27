@@ -42,9 +42,11 @@ func (u *ui) handleEvent(ev tcell.Event, stopClipTimer func()) {
 	case *tcell.EventPaste:
 		if e.Start() {
 			u.pasting = true
+			u.pasteEatLF = false
 			u.pasteBuf.Reset()
 		} else if u.pasting {
 			u.pasting = false
+			u.pasteEatLF = false
 			if u.pasteBuf.Len() > 0 {
 				u.term.PasteText(u.pasteBuf.String())
 				u.pasteBuf.Reset()
@@ -156,9 +158,16 @@ func (u *ui) handleKey(e *tcell.EventKey) {
 		return
 	}
 	if u.pasting {
+		eatLF := u.pasteEatLF
+		u.pasteEatLF = false
 		switch e.Key() {
-		case tcell.KeyEnter, tcell.KeyLF:
+		case tcell.KeyEnter:
 			u.pasteBuf.WriteByte('\n')
+			u.pasteEatLF = true
+		case tcell.KeyLF, tcell.KeyCtrlJ:
+			if !eatLF {
+				u.pasteBuf.WriteByte('\n')
+			}
 		case tcell.KeyTab:
 			u.pasteBuf.WriteByte('\t')
 		case tcell.KeyRune:
