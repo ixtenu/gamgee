@@ -1007,6 +1007,11 @@ with Gamgee (with Go/`gopls` and C/`clangd` examples), see
     internal/remote   the socket behind -B and -E
     internal/opener   what "open" does with a piece of text
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report bugs or request
+features (pull requests are currently disabled).
+
 ## Credits
 
 Rob Pike is the original author of sam.  Gamgee's host and terminal are derived
