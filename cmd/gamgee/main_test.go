@@ -698,6 +698,10 @@ func TestConfigProblems(t *testing.T) {
 	}{
 		{"mistake elsewhere", "norescue = [\"~/Private\"]\n[options]\ntab = 99\n",
 			"; only its rescue settings are used\n", "norescue", "rescue"},
+		{"missing shell path", "shell = \"/no/such/gamgee-shell\"\nnorescue = [\"~/Private\"]\n",
+			"; only its rescue settings are used\n", "norescue", "rescue"},
+		{"missing win shell path", "norescue = [\"~/Private\"]\n[win]\nshell = \"/no/such/gamgee-shell\"\n",
+			"; only its rescue settings are used\n", "norescue", "rescue"},
 		{"cannot be parsed", "norescue = [\"~/Private\"\n",
 			"; the file is not used\n?warning: as it may name files never to save, unwritten changes are not saved this session\n",
 			"norescue", "norescue"},

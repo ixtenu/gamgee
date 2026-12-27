@@ -259,6 +259,9 @@ func TestLoadErrors(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("error = %q, want it to contain %q", err, tc.want)
 			}
+			if errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("error %q wraps fs.ErrNotExist, which callers treat as a missing config file", err)
+			}
 		})
 	}
 }

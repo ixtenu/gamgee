@@ -228,7 +228,7 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 		warnings = append(warnings, fmt.Sprintf("%s: unknown key %q", path, key.String()))
 	}
 	fail := func(what string, err error) (*Config, []string, error) {
-		return nil, nil, fmt.Errorf("%s: %s: %w", path, what, err)
+		return nil, nil, fmt.Errorf("%s: %s: %v", path, what, err)
 	}
 	cfg = &Config{Shell: f.Shell, Options: f.Options, NoRescue: f.NoRescue, Font: f.Font, Keys: keys.Default()}
 
