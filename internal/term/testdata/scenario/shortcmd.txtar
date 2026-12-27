@@ -1,0 +1,43 @@
+A short screen (such as a 12-row terminal) still gives the command window at
+least one visible text line rather than collapsing to two border rows with no
+visible command or cursor.
+
+-- script --
+size 40 12
+args f.txt
+type B f.txt
+show
+key Return
+-- f.txt --
+sample
+-- want --
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║█B f.txt                              ║
+            ^
+ 2 ╚══════════════════════════════════════╝
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+10
+11
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ╔══════════════════════════════════════╗
+ 1 ║█ -. f.txt                            ║
+ 2 ╚══════════════════════════════════════╝
+ 3 ┌──────────────────────────────────────┐
+ 4 │█sample                               │
+     ^
+ 5 │█                                     │
+ 6 │█                                     │
+ 7 │█                                     │
+ 8 │█                                     │
+ 9 │█                                     │
+10 │█                                     │
+11 └──────────────────────────────────────┘

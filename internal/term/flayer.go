@@ -99,6 +99,16 @@ func (l *Flayer) selactive() int {
 	return l.p1
 }
 
+// cmdRect returns the default rectangle for the command window at the top of
+// the screen: one fifth of the screen height, or enough for one text line plus
+// borders when the screen is short.
+func (t *Term) cmdRect() image.Rectangle {
+	r := t.screen
+	h := max(r.Dy()/5, 2*t.met.Margin+t.m.LineHeight())
+	r.Max.Y = min(r.Min.Y+h, r.Max.Y)
+	return r
+}
+
 func (t *Term) flnew(l *Flayer, tx *Text) {
 	l.open = true
 	l.text = tx

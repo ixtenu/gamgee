@@ -390,8 +390,7 @@ func New(cfg Config) *Term {
 	t.scratch = make([]rune, 100)
 
 	t.inittext(&t.cmd)
-	r := t.screen
-	r.Max.Y = r.Min.Y + r.Dy()/5
+	r := t.cmdRect()
 	t.cmd.rasp.init()
 	t.flnew(&t.cmd.l[0], &t.cmd)
 	t.flinit(&t.cmd.l[0], r)

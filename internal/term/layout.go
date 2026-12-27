@@ -237,8 +237,7 @@ func (t *Term) hsetlayout(data []byte) {
 
 	// Never leave the terminal without a command window.
 	if t.cmd.nwin == 0 {
-		r := t.screen
-		r.Max.Y = r.Min.Y + r.Dy()/5
+		r := t.cmdRect()
 		l := &t.cmd.l[0]
 		l.open = true
 		l.text = &t.cmd
