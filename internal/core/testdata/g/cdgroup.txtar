@@ -1,0 +1,53 @@
+A relative file name logged by e or f inside a brace group is resolved against
+the working directory active when the command runs, so a following cd in the
+same group does not re-resolve it in the new directory.
+
+-- args --
+-d f
+-- stdin --
+{
+e g
+cd sub
+}
+P
+,p
+w
+cd ..
+{
+e sub/g
+cd sub
+}
+P
+,p
+cd ..
+{
+f h
+cd sub
+}
+P
+q
+q
+-- f --
+original
+-- g --
+wanted
+-- sub/g --
+unrelated
+-- stdout --
+wanted
+unrelated
+-- stderr --
+ -. f
+ -. g
+!
+ -. ~/g
+~/g: #7
+!
+ -. sub/g
+!
+ -. g
+!
+'-. h
+!
+'-. ~/h
+?changed files

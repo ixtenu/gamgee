@@ -1047,8 +1047,18 @@ func (s *Sam) cd(str []rune) {
 	}
 	if s.badwd {
 		for _, f := range s.file {
-			if f != s.cmd && !f.isShell() && len(f.name) != 0 && !isAbsRunes(f.name) {
+			if f == s.cmd || f.isShell() {
+				continue
+			}
+			if len(f.name) != 0 && !isAbsRunes(f.name) {
 				s.hiccough("?can't cd while relative files are open in a non-UTF-8 directory")
+			}
+			if f.seq == s.seq {
+				for _, u := range f.epsilon {
+					if u.typ == Filename && len(u.buf) != 0 && !isAbsRunes(u.buf) {
+						s.hiccough("?can't cd while relative files are open in a non-UTF-8 directory")
+					}
+				}
 			}
 		}
 	}

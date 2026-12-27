@@ -333,6 +333,14 @@ func (s *Sam) logsetname(f *File, str []rune) {
 		s.filemark(f)
 	}
 
+	// Resolve relative names against the current working directory now,
+	// matching fileunsetname, so a cd before fileupdate does not re-resolve
+	// the pending name in the new directory.
+	ss := slices.Clone(str)
+	if f != s.cmd && !f.isShell() {
+		ss = s.fullname(ss)
+	}
+
 	// The new name goes into epsilon (the pending-change log); fileupdate's
 	// fileundo(redo) applies it and records the old name into delta.
 	f.epsilon = append(f.epsilon, Undo{
@@ -340,8 +348,8 @@ func (s *Sam) logsetname(f *File, str []rune) {
 		mod: true,
 		seq: f.seq,
 		p0:  0,
-		n:   Posn(len(str)),
-		buf: slices.Clone(str),
+		n:   Posn(len(ss)),
+		buf: ss,
 	})
 	if !f.unread {
 		if f != s.cmd && !f.isShell() && f.cleanseq == f.seq {
