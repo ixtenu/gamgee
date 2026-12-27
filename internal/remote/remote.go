@@ -347,7 +347,12 @@ func send(cmds, wait []string, quiet bool) error {
 		}
 	}
 	if path := os.Getenv(EnvSocket); path != "" {
-		return sendTo(path, cmds, wait, quiet)
+		err := sendTo(path, cmds, wait, quiet)
+		var dial *dialError
+		if errors.As(err, &dial) {
+			return fmt.Errorf("%w (%s): %w", ErrNoEditor, path, err)
+		}
+		return err
 	}
 	for _, path := range sockets() {
 		err := sendTo(path, cmds, wait, quiet)

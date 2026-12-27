@@ -377,8 +377,12 @@ func TestSendToNamedSocket(t *testing.T) {
 		t.Errorf("Next = %+v, want x", req)
 	}
 	t.Setenv(EnvSocket, filepath.Join(filepath.Dir(a.Path), "gone.sock"))
-	if err := Send([]string{"x"}); err == nil {
-		t.Error("Send to a socket that is not there succeeded")
+	err = Send([]string{"x"})
+	if err == nil {
+		t.Fatal("Send to a socket that is not there succeeded")
+	}
+	if !errors.Is(err, ErrNoEditor) {
+		t.Errorf("Send to dead %s = %v, want errors.Is(_, ErrNoEditor)", EnvSocket, err)
 	}
 }
 
