@@ -11,7 +11,7 @@ import (
 	"github.com/ixtenu/gamgee/internal/keys"
 )
 
-func (u *ui) handleEvent(ev tcell.Event, stopClipTimer func()) {
+func (u *ui) handleEvent(ev tcell.Event, stopClipTimer func()) error {
 	if u.logw != nil {
 		fmt.Fprintf(u.logw, "gamgee: input: %T %+v\n", ev, ev)
 	}
@@ -66,7 +66,14 @@ func (u *ui) handleEvent(ev tcell.Event, stopClipTimer func()) {
 
 	case *tcell.EventMouse:
 		u.handleMouse(e)
+
+	case *tcell.EventError:
+		if e.Unwrap() == nil {
+			return fmt.Errorf("terminal input error")
+		}
+		return fmt.Errorf("terminal input: %w", e)
 	}
+	return nil
 }
 
 func tcellMods(m tcell.ModMask) keys.Mod {

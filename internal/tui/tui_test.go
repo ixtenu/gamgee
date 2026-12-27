@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"image"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,6 +21,7 @@ import (
 	"github.com/ixtenu/gamgee/internal/frame"
 	"github.com/ixtenu/gamgee/internal/keys"
 	"github.com/ixtenu/gamgee/internal/remote"
+	"github.com/ixtenu/gamgee/internal/rescue"
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
@@ -738,5 +740,50 @@ func TestRunBracketedPasteNewlines(t *testing.T) {
 				t.Errorf("pasted file = %q, want %q", string(got), wantFull)
 			}
 		})
+	}
+}
+
+// TestRunEventErrorRescues checks that *tcell.EventError (emitted when tcell's
+// TTY reader stops on an I/O error without a SIGHUP) exits promptly, rescues
+// unwritten changes, and reports the error.
+func TestRunEventErrorRescues(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	saveDir := filepath.Join(dir, "state")
+	if err := os.WriteFile("f.txt", []byte("before\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	const W, H = 60, 20
+	mt, scr := newMockScreen(t, W, H, vt.MockOptColors(256))
+	var errBuf bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Core:      core.Config{Files: []string{"f.txt"}, SaveDir: saveDir},
+			Keys:      keys.Default(),
+			Commands:  []string{"B f.txt", ",c/unsaved\\n/"},
+			Screen:    scr,
+			Stderr:    &errBuf,
+			NoSignals: true,
+			NoRemote:  true,
+		})
+	}()
+	waitForScreen(t, mt, W, H, "unsaved")
+
+	scr.EventQ() <- tcell.NewEventError(io.EOF)
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Fatalf("Run exit code = %d, want 1 (stderr=%q)", code, errBuf.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("TUI hung after EventError")
+	}
+	if !strings.Contains(errBuf.String(), "terminal input") {
+		t.Errorf("stderr = %q, want terminal input error", errBuf.String())
+	}
+	if saves := rescue.Pending(saveDir); len(saves) != 1 {
+		t.Errorf("rescue.Pending = %q, want 1 save", saves)
 	}
 }

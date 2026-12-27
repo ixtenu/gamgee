@@ -379,7 +379,10 @@ loop:
 				runErr = fmt.Errorf("terminal closed")
 				break loop
 			}
-			u.handleEvent(ev, stopClipTimer)
+			if err := u.handleEvent(ev, stopClipTimer); err != nil {
+				runErr = err
+				break loop
+			}
 			// Batch any additional immediately queued events before
 			// repainting so rapid drags or bursts stay responsive.
 		drain:
@@ -393,7 +396,10 @@ loop:
 						runErr = fmt.Errorf("terminal closed")
 						break loop
 					}
-					u.handleEvent(ev, stopClipTimer)
+					if err := u.handleEvent(ev, stopClipTimer); err != nil {
+						runErr = err
+						break loop
+					}
 				default:
 					break drain
 				}
