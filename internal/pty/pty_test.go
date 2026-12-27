@@ -161,7 +161,33 @@ func TestPTYEchoOffAndInterruptAndCWD(t *testing.T) {
 		}
 	}
 
-	waitFor("READY> ")
+	waitPrompt := func() {
+		t.Helper()
+		waitFor("READY> ")
+		// On DragonFly BSD, /bin/sh's libedit writes PS1 before calling
+		// TIOCSETAW to clear ICANON, and the kernel's ttioctl can
+		// strand input written mid-transition in t_canq where raw-mode
+		// ttread never sees it.  Wait briefly for ICANON to clear so
+		// the transition finishes before sending the next command.
+		if runtime.GOOS != "dragonfly" {
+			return
+		}
+		deadline := time.Now().Add(200 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			mfd, ok := p.acquireFD()
+			if !ok {
+				return
+			}
+			tio, err := p.getTermiosFD(mfd)
+			p.releaseFD()
+			if err != nil || tio.Lflag&unix.ICANON == 0 {
+				return
+			}
+			time.Sleep(200 * time.Microsecond)
+		}
+	}
+
+	waitPrompt()
 
 	// Even when /bin/sh is GNU bash with readline (which clears ICANON and
 	// ECHO at the prompt), PasswordMode(false) must be false.
@@ -172,7 +198,7 @@ func TestPTYEchoOffAndInterruptAndCWD(t *testing.T) {
 	// Change directory and check OS CWD lookup on supported platforms.
 	send("cd sub && echo MOV\"\"ED\n")
 	waitFor("MOVED")
-	waitFor("READY> ")
+	waitPrompt()
 	switch runtime.GOOS {
 	case "linux", "darwin", "freebsd", "openbsd", "netbsd", "dragonfly", "illumos", "solaris":
 		if got := p.CWD(); got != sub {
@@ -194,7 +220,7 @@ func TestPTYEchoOffAndInterruptAndCWD(t *testing.T) {
 		t.Fatalf("Write password: %v", err)
 	}
 	waitFor("GOT:secret123")
-	waitFor("READY> ")
+	waitPrompt()
 
 	// Interrupt a sleeping child without killing the shell.  Print SLEEPING
 	// from inside the child so it already owns the foreground process group
@@ -205,12 +231,12 @@ func TestPTYEchoOffAndInterruptAndCWD(t *testing.T) {
 	if err := p.Interrupt(); err != nil {
 		t.Fatalf("Interrupt: %v", err)
 	}
-	waitFor("READY> ")
+	waitPrompt()
 
 	// Send EOF to exit the shell cleanly.  Run a quick no-op first so the
 	// shell is definitely back at its prompt with exit status 0.
 	send("true\n")
-	waitFor("READY> ")
+	waitPrompt()
 	if err := p.SendEOF(true); err != nil {
 		t.Fatalf("SendEOF: %v", err)
 	}
