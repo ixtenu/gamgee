@@ -628,6 +628,48 @@ func (t *Term) Mouse(pt image.Point, buttons int, mods keys.Mod, msec uint32) {
 	t.pump()
 }
 
+// CancelMouse clears held pointer buttons and abandons any in-progress mouse
+// gesture when the front end loses pointer capture (such as on focus loss) and
+// will not deliver a matching release.  Keyboard-driven menus, sweeps, and
+// picks are left untouched.
+func (t *Term) CancelMouse() {
+	t.rawbuttons = 0
+	t.buttons = 0
+	t.chording = false
+	t.untilUp = false
+	switch m := t.mode.(type) {
+	case *selectMode:
+		l := m.l
+		t.mode = nil
+		l.click = 0
+		l.selback = m.back && l.p0 != l.p1
+		l.cleargoal()
+		if !m.dclick && l.text != &t.cmd {
+			t.outcmd()
+		}
+	case *menuMode:
+		if m.but != 0 {
+			t.mode = nil
+			t.menu = nil
+			m.done(-1, false)
+		}
+	case *scrollMode:
+		t.mode = nil
+		m.l.marked = false
+	case *sweepMode:
+		if !m.kbd {
+			switch m.phase {
+			case 0:
+				m.phase = 1
+			case 2:
+				m.finish(t, false, true)
+				t.untilUp = false
+			}
+		}
+	}
+	t.pump()
+}
+
 func (t *Term) handlemouse(moved bool) {
 	if t.untilUp {
 		if t.buttons == 0 {

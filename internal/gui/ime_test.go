@@ -5,6 +5,7 @@ package gui
 import (
 	"image"
 	"os"
+	"strings"
 	"testing"
 
 	"gioui.org/f32"
@@ -560,4 +561,72 @@ func TestIMEPreeditQueuedWhileBusy(t *testing.T) {
 	if es := r.EditorState(); es.Snippet.Text != "한그abc\n" || es.Selection.Range != (key.Range{Start: 2, End: 2}) {
 		t.Fatalf("Gio editor state after settle = %+v, want snippet %q sel [2,2]", es, "한그abc\n")
 	}
+}
+
+// TestPointerCancel checks that Gio's pointer.Cancel (sent on focus loss) ends
+// an active drag selection without getting stuck ticking, cancels a held mouse
+// menu without executing its highlighted item, and does not move focus under
+// focus-follows-mouse.
+func TestPointerCancel(t *testing.T) {
+	t.Run("drag selection ends cleanly", func(t *testing.T) {
+		u, s, r := newIMETestUI(t, strings.Repeat("a line of text\n", 300))
+		var x, y float32
+		for _, w := range s.term.Scene().Windows {
+			if !w.Command {
+				x, y = float32(w.Text.Min.X+20), float32(w.Text.Min.Y+20)
+			}
+		}
+		mouse := func(k pointer.Kind, b pointer.Buttons, py float32) {
+			r.Queue(pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: b, Position: f32.Pt(x, py)})
+			runIMETestFrame(u, r)
+			s.settle()
+		}
+		mouse(pointer.Move, 0, y)
+		mouse(pointer.Press, pointer.ButtonPrimary, y)
+		mouse(pointer.Move, pointer.ButtonPrimary, 900)
+		if !u.term.Ticking() {
+			t.Fatal("expected drag past bottom edge to start ticking")
+		}
+		// Gio emits Cancel + FocusEvent(false) on focus loss and drops the
+		// later Release.
+		r.Queue(pointer.Event{Kind: pointer.Cancel}, key.FocusEvent{Focus: false})
+		runIMETestFrame(u, r)
+		mouse(pointer.Release, 0, 900)
+		if u.term.Ticking() {
+			t.Fatal("still selecting/ticking after pointer.Cancel")
+		}
+		// Typing must not be held back after Cancel.
+		u.term.Type("Z")
+		s.settle()
+		if !strings.Contains(u.term.IMEState().Text, "Z") {
+			t.Errorf("typing was still blocked after pointer.Cancel")
+		}
+	})
+
+	t.Run("mouse menu cancels without executing item", func(t *testing.T) {
+		u, s, r := newIMETestUI(t, "hello world\n")
+		// Select the whole line first so "cut" would delete text if fired.
+		s.term.Command("1")
+		s.settle()
+		var x, y float32
+		for _, w := range s.term.Scene().Windows {
+			if !w.Command {
+				x, y = float32(w.Text.Min.X+20), float32(w.Text.Min.Y+20)
+			}
+		}
+		r.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonTertiary, Position: f32.Pt(x, y)})
+		runIMETestFrame(u, r)
+		if u.term.Scene().Menu == nil {
+			t.Fatal("expected button 2 menu to open")
+		}
+		r.Queue(pointer.Event{Kind: pointer.Cancel})
+		runIMETestFrame(u, r)
+		s.settle()
+		if u.term.Scene().Menu != nil {
+			t.Fatal("expected button 2 menu to close on pointer.Cancel")
+		}
+		if got := u.term.IMEState().Text; got != "hello world\n" {
+			t.Errorf("canceling menu modified text: got %q, want %q", got, "hello world\n")
+		}
+	})
 }

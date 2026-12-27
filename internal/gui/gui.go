@@ -803,7 +803,7 @@ func (u *ui) input(gtx layout.Context) {
 	filters := []event.Filter{
 		pointer.Filter{
 			Target:  u,
-			Kinds:   pointer.Press | pointer.Release | pointer.Move | pointer.Drag | pointer.Scroll,
+			Kinds:   pointer.Press | pointer.Release | pointer.Move | pointer.Drag | pointer.Scroll | pointer.Cancel,
 			ScrollX: pointer.ScrollRange{Min: -big, Max: big},
 			ScrollY: pointer.ScrollRange{Min: -big, Max: big},
 		},
@@ -873,6 +873,10 @@ func gioMods(m key.Modifiers) keys.Mod {
 }
 
 func (u *ui) pointer(e pointer.Event) {
+	if e.Kind == pointer.Cancel {
+		u.term.CancelMouse()
+		return
+	}
 	pt := image.Pt(int(e.Position.X), int(e.Position.Y))
 	msec := uint32(e.Time / time.Millisecond)
 	if msec == 0 {
