@@ -84,8 +84,9 @@ type File struct {
 	prevcloseok  bool
 	prevfound    OptionSet
 	prevopensize int64
-	prevsaved    int  // s.seq when prev* was snapshotted, or 0
-	prevwrote    bool // writef wrote different bytes to f's own path at s.seq
+	prevepsilon  []Undo // redo log saved before filemark replaces f.epsilon
+	prevsaved    int    // s.seq when prev* was snapshotted, or 0
+	prevwrote    bool   // writef wrote different bytes to f's own path at s.seq
 }
 
 // A diskInfo identifies one version of a file on disk.
@@ -506,6 +507,7 @@ type undoGuard struct {
 	origOpensize int64
 	origDot      Range
 	origMark     Range
+	origEpsilon  []Undo
 	hasJumps     bool
 	origJumps    []jumpPos
 	origJumpIdx  int
@@ -546,7 +548,7 @@ func (g *undoGuard) rollback(s *Sam, keep bool) {
 	if keep {
 		if g.fromUpdate {
 			f.delta = f.delta[:g.deltaStart]
-			f.epsilon = f.epsilon[:0]
+			f.epsilon = g.origEpsilon
 		} else {
 			*epsilon = (*epsilon)[:g.invStart]
 			*delta = (*delta)[:g.origDeltaLen]
@@ -653,6 +655,7 @@ func (s *Sam) fileupdate(f *File, notrans, toterm bool) bool {
 	f.dot = f.ndot
 	s.fileundo1(f, false, !notrans, toterm, true, deltaStart)
 	f.mod = mod
+	f.prevepsilon = nil
 	f.prevsaved = 0
 	f.prevwrote = false
 
@@ -731,6 +734,7 @@ func (s *Sam) fileundo1(f *File, isundo, canredo, flag, fromUpdate bool, deltaSt
 			guard.origDiskSeen = f.prevdiskseen
 			guard.origDot = f.prevdot
 			guard.origMark = f.prevmark
+			guard.origEpsilon = f.prevepsilon
 		} else {
 			guard.origSeq = f.seq
 			guard.origMod = f.mod
@@ -879,6 +883,7 @@ func (s *Sam) fileclose(f *File) {
 	bufclose(&f.b)
 	f.delta = nil
 	f.epsilon = nil
+	f.prevepsilon = nil
 	f.rasp = Rasp{}
 }
 
@@ -899,6 +904,7 @@ func (s *Sam) saveprev(f *File) {
 	f.prevcloseok = f.closeok
 	f.prevfound = f.found
 	f.prevopensize = f.opensize
+	f.prevepsilon = f.epsilon
 	f.prevsaved = s.seq
 	f.prevwrote = false
 }
@@ -919,11 +925,14 @@ func (s *Sam) filemark(f *File) {
 		if s.merge.f == f {
 			s.flushmerge()
 		}
-	} else if len(f.epsilon) != 0 {
-		f.epsilon = f.epsilon[:0]
+	} else {
+		s.saveprev(f)
+		if len(f.epsilon) != 0 {
+			// Detach f.epsilon so pending edits for this command do
+			// not overwrite the redo history saved in f.prevepsilon.
+			f.epsilon = nil
+		}
 	}
-
-	s.saveprev(f)
 
 	f.ndot = f.dot
 	f.seq = s.seq

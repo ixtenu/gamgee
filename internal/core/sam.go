@@ -330,6 +330,7 @@ func (s *Sam) rollbackPending() {
 			f.closeok = f.prevcloseok
 			f.found = f.prevfound
 			f.opensize = f.prevopensize
+			f.prevepsilon = nil
 			f.prevsaved = 0
 			f.prevwrote = false
 		}
@@ -540,7 +541,7 @@ func (s *Sam) hiccough(msg string) {
 					s.merge.n = 0
 					s.merge.nbuf = 0
 				}
-				f.epsilon = f.epsilon[:0]
+				f.epsilon = f.prevepsilon
 				f.seq = f.prevseq
 			}
 			f.cleanseq = f.prevcleanseq
@@ -551,6 +552,7 @@ func (s *Sam) hiccough(msg string) {
 			f.opensize = f.prevopensize
 			f.dot.r = f.prevdot
 			f.mark = f.prevmark
+			f.prevepsilon = nil
 			f.prevsaved = 0
 			if f.prevwrote {
 				s.quitok = false
@@ -723,6 +725,7 @@ func (s *Sam) update() {
 		if f.seq == s.seq && s.fileupdate(f, false, s.downloaded) {
 			anymod = true
 		}
+		f.prevepsilon = nil
 		f.prevsaved = 0
 		f.prevwrote = false
 		if f.rasp.init {

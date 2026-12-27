@@ -142,6 +142,7 @@ var unixOnlyCases = map[string]bool{
 	"crlfread":       true,
 	"crlfreload":     true,
 	"crlfreloadundo": true,
+	"errorredo":      true,
 	"lineref":        true,
 	"opendir":        true,
 	"rawcmd":         true,

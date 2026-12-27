@@ -255,8 +255,9 @@ uses a different protocol version, so the protocol cases do not apply.
   the bug appears mainly in line-editor mode.  sam also leaves behind `cleanseq`,
   `closeok`, and on-disk metadata updated by a rolled-back `e`, which can hide a
   subsequent edit from `q`, `D`, and rescue saves or defeat the write-time
-  overwrite check.  The `errormerge` and `erroredit` cases in `testdata/g`
-  exercise these scenarios.
+  overwrite check, and discards existing redo history (`f.epsilon`) before the
+  command commits.  The `errormerge`, `erroredit`, and `errorredo` cases in
+  `testdata/g` exercise these scenarios.
 - `u` is rejected inside brace groups (`{ ... }`) and `x`/`y` loops, or when
   any file already has uncommitted changes in the current command sequence.
   sam allows `u` in compound commands, which lowers `f.seq` while edits remain

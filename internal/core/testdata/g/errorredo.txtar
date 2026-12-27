@@ -1,0 +1,42 @@
+A failed command that rolled back pending changes (such as e missing, r
+missing, or a brace group with an error after an edit) must preserve existing
+redo history rather than discarding it when filemark starts the new sequence.
+
+-- args --
+-d f
+-- stdin --
+a/y/
+u
+e missing
+u-
+,p
+u
+r missing
+u-
+,p
+u
+{
+a/z/
+999p
+}
+u-
+,p
+u
+a/w/
+u-
+,p
+q
+q
+-- f --
+old
+-- stdout --
+yold
+yold
+yold
+wold
+-- stderr --
+ -. f
+?can't open "missing": No such file or directory
+?can't open "missing": No such file or directory
+?address range
+?changed files
