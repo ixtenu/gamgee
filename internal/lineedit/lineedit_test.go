@@ -681,3 +681,88 @@ func TestResizeWrappedLine(t *testing.T) {
 		}
 	})
 }
+
+func TestSignalDuringEscapeAndLiteral(t *testing.T) {
+	t.Run("resumed_during_ctrl_v", func(t *testing.T) {
+		var out bytes.Buffer
+		tty := &mockTTY{
+			widths: []int{80, 80},
+			events: []error{nil, errResumed, nil, nil},
+		}
+		// Ctrl-V, then errResumed, then 'x', then Enter.
+		r := &chunkReader{chunks: []string{"\x16", "x", "\r"}}
+		ed := &Editor{in: r, out: &out, tty: tty, cols: 80}
+		line, err := ed.ReadLine(true)
+		if err != nil || line != "x" {
+			t.Fatalf("ReadLine = (%q, %v), want (\"x\", nil)", line, err)
+		}
+	})
+
+	t.Run("resize_mid_csi_deferred", func(t *testing.T) {
+		var out bytes.Buffer
+		tty := &mockTTY{
+			widths: []int{80, 60},
+			events: []error{nil, errResize, nil, nil, nil, nil},
+		}
+		// Type "ab", then ESC [ D (Left) interrupted by errResize after ESC, then 'X', Enter.
+		r := &chunkReader{chunks: []string{"ab\x1b", "[", "D", "X\r"}}
+		ed := &Editor{in: r, out: &out, tty: tty, cols: 80}
+		line, err := ed.ReadLine(true)
+		if err != nil || line != "aXb" {
+			t.Fatalf("ReadLine = (%q, %v), want (\"aXb\", nil)", line, err)
+		}
+		if ed.cols != 60 {
+			t.Errorf("deferred resize was lost: cols = %d, want 60", ed.cols)
+		}
+	})
+}
+
+func TestParseCSIEmptyParamAndC1Sanitization(t *testing.T) {
+	// Empty leading CSI parameter defaults to 0.
+	if ev := parseCSI(";5", 'C'); ev.kind != keyWordRight {
+		t.Errorf("parseCSI(\";5\", 'C') = %+v, want keyWordRight", ev)
+	}
+	if ev := parseCSI(";3", 'D'); ev.kind != keyWordLeft {
+		t.Errorf("parseCSI(\";3\", 'D') = %+v, want keyWordLeft", ev)
+	}
+
+	// Bracketed paste drops UTF-8 C1 control characters (e.g. U+009B).
+	var out bytes.Buffer
+	ed := newStreamEditor(strings.NewReader("\x1b[200~a\u009bb\x1b[201~\r"), &out, 80)
+	line, err := ed.ReadLine(false)
+	if err != nil || line != "ab" {
+		t.Fatalf("paste with C1 = (%q, %v), want (\"ab\", nil)", line, err)
+	}
+
+	// Rendering C1 control runes replaces them with U+FFFD (width 1).
+	lay := layoutLine("", []rune{'a', '\u009b', 'b'}, 3, 80)
+	if string(lay.rendered) != "a\uFFFDb" || lay.endCol != 3 {
+		t.Errorf("C1 layout = (%q, endCol=%d), want (\"a\\uFFFDb\", 3)", lay.rendered, lay.endCol)
+	}
+
+	// Cursor on a zero-width rune right at col == cols wraps to (row+1, 0).
+	lay = layoutLine("", []rune{'a', 'b', 'c', 'd', '\u200b'}, 4, 4)
+	if lay.curRow != 1 || lay.curCol != 0 {
+		t.Errorf("cursor on ZW at col==cols: (%d, %d), want (1, 0)", lay.curRow, lay.curCol)
+	}
+}
+
+func TestPasteStartExitsSearchAndRedraws(t *testing.T) {
+	var out bytes.Buffer
+	ed := newStreamEditor(strings.NewReader("\x12\x1b[200~\x1b[201~\r"), &out, 80)
+	ed.history = []string{"prev"}
+	line, err := ed.ReadLine(false)
+	if err != nil || line != "" {
+		t.Fatalf("ReadLine = (%q, %v), want (\"\", nil)", line, err)
+	}
+	// After paste start exited search with an empty paste, redraw must have
+	// cleared the search prompt before Enter finished the line.
+	raw := out.String()
+	idx := strings.Index(raw, "(reverse-i-search)")
+	if idx < 0 {
+		t.Fatalf("expected search prompt in output %q", raw)
+	}
+	if !strings.Contains(raw[idx:], "\x1b[K") {
+		t.Errorf("expected redraw clearing search prompt after paste start; output=%q", raw)
+	}
+}

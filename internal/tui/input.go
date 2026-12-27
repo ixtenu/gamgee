@@ -52,9 +52,9 @@ func (u *ui) handleEvent(ev tcell.Event, stopClipTimer func()) error {
 
 	case *tcell.EventClipboard:
 		stopClipTimer()
+		u.clipReadDead = false
 		if u.clipWaiting {
 			u.clipWaiting = false
-			u.clipReadDead = false
 			u.term.Clipboard(e.Data())
 		}
 

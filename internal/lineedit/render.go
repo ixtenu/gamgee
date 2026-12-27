@@ -2,12 +2,29 @@ package lineedit
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/clipperhouse/displaywidth"
 
 	"github.com/ixtenu/gamgee/internal/frame"
 )
+
+func sanitizeCluster(cluster []rune) []rune {
+	for i, r := range cluster {
+		if r >= 0x80 && r <= 0x9f {
+			out := slices.Clone(cluster)
+			for j := i; j < len(out); j++ {
+				if out[j] >= 0x80 && out[j] <= 0x9f {
+					out[j] = utf8.RuneError
+				}
+			}
+			return out
+		}
+	}
+	return cluster
+}
 
 // clusterWidth returns the terminal column width of one grapheme cluster at
 // display column col.
@@ -24,13 +41,13 @@ func clusterWidth(cluster []rune, col int) int {
 			return 2
 		}
 	}
-	return displaywidth.String(string(cluster))
+	return displaywidth.String(string(sanitizeCluster(cluster)))
 }
 
 // writeCluster appends the terminal rendering of cluster to dst and returns its
 // display width at column col.  Tabs are rendered as spaces so erasing and
-// cursor math match the terminal reliably, and control bytes use caret
-// notation so they cannot corrupt escape state.
+// cursor math match the terminal reliably, C0/DEL bytes use caret notation, and
+// C1 control runes use U+FFFD so they cannot corrupt terminal escape state.
 func writeCluster(dst *bytes.Buffer, cluster []rune, col int) int {
 	w := clusterWidth(cluster, col)
 	if len(cluster) == 1 {
@@ -47,7 +64,7 @@ func writeCluster(dst *bytes.Buffer, cluster []rune, col int) int {
 			return 2
 		}
 	}
-	for _, r := range cluster {
+	for _, r := range sanitizeCluster(cluster) {
 		dst.WriteRune(r)
 	}
 	return w
@@ -101,7 +118,11 @@ func layoutLine(prefix string, buf []rune, cursor int, cols int) layoutResult {
 			col = 0
 		}
 		if markCursor {
-			curRow, curCol = row, col
+			if col == cols {
+				curRow, curCol = row+1, 0
+			} else {
+				curRow, curCol = row, col
+			}
 		}
 		writeCluster(&dst, cl, col)
 		col = min(col+w, cols)

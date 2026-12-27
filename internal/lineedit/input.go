@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -112,8 +113,45 @@ func (e *Editor) unreadBytes(b []byte) {
 	e.pending = next
 }
 
+// readSeqByte reads the next byte of an in-progress multi-byte sequence
+// (UTF-8 or escape), deferring resize and resume notifications until the next
+// top-level read so mid-sequence signals do not corrupt or drop input.
+func (e *Editor) readSeqByte(timeout time.Duration) (byte, error) {
+	var deadline time.Time
+	if timeout >= 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	for {
+		rem := timeout
+		if timeout >= 0 {
+			rem = time.Until(deadline)
+			if rem <= 0 {
+				return 0, errTimeout
+			}
+		}
+		b, err := e.readByte(rem)
+		if errors.Is(err, errResize) {
+			e.pendingResize = true
+			continue
+		}
+		if errors.Is(err, errResumed) {
+			e.pendingResumed = true
+			continue
+		}
+		return b, err
+	}
+}
+
 // readKey decodes the next keystroke, escape sequence, or UTF-8 rune from input.
 func (e *Editor) readKey() (keyEvent, error) {
+	if e.pendingResumed {
+		e.pendingResumed = false
+		return keyEvent{kind: keyResumed}, nil
+	}
+	if e.pendingResize {
+		e.pendingResize = false
+		return keyEvent{kind: keyResize}, nil
+	}
 	timedOut := false
 	for {
 		timeout := time.Duration(-1)
@@ -224,19 +262,34 @@ func (e *Editor) readPasteByte(b byte) (keyEvent, bool, error) {
 		return keyEvent{}, false, nil
 	}
 	if b >= utf8.RuneSelf {
-		return keyEvent{kind: keyRune, r: e.decodeUTF8(b)}, true, nil
+		r := e.decodeUTF8(b)
+		if unicode.IsControl(r) {
+			return keyEvent{}, false, nil
+		}
+		return keyEvent{kind: keyRune, r: r}, true, nil
 	}
 	return keyEvent{kind: keyRune, r: rune(b)}, true, nil
 }
 
 // readLiteral reads the next single byte or UTF-8 rune verbatim for Ctrl-V
-// quoted insert.  Resize events are returned so the caller can redraw and keep
-// waiting.
+// quoted insert.  Resize and resume events are returned so the caller can
+// redraw and keep waiting.
 func (e *Editor) readLiteral() (keyEvent, error) {
+	if e.pendingResumed {
+		e.pendingResumed = false
+		return keyEvent{kind: keyResumed}, nil
+	}
+	if e.pendingResize {
+		e.pendingResize = false
+		return keyEvent{kind: keyResize}, nil
+	}
 	b, err := e.readByte(-1)
 	if err != nil {
 		if errors.Is(err, errResize) {
 			return keyEvent{kind: keyResize}, nil
+		}
+		if errors.Is(err, errResumed) {
+			return keyEvent{kind: keyResumed}, nil
 		}
 		if errors.Is(err, io.EOF) {
 			return keyEvent{kind: keyEOF}, nil
@@ -257,7 +310,7 @@ func (e *Editor) decodeUTF8(b0 byte) rune {
 	buf[0] = b0
 	n := 1
 	for n < utf8.UTFMax && !utf8.FullRune(buf[:n]) {
-		b, err := e.readByte(escTimeout)
+		b, err := e.readSeqByte(escTimeout)
 		if err != nil {
 			break
 		}
@@ -272,13 +325,10 @@ func (e *Editor) decodeUTF8(b0 byte) rune {
 }
 
 func (e *Editor) readEscape() (keyEvent, error) {
-	b1, err := e.readByte(escTimeout)
+	b1, err := e.readSeqByte(escTimeout)
 	if err != nil {
 		if errors.Is(err, errTimeout) || errors.Is(err, io.EOF) {
 			return keyEvent{kind: keyEscape}, nil
-		}
-		if errors.Is(err, errResize) {
-			return keyEvent{kind: keyResize}, nil
 		}
 		return keyEvent{}, err
 	}
@@ -302,7 +352,7 @@ func (e *Editor) readEscape() (keyEvent, error) {
 	case '\x1b':
 		// Double Escape: treat the second Escape as bare Escape (or
 		// start of an Alt-prefixed CSI such as ESC ESC [ D).
-		b2, err := e.readByte(escTimeout)
+		b2, err := e.readSeqByte(escTimeout)
 		if err != nil {
 			if errors.Is(err, ErrStopped) {
 				return keyEvent{}, err
@@ -332,7 +382,7 @@ func (e *Editor) readEscape() (keyEvent, error) {
 }
 
 func (e *Editor) readSS3() (keyEvent, error) {
-	b, err := e.readByte(escTimeout)
+	b, err := e.readSeqByte(escTimeout)
 	if err != nil {
 		if errors.Is(err, ErrStopped) {
 			return keyEvent{}, err
@@ -365,7 +415,7 @@ func (e *Editor) readCSI() (keyEvent, error) {
 	var params []byte
 	var final byte
 	for range 32 {
-		b, err := e.readByte(escTimeout)
+		b, err := e.readSeqByte(escTimeout)
 		if err != nil {
 			if errors.Is(err, ErrStopped) {
 				return keyEvent{}, err
@@ -391,6 +441,10 @@ func parseCSI(params string, final byte) keyEvent {
 		parts := strings.Split(params, ";")
 		nums = make([]int, len(parts))
 		for i, p := range parts {
+			if p == "" {
+				nums[i] = 0
+				continue
+			}
 			n, err := strconv.Atoi(p)
 			if err != nil {
 				// Private-mode or malformed CSI sequence (such as SGR

@@ -1,4 +1,4 @@
-//go:build !unix && !windows
+//go:build !(linux || darwin || freebsd || netbsd || openbsd || dragonfly || solaris || windows)
 
 package lineedit
 

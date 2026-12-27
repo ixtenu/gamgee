@@ -1025,3 +1025,13 @@ func TestRunSavesBeforeFini(t *testing.T) {
 		t.Errorf("expected diagnostics on stderr after Screen.Fini")
 	}
 }
+
+func TestLateClipboardReplyClearsReadDead(t *testing.T) {
+	u := &ui{clipReadDead: true}
+	if err := u.handleEvent(tcell.NewEventClipboard([]byte("late")), func() {}); err != nil {
+		t.Fatalf("handleEvent: %v", err)
+	}
+	if u.clipReadDead {
+		t.Error("late EventClipboard did not clear clipReadDead")
+	}
+}

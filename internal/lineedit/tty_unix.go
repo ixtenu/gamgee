@@ -1,9 +1,10 @@
-//go:build unix
+//go:build linux || darwin || freebsd || netbsd || openbsd || dragonfly || solaris
 
 package lineedit
 
 import (
 	"io"
+	"math"
 	"os"
 	"os/signal"
 	"sync/atomic"
@@ -51,11 +52,17 @@ func newUnixTTY(in, out *os.File) ttyBackend {
 		return nil
 	}
 	var fds [2]int
-	if err := unix.Pipe(fds[:]); err != nil {
+	syscall.ForkLock.RLock()
+	err := unix.Pipe(fds[:])
+	if err == nil {
+		unix.CloseOnExec(fds[0])
+		unix.CloseOnExec(fds[1])
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
 		return nil
 	}
 	for _, fd := range fds {
-		unix.CloseOnExec(fd)
 		_ = unix.SetNonblock(fd, true)
 	}
 	return &unixTTY{
@@ -66,6 +73,13 @@ func newUnixTTY(in, out *os.File) ttyBackend {
 		pipeR: fds[0],
 		pipeW: fds[1],
 	}
+}
+
+func ioctlPgrp32(v int) int {
+	if v64 := int64(v); v64 > math.MaxInt32 && v64&0xffffffff == 0 {
+		return int(v64 >> 32)
+	}
+	return v
 }
 
 func (t *unixTTY) close() error {
@@ -144,7 +158,10 @@ func (t *unixTTY) waitForeground() error {
 			return ErrStopped
 		}
 		fg, err := unix.IoctlGetInt(t.inFd, unix.TIOCGPGRP)
-		if err != nil || fg <= 0 || fg == pgrp {
+		if err != nil {
+			return nil
+		}
+		if fg = ioctlPgrp32(fg); fg <= 0 || fg == pgrp {
 			return nil
 		}
 		contCh := make(chan os.Signal, 1)
@@ -251,6 +268,8 @@ func (t *unixTTY) reenterRaw() error {
 		break
 	}
 	_, _ = t.out.WriteString(enableBracketedPaste)
+	t.resumed.Store(false)
+	t.drainPipe()
 	return nil
 }
 
@@ -265,6 +284,16 @@ func (t *unixTTY) leaveRaw() {
 		t.sigCh = nil
 	}
 	t.drainPipe()
+	if t.stopped() {
+		if pgrp, err := unix.Getpgid(0); err == nil {
+			if fg, err := unix.IoctlGetInt(t.inFd, unix.TIOCGPGRP); err == nil {
+				if fg = ioctlPgrp32(fg); fg > 0 && fg != pgrp {
+					t.rawActive = false
+					return
+				}
+			}
+		}
+	}
 	_, _ = t.out.WriteString(disableBracketedPaste)
 	if t.orig != nil {
 		for setTermios(t.inFd, t.orig) == unix.EINTR {

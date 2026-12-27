@@ -161,11 +161,17 @@ type pollReader struct {
 
 func newPollReader(f *os.File, stop, intr <-chan struct{}) (*pollReader, error) {
 	var fds [2]int
-	if err := unix.Pipe(fds[:]); err != nil {
+	syscall.ForkLock.RLock()
+	err := unix.Pipe(fds[:])
+	if err == nil {
+		unix.CloseOnExec(fds[0])
+		unix.CloseOnExec(fds[1])
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
 		return nil, err
 	}
 	for _, fd := range fds {
-		unix.CloseOnExec(fd)
 		_ = unix.SetNonblock(fd, true)
 	}
 	return &pollReader{
@@ -282,6 +288,9 @@ func (r *pollReader) Read(p []byte) (int, error) {
 		if fds[0].Revents&unix.POLLIN != 0 {
 			n, err := r.f.Read(p)
 			if errors.Is(err, syscall.EIO) {
+				return 0, core.ErrStopped
+			}
+			if n == 0 && errors.Is(err, io.EOF) && fds[0].Revents&(unix.POLLHUP|unix.POLLERR) != 0 {
 				return 0, core.ErrStopped
 			}
 			return n, err

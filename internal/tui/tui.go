@@ -200,6 +200,9 @@ func Run(o Options) (exitCode int) {
 	}
 	s := o.Screen
 	if s == nil {
+		if !o.NoSignals {
+			waitForeground(nil)
+		}
 		var err error
 		s, err = tcell.NewScreen(tcell.OptControlStringLimit(0))
 		if err != nil {
@@ -374,6 +377,15 @@ loop:
 				gotSig = sig
 				break loop
 			default:
+			}
+			if u.o.Screen == nil && !u.o.NoSignals {
+				if sig := waitForeground(sigCh); sig != nil {
+					gotSig = sig
+					break loop
+				}
+				if contCh != nil {
+					drainSignals(contCh)
+				}
 			}
 			stopTicker()
 			stopClipTimer()
@@ -590,6 +602,14 @@ func (u *ui) suspend(contCh, sigCh chan os.Signal, stopTicker, stopClipTimer fun
 	case sig := <-sigCh:
 		return sig, nil
 	default:
+	}
+	if u.o.suspendStop == nil && u.o.Screen == nil && !u.o.NoSignals {
+		if sig := waitForeground(sigCh); sig != nil {
+			return sig, nil
+		}
+		if contCh != nil {
+			drainSignals(contCh)
+		}
 	}
 
 	if err := resumeScreen(u.screen); err != nil {

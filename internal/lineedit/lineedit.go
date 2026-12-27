@@ -67,10 +67,12 @@ type Editor struct {
 
 	// Input buffering across ReadLine calls so typeahead and multi-line
 	// pastes never lose bytes.
-	pending    []byte
-	pasting    bool
-	eatLF      bool
-	pasteMatch int
+	pending        []byte
+	pasting        bool
+	eatLF          bool
+	pasteMatch     int
+	pendingResize  bool
+	pendingResumed bool
 
 	// Display state for the line currently being edited.
 	prevCurRow int
@@ -194,6 +196,27 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 		}
 	}
 
+	handleResize := func() {
+		oldCols := e.cols
+		if e.tty != nil {
+			if w := e.tty.width(); w > 0 {
+				e.cols = w
+			}
+		}
+		if e.cols != oldCols {
+			prefix := ""
+			if searching {
+				prefix = searchPrefix()
+			}
+			lay := layoutLine(prefix, buf, cursor, e.cols)
+			if e.wrapped || e.prevEndRow > 0 || lay.endRow > 0 || lay.exactEndFill {
+				_, _ = e.out.Write([]byte("\r\n"))
+				e.resetDisplay()
+			}
+		}
+		redrawCurrent()
+	}
+
 	runSearch := func(start int, forward bool) bool {
 		q := string(searchQuery)
 		if q == "" {
@@ -290,24 +313,7 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 		// Handle events that behave the same in search and edit modes.
 		switch ev.kind {
 		case keyResize:
-			oldCols := e.cols
-			if e.tty != nil {
-				if w := e.tty.width(); w > 0 {
-					e.cols = w
-				}
-			}
-			if e.cols != oldCols {
-				prefix := ""
-				if searching {
-					prefix = searchPrefix()
-				}
-				lay := layoutLine(prefix, buf, cursor, e.cols)
-				if e.wrapped || e.prevEndRow > 0 || lay.endRow > 0 || lay.exactEndFill {
-					_, _ = e.out.Write([]byte("\r\n"))
-					e.resetDisplay()
-				}
-			}
-			redrawCurrent()
+			handleResize()
 			continue
 		case keyResumed:
 			if e.tty != nil {
@@ -321,6 +327,7 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 		case keyPasteStart:
 			if searching {
 				exitSearch(false)
+				e.redraw("", buf, cursor)
 			}
 			e.pasting = true
 			e.pasteMatch = 0
@@ -601,15 +608,17 @@ func (e *Editor) ReadLine(recordHistory bool) (string, error) {
 						}
 						return "", err
 					}
-					if lev.kind == keyResize || lev.kind == keyResumed {
+					if lev.kind == keyResize {
+						handleResize()
+						continue
+					}
+					if lev.kind == keyResumed {
 						if e.tty != nil {
 							if w := e.tty.width(); w > 0 {
 								e.cols = w
 							}
 						}
-						if lev.kind == keyResumed {
-							e.resetDisplay()
-						}
+						e.resetDisplay()
 						e.redraw("", buf, cursor)
 						continue
 					}

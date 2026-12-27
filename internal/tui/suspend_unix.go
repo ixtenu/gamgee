@@ -4,6 +4,7 @@ package tui
 
 import (
 	"errors"
+	"math"
 	"os"
 	"os/signal"
 	"syscall"
@@ -78,6 +79,65 @@ func drainSignals(ch chan os.Signal) {
 		case <-ch:
 		default:
 			return
+		}
+	}
+}
+
+func ioctlPgrp32(v int) int {
+	if v64 := int64(v); v64 > math.MaxInt32 && v64&0xffffffff == 0 {
+		return int(v64 >> 32)
+	}
+	return v
+}
+
+// waitForeground stops the process group with SIGTTOU while it is in the
+// background so tcell does not snapshot another foreground process's (such as
+// a shell's) terminal settings or fail tcsetattr when initializing, suspending,
+// or resuming the screen.  If a termination signal arrives on sigCh while
+// waiting, waitForeground returns it immediately.
+func waitForeground(sigCh chan os.Signal) os.Signal {
+	if signal.Ignored(unix.SIGTTOU) {
+		return nil
+	}
+	pgrp, err := unix.Getpgid(0)
+	if err != nil {
+		return nil
+	}
+	fd, err := unix.Open("/dev/tty", unix.O_RDWR|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil
+	}
+	defer unix.Close(fd)
+	for {
+		select {
+		case sig := <-sigCh:
+			return sig
+		default:
+		}
+		fg, err := unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+		if err != nil {
+			return nil
+		}
+		if fg = ioctlPgrp32(fg); fg <= 0 || fg == pgrp {
+			return nil
+		}
+		contCh := make(chan os.Signal, 1)
+		signal.Notify(contCh, unix.SIGCONT)
+		_ = unix.Kill(0, unix.SIGTTOU)
+		timer := time.NewTimer(suspendFallback)
+		select {
+		case <-contCh:
+			timer.Stop()
+			signal.Stop(contCh)
+		case sig := <-sigCh:
+			timer.Stop()
+			signal.Stop(contCh)
+			return sig
+		case <-timer.C:
+			signal.Stop(contCh)
+			// Orphaned process group where SIGTTOU is discarded:
+			// do not spin.
+			return nil
 		}
 	}
 }
