@@ -5,9 +5,10 @@ this repository.
 
 Gamgee is a variant of the sam text editor, written in Go as a single
 executable.  `README.md` describes it for users, `doc/gamgee.1` is its man page
-(rendered for GitHub in `doc/gamgee.1.md`), `doc/compat.md` records every known
-difference from plan9port's sam, `doc/limitations.md` lists known limitations,
-and `TODO.md` lists planned work.
+(rendered for GitHub in `doc/gamgee.1.md`), `doc/howto.md` has recipes for
+common editing tasks, `doc/scope.md` defines what is in and out of scope,
+`doc/compat.md` records every known difference from plan9port's sam,
+`doc/limitations.md` lists known limitations, and `TODO.md` lists planned work.
 
 ## Commands
 
@@ -223,6 +224,9 @@ if it should be bound by default), implement its behavior in `command` in
 - `doc/compat.md`: every difference in behavior from plan9port's sam, and the
   protocol additions.
 - `doc/limitations.md`: known limitations not planned to be changed.
+- `doc/scope.md`: what is in and out of scope for Gamgee.
+- `doc/howto.md`: recipes for common editing tasks using sam commands, external
+  tools, and `config.toml` bindings.
 - `doc/config.example.toml`: every setting, with its default.
 - `TODO.md`: planned work, bugs, and missing features.  Add actionable items
   that we want to do; delete what you fix.
