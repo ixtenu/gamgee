@@ -46,6 +46,22 @@ differences from sam, and [TODO.md](../TODO.md) lists planned work.
   `XCURSOR_SIZE` in the environment (for example, in `~/.config/environment.d/`)
   to match the desktop; supporting `cursor-shape-v1` would require patching Gio,
   which is out of scope.
+- **On Wayland, pasting once when the clipboard is empty, holds non-text data,
+  or offers only `text/plain;charset=utf-8` breaks further clipboard pastes for
+  the rest of the session.**  Gio's `ReadClipboard()` allocates an internal
+  cancellation channel before checking whether the clipboard has a supported
+  text offer, and returns without clearing it when none is found, blocking all
+  subsequent reads (so pastes time out after 500 ms and fall back to Gamgee's
+  internal snarf buffer until restart).  Gio's Wayland MIME list also spells the
+  UTF-8 MIME type `text/plain;charset=utf8` without the hyphen, so Wayland
+  applications that offer only `text/plain;charset=utf-8` trigger the same bug.
+  Fixing this requires patching Gio, which is out of scope.
+- **On Windows, multi-clause CJK IME composition can prematurely commit and
+  duplicate preedit text.**  When handling `WM_IME_COMPOSITION` with
+  `GCS_COMPSTR` and `GCS_DELTASTART`, Gio shifts the start of its composing
+  region forward by `GCS_DELTASTART`, leaving the earlier prefix outside the
+  composing region so subsequent composition updates re-insert it.  Fixing this
+  requires patching Gio, which is out of scope.
 - **On macOS, Command-Q exits immediately rather than warning about unwritten
   changes.** Gio binds Command-Q directly to `[NSApp terminate:]` without a
   confirmation delegate; Gamgee catches the termination notification and writes

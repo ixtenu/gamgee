@@ -168,7 +168,10 @@ In commands that take file names (`B`, `b`, `D`, `e`, `r`, `w`, `f`,
 `cd`, `S`, `L`), a backslash escapes a following space, tab, or
 backslash so that it is treated as part of the name (for example,
 `B my\ notes.txt`). A backslash before any other character is kept
-literally. Displayed file names omit escape backslashes.
+literally. On Windows, a leading `\\` followed by a character other than
+space, tab, or backslash is kept as a UNC prefix (for example,
+`B \\server\share\file.txt`). Displayed file names omit escape
+backslashes.
 
 In file-name commands, a leading `~` (alone or followed by `/`) expands
 to the user's home directory (`HOME`, or `USERPROFILE` on Windows if
@@ -414,7 +417,8 @@ Set the current file to the first file in *file-list* that is already in
 the menu. If no file matches exactly, `gamgee` compares each name
 against the basename of each open file's displayed name, and then
 selects the first open file whose displayed name contains the name as a
-substring (skipping the command window and nameless files). Trailing
+substring (skipping the command window and nameless files, and checking
+regular files before falling back to `W` shell windows). Trailing
 `:`*line* references are supported on both exact and fuzzy matches. An
 empty argument (`b` followed by a space) selects a nameless file without
 fuzzy matching. The list may instead be written `<`*shell-command*, in
@@ -665,14 +669,16 @@ New lines copy the leading spaces and tabs of the preceding line
 `trim` / `notrim`  
 Writing the whole file removes trailing spaces and tabs from every line,
 updating both the external file and the buffer as a single undoable
-change (default `notrim`). Writing a partial address leaves the text
-untouched.
+change (default `notrim`). Writing a copy to another file name trims
+only what is written without modifying the open buffer, and writing a
+partial address leaves the text untouched.
 
 `finalnl` / `nofinalnl`  
 Writing the whole file appends a newline if the last line lacks one,
 updating both the external file and the buffer as a single undoable
 change (combined with `trim` if both are enabled; default `nofinalnl`).
-An empty file stays empty.
+Writing a copy to another file name leaves the open buffer untouched,
+and an empty file stays empty.
 
 `reload` / `noreload`  
 Automatically reload clean files that change on disk (default `reload`).
@@ -1478,8 +1484,9 @@ Scroll by one window minus one line.
 Scroll by one line.
 
 `del`, `delbs`, `delword`, `delwordfwd`, `delbol`  
-Delete a grapheme cluster forward or backward, a word backward or
-forward, or to the start of the line.
+Delete the current selection if non-empty; otherwise delete a grapheme
+cluster forward or backward, a word backward or forward, or to the start
+of the line.
 
 `cut`, `snarf`, `paste`, `exchange`  
 Snarf buffer and system clipboard operations.

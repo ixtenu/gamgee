@@ -348,6 +348,11 @@ a backslash escapes a following space, tab, or backslash so that it is treated
 as part of the name
 .Pq for example, Li "B my\e notes.txt" .
 A backslash before any other character is kept literally.
+On Windows, a leading
+.Li \e\e
+followed by a character other than space, tab, or backslash is kept as a UNC
+prefix
+.Pq for example, Li "B \e\eserver\eshare\efile.txt" .
 Displayed file names omit escape backslashes.
 .Pp
 In file-name commands, a leading
@@ -778,7 +783,7 @@ If no file matches exactly,
 compares each name against the basename of each open file's displayed name, and
 then selects the first open file whose displayed name contains the name as a
 substring
-.Pq skipping the command window and nameless files .
+.Pq skipping the command window and nameless files, and checking regular files before falling back to Ic W No shell windows .
 Trailing
 .Li \&: Ns Ar line
 references are supported on both exact and fuzzy matches.
@@ -1230,12 +1235,14 @@ New lines copy the leading spaces and tabs of the preceding line
 Writing the whole file removes trailing spaces and tabs from every line,
 updating both the external file and the buffer as a single undoable change
 .Pq default Cm notrim .
-Writing a partial address leaves the text untouched.
+Writing a copy to another file name trims only what is written without modifying
+the open buffer, and writing a partial address leaves the text untouched.
 .It Cm finalnl No / Cm nofinalnl
 Writing the whole file appends a newline if the last line lacks one, updating
 both the external file and the buffer as a single undoable change
 .Pq combined with Cm trim No if both are enabled; default Cm nofinalnl .
-An empty file stays empty.
+Writing a copy to another file name leaves the open buffer untouched, and an
+empty file stays empty.
 .It Cm reload No / Cm noreload
 Automatically reload clean files that change on disk
 .Pq default Cm reload .
@@ -2588,8 +2595,8 @@ Scroll by one window minus one line.
 .It Cm scrollupline , scrolldownline
 Scroll by one line.
 .It Cm del , delbs , delword , delwordfwd , delbol
-Delete a grapheme cluster forward or backward, a word backward or forward, or to
-the start of the line.
+Delete the current selection if non-empty; otherwise delete a grapheme cluster
+forward or backward, a word backward or forward, or to the start of the line.
 .It Cm cut , snarf , paste , exchange
 Snarf buffer and system clipboard operations.
 .It Cm escape
