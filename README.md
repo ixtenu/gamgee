@@ -139,49 +139,56 @@ more detail below and in [gamgee(1)](doc/gamgee.1.md).
 
 ## Dependencies
 
-Go 1.26 or later is required.  The graphical interface is drawn with
-[Gio](https://gioui.org) and [FreeType](https://freetype.org), which need a C
-compiler, `pkg-config`, and the development files for FreeType, Wayland, X11,
-xkbcommon, EGL, and Vulkan.  If using the Nix package manager, running
-`nix-shell` will start an interactive shell from [shell.nix](shell.nix) that has
-Go and the libraries the interface needs.
+Go 1.26 or later is required.  For builds which exclude the graphical interface
+(`-tags nogui`), Go is the only dependency.  Go can be installed from
+[go.dev](https://go.dev/dl/) or via a package manager.  If the packager manager
+provides a version of Go older than 1.26, that may still work: Go 1.21 and later
+automatically download the newer Go that Gamgee's `go.mod` requires, unless
+`GOTOOLCHAIN` is set to `local` or the download is blocked.  If the package
+manager provides a version of Go older than 1.21, or if the older Go cannot
+download a newer one, then download and install Go directly from go.dev.
+
+The graphical interface is drawn with [Gio](https://gioui.org) and
+[FreeType](https://freetype.org), which need a C compiler, `pkg-config`, and the
+development files for FreeType, Wayland, X11, xkbcommon, EGL, and Vulkan.
+
+### Nix
+
+If using the Nix package manager, running `nix-shell` will start an interactive
+shell from [shell.nix](shell.nix) that has Go and the libraries the graphical
+interface needs.
 
 ### Ubuntu 26.04 and Debian 13
 
-Install the build dependencies with `apt`.
+Install the build dependencies with `apt`:
 
     sudo apt install golang-go build-essential pkg-config libfreetype-dev \
         libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-dev \
         libxkbcommon-x11-dev libxcursor-dev libxfixes-dev libegl-dev \
         libvulkan-dev
 
-Debian 13 packages Go 1.24, but that is enough: Go 1.21 and later automatically
-download the newer Go that Gamgee's `go.mod` requires, unless `GOTOOLCHAIN` is
-set to `local` or the download is blocked.  If the packaged Go is older than
-1.21 or cannot download a newer one, install Go from
-[go.dev](https://go.dev/dl/) instead of `golang-go`.  The tests that run the
-full program under a compositor and validate the desktop entry also need the
-following packages, and are skipped without them:
+The tests that run the full program under a compositor and validate the desktop
+entry also need the following packages, and are skipped without them:
 
     sudo apt install weston xwayland desktop-file-utils
 
 ### Arch Linux and derivatives
 
-Install the build dependencies with `pacman` on Arch Linux and its derivatives,
-including EndeavourOS.
+Install the build dependencies with `pacman` on Arch Linux and its derivatives
+(e.g., EndeavourOS):
 
     sudo pacman -S --needed go base-devel freetype2 wayland libx11 libxcb \
         libxkbcommon libxkbcommon-x11 libxcursor libxfixes libglvnd \
         vulkan-headers vulkan-icd-loader
 
 The window tests and desktop entry validation are skipped without the following
-packages.
+packages:
 
     sudo pacman -S --needed weston xorg-xwayland desktop-file-utils
 
 ### Fedora
 
-Install the build dependencies with `dnf`.
+Install the build dependencies with `dnf`:
 
     sudo dnf install golang gcc make pkgconf-pkg-config freetype-devel \
         wayland-devel libX11-devel libxcb-devel libxkbcommon-devel \
@@ -189,7 +196,7 @@ Install the build dependencies with `dnf`.
         libglvnd-devel vulkan-headers vulkan-loader
 
 The window tests and desktop entry validation are skipped without the following
-packages.
+packages:
 
     sudo dnf install weston xorg-x11-server-Xwayland desktop-file-utils
 
@@ -237,9 +244,8 @@ and restarting Xorg works around this:
 
 ### NetBSD, DragonFly BSD, and OpenIndiana
 
-Since Gio (the library which Gamgee uses to draw its GUI) does not support these
-platforms, the only way to build Gamgee for them is with `-tags nogui`; hence,
-the only dependency is Go itself.
+Since Gio does not support these platforms, the only way to build Gamgee for
+them is with `-tags nogui`; hence, the only dependency is Go itself.
 
     pkgin install go    # NetBSD
     pkg install go      # DragonFly BSD
@@ -261,10 +267,14 @@ Gamgee falls back to Apple's software OpenGL renderer).
 
 ### Windows
 
-Install Go 1.26 or later from [go.dev](https://go.dev/dl/).  No C compiler,
-cgo, `pkg-config`, or FreeType installation is needed: on Windows, Gamgee builds
-with `CGO_ENABLED=0`, using Gio's Direct3D 11 backend and a built-in pure-Go
-glyph rasterizer.
+Install Go 1.26 or later from [go.dev](https://go.dev/dl/) or via the Windows
+Package Manager:
+
+    winget install GoLang.Go
+
+No C compiler, cgo, `pkg-config`, or FreeType installation is needed: on
+Windows, Gamgee builds with `CGO_ENABLED=0`, using Gio's Direct3D 11 backend and
+a built-in pure-Go glyph rasterizer.
 
     go build ./cmd/gamgee                                           # gamgee.exe (console + GUI/TUI/CLI)
     go build -ldflags="-H=windowsgui" -o gamgeew.exe ./cmd/gamgee   # GUI without a console window
@@ -276,6 +286,28 @@ so Windows does not open a console window behind the editor.  For text mode
 (`-t`), Windows Terminal is recommended over the legacy console host
 (`conhost.exe`).  Remote open (`-B` and `-E`) uses Windows `AF_UNIX` sockets
 (Windows 10 build 1803 and later).
+
+Gamgee is designed to be used in conjunction with external Unix utility programs
+(see [doc/howto.md](doc/howto.md) for some examples).  Running Gamgee on Windows
+without such programs is a relatively impoverished experience; hence it is
+recommended (but not required) to install a Windows version of these utility
+programs and to make them available in your `%PATH%` when running Gamgee.  Some
+options:
+
+- [uutils](https://uutils.org/): cross-platform Unix utility programs.
+- [MSYS2](https://www.msys2.org/): the base installation includes a Windows port
+  of GNU coreutils; additional useful programs can be installed via `pacman`.
+- [busybox-w32](https://frippery.org/busybox/): Windows port of BusyBox, which
+  provides a lightweight all-in-one implementation of Unix utility programs.
+  For convenient use with Gamgee, create an NTFS symbolic link for each of the
+  individual utilities, e.g.: `busybox --install C:\BusyBox-W32-Bin`.
+
+Alternatively, Windows users can run a Linux build of Gamgee inside [WSL][wsl],
+where the Unix utility programs are already available; this also allows using
+features only provided by Unix versions of Gamgee (mostly notably, `W` shell
+windows).
+
+[wsl]: https://learn.microsoft.com/en-us/windows/wsl/install
 
 ### Comparing with sam
 
