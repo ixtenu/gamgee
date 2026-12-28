@@ -358,6 +358,31 @@ func TestShellTwinsizeAndControlCWithSelection(t *testing.T) {
 	s.waitScreen("snarfmesnarfme")
 }
 
+func TestShellIMEPreeditSurvivesEcho(t *testing.T) {
+	s := newTermWinSession(t)
+	s.term.Command(`W sh -c 'printf "%s " IME_PROMPT; cat'`)
+	s.waitScreen("IME_PROMPT ")
+
+	// Commit one Hangul syllable and immediately start the next preedit in
+	// one batch; the host's Hgrowdata/Hsetdot echo for "한" must shift the
+	// preedit anchor instead of canceling "그".
+	s.term.IMECommit(0, 0, "한")
+	s.term.SetPreedit("그", 1, 1)
+	s.settle()
+
+	st := s.term.IMEState()
+	if !st.Composing {
+		t.Fatalf("shell preedit was cleared after echo: %+v", st)
+	}
+	if !strings.HasSuffix(st.Text, "한그") {
+		t.Fatalf("shell IMEState.Text = %q, want suffix %q", st.Text, "한그")
+	}
+	if st.Comp1-st.Comp0 != 1 || st.Sel0 != st.Comp1 || st.Sel1 != st.Comp1 {
+		t.Fatalf("shell preedit range/sel = comp[%d,%d] sel[%d,%d], want 1-rune preedit with caret at end",
+			st.Comp0, st.Comp1, st.Sel0, st.Sel1)
+	}
+}
+
 func fmtSize(rows, cols int) string {
 	if runtime.GOOS == "illumos" || runtime.GOOS == "solaris" {
 		return "rows = " + itoa(rows) + "; columns = " + itoa(cols) + ";"

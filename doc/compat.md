@@ -436,9 +436,10 @@ Intentional differences from samterm:
 - Key bindings are configurable through a binding table using deadpixi sam's
   commands rather than hard-coded.  The defaults are listed in
   `doc/config.example.toml`.
-- Pressing Backspace or Delete with text selected deletes only the selection.
-  samterm's source code appears to delete one additional character afterward,
-  though this has not been verified by running it.
+- Pressing Backspace, Delete, `delword` (`Control-W`), `delwordfwd`, or
+  `delbol` (`Control-U`) with text selected deletes only the selection.
+  samterm's source code deletes past the selection for Backspace, Delete, `^W`,
+  and `^U`.
 - With a file's `expand` option set, Tab inserts spaces up to the next tab stop,
   and pressing Backspace (or Control-H) with no selection after a space in
   leading indentation (spaces or tabs only before the cursor) deletes spaces

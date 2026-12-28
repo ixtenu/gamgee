@@ -419,3 +419,24 @@ func TestEscapeSyncsDotAndCtlwCombiningCluster(t *testing.T) {
 		t.Errorf("after C-w on combining cluster: first line = %q, want %q", got, "a \n")
 	}
 }
+
+func TestDelWordAndDelBolDeleteActiveSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  keys.Key
+	}{
+		{"DelWord", keys.Key{Mods: keys.Ctrl, Name: "W"}},
+		{"DelBol", keys.Key{Mods: keys.Ctrl, Name: "U"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTypingSession(t, image.Pt(60, 20), "alpha beta gamma\n")
+			s.term.Command("/beta/")
+			s.settle()
+			s.term.Key(tc.key)
+			s.settle()
+			if got := fileFirstLine(t, s.term.Scene()); got != "alpha  gamma\n" {
+				t.Errorf("%s with \"beta\" selected: line = %q, want %q", tc.name, got, "alpha  gamma\n")
+			}
+		})
+	}
+}

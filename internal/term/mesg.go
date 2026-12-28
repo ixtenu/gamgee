@@ -244,12 +244,13 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 
 	case proto.Hgrow:
 		if t.havetext(m) {
-			if t.preedit.l != nil && t.preedit.l.text.tag == m {
+			if t.preedit.l != nil && t.preedit.l.text.tag == m && !t.preedit.l.text.shell {
 				t.ClearPreedit()
 			}
 			n := t.inlong(6)
 			t.shiftTypingGrow(m, l, n)
 			t.hgrow(m, l, n, true)
+			t.shiftPreeditGrow(m, l, n)
 		}
 
 	case proto.Hnewname:
@@ -353,14 +354,16 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		if !t.havetext(m) {
 			break
 		}
-		if t.preedit.l != nil && t.preedit.l.text.tag == m {
+		if t.preedit.l != nil && t.preedit.l.text.tag == m && !t.preedit.l.text.shell {
 			t.ClearPreedit()
 		}
 		n := t.inlong(6)
-		t.shiftTypingGrow(m, l, n)
-		t.hgrow(m, l, n, false)
+		pos := l
+		t.shiftTypingGrow(m, pos, n)
+		t.hgrow(m, pos, n, false)
 		t.whichtext(m).lock++ // fake the request
-		l += t.hdata(m, l, t.indata[10:])
+		l += t.hdata(m, pos, t.indata[10:])
+		t.shiftPreeditGrow(m, pos, n)
 		t.checkscroll(m, l)
 
 	case proto.Hmoveto:
@@ -385,12 +388,13 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 
 	case proto.Hcut:
 		if t.havetext(m) {
-			if t.preedit.l != nil && t.preedit.l.text.tag == m {
+			if t.preedit.l != nil && t.preedit.l.text.tag == m && !t.preedit.l.text.shell {
 				t.ClearPreedit()
 			}
 			old := t.inlong(6)
 			t.hcut(m, l, old)
 			t.shiftTypingCut(m, l, old)
+			t.shiftPreeditCut(m, l, old)
 		}
 
 	case proto.Hclose:
@@ -773,13 +777,16 @@ func (t *Term) hsetdot(m, p0, p1 int) {
 	if t.popup != nil && t.popup.l.text.tag == m {
 		t.dismissPopup()
 	}
-	if t.preedit.l != nil && t.preedit.l.text.tag == m {
+	tx := t.whichtext(m)
+	if t.preedit.l != nil && t.preedit.l.text.tag == m && !tx.shell {
 		t.ClearPreedit()
 	}
-	tx := t.whichtext(m)
 	l := &tx.l[tx.front]
 	t.flushtyping(true)
 	t.flsetselect(l, p0, p1)
+	if tx.shell {
+		t.syncPreeditAnchor(l)
+	}
 }
 
 const maxCenterSteps = 256

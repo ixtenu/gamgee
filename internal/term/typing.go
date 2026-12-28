@@ -241,9 +241,9 @@ func (t *Term) typing(l *Flayer) {
 				return
 			}
 			a = l.p0
-		case k.cmd == keys.DelBS || k.cmd == keys.Del || k.cmd == keys.DelWordFwd:
-			// Delete only the selection (unlike sam's Backspace and
-			// Delete, which go on to delete one more character).
+		case k.cmd == keys.DelBS || k.cmd == keys.Del || k.cmd == keys.DelWord || k.cmd == keys.DelWordFwd || k.cmd == keys.DelBol:
+			// Delete only the selection (unlike sam's Backspace,
+			// Delete, ^W, and ^U, which delete past it).
 			t.kbdq = t.kbdq[1:]
 			t.flushtyping(true)
 			t.cut(tx, tx.front, keep, true)
@@ -1114,7 +1114,7 @@ func (t *Term) command(l *Flayer, k keystroke) {
 		}
 
 	case keys.DelWord, keys.DelWordFwd, keys.DelBol, keys.DelBS, keys.Del:
-		if (k.cmd == keys.DelWordFwd || k.cmd == keys.DelBS || k.cmd == keys.Del) && a != l.p1 {
+		if a != l.p1 {
 			t.flushtyping(true)
 			t.cut(tx, w, keep, true)
 			return

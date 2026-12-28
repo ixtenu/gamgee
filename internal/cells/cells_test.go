@@ -228,3 +228,35 @@ func TestRenderEastAsianASCII(t *testing.T) {
 		t.Errorf("sweep corner cell(0,0) = %+v; want '+' width 1 SweepEdge", *c)
 	}
 }
+
+func TestCurrentTickClampedInsideTextClip(t *testing.T) {
+	m := WideMeasurer{}
+	textRect := image.Rect(2, 1, 5, 2) // 3 columns: X = 2, 3, 4; border at X = 5
+	scene := &term.Scene{
+		Screen: image.Rect(0, 0, 6, 3),
+		Windows: []term.Window{
+			{
+				R:       image.Rect(0, 0, 6, 3),
+				Border:  1,
+				Current: true,
+				Scroll:  image.Rect(1, 1, 2, 2),
+				Thumb:   image.Rect(1, 1, 2, 2),
+				Text:    textRect,
+				Tick:    true,
+				TickAt:  image.Pt(5, 1), // at textRect.Max.X (right border)
+			},
+		},
+	}
+	g := RenderWith(scene, m)
+	if g.CurrentTick == nil || *g.CurrentTick != image.Pt(4, 1) {
+		t.Fatalf("CurrentTick = %v, want (4,1)", g.CurrentTick)
+	}
+
+	// An empty text area must omit CurrentTick rather than placing it on a border.
+	scene.Windows[0].Text = image.Rect(2, 1, 2, 2)
+	scene.Windows[0].TickAt = image.Pt(2, 1)
+	g = RenderWith(scene, m)
+	if g.CurrentTick != nil {
+		t.Fatalf("CurrentTick on empty text clip = %v, want nil", *g.CurrentTick)
+	}
+}

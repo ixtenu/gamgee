@@ -71,7 +71,7 @@ func (t *Term) ClearPreedit() {
 
 // syncPreeditAnchor keeps an active preedit on l anchored to l's updated
 // selection after queued local edits (such as an IMECommit drained once the
-// host unlocks) shift the cursor.
+// host unlocks) or shell window updates shift the cursor.
 func (t *Term) syncPreeditAnchor(l *Flayer) {
 	if t.preedit.l != l {
 		return
@@ -80,6 +80,46 @@ func (t *Term) syncPreeditAnchor(l *Flayer) {
 	t.preedit.p0 = l.p0
 	t.preedit.p1 = l.p1
 	t.preedit.local = l.p1-l.p0 > 2*maxIMEContext || r.contig(l.p0, l.p1, true) < l.p1-l.p0
+}
+
+// shiftPreeditGrow keeps an active preedit in a shell window anchored across
+// host-inserted text (such as a PTY echo of a prior IMECommit) instead of
+// canceling composition.
+func (t *Term) shiftPreeditGrow(m, pos, n int) {
+	l := t.preedit.l
+	if l == nil || l.text.tag != m || !l.text.shell {
+		return
+	}
+	if pos <= t.preedit.p0 {
+		t.preedit.p0 += n
+		t.preedit.p1 += n
+	} else if pos < t.preedit.p1 {
+		t.preedit.p1 += n
+	}
+	r := &l.text.rasp
+	t.preedit.local = t.preedit.p1-t.preedit.p0 > 2*maxIMEContext || r.contig(t.preedit.p0, t.preedit.p1, true) < t.preedit.p1-t.preedit.p0
+}
+
+// shiftPreeditCut keeps an active preedit in a shell window anchored across
+// host-deleted text (such as scrollback trimming or Tshellcut).
+func (t *Term) shiftPreeditCut(m, pos, n int) {
+	l := t.preedit.l
+	if l == nil || l.text.tag != m || !l.text.shell {
+		return
+	}
+	shift := func(p int) int {
+		if p <= pos {
+			return p
+		}
+		if p <= pos+n {
+			return pos
+		}
+		return p - n
+	}
+	t.preedit.p0 = shift(t.preedit.p0)
+	t.preedit.p1 = shift(t.preedit.p1)
+	r := &l.text.rasp
+	t.preedit.local = t.preedit.p1-t.preedit.p0 > 2*maxIMEContext || r.contig(t.preedit.p0, t.preedit.p1, true) < t.preedit.p1-t.preedit.p0
 }
 
 // IMECommit clears any active preedit, optionally deletes delBefore runes

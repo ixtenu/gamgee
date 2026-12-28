@@ -398,9 +398,14 @@ func RenderWith(s *term.Scene, m frame.Measurer) *Grid {
 			pt := w.TickAt.Add(off)
 			g.Ticks = append(g.Ticks, pt)
 			if w.Current {
-				if pt.In(screenRect) {
-					p := pt
-					g.CurrentTick = &p
+				if !textClip.Empty() && pt.Y >= textClip.Min.Y && pt.Y < textClip.Max.Y {
+					if pt.X == textClip.Max.X {
+						pt.X = textClip.Max.X - 1
+					}
+					if pt.In(textClip) {
+						p := pt
+						g.CurrentTick = &p
+					}
 				}
 			} else if pt.In(textClip) {
 				g.at(pt.X, pt.Y).Tick = true
