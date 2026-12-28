@@ -343,11 +343,16 @@ func Load(path string) (cfg *Config, warnings []string, err error) {
 	cfg.Colors.Shell = cs
 
 	// In a fixed order, so that the same file always gives the same error.
+	seenKeys := make(map[keys.Key]string, len(f.Keys))
 	for _, name := range slices.Sorted(maps.Keys(f.Keys)) {
 		k, err := keys.ParseKey(name)
 		if err != nil {
 			return fail("keys", err)
 		}
+		if prev, dup := seenKeys[k]; dup {
+			return fail("keys", fmt.Errorf("duplicate binding for %s (%q and %q)", k, prev, name))
+		}
+		seenKeys[k] = name
 		if f.Keys[name] == "unbound" {
 			cfg.Keys.Unbind(k)
 			continue

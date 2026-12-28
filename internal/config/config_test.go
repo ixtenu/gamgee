@@ -665,3 +665,20 @@ func TestExampleFile(t *testing.T) {
 		t.Errorf("example's font is %+v, want the default", cfg.Font)
 	}
 }
+
+func TestDuplicateKeySpellingsError(t *testing.T) {
+	for _, src := range []string{
+		"[keys]\n\"C-a\" = \"bol\"\n\"C-A\" = \"eol\"\n",
+		"[keys]\n\"C-S-z\" = \"bol\"\n\"S-C-z\" = \"eol\"\n",
+	} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "config.toml")
+		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := Load(path)
+		if err == nil || !strings.Contains(err.Error(), "duplicate binding") {
+			t.Fatalf("Load(%q): err = %v, want duplicate binding error", src, err)
+		}
+	}
+}

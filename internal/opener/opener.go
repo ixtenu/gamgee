@@ -71,6 +71,9 @@ func Resolve(text, base string) (Action, error) {
 	}
 	if err != nil {
 		if urlRE.MatchString(text) {
+			if trimmed := trimURL(text); urlRE.MatchString(trimmed) {
+				return Action{External: trimmed}, nil
+			}
 			return Action{External: text}, nil
 		}
 		// Text picked out of prose may have brought punctuation with
@@ -99,6 +102,39 @@ func Resolve(text, base string) (Action, error) {
 		a.Commands = append(a.Commands, line)
 	}
 	return a, nil
+}
+
+// trimURL strips trailing prose punctuation (.,;:"') and unbalanced closing
+// delimiters ()]}>) from a URL while preserving balanced delimiters such as
+// parentheses in Wikipedia links.
+func trimURL(s string) string {
+	for len(s) > 0 {
+		last := s[len(s)-1]
+		switch last {
+		case '.', ',', ';', ':', '"', '\'':
+			s = s[:len(s)-1]
+		case ')', ']', '}', '>':
+			var open byte
+			switch last {
+			case ')':
+				open = '('
+			case ']':
+				open = '['
+			case '}':
+				open = '{'
+			case '>':
+				open = '<'
+			}
+			if strings.Count(s, string(last)) > strings.Count(s, string(open)) {
+				s = s[:len(s)-1]
+				continue
+			}
+			return s
+		default:
+			return s
+		}
+	}
+	return s
 }
 
 // splitLinePrefix returns each file:line: prefix in s, where file is non-empty
