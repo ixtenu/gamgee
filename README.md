@@ -235,6 +235,16 @@ and restarting Xorg works around this:
         Option "MIT-SHM" "Disable"
     EndSection
 
+### NetBSD, DragonFly BSD, and OpenIndiana
+
+Since Gio (the library which Gamgee uses to draw its GUI) does not support these
+platforms, the only way to build Gamgee for them is with `-tags nogui`; hence,
+the only dependency is Go itself.
+
+    pkgin install go    # NetBSD
+    pkg install go      # DragonFly BSD
+    pkg install golang  # OpenIndiana
+
 ### macOS
 
 Install the Xcode Command Line Tools (`xcode-select --install`), then install
