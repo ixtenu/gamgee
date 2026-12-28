@@ -794,10 +794,37 @@ func TestOutflushDeferral(t *testing.T) {
 		}
 	})
 
-	t.Run("hiccough inside outflush clears waitack", func(t *testing.T) {
+	t.Run("unknown tag inside outflush is ignored without unwinding", func(t *testing.T) {
 		var wire bytes.Buffer
-		// Tcheck with a bogus tag triggers whichfile -> hiccough("").
+		// Stale Tcheck, Trequest, and Torigin with unknown tags arriving while
+		// outflush awaits Tack must be ignored without unwinding outflush or
+		// leaving outbuffered false; Tack then finishes outflush cleanly.
 		wire.Write([]byte{byte(Tcheck), 2, 0, 0x99, 0x00})
+		wire.Write([]byte{byte(Trequest), 8, 0, 0x99, 0x00, 0, 0, 0, 0, 10, 0})
+		wire.Write([]byte{byte(Torigin), 10, 0, 0x99, 0x00, 0, 0, 0, 0, 1, 0, 0, 0})
+		wire.Write([]byte{byte(Tack), 0, 0})
+
+		var out bytes.Buffer
+		s := newSam(bytes.NewReader(wire.Bytes()), &out, io.Discard)
+		s.outbuffered = true
+		s.outT0(Hunlock)
+		s.outflush()
+		if s.waitack {
+			t.Error("waitack remained true after outflush")
+		}
+		if !s.outbuffered {
+			t.Error("outbuffered was not restored to true after outflush")
+		}
+		if s.outmsg != 0 {
+			t.Errorf("outmsg = %d, want 0", s.outmsg)
+		}
+	})
+
+	t.Run("unwind inside outflush restores waitack and outbuffered", func(t *testing.T) {
+		var wire bytes.Buffer
+		// An invalid message type (> TMAX) panics inside outflush; defer must
+		// restore waitack, outmsg, and outbuffered.
+		wire.Write([]byte{byte(TMAX + 1), 0, 0})
 
 		var out bytes.Buffer
 		s := newSam(bytes.NewReader(wire.Bytes()), &out, io.Discard)
@@ -807,19 +834,20 @@ func TestOutflushDeferral(t *testing.T) {
 		unwound := false
 		func() {
 			defer func() {
-				if r := recover(); r == (mainloopJump{}) {
+				if recover() != nil {
 					unwound = true
-				} else if r != nil {
-					panic(r)
 				}
 			}()
 			s.outflush()
 		}()
 		if !unwound {
-			t.Fatal("expected hiccough unwind from bad Tcheck tag")
+			t.Fatal("expected unwind from invalid message type")
 		}
 		if s.waitack {
-			t.Error("waitack remained true after hiccough inside outflush")
+			t.Error("waitack remained true after unwind inside outflush")
+		}
+		if !s.outbuffered {
+			t.Error("outbuffered remained false after unwind inside outflush")
 		}
 	})
 }

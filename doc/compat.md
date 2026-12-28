@@ -118,18 +118,21 @@ uses a different protocol version, so the protocol cases do not apply.
   it takes no address and requires a current file.  No recorded case uses `P`.
 - When no menu file matches a name given to `b` exactly, Gamgee falls back to
   fuzzy matching against each menu file's displayed name (skipping the command
-  window and nameless files): first matching the name against the basename of
-  each displayed name, and then selecting the first file whose displayed name
-  contains it as a substring, as documented in deadpixi sam's `sam(1)` (fixing
-  deadpixi's reversed `basename` check and empty-name match).  A trailing
-  `:line` reference is also recognized on fuzzy matches, with literal matches
-  taking precedence.  `b <command` and an empty `b ` (which selects a nameless
-  file) do not perform fuzzy matching, and `B` and `D` remain exact.  No
-  recorded case is affected.
+  window and nameless files): regular files are searched first (matching against
+  the displayed basename, then as a substring), falling back to `W` shell
+  windows only when no regular file matches, as documented in deadpixi sam's
+  `sam(1)` (fixing deadpixi's reversed `basename` check and empty-name match).
+  A trailing `:line` reference is also recognized on fuzzy matches of regular
+  files, with literal matches taking precedence.  `b <command` and an empty `b `
+  (which selects a nameless file) do not perform fuzzy matching, and `B`, `D`,
+  and `"pat"` file addresses ignore shell windows and remain exact.  No recorded
+  case is affected.
 - With the `trim` option set, writing a whole file removes trailing spaces and
-  tabs from every line.
+  tabs from every line.  Writing a copy to another file name (`w other`) tidies
+  the written bytes without modifying or dirtying the open buffer.
 - With the `finalnl` option set, writing a whole file whose last line lacks a
-  newline appends one, avoiding the `last char not newline` warning.
+  newline appends one, avoiding the `last char not newline` warning.  As with
+  `trim`, writing a copy to another file name leaves the open buffer untouched.
 - Reading a file (at startup, via `B`, `e`, or `r`, or on reload) converts each
   CR LF into LF; sam keeps the CRs in the buffer.  If most of a file's lines
   ended in CR LF, its `crlf` option is enabled, and writing it converts each LF
@@ -181,15 +184,17 @@ uses a different protocol version, so the protocol cases do not apply.
   `-o noreload`.  All other imported cases pass with `reload` enabled.
 - In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f`, `cd`, `S`, or `L`,
   a backslash escapes a following space, tab, or backslash so it is treated as
-  part of the name (e.g., `B my\ notes` opens `my notes`).  In sam, a file name
-  ends at the first whitespace character and backslashes are always literal; in
-  Gamgee, a backslash before any other character remains literal.  (By
-  comparison, deadpixi's sam treats a backslash as an escape before any
-  character, and its `e`, `r`, `w`, and `f` commands take the rest of the line.)
-  File names are printed as they are, without escape backslashes; `-B` and
-  `open` add escapes to the commands they generate.  File names containing
-  newlines still cannot be specified.  No recorded case contains a backslash in
-  a file name.
+  part of the name (e.g., `B my\ notes` opens `my notes`).  On Windows, a leading
+  `\\` followed by a character that is neither whitespace nor another backslash
+  is kept as a UNC prefix (`\\server\share`), while `QuoteName`'s `\\\\` still
+  unescapes to `\\`.  In sam, a file name ends at the first whitespace character
+  and backslashes are always literal; in Gamgee, a backslash before any other
+  character remains literal.  (By comparison, deadpixi's sam treats a backslash
+  as an escape before any character, and its `e`, `r`, `w`, and `f` commands
+  take the rest of the line.)  File names are printed as they are, without escape
+  backslashes; `-B` and `open` add escapes to the commands they generate.  File
+  names containing newlines still cannot be specified.  No recorded case
+  contains a backslash in a file name.
 - In a file name given to `B`, `b`, `D`, `e`, `r`, `w`, `f`, `cd`, `S`, or `L`,
   a leading `~` (alone or followed by `/`) expands to the home directory
   (`$HOME`), as in a shell; `~user` is not expanded.  sam treats `~` literally.  File names
@@ -272,6 +277,13 @@ uses a different protocol version, so the protocol cases do not apply.
   retried).  Because line-editor mode loads the current file before each
   command, this difference is visible only with a terminal; the `unreaderror`
   scenario tests it.
+- `t` (copy) and `m` (move) set dot in the destination file to the length of the
+  addressed source range (`s.addr`) rather than the length of the source file's
+  previous dot (`f.dot`).  In sam, `copy()` computes `ndot` from `f.dot`, so a
+  command such as `,t$` or `1t$` executed when dot is empty leaves dot empty at
+  the destination.  Because the recorded case `bigcopyundo` asserts sam's
+  output, it runs only against another sam; `testdata/g/bigcopyundo.txtar` tests
+  Gamgee's output.
 - Backward regular expression searches deduplicate epsilon transitions across
   the full thread list (matching forward searches) instead of only from the
   current slot onward, so patterns with nested empty closures such as

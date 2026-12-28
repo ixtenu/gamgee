@@ -1648,4 +1648,125 @@ func TestCoreAuditRegressions(t *testing.T) {
 			t.Error("fileclose left dangling s.merge.f")
 		}
 	})
+
+	t.Run("copy_sets_ndot_from_addr", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		writeFile(t, "a.txt", "first\nsecond\n")
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true, Files: []string{"a.txt"}},
+			strings.NewReader("0\n1t$\n=\n0\n2m0\n=\nq\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		// After 1t$ with empty dot, dot must select the newly copied line 3 ("first\n").
+		if !strings.Contains(errb.String(), "3; #13,#19\n") {
+			t.Errorf("1t$ stderr = %q, want 3; #13,#19", errb.String())
+		}
+		// After 2m0 with empty dot, dot must select the moved line 1 ("second\n").
+		if !strings.Contains(errb.String(), "1; #0,#7\n") {
+			t.Errorf("2m0 stderr = %q, want 1; #0,#7", errb.String())
+		}
+	})
+
+	t.Run("tidy_write_other_and_compound_brace", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		writeFile(t, "a.txt", "foo  \nbar\n")
+
+		// Writing a copy to b.txt with trim/finalnl must tidy b.txt without
+		// mutating or dirtying a.txt.
+		var out, errb bytes.Buffer
+		status := Run(Config{Line: true, Files: []string{"a.txt"}},
+			strings.NewReader("o trim finalnl\nw b.txt\nP\n,p\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if out.String() != "foo  \nbar\n" {
+			t.Errorf("a.txt buffer mutated on w b.txt: got %q, want %q", out.String(), "foo  \nbar\n")
+		}
+		if strings.Contains(errb.String(), "'-. a.txt") || strings.Contains(errb.String(), "?changed files") {
+			t.Errorf("w b.txt dirtied clean a.txt:\n%s", errb.String())
+		}
+		gotB, err := os.ReadFile("b.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(gotB) != "foo\nbar\n" {
+			t.Errorf("b.txt = %q, want %q", string(gotB), "foo\nbar\n")
+		}
+
+		// { w\n 2\n } must leave dot on line 2.
+		writeFile(t, "c.txt", "foo  \nbar\n")
+		out.Reset()
+		errb.Reset()
+		status = Run(Config{Line: true, Files: []string{"c.txt"}},
+			strings.NewReader("o trim\n{\nw\n2\n}\n=\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if !strings.Contains(errb.String(), "2; #4,#8\n") {
+			t.Errorf("{ w; 2 } dot stderr = %q, want 2; #4,#8", errb.String())
+		}
+
+		// { w\n 2k\n } must preserve the mark set on line 2.
+		writeFile(t, "d.txt", "foo  \nbar\n")
+		out.Reset()
+		errb.Reset()
+		status = Run(Config{Line: true, Files: []string{"d.txt"}},
+			strings.NewReader("o trim\n{\nw\n2k\n}\n'p\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if out.String() != "bar\n" {
+			t.Errorf("{ w; 2k } mark printed %q, want %q", out.String(), "bar\n")
+		}
+
+		// { w\n 2a/baz/\n } must preserve 2a's ndot ("baz").
+		writeFile(t, "e.txt", "foo  \nbar\n")
+		out.Reset()
+		errb.Reset()
+		status = Run(Config{Line: true, Files: []string{"e.txt"}},
+			strings.NewReader("o trim\n{\nw\n2a/baz/\n}\np\nq\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if out.String() != "baz" {
+			t.Errorf("{ w; 2a/baz/ } dot printed %q, want %q", out.String(), "baz")
+		}
+
+		// { w\n 2a//\n } (zero-length append) must preserve ndot at EOF (#8).
+		writeFile(t, "g.txt", "foo  \nbar\n")
+		out.Reset()
+		errb.Reset()
+		status = Run(Config{Line: true, Files: []string{"g.txt"}},
+			strings.NewReader("o trim\n{\nw\n2a//\n}\n=\nq\n"), &out, &errb)
+		if status != "0" {
+			t.Fatalf("status=%q stderr=%q", status, errb.String())
+		}
+		if !strings.Contains(errb.String(), "3; #8\n") {
+			t.Errorf("{ w; 2a// } dot stderr = %q, want 3; #8", errb.String())
+		}
+	})
+
+	t.Run("scanname_windows_unc", func(t *testing.T) {
+		end := func(c rune) bool { return c == ' ' || c == '\t' || c == '\n' }
+		cases := []struct {
+			in      string
+			windows bool
+			want    string
+		}{
+			{`\\server\share\file.txt`, true, `\\server\share\file.txt`},
+			{`\\server\share\my\ file.txt`, true, `\\server\share\my file.txt`},
+			{QuoteName(`\\server\share\file.txt`), true, `\\server\share\file.txt`},
+			{`\\ `, true, `\`},
+			{`\\server\share\file.txt`, false, `\server\share\file.txt`},
+		}
+		for _, tc := range cases {
+			got, _ := scannameOS([]rune(tc.in), 0, end, tc.windows)
+			if string(got) != tc.want {
+				t.Errorf("scannameOS(%q, win=%v) = %q, want %q", tc.in, tc.windows, string(got), tc.want)
+			}
+		}
+	})
 }

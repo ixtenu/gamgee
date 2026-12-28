@@ -334,13 +334,29 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		}
 
 	case Tcheck:
+		tag := s.inshort()
+		if s.waitack || s.waitlayout {
+			if f := s.looktag(tag); f != nil {
+				s.outTs(Hcheck, f.tag)
+			}
+			break
+		}
 		// go through whichfile to check the tag
-		s.outTs(Hcheck, s.whichfile(s.inshort()).tag)
+		s.outTs(Hcheck, s.whichfile(tag).tag)
 
 	case Trequest:
-		f := s.whichfile(s.inshort())
+		tag := s.inshort()
 		p0 := s.inposn()
 		p1 := p0 + Posn(s.inshort())
+		var f *File
+		if s.waitack || s.waitlayout {
+			f = s.looktag(tag)
+			if f == nil {
+				break
+			}
+		} else {
+			f = s.whichfile(tag)
+		}
 		if f.unread {
 			// unreachable
 			s.panic("Trequest: unread")
@@ -368,7 +384,16 @@ func (s *Sam) inmesg(typ Tmesg) int {
 		sh := s.inshort()
 		l := s.inposn()
 		l1 := s.inposn()
-		s.lookorigin(s.whichfile(sh), l, l1)
+		var f *File
+		if s.waitack || s.waitlayout {
+			f = s.looktag(sh)
+			if f == nil {
+				break
+			}
+		} else {
+			f = s.whichfile(sh)
+		}
+		s.lookorigin(f, l, l1)
 
 	case Tstartfile:
 		s.termlocked++
@@ -1202,6 +1227,8 @@ func (s *Sam) outflush() {
 	s.waitack = true
 	defer func() {
 		s.waitack = false
+		s.outmsg = 0
+		s.outbuffered = true
 		if len(edits) > 0 && len(s.deferred) > 0 {
 			s.transformDeferred(edits)
 		}
@@ -1215,8 +1242,6 @@ func (s *Sam) outflush() {
 			s.abortstopStatus("eof")
 		}
 	}
-	s.outmsg = 0
-	s.outbuffered = true
 }
 
 // transformDeferred updates buffer offsets inside deferred terminal messages

@@ -156,7 +156,7 @@ func (s *Sam) nextmatch(f *File, r []rune, p Posn, sign int) {
 func (s *Sam) matchfile(r []rune) *File {
 	var match *File
 	for _, f := range s.file {
-		if f == s.cmd {
+		if f == s.cmd || f.isShell() {
 			continue
 		}
 		if s.filematch(f, r) {

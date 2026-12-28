@@ -665,3 +665,43 @@ func TestWinWriteNoTidy(t *testing.T) {
 	h.term.Type("OK\n")
 	h.waitScreen("DONE_OK")
 }
+
+func TestWinShellWindowLookupPrecedence(t *testing.T) {
+	h := newWinHarness(t, core.Config{}, nil)
+
+	// Put the shell window in a subdirectory named "proj" so its displayed
+	// name is "$ .../proj", and open a regular file "other/proj.go".
+	projDir := filepath.Join(h.dir, "proj")
+	otherDir := filepath.Join(h.dir, "other")
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(otherDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(otherDir, "proj.go"), []byte("package proj\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	h.cmd("cd proj")
+	h.cmd(`W sh -c 'echo SHELL_READY; sleep 30'`)
+	h.waitScreen("SHELL_READY")
+	h.cmd("cd ..")
+	h.cmd("B other/proj.go")
+
+	// Fuzzy "b proj" must prefer regular file "other/proj.go" over the shell
+	// window whose basename is "proj".
+	h.cmd("b proj")
+	h.cmd("P")
+	h.waitScreen("other/proj.go")
+
+	// File address "proj" must match only the regular file (no Emanyfiles
+	// collision with the shell window).
+	h.cmd(`"proj"1p`)
+	h.waitScreen("package proj")
+
+	// When no regular file matches, fuzzy "b !" still switches to the shell.
+	h.cmd("b !")
+	h.cmd("P")
+	h.waitScreen("!sh")
+}

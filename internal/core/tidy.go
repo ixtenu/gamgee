@@ -16,6 +16,8 @@ type tidy struct {
 	f         *File
 	cuts      []Range // in the text as it was, in order
 	dot, mark Range   // as they were
+	edits     uint64  // f.edits right after tidy logged its own changes
+	skip      bool    // later text edits ran on f; leave dot/mark to fileupdate
 }
 
 // trailing returns the runs of spaces and tabs that end a line of text, or the
@@ -44,13 +46,15 @@ func trailing(text []rune) []Range {
 	return cuts
 }
 
-// tidy logs the changes that the options o make to f as the whole of it is
-// written: the removal of the white space that ends its lines, which it
-// returns, and the addition of a final newline, which it reports.  The caller
-// leaves the ranges out of what it writes and adds the newline; the change
-// itself is applied when the command's other changes are.  A file that would be
-// written empty is not given a newline.
-func (s *Sam) tidy(f *File, o Options) (cuts []Range, nl bool) {
+// tidy returns the changes that the options o make when the whole of f is
+// written: the removal of the white space that ends its lines and the addition
+// of a final newline.  The caller leaves the ranges out of what it writes and
+// adds the newline.  When mutate is true (writing f to its own path, or giving
+// a nameless buffer its first name), tidy also logs those edits on f so the
+// buffer agrees with the file written to disk; when false (writing a copy to
+// another path), f is left untouched.  A file that would be written empty is
+// not given a newline.
+func (s *Sam) tidy(f *File, o Options, mutate bool) (cuts []Range, nl bool) {
 	if o.Trim {
 		cuts = trailing(f.b.c)
 	}
@@ -61,16 +65,17 @@ func (s *Sam) tidy(f *File, o Options) (cuts []Range, nl bool) {
 		}
 		nl = end > 0 && f.b.c[end-1] != '\n'
 	}
-	if len(cuts) == 0 && !nl {
-		return nil, false
+	if !mutate || (len(cuts) == 0 && !nl) {
+		return cuts, nl
 	}
-	s.tidies = append(s.tidies, tidy{f: f, cuts: cuts, dot: f.dot.r, mark: f.mark})
 	for _, c := range cuts {
 		s.logdelete(f, c.p1, c.p2)
 	}
 	if nl {
 		s.loginsert(f, f.b.nc(), []rune{'\n'})
 	}
+	s.flushmerge()
+	s.tidies = append(s.tidies, tidy{f: f, cuts: cuts, dot: f.dot.r, mark: f.mark, edits: f.edits})
 	// The file will be written and so unmodified.  Undoing the change must
 	// leave it marked modified, since the text will no longer be what is on
 	// disk: record the state before this change as modified.
@@ -92,13 +97,37 @@ func (t *tidy) move(p Posn) Posn {
 	return p - gone
 }
 
+// tidyprep runs right before update() so non-editing commands executed after w
+// inside a compound { ... } group (such as an address jump, k, or zero-length
+// append) have their dot and mark preserved across tidy's cuts, while later
+// text-editing commands leave dot and mark adjustment to fileupdate.
+func (s *Sam) tidyprep() {
+	for i := range s.tidies {
+		t := &s.tidies[i]
+		f := t.f
+		if f.deleted || s.whichmenu(f) < 0 {
+			continue
+		}
+		if f.edits != t.edits {
+			t.skip = true
+			continue
+		}
+		if f.ndot.r != t.dot {
+			t.dot = f.ndot.r
+		} else {
+			t.dot = f.dot.r
+		}
+		t.mark = f.mark
+	}
+}
+
 // tidydone is called once the changes logged by tidy have been applied.
 // Applying a change moves dot and the mark only when it lies wholly before
 // them; this puts them back on the text they were on.
 func (s *Sam) tidydone() {
 	for _, t := range s.tidies {
 		f := t.f
-		if f.deleted || s.whichmenu(f) < 0 {
+		if t.skip || f.deleted || s.whichmenu(f) < 0 {
 			continue
 		}
 		nc := f.b.nc()

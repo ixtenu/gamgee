@@ -493,6 +493,7 @@ func (s *Sam) cmdloop() {
 			s.abortstop()
 		}
 		s.cmdupdate()
+		s.tidyprep()
 		s.update()
 		s.tidydone()
 		s.editjumpdone()

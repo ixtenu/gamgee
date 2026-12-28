@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -856,11 +857,21 @@ func (s *Sam) getname1(f *File, t []rune, save, allowLine bool) (n, line Posn, h
 // scanname reads a file name from t, starting at i and ending before the first
 // rune for which end is true, and returns it with the index after it.  A
 // backslash before a space, a tab, or another backslash makes that rune part of
-// the name; any other backslash is itself part of the name.  sam has no way to
-// give a name with a space in it; deadpixi's sam takes a backslash before any
-// rune.
+// the name; any other backslash is itself part of the name.  On Windows, a
+// leading "\\" followed by a character that is not a space, tab, or backslash
+// is kept as a UNC prefix while QuoteName's "\\\\" still unescapes to "\\".
+// sam has no way to give a name with a space in it; deadpixi's sam takes a
+// backslash before any rune.
 func scanname(t []rune, i int, end func(rune) bool) ([]rune, int) {
+	return scannameOS(t, i, end, runtime.GOOS == "windows")
+}
+
+func scannameOS(t []rune, i int, end func(rune) bool, windows bool) ([]rune, int) {
 	var name []rune
+	if windows && i+2 < len(t) && t[i] == '\\' && t[i+1] == '\\' && !quotedname(t[i+2]) {
+		name = append(name, '\\', '\\')
+		i += 2
+	}
 	for i < len(t) {
 		c := t[i]
 		if c == '\\' && i+1 < len(t) && quotedname(t[i+1]) {
@@ -1305,25 +1316,31 @@ func splitflist(buf []rune) []string {
 }
 
 // fuzzyflist tries to match a word from buf against the menu when exact lookup
-// in b found nothing: first by basename, then by substring, checking a trailing
+// in b found nothing: regular files first (basename, then substring), falling
+// back to shell windows only if no regular file matches, checking a trailing
 // :line reference if the literal word does not match.
 func (s *Sam) fuzzyflist(buf []rune) (*File, []fileJump) {
 	words := splitflist(buf)
-	for _, baseOnly := range []bool{true, false} {
-		for _, w := range words {
-			if f := s.lookfileFuzzy(w, baseOnly); f != nil {
-				s.genstr = slices.Clone(f.name)
-				return f, nil
-			}
-			for _, ref := range SplitLine(w) {
-				if f := s.lookfileFuzzy(ref.Name, baseOnly); f != nil {
+	for _, shells := range []bool{false, true} {
+		for _, baseOnly := range []bool{true, false} {
+			for _, w := range words {
+				if f := s.lookfileFuzzy(w, baseOnly, shells); f != nil {
 					s.genstr = slices.Clone(f.name)
-					line := Posn(ref.Line)
-					if f.unread {
-						f.initline, f.hasinitline = line, true
-						return f, nil
+					return f, nil
+				}
+				if shells {
+					continue
+				}
+				for _, ref := range SplitLine(w) {
+					if f := s.lookfileFuzzy(ref.Name, baseOnly, false); f != nil {
+						s.genstr = slices.Clone(f.name)
+						line := Posn(ref.Line)
+						if f.unread {
+							f.initline, f.hasinitline = line, true
+							return f, nil
+						}
+						return f, []fileJump{{f: f, line: line}}
 					}
-					return f, []fileJump{{f: f, line: line}}
 				}
 			}
 		}
@@ -1407,7 +1424,7 @@ func (s *Sam) copy(f *File, addr2 Address) {
 		s.loginsert(addr2.f, addr2.r.p2, s.genbuf[:ni])
 		p += ni
 	}
-	addr2.f.ndot.r.p2 = addr2.r.p2 + (f.dot.r.p2 - f.dot.r.p1)
+	addr2.f.ndot.r.p2 = addr2.r.p2 + (s.addr.r.p2 - s.addr.r.p1)
 	addr2.f.ndot.r.p1 = addr2.r.p2
 }
 

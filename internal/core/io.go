@@ -70,6 +70,7 @@ func (s *Sam) writef(f *File) {
 	// Now that the file is open, and so will be written.
 	whole := s.addr.r.p1 == 0 && s.addr.r.p2 == f.b.nc()
 	opts := s.options(f)
+	samefile := !f.isShell() && (len(f.name) == 0 || samename)
 	if !f.isShell() && len(f.name) == 0 {
 		// A nameless buffer acquires s.genstr as its own name on this
 		// write (logged by getname1, pending fileupdate); look up
@@ -80,7 +81,7 @@ func (s *Sam) writef(f *File) {
 	var skip []Range
 	nl := false
 	if whole && !f.isShell() {
-		skip, nl = s.tidy(f, opts)
+		skip, nl = s.tidy(f, opts, samefile)
 	}
 	// What the file will end in, once what skip says is left out.
 	end := s.addr.r.p2

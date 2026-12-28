@@ -111,6 +111,10 @@ var replacedCases = map[string]bool{
 	// to its own name; Gamgee marks it modified so q, D, and reload do not
 	// discard the unwritten lines.
 	"writenew": true,
+	// sam's copy() sets ndot's length from f.dot instead of s.addr, so ,t$
+	// with an empty dot leaves dot empty; Gamgee sets dot to the newly
+	// copied range.
+	"bigcopyundo": true,
 }
 
 // unixOnlyCases lists golden cases that depend on POSIX shell utilities

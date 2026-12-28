@@ -61,6 +61,7 @@ type File struct {
 	rescuing bool // sam exiting; this file unusable
 
 	hiposn    Posn    // highest address touched this Mod
+	edits     uint64  // text edits logged via loginsert/logdelete
 	dot       Address // current position
 	ndot      Address // new current position after update
 	tdot      Range   // what terminal thinks is current range
@@ -265,6 +266,7 @@ func (s *Sam) loginsert(f *File, p0 Posn, str []rune) {
 	}
 
 	f.hiposn = p0
+	f.edits++
 	if !f.unread {
 		if f != s.cmd && !f.isShell() && f.cleanseq == f.seq {
 			f.cleanseq = -1
@@ -307,6 +309,7 @@ func (s *Sam) logdelete(f *File, p0, p1 Posn) {
 	merge.n = p1 - merge.p0
 
 	f.hiposn = p1
+	f.edits++
 	if !f.unread {
 		if f != s.cmd && !f.isShell() && f.cleanseq == f.seq {
 			f.cleanseq = -1

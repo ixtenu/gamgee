@@ -212,7 +212,7 @@ func (s *Sam) state(f *File, cleandirty int) {
 
 func (s *Sam) lookfile(str []rune) *File {
 	for _, f := range s.file {
-		if f == s.cmd {
+		if f == s.cmd || f.isShell() {
 			continue
 		}
 		if runesPathEqual(f.name, str) {
@@ -223,15 +223,16 @@ func (s *Sam) lookfile(str []rune) *File {
 }
 
 // lookfileFuzzy searches the file menu (skipping the command window and
-// nameless files) for the first file whose displayed name matches query.  When
+// nameless files) for the first regular file (when shells is false) or shell
+// window (when shells is true) whose displayed name matches query.  When
 // baseOnly is true, query must match the displayed name's basename; otherwise,
 // query must appear in it as a substring.
-func (s *Sam) lookfileFuzzy(query string, baseOnly bool) *File {
+func (s *Sam) lookfileFuzzy(query string, baseOnly, shells bool) *File {
 	if query == "" {
 		return nil
 	}
 	for _, f := range s.file {
-		if f == s.cmd || len(f.name) == 0 {
+		if f == s.cmd || len(f.name) == 0 || f.isShell() != shells {
 			continue
 		}
 		disp := s.tilde(string(f.name))
