@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ixtenu/gamgee/internal/editorconfig"
 )
@@ -202,29 +204,33 @@ func realpath(path string) string {
 
 // matchesOrIn reports whether m matches name or a directory above it.
 func (m matcher) matchesOrIn(name string) bool {
+	return m.matchesOrInFold(name, runtime.GOOS == "windows")
+}
+
+func (m matcher) matchesOrInFold(name string, fold bool) bool {
 	prefix, glob := m.prefix, m.glob
-	if runtime.GOOS == "windows" {
-		prefix = strings.ToLower(prefix)
-		glob = strings.ToLower(glob)
-	}
 	pfx := strings.TrimSuffix(prefix, "/")
+	matchGlob := editorconfig.Match
+	if fold {
+		matchGlob = editorconfig.MatchFold
+	}
 	for {
-		n := name
-		if runtime.GOOS == "windows" {
-			n = strings.ToLower(n)
-		}
 		switch {
 		case glob == "":
-			if n == prefix || (runtime.GOOS == "windows" && pfx != "" && n == pfx) {
+			if !fold {
+				if name == prefix {
+					return true
+				}
+			} else if strings.EqualFold(name, prefix) || (pfx != "" && strings.EqualFold(name, pfx)) {
 				return true
 			}
 		case prefix == "":
-			if editorconfig.Match(glob, n) {
+			if matchGlob(glob, name) {
 				return true
 			}
 		default:
-			if strings.HasPrefix(n, pfx+"/") {
-				if editorconfig.Match(glob, n[len(pfx):]) {
+			if rest, ok := trimPrefixDir(name, pfx, fold); ok {
+				if matchGlob(glob, rest) {
 					return true
 				}
 			}
@@ -235,4 +241,41 @@ func (m matcher) matchesOrIn(name string) bool {
 		}
 		name = dir
 	}
+}
+
+// trimPrefixDir reports whether name begins with pfx followed by '/', returning
+// the suffix starting at that '/'.
+func trimPrefixDir(name, pfx string, fold bool) (string, bool) {
+	if !fold {
+		if strings.HasPrefix(name, pfx+"/") {
+			return name[len(pfx):], true
+		}
+		return "", false
+	}
+	ni, pi := 0, 0
+	for pi < len(pfx) {
+		if ni >= len(name) {
+			return "", false
+		}
+		pr, pn := utf8.DecodeRuneInString(pfx[pi:])
+		nr, nn := utf8.DecodeRuneInString(name[ni:])
+		if pr != nr && !foldRuneEqual(pr, nr) {
+			return "", false
+		}
+		pi += pn
+		ni += nn
+	}
+	if ni < len(name) && name[ni] == '/' {
+		return name[ni:], true
+	}
+	return "", false
+}
+
+func foldRuneEqual(a, b rune) bool {
+	for f := unicode.SimpleFold(a); f != a; f = unicode.SimpleFold(f) {
+		if f == b {
+			return true
+		}
+	}
+	return false
 }

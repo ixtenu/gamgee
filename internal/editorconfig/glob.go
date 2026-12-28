@@ -3,6 +3,7 @@ package editorconfig
 import (
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -33,13 +34,51 @@ type charClass struct {
 	ranges []runeRange
 }
 
-func (c charClass) match(r rune) bool {
+func foldEqual(a, b rune) bool {
+	if a == b {
+		return true
+	}
+	if a < utf8.RuneSelf && b < utf8.RuneSelf {
+		if 'A' <= a && a <= 'Z' {
+			a += 'a' - 'A'
+		}
+		if 'A' <= b && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		return a == b
+	}
+	for f := unicode.SimpleFold(a); f != a; f = unicode.SimpleFold(f) {
+		if f == b {
+			return true
+		}
+	}
+	return false
+}
+
+func foldInRange(r, lo, hi rune) bool {
+	if r >= lo && r <= hi {
+		return true
+	}
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		if f >= lo && f <= hi {
+			return true
+		}
+	}
+	return false
+}
+
+func (c charClass) match(r rune, fold bool) bool {
 	if r == '/' {
 		return false
 	}
 	in := false
 	for _, rr := range c.ranges {
-		if r >= rr.lo && r <= rr.hi {
+		if fold {
+			if foldInRange(r, rr.lo, rr.hi) {
+				in = true
+				break
+			}
+		} else if r >= rr.lo && r <= rr.hi {
 			in = true
 			break
 		}
@@ -72,7 +111,18 @@ func Match(pattern, name string) bool {
 		return false
 	}
 	p := compileGlob(pattern)
-	return p.match(name)
+	return p.match(name, false)
+}
+
+// MatchFold reports whether name matches the EditorConfig glob pattern using
+// Unicode simple case folding without mutating character-class ranges in the
+// pattern.
+func MatchFold(pattern, name string) bool {
+	if len(pattern) > maxPatternBytes {
+		return false
+	}
+	p := compileGlob(pattern)
+	return p.match(name, true)
 }
 
 func compileGlob(pattern string) globProg {
@@ -384,12 +434,13 @@ func parseBraces(pat []rune, i int) (end int, branches [][]rune, ok bool) {
 	return 0, nil, false
 }
 
-// parseNumRange parses "num1..num2" where both endpoints are optional-sign
-// base-10 integers fitting in int64.
+// parseNumRange parses "num1..num2" where both endpoints are canonical base-10
+// integers ("0" or optional '-' followed by [1-9][0-9]*) fitting in int64,
+// matching the exact syntax accepted by matchNumRange.
 func parseNumRange(inner []rune) (lo, hi int64, ok bool) {
 	s := string(inner)
 	a, b, found := strings.Cut(s, "..")
-	if !found || !isSignedDigits(a) || !isSignedDigits(b) {
+	if !found || !isCanonicalInt(a) || !isCanonicalInt(b) {
 		return 0, 0, false
 	}
 	n1, err1 := strconv.ParseInt(a, 10, 64)
@@ -403,18 +454,21 @@ func parseNumRange(inner []rune) (lo, hi int64, ok bool) {
 	return n1, n2, true
 }
 
-func isSignedDigits(s string) bool {
+func isCanonicalInt(s string) bool {
 	if s == "" {
 		return false
 	}
+	if s == "0" {
+		return true
+	}
 	i := 0
-	if s[0] == '+' || s[0] == '-' {
+	if s[0] == '-' {
 		i = 1
 	}
-	if i >= len(s) {
+	if i >= len(s) || s[i] < '1' || s[i] > '9' {
 		return false
 	}
-	for ; i < len(s); i++ {
+	for i++; i < len(s); i++ {
 		if s[i] < '0' || s[i] > '9' {
 			return false
 		}
@@ -422,7 +476,7 @@ func isSignedDigits(s string) bool {
 	return true
 }
 
-func (p *globProg) match(s string) bool {
+func (p *globProg) match(s string, fold bool) bool {
 	if len(p.states) == 0 {
 		return false
 	}
@@ -471,7 +525,7 @@ func (p *globProg) match(s string) bool {
 					stack = append(stack, st.out1)
 				}
 			case stLit:
-				if hasRune && r == st.lit {
+				if hasRune && (r == st.lit || (fold && foldEqual(r, st.lit))) {
 					next := (pos + rlen) % slots
 					ring[next] = append(ring[next], st.out)
 				}
@@ -486,7 +540,7 @@ func (p *globProg) match(s string) bool {
 					ring[next] = append(ring[next], st.out)
 				}
 			case stClass:
-				if hasRune && p.classes[st.class].match(r) {
+				if hasRune && p.classes[st.class].match(r, fold) {
 					next := (pos + rlen) % slots
 					ring[next] = append(ring[next], st.out)
 				}

@@ -248,4 +248,28 @@ func TestExcludedTrailingSlashDanglingAndGlobHome(t *testing.T) {
 			}
 		}
 	}
+
+	// Case-insensitive matching (used on Windows) must fold during glob
+	// evaluation so mixed-ASCII ranges such as [A-_] and [0-Z] stay valid.
+	lit1, glob1, ok := splitPattern("**/[A-_]secret.txt", home)
+	if !ok {
+		t.Fatal("splitPattern **/[A-_]secret.txt failed")
+	}
+	m1 := matcher{prefix: lit1, glob: glob1}
+	for _, p := range []string{"/dir/Asecret.txt", "/dir/asecret.txt", "/dir/_SECRET.TXT"} {
+		if !m1.matchesOrInFold(p, true) {
+			t.Errorf("**/[A-_]secret.txt failed to match %q with fold=true", p)
+		}
+	}
+	if m1.matchesOrInFold("/dir/~secret.txt", true) {
+		t.Error("**/[A-_]secret.txt unexpectedly matched /dir/~secret.txt")
+	}
+	lit2, glob2, ok := splitPattern("/Vault/[0-Z]key", home)
+	if !ok {
+		t.Fatal("splitPattern /Vault/[0-Z]key failed")
+	}
+	m2 := matcher{prefix: lit2, glob: glob2}
+	if !m2.matchesOrInFold("/vault/mKEY", true) || !m2.matchesOrInFold("/VAULT/5key", true) {
+		t.Error("/Vault/[0-Z]key failed case-folded match")
+	}
 }

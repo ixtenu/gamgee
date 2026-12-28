@@ -329,9 +329,7 @@ func Claim(base string) ([]string, error) {
 	c := claim{restored: filepath.Join(base, "restored")}
 	c.saved(filepath.Join(base, "saved"))
 	c.running(filepath.Join(base, "running"))
-	slices.SortFunc(c.dirs, func(a, b string) int {
-		return strings.Compare(filepath.Base(a), filepath.Base(b))
-	})
+	sortSaveDirs(c.dirs)
 	return c.dirs, errors.Join(c.errs...)
 }
 
@@ -378,10 +376,60 @@ func Pending(base string) []string {
 			}
 		}
 	}
-	slices.SortFunc(dirs, func(a, b string) int {
-		return strings.Compare(pendingSortKey(a), pendingSortKey(b))
-	})
+	sortSaveDirs(dirs)
 	return dirs
+}
+
+func readSaveTime(dir string) (time.Time, bool) {
+	f, err := os.Open(filepath.Join(dir, "index"))
+	if err != nil {
+		return time.Time{}, false
+	}
+	defer f.Close()
+	var buf [512]byte
+	n, _ := f.Read(buf[:])
+	line, _, _ := bytes.Cut(buf[:n], []byte("\n"))
+	var h header
+	if err := json.Unmarshal(line, &h); err != nil || h.Time.IsZero() {
+		return time.Time{}, false
+	}
+	return h.Time, true
+}
+
+func sortSaveDirs(dirs []string) {
+	type timedDir struct {
+		dir  string
+		when time.Time
+		ok   bool
+		key  string
+	}
+	items := make([]timedDir, len(dirs))
+	for i, d := range dirs {
+		when, ok := readSaveTime(d)
+		items[i] = timedDir{
+			dir:  d,
+			when: when,
+			ok:   ok,
+			key:  pendingSortKey(d),
+		}
+	}
+	slices.SortFunc(items, func(a, b timedDir) int {
+		if a.ok != b.ok {
+			if a.ok {
+				return -1
+			}
+			return 1
+		}
+		if a.ok {
+			if c := a.when.Compare(b.when); c != 0 {
+				return c
+			}
+		}
+		return strings.Compare(a.key, b.key)
+	})
+	for i, it := range items {
+		dirs[i] = it.dir
+	}
 }
 
 func pendingSortKey(dir string) string {

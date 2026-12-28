@@ -162,13 +162,13 @@ func matchSection(sec, rel string) bool {
 	}
 	if !strings.ContainsRune(sec, '/') {
 		p := compileGlob("**/" + sec)
-		return p.match(rel)
+		return p.match(rel, false)
 	}
 	if sec[0] == '/' {
 		sec = sec[1:]
 	}
 	p := compileGlob(sec)
-	return p.match(rel)
+	return p.match(rel, false)
 }
 
 func resolveDefinition(props map[string]string) Definition {

@@ -252,3 +252,55 @@ func TestMaxLenSlashlessSection(t *testing.T) {
 		t.Error("matchSection rejected top-level 4096-byte slashless section")
 	}
 }
+
+func TestNumRangeRejectsLeadingZerosAndPlus(t *testing.T) {
+	cases := []struct {
+		pat  string
+		name string
+		want bool
+	}{
+		// Leading zeros and '+' fall back to literal text instead of
+		// matching unpadded numbers.
+		{"f{01..05}", "f1", false},
+		{"f{01..05}", "f01", false},
+		{"f{01..05}", "f{01..05}", true},
+		{"f{+1..+5}", "f1", false},
+		{"f{+1..+5}", "f+1", false},
+		{"f{+1..+5}", "f{+1..+5}", true},
+		{"f{-0..3}", "f0", false},
+		{"f{-0..3}", "f{-0..3}", true},
+		{"f{0..3}", "f0", true},
+		{"f{0..3}", "f3", true},
+	}
+	for _, tc := range cases {
+		if got := Match(tc.pat, tc.name); got != tc.want {
+			t.Errorf("Match(%q, %q) = %v, want %v", tc.pat, tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestMatchFold(t *testing.T) {
+	cases := []struct {
+		pat  string
+		name string
+		want bool
+	}{
+		{"[A-_]secret.txt", "Asecret.txt", true},
+		{"[A-_]secret.txt", "asecret.txt", true},
+		{"[A-_]secret.txt", "_SECRET.TXT", true},
+		{"[A-_]secret.txt", "^secret.txt", true},
+		{"[A-_]secret.txt", "~secret.txt", false},
+		{"[0-Z]key", "5key", true},
+		{"[0-Z]key", "mKEY", true},
+		{"[0-Z]key", "@key", true},
+		{"[!A-_]x", "ax", false},
+		{"[!A-_]x", "_x", false},
+		{"[!A-_]x", "0x", true},
+		{"[Ä-Ö].txt", "ä.TXT", true},
+	}
+	for _, tc := range cases {
+		if got := MatchFold(tc.pat, tc.name); got != tc.want {
+			t.Errorf("MatchFold(%q, %q) = %v, want %v", tc.pat, tc.name, got, tc.want)
+		}
+	}
+}

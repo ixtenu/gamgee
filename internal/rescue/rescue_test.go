@@ -459,3 +459,64 @@ func TestClaimRunningGoneSharesLockStem(t *testing.T) {
 		t.Errorf("running still holds %q", got)
 	}
 }
+
+func TestSortSavesByHeaderTime(t *testing.T) {
+	base := t.TempDir()
+	// Create a Keeper at T=0, write a saved/ crash at T+10s, then update the
+	// Keeper at T+20s and abandon it.  Its directory name is still from T=0,
+	// so sorting by header.Time must place the updated Keeper save *after*
+	// the T+10s save in both Pending and Claim.
+	k := NewKeeper(base, 11)
+	if err := k.Update(when, []Buffer{{Name: "/a", Text: []byte("v1\n"), Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	midDir, err := Write(base, when.Add(10*time.Second), 22, []Buffer{{Name: "/b", Text: []byte("mid\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Update(when.Add(20*time.Second), []Buffer{{Name: "/a", Text: []byte("v2\n"), Version: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	k.Close()
+
+	// Also simulate a DST fall-back where a chronologically newer instant has
+	// an earlier local wall-clock directory basename (01:30 -08:00 is after
+	// 01:45 -07:00).
+	dstBefore := time.Date(2027, 11, 7, 1, 45, 0, 0, time.FixedZone("PDT", -7*3600))
+	dstAfter := time.Date(2027, 11, 7, 1, 30, 0, 0, time.FixedZone("PST", -8*3600))
+	if !dstAfter.After(dstBefore) {
+		t.Fatal("test setup: dstAfter must be chronologically after dstBefore")
+	}
+	if _, err := Write(base, dstBefore, 33, []Buffer{{Name: "/dst1", Text: []byte("1\n")}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write(base, dstAfter, 44, []Buffer{{Name: "/dst2", Text: []byte("2\n")}}); err != nil {
+		t.Fatal(err)
+	}
+
+	checkOrder := func(label string, dirs []string) {
+		t.Helper()
+		if len(dirs) != 4 {
+			t.Fatalf("%s returned %d dirs (%v), want 4", label, len(dirs), dirs)
+		}
+		var names []string
+		for _, d := range dirs {
+			s, err := Read(d)
+			if err != nil {
+				t.Fatalf("%s Read(%q): %v", label, d, err)
+			}
+			names = append(names, s.Files[0].Name)
+		}
+		want := []string{"/b", "/a", "/dst1", "/dst2"}
+		if !slices.Equal(names, want) {
+			t.Errorf("%s order = %v (midDir=%s), want %v", label, names, filepath.Base(midDir), want)
+		}
+	}
+
+	checkOrder("Pending", Pending(base))
+	claimed, err := Claim(base)
+	if err != nil {
+		t.Fatalf("Claim: %v", err)
+	}
+	checkOrder("Claim", claimed)
+}
