@@ -5,6 +5,7 @@
 package pty
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"math"
@@ -27,6 +28,17 @@ const exitDrainTimeout = 75 * time.Millisecond
 // readBufLimit caps how much unread master output Start's background reader
 // buffers before pausing master reads to apply backpressure to the child.
 const readBufLimit = 256 * 1024
+
+// On macOS, XNU's 4.4BSD ptcwrite does not apply backpressure once the slave
+// restores ICANON while unread bytes from a prior raw-mode read (such as
+// bash/readline exiting a line) remain in t_rawq with t_canq empty; instead
+// ttyinput silently drops bytes past TTYHOG (1024).  Pacing larger writes into
+// small newline-aligned chunks lets the slave drain t_rawq across ICANON
+// transitions without overflowing TTYHOG.
+const (
+	darwinWriteChunk = 256
+	darwinWriteDelay = 15 * time.Millisecond
+)
 
 // ErrUnsupported is returned on platforms without PTY support.
 var ErrUnsupported = errors.New("pty not supported on this platform")
@@ -439,6 +451,66 @@ func (p *PTY) Write(b []byte) (int, error) {
 	return p.WriteChecked(p.writeGen.Load(), b)
 }
 
+// writeChunk returns the prefix of rem to send in one write when chunking is
+// enabled (limit > 0).  It caps each write at limit bytes and, when a newline
+// falls within that prefix, ends immediately after the last newline so the
+// slave finishes line-mode transitions before trailing lines arrive.
+func writeChunk(rem []byte, limit int) []byte {
+	if limit <= 0 || len(rem) <= limit {
+		return rem
+	}
+	chunk := rem[:limit]
+	if nl := bytes.LastIndexByte(chunk, '\n'); nl >= 0 {
+		return chunk[:nl+1]
+	}
+	return chunk
+}
+
+func (p *PTY) drainIntr() {
+	var drain [64]byte
+	for {
+		if _, err := unix.Read(p.intrR, drain[:]); err != nil {
+			break
+		}
+	}
+}
+
+func (p *PTY) waitWritePace(gen uint64, d time.Duration) error {
+	deadline := time.Now().Add(d)
+	fds := []unix.PollFd{
+		{Fd: int32(p.closeR), Events: unix.POLLIN},
+		{Fd: int32(p.intrR), Events: unix.POLLIN},
+	}
+	for {
+		if p.writeGen.Load() != gen {
+			return ErrWriteCanceled
+		}
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return nil
+		}
+		timeout := max(int(rem.Milliseconds()), 1)
+		_, err := unix.Poll(fds, timeout)
+		if err == unix.EINTR {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if fds[0].Revents != 0 {
+			return os.ErrClosed
+		}
+		if fds[1].Revents != 0 {
+			p.drainIntr()
+			if p.writeGen.Load() != gen {
+				return ErrWriteCanceled
+			}
+			continue
+		}
+		return nil
+	}
+}
+
 // WriteChecked writes input to the PTY master unless Interrupt has advanced
 // the write generation past gen.
 func (p *PTY) WriteChecked(gen uint64, b []byte) (int, error) {
@@ -460,6 +532,12 @@ func (p *PTY) WriteChecked(gen uint64, b []byte) (int, error) {
 	}
 	defer p.releaseFD()
 
+	chunkLimit := 0
+	var chunkDelay time.Duration
+	if runtime.GOOS == "darwin" {
+		chunkLimit = darwinWriteChunk
+		chunkDelay = darwinWriteDelay
+	}
 	written := 0
 	rem := b
 	hup := false
@@ -467,13 +545,20 @@ func (p *PTY) WriteChecked(gen uint64, b []byte) (int, error) {
 		if p.writeGen.Load() != gen {
 			return written, ErrWriteCanceled
 		}
-		n, err := unix.Write(mfd, rem)
+		chunk := writeChunk(rem, chunkLimit)
+		n, err := unix.Write(mfd, chunk)
 		if n > 0 {
 			written += n
 			rem = rem[n:]
 			hup = false
 			if len(rem) == 0 {
 				return written, nil
+			}
+			if chunkDelay > 0 && n == len(chunk) {
+				if perr := p.waitWritePace(gen, chunkDelay); perr != nil {
+					return written, perr
+				}
+				continue
 			}
 		}
 		if err == unix.EINTR {
@@ -507,12 +592,7 @@ func (p *PTY) WriteChecked(gen uint64, b []byte) (int, error) {
 			return written, os.ErrClosed
 		}
 		if fds[2].Revents != 0 {
-			var drain [64]byte
-			for {
-				if _, derr := unix.Read(p.intrR, drain[:]); derr != nil {
-					break
-				}
-			}
+			p.drainIntr()
 			if p.writeGen.Load() != gen {
 				return written, ErrWriteCanceled
 			}

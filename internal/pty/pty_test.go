@@ -537,3 +537,167 @@ func TestInterruptAfterExitDoesNotSignalReapedPid(t *testing.T) {
 		t.Errorf("Interrupt after Wait = %v, want nil", err)
 	}
 }
+
+func TestWriteChunk(t *testing.T) {
+	tests := []struct {
+		name  string
+		in    string
+		limit int
+		want  string
+	}{
+		{"disabled", "abcdef\ngh", 0, "abcdef\ngh"},
+		{"fits", "abc\ndef", 10, "abc\ndef"},
+		{"no newline", "abcdefghij", 4, "abcd"},
+		{"splits after last newline", "a\nbc\ndefgh", 6, "a\nbc\n"},
+		{"leading newline", "\nabcdef", 4, "\n"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := string(writeChunk([]byte(tc.in), tc.limit)); got != tc.want {
+				t.Errorf("writeChunk(%q, %d) = %q, want %q", tc.in, tc.limit, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestPTYLargeInteractiveWrite sends a multi-line command exceeding macOS and
+// BSD's 1024-byte TTYHOG in a single Write call to an interactive shell and
+// verifies that no bytes are dropped across line-mode transitions.
+func TestPTYLargeInteractiveWrite(t *testing.T) {
+	p, err := Start(StartConfig{
+		Path: "/bin/sh",
+		Args: []string{"sh", "-i"},
+		Env:  []string{"PATH=" + os.Getenv("PATH"), "TERM=dumb", "PS1=READY> "},
+		Cols: 80,
+		Rows: 24,
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer p.Hangup()
+
+	outCh := make(chan string, 64)
+	eofCh := make(chan struct{})
+	go func() {
+		defer close(eofCh)
+		var buf [4096]byte
+		for {
+			n, rerr := p.Read(buf[:])
+			if n > 0 {
+				outCh <- string(buf[:n])
+			}
+			if rerr != nil {
+				return
+			}
+		}
+	}()
+
+	var acc strings.Builder
+	waitFor := func(want string, timeout time.Duration) {
+		t.Helper()
+		deadline := time.After(timeout)
+		for !strings.Contains(acc.String(), want) {
+			select {
+			case chunk := <-outCh:
+				acc.WriteString(chunk)
+			case <-eofCh:
+				t.Fatalf("EOF before %q; got %q", want, acc.String())
+			case <-deadline:
+				t.Fatalf("timeout waiting for %q; got %q", want, acc.String())
+			}
+		}
+	}
+
+	waitFor("READY> ", 5*time.Second)
+	if runtime.GOOS == "dragonfly" {
+		deadline := time.Now().Add(200 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			mfd, ok := p.acquireFD()
+			if !ok {
+				break
+			}
+			tio, terr := p.getTermiosFD(mfd)
+			p.releaseFD()
+			if terr != nil || tio.Lflag&unix.ICANON == 0 {
+				break
+			}
+			time.Sleep(200 * time.Microsecond)
+		}
+	}
+
+	var payload strings.Builder
+	filler := strings.Repeat("a", 450)
+	for range 4 {
+		payload.WriteString("true ")
+		payload.WriteString(filler)
+		payload.WriteString(" &&\n")
+	}
+	payload.WriteString("true ")
+	payload.WriteString(filler)
+	payload.WriteString(" && printf '%s_%s\\n' LARGE WRITE_OK\n")
+
+	type writeRes struct {
+		n   int
+		err error
+	}
+	done := make(chan writeRes, 1)
+	go func() {
+		n, werr := p.Write([]byte(payload.String()))
+		done <- writeRes{n, werr}
+	}()
+
+	waitFor("LARGE_WRITE_OK", 10*time.Second)
+	res := <-done
+	if res.err != nil || res.n != payload.Len() {
+		t.Fatalf("Write = (%d, %v), want (%d, nil)", res.n, res.err, payload.Len())
+	}
+}
+
+func TestWaitWritePaceCancel(t *testing.T) {
+	p, err := Start(StartConfig{
+		Path: "/bin/sh",
+		Args: []string{"sh", "-c", "echo READY; exec sleep 10"},
+		Env:  append(os.Environ(), "TERM=dumb"),
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer p.Hangup()
+	readUntil(t, p, "READY", 5*time.Second)
+
+	gen := p.WriteGen()
+	resCh := make(chan error, 1)
+	go func() {
+		resCh <- p.waitWritePace(gen, 5*time.Second)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	p.cancelWrites()
+	select {
+	case err := <-resCh:
+		if !errors.Is(err, ErrWriteCanceled) {
+			t.Fatalf("waitWritePace after cancelWrites = %v, want ErrWriteCanceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waitWritePace did not unblock promptly after cancelWrites")
+	}
+
+	gen = p.WriteGen()
+	go func() {
+		if _, ok := p.acquireFD(); !ok {
+			resCh <- os.ErrClosed
+			return
+		}
+		defer p.releaseFD()
+		resCh <- p.waitWritePace(gen, 5*time.Second)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	_ = p.Hangup()
+	select {
+	case err := <-resCh:
+		if !errors.Is(err, os.ErrClosed) {
+			t.Fatalf("waitWritePace after Hangup = %v, want os.ErrClosed", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waitWritePace did not unblock promptly after Hangup")
+	}
+}
