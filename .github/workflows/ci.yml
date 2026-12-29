@@ -27,7 +27,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: 'stable'
 
       - name: Check formatting
         run: |
@@ -35,6 +35,7 @@ jobs:
           if [ -n "$unformatted" ]; then
             echo "Files not formatted with gofmt:"
             echo "$unformatted"
+            gofmt -d .
             exit 1
           fi
 
@@ -90,7 +91,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: 'stable'
 
       - name: Install dependencies
         run: brew install pkgconf freetype
@@ -118,7 +119,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: 'stable'
 
       - name: Build, vet, and test (default)
         run: |
@@ -142,6 +143,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Uses go.mod rather than 'stable' to also check compatibility with the
+      # minimum supported Go version.
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
