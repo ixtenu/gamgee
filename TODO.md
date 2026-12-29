@@ -9,3 +9,8 @@ be changed.
   `internal/desktop/mkicon.go`.  Replacing it requires supplying a real
   `gamgee.svg` and sized `gamgee-N.png` files, then removing `mkicon.go` and its
   `go:generate` directive.
+- **Switch CI back to `macos-latest`**: `.github/workflows/ci.yml` temporarily
+  uses `macos-15-intel` because GitHub-hosted macOS arm64 runners have been
+  timing out in the queue due to capacity constraints.  Switch back to
+  `macos-latest` once capacity improves (and before `macos-15-intel` retires) so
+  CI tests Apple Silicon as well.

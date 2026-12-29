@@ -84,7 +84,9 @@ jobs:
 
   macos:
     name: macOS
-    runs-on: macos-latest
+    # Temporarily pinned to Intel while GitHub's macOS arm64 runners hit queue
+    # capacity timeouts; switch back to macos-latest once capacity improves.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
