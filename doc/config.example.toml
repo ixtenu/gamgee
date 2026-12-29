@@ -2,7 +2,7 @@
 #
 # Gamgee reads $XDG_CONFIG_HOME/gamgee/config.toml (~/.config/gamgee/config.toml
 # on Unix, or %APPDATA%\gamgee\config.toml on Windows if XDG_CONFIG_HOME is
-# unset), or the file specified by -config, at startup and whenever the C
+# unset), or the file specified by -c/--config, at startup and whenever the C
 # command is run.  Every setting is optional.  The values shown here are the
 # built-in defaults, except for commented-out lines, which illustrate settings
 # that have no default.
@@ -207,7 +207,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 # Return and Control-J insert a newline, and Control-Tab inserts a tab; those
 # built-in bindings cannot be expressed in this file.  Examples of non-default
 # bindings (including external tools using $samfile, $samline, $samcol,
-# $samword, $samdot, $sammod, and gamgee -B -q):
+# $samword, $samdot, $sammod, and gamgee -Bq):
 # "C-S-s" = { send = "X w" }
 # "A-Return" = "send"
 # "C-n" = "search"

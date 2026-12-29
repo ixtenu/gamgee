@@ -143,7 +143,7 @@ Four small differences separate `L -headless` from Gamgee:
    `gamgee -B` expect compiler-style `file:line` or `file:line:col`.
 3. **Jumping without a plumber:** Without `-p`, `L def` and `L type` try to send
    the target to Plan 9's plumber.  Passing `-p` prints the location instead, so
-   a wrapper can jump directly via `gamgee -B -q` when there is a single match
+   a wrapper can jump directly via `gamgee -Bq` when there is a single match
    and list all candidates in the command window otherwise.
 4. **Disk edits vs. unsaved buffers:** `L -headless` reads the file on disk and
    writes formatting and rename edits straight to disk.  Checking `$sammod`
@@ -231,7 +231,7 @@ def|type)
         ;;
     *)
         loc=$(printf '%s\n' "$out" | sed -E 's/:([0-9]+)\.([0-9]+),[0-9]+\.[0-9]+:.*$/:\1:\2/')
-        gamgee -B -q "$loc"
+        gamgee -Bq "$loc"
         ;;
     esac
     ;;
@@ -296,7 +296,7 @@ file, warnings, err := config.Load(path)
 
 - **Go to definition (`A-.`):** Click inside `Load` (or double-click to select
   it) and press `A-.`.  `gamgee-lsp` runs `L -headless def -p`, converts the
-  single match (`internal/config/config.go:145:6`), and calls `gamgee -B -q` to
+  single match (`internal/config/config.go:145:6`), and calls `gamgee -Bq` to
   open `internal/config/config.go` at `func Load`.  Press `Alt-Left` (`j`) to
   jump back to `cmd/gamgee/main.go`, and `Alt-Right` (`j-`) to step forward
   again.

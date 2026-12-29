@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/pflag"
+
 	"github.com/ixtenu/gamgee/internal/cells"
 	"github.com/ixtenu/gamgee/internal/core"
 	"github.com/ixtenu/gamgee/internal/frame"
@@ -170,17 +172,13 @@ func (s *session) Write(text []byte) { s.clipboard = bytes.Clone(text) }
 func (s *session) start(args []string) {
 	s.link = link.New(nil)
 	s.done = make(chan string, 1)
-	cfg := core.Config{Files: args, Warnings: s.warnings, ReloadConfig: s.reloadConfig}
-	var flags []string
-	for len(cfg.Files) > 0 && strings.HasPrefix(cfg.Files[0], "-") {
-		flags = append(flags, cfg.Files[0])
-		cfg.Files = cfg.Files[1:]
-	}
-	fs := flag.NewFlagSet("gamgee", flag.ContinueOnError)
+	cfg := core.Config{Warnings: s.warnings, ReloadConfig: s.reloadConfig}
+	fs := pflag.NewFlagSet("gamgee", pflag.ContinueOnError)
 	cfg.RegisterFlags(fs)
-	if err := fs.Parse(flags); err != nil {
+	if err := fs.Parse(args); err != nil {
 		s.t.Fatal(err)
 	}
+	cfg.Files = fs.Args()
 	cfg.Line = false
 	meas := s.measurer
 	if meas == nil {

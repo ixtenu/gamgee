@@ -318,7 +318,7 @@ See [Integrating external tools](../README.md#integrating-external-tools) in
 ### Code navigation with ctags
 
 Gamgee integrates with [universal-ctags](https://ctags.io/) using `$samword`,
-`gamgee -B -q` (to jump quietly when there is a single match), and button 2
+`gamgee -Bq` (to jump quietly when there is a single match), and button 2
 `open` (when multiple definitions match), with `Alt-Left` (`j`) jumping back.
 See [Integrating external tools](../README.md#integrating-external-tools) in
 `README.md` for a ready-to-use `gamgee-tag` script and key and mouse-chord

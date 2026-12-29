@@ -7,7 +7,7 @@ consulting [doc/limitations.md](doc/limitations.md) to see if your bug is a
 known limitation, or [doc/compat.md](doc/compat.md) to see if it is an
 intentional difference from sam.  When reporting a bug, please include your OS,
 display server or terminal emulator, mode (GUI, `-t`, `-d`, or `-S`), the output
-of `gamgee -version`, and steps to reproduce the problem.
+of `gamgee --version`, and steps to reproduce the problem.
 
 ## Feature requests
 

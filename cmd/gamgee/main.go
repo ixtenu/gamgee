@@ -3,7 +3,6 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/spf13/pflag"
 
 	"github.com/ixtenu/gamgee/internal/config"
 	"github.com/ixtenu/gamgee/internal/core"
@@ -29,9 +30,81 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-// hidden lists flags that exist for testing and debugging and are left out of
-// the usage message.
-var hidden = map[string]bool{"R": true, "debug-input": true}
+// usageOrder lists visible flags in the grouped order printed by --help.
+var usageOrder = []string{
+	"tui", "line-editor", "load",
+	"stream", "script", "script-file", "no-print",
+	"open", "wait", "quiet",
+	"options", "autoindent",
+	"config", "version", "help",
+}
+
+func writeUsage(w io.Writer, flags *pflag.FlagSet) {
+	var list []*pflag.Flag
+	seen := make(map[string]bool, len(usageOrder))
+	for _, name := range usageOrder {
+		if f := flags.Lookup(name); f != nil && !f.Hidden {
+			list = append(list, f)
+			seen[name] = true
+		}
+	}
+	flags.VisitAll(func(f *pflag.Flag) {
+		if !f.Hidden && !seen[f.Name] {
+			list = append(list, f)
+		}
+	})
+
+	type entry struct {
+		spec, desc string
+	}
+	entries := make([]entry, 0, len(list))
+	width := 0
+	for _, f := range list {
+		var spec string
+		if f.Shorthand != "" {
+			spec = fmt.Sprintf("  -%s, --%s", f.Shorthand, f.Name)
+		} else {
+			spec = fmt.Sprintf("      --%s", f.Name)
+		}
+		name, desc := pflag.UnquoteUsage(f)
+		if name != "" {
+			spec += " " + name
+		}
+		if len(spec) > width {
+			width = len(spec)
+		}
+		entries = append(entries, entry{spec, desc})
+	}
+
+	fmt.Fprintf(w, "usage: gamgee [options] [file ...]\n\n")
+	indent := width + 2
+	pad := strings.Repeat(" ", indent)
+	for _, e := range entries {
+		gap := strings.Repeat(" ", indent-len(e.spec))
+		lines := wrapText(e.desc, 80-indent)
+		fmt.Fprintf(w, "%s%s%s\n", e.spec, gap, lines[0])
+		for _, line := range lines[1:] {
+			fmt.Fprintf(w, "%s%s\n", pad, line)
+		}
+	}
+}
+
+func wrapText(s string, max int) []string {
+	words := strings.Fields(s)
+	if len(words) == 0 {
+		return []string{""}
+	}
+	lines := []string{words[0]}
+	for _, w := range words[1:] {
+		last := lines[len(lines)-1]
+		if len(last)+1+len(w) <= max {
+			lines[len(lines)-1] = last + " " + w
+		} else {
+			lines = append(lines, w)
+		}
+	}
+	return lines
+}
 
 // A uiConfig is what the graphical or text-mode interface needs to start.
 type uiConfig struct {
@@ -60,35 +133,27 @@ const saveIdle = 2 * time.Second
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var cfg core.Config
-	flags := flag.NewFlagSet("gamgee", flag.ContinueOnError)
-	flags.SetOutput(stderr)
+	flags := pflag.NewFlagSet("gamgee", pflag.ContinueOnError)
+	flags.SetOutput(io.Discard)
 	cfg.RegisterFlags(flags)
-	configPath := flags.String("config", "", "read the configuration from `file` instead of the default location")
-	tuiMode := flags.Bool("t", false, "text-mode interface: edit in the terminal")
-	proto := flags.Bool("R", false, "speak the terminal protocol on standard input and output")
-	version := flags.Bool("version", false, "print the version and exit")
+	configPath := flags.StringP("config", "c", "", "read the configuration from `file` instead of the default location")
+	tuiMode := flags.BoolP("tui", "t", false, "text-mode interface: edit in the terminal")
+	proto := flags.BoolP("protocol", "R", false, "speak the terminal protocol on standard input and output")
+	version := flags.BoolP("version", "V", false, "print the version and exit")
+	help := flags.BoolP("help", "h", false, "print this help message and exit")
 	logInput := flags.Bool("debug-input", false, "print the window system's input events")
-	remoteOpen := flags.Bool("B", false, "open the files in a gamgee that is already running; a name may end in :line")
-	waitOpen := flags.Bool("E", false, "as -B, but wait until the editor has closed them, as $EDITOR must; with none running, start one")
-	quietOpen := flags.Bool("q", false, "with -B or -E, do not echo the open commands in the command window")
-	flags.Usage = func() {
-		fmt.Fprintf(stderr, "usage: gamgee [options] [file ...]\n")
-		flags.VisitAll(func(f *flag.Flag) {
-			if hidden[f.Name] {
-				return
-			}
-			name, usage := flag.UnquoteUsage(f)
-			if name != "" {
-				name = " " + name
-			}
-			fmt.Fprintf(stderr, "  -%s%s\n    \t%s\n", f.Name, name, usage)
-		})
-	}
+	remoteOpen := flags.BoolP("open", "B", false, "open the files in a gamgee that is already running; a name may end in :line")
+	waitOpen := flags.BoolP("wait", "E", false, "as -B, but wait until the editor has closed them, as $EDITOR must; with none running, start one")
+	quietOpen := flags.BoolP("quiet", "q", false, "with -B or -E, do not echo the open commands in the command window")
+	_ = flags.MarkHidden("protocol")
+	_ = flags.MarkHidden("debug-input")
 	if err := flags.Parse(args); err != nil {
-		if err == flag.ErrHelp {
-			return 0
-		}
+		fmt.Fprintf(stderr, "gamgee: %v\nTry 'gamgee --help' for more information.\n", err)
 		return 2
+	}
+	if *help {
+		writeUsage(stdout, flags)
+		return 0
 	}
 	cfg.Files = flags.Args()
 
@@ -290,12 +355,12 @@ func openLineEditor(stdin io.Reader, stdout, stderr io.Writer) *lineReaderAdapte
 // configSource identifies the configuration file a session reads and reloads.
 type configSource struct {
 	path     string // absolute path if known; empty if the default location was unavailable
-	explicit bool   // true if specified via -config
+	explicit bool   // true if specified via -c/--config
 }
 
 // reload re-reads the configuration file for the C command.  If the default
-// file does not exist, it returns built-in defaults; a missing -config file or
-// any parse or validation error is returned as an error.
+// file does not exist, it returns built-in defaults; a missing -c/--config file
+// or any parse or validation error is returned as an error.
 func (s configSource) reload() (*config.Config, []string, error) {
 	none := &config.Config{Keys: keys.Default()}
 	path := s.path

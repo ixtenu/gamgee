@@ -53,13 +53,18 @@ uses a different protocol version, so the protocol cases do not apply.
 
 ## Deliberate differences from plan9port's C sam
 
+- Command-line options follow GNU `getopt_long` conventions (via `spf13/pflag`):
+  every option has both a short form and a `--long` form, short options may be
+  combined (such as `-Bq` or `-Eqta`), options may be interspersed with file
+  arguments (with `--` terminating option parsing), and `-h`/`--help` and
+  `-V`/`--version` print usage and version information to standard output.
 - The `o` command, which sam does not have, prints or sets a file's options.
 - The `C` command, which sam does not have, reloads the configuration file
-  (`config.toml` or the path passed to `-config`) and re-reads `.editorconfig`
-  files for open buffers, taking no address or arguments and requiring no
-  current file.  Errors leave the active configuration unchanged; a missing
-  default configuration file resets to built-in defaults.  No recorded case uses
-  `C`.
+  (`config.toml` or the path passed to `-c`/`--config`) and re-reads
+  `.editorconfig` files for open buffers, taking no address or arguments and
+  requiring no current file.  Errors leave the active configuration unchanged; a
+  missing default configuration file resets to built-in defaults.  No recorded
+  case uses `C`.
 - The `S [file]` and `L [file]` commands (and the `-l file` startup flag), which
   sam does not have, save and restore editing sessions as TOML files (defaulting
   to `$XDG_STATE_HOME/gamgee/session.toml` or

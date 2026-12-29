@@ -294,13 +294,19 @@ func TestRemoteOpen(t *testing.T) {
 		t.Errorf("the editor was sent %q, want %q", got, want)
 	}
 
-	// -B -q marks the remote request quiet.
-	code, _, stderr = gamgee(t, dir, "", "-B", "-q", "a.go:12")
-	if code != 0 || stderr != "" {
-		t.Fatalf("gamgee -B -q = %d, %q; want 0 and no complaint", code, stderr)
-	}
-	if req, ok := srv.Next(); !ok || !req.Quiet || !slices.Equal(req.Commands, []string{B("a.go"), "12"}) {
-		t.Errorf("-B -q queued %+v, %v; want quiet %q", req, ok, []string{B("a.go"), "12"})
+	// -B -q, -Bq, and --open --quiet mark the remote request quiet.
+	for _, args := range [][]string{
+		{"-B", "-q", "a.go:12"},
+		{"-Bq", "a.go:12"},
+		{"--open", "--quiet", "a.go:12"},
+	} {
+		code, _, stderr = gamgee(t, dir, "", args...)
+		if code != 0 || stderr != "" {
+			t.Fatalf("gamgee %q = %d, %q; want 0 and no complaint", args, code, stderr)
+		}
+		if req, ok := srv.Next(); !ok || !req.Quiet || !slices.Equal(req.Commands, []string{B("a.go"), "12"}) {
+			t.Errorf("%q queued %+v, %v; want quiet %q", args, req, ok, []string{B("a.go"), "12"})
+		}
 	}
 
 	for _, args := range [][]string{
@@ -513,17 +519,68 @@ func TestWaitOpen(t *testing.T) {
 }
 
 func TestVersion(t *testing.T) {
-	code, stdout, _ := gamgee(t, t.TempDir(), "", "-version")
-	if code != 0 || !strings.HasPrefix(stdout, "gamgee ") {
-		t.Errorf("gamgee -version = %d, %q", code, stdout)
+	for _, flag := range []string{"-V", "--version"} {
+		code, stdout, stderr := gamgee(t, t.TempDir(), "", flag)
+		if code != 0 || !strings.HasPrefix(stdout, "gamgee ") || stderr != "" {
+			t.Errorf("gamgee %s = %d, %q, %q", flag, code, stdout, stderr)
+		}
+	}
+}
+
+func TestHelp(t *testing.T) {
+	wantOrder := []string{
+		"-t, --tui",
+		"-d, --line-editor",
+		"-l, --load file",
+		"-S, --stream",
+		"-e, --script script",
+		"-f, --script-file file",
+		"-n, --no-print",
+		"-B, --open",
+		"-E, --wait",
+		"-q, --quiet",
+		"-o, --options options",
+		"-a, --autoindent",
+		"-c, --config file",
+		"-V, --version",
+		"-h, --help",
+	}
+	for _, flag := range []string{"-h", "--help"} {
+		code, stdout, stderr := gamgee(t, t.TempDir(), "", flag)
+		if code != 0 || stderr != "" {
+			t.Fatalf("gamgee %s = %d, stderr=%q; want 0 and empty stderr", flag, code, stderr)
+		}
+		if !strings.HasPrefix(stdout, "usage: gamgee [options] [file ...]\n") {
+			t.Errorf("gamgee %s missing usage header:\n%s", flag, stdout)
+		}
+		prev := -1
+		for _, want := range wantOrder {
+			idx := strings.Index(stdout, want)
+			if idx < 0 {
+				t.Errorf("gamgee %s missing %q:\n%s", flag, want, stdout)
+				continue
+			}
+			if idx <= prev {
+				t.Errorf("gamgee %s put %q out of order:\n%s", flag, want, stdout)
+			}
+			prev = idx
+		}
+		for _, forbidden := range []string{"--protocol", "-R", "--debug-input", "[=true|false]"} {
+			if strings.Contains(stdout, forbidden) {
+				t.Errorf("gamgee %s unexpectedly contains %q:\n%s", flag, forbidden, stdout)
+			}
+		}
 	}
 }
 
 func TestBadFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{"-z"},
+		{"--bogus"},
+		{"-version"},
 		{"-d", "-o", "bogus"},
 		{"-d", "-o", "tab=0"},
+		{"-d", "--autoindent=bogus"},
 		{"-d", "-R"},
 		{"-S"},
 		{"-n"},
@@ -538,10 +595,111 @@ func TestBadFlags(t *testing.T) {
 		{"-f", "-"},
 		{"-f", "-", "-"},
 	} {
-		code, _, stderr := gamgee(t, t.TempDir(), "", args...)
-		if code != 2 || stderr == "" {
-			t.Errorf("gamgee %q = %d, %q; want 2 and a message", args, code, stderr)
+		code, stdout, stderr := gamgee(t, t.TempDir(), "", args...)
+		if code != 2 || stdout != "" || stderr == "" {
+			t.Errorf("gamgee %q = %d, %q, %q; want 2, empty stdout, and a message", args, code, stdout, stderr)
 		}
+	}
+
+	// Parse errors include the --help hint and do not dump full usage.
+	code, stdout, stderr := gamgee(t, t.TempDir(), "", "-z")
+	if code != 2 || stdout != "" ||
+		!strings.HasPrefix(stderr, "gamgee: ") ||
+		!strings.Contains(stderr, "Try 'gamgee --help' for more information.") ||
+		strings.Contains(stderr, "--line-editor") {
+		t.Errorf("gamgee -z = %d, stdout=%q, stderr=%q", code, stdout, stderr)
+	}
+}
+
+func TestFlagSyntax(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.txt"), "one\ntwo\n")
+	writeFile(t, filepath.Join(dir, "-dash.txt"), "dashed\n")
+	writeFile(t, filepath.Join(dir, "fix.sam"), "s/one/ONE/\n")
+	writeFile(t, filepath.Join(dir, "c.toml"), "[options]\ntab = 4\n")
+
+	// Bundled short flags: -da sets line-editor mode and autoindent.
+	code, _, stderr := gamgee(t, dir, "o\n", "-da")
+	if code != 0 || !strings.Contains(stderr, "indent ") {
+		t.Errorf("gamgee -da = %d, %q; want indent enabled", code, stderr)
+	}
+
+	// Bundled short flags with value: -Sn and -doindent / -dc.
+	code, stdout, stderr := gamgee(t, dir, "", "-Sn", "1p", "a.txt")
+	if code != 0 || stdout != "one\n" || stderr != "" {
+		t.Errorf("gamgee -Sn = %d, %q, %q", code, stdout, stderr)
+	}
+	code, _, stderr = gamgee(t, dir, "o\n", "-dc", "c.toml")
+	if code != 0 || !strings.Contains(stderr, "tab=4 ") {
+		t.Errorf("gamgee -dc c.toml = %d, %q; want tab=4", code, stderr)
+	}
+
+	// Long options, --opt=val, and ordering of --autoindent with --options.
+	code, _, stderr = gamgee(t, dir, "o\n", "--line-editor", "--config=c.toml", "--options=expand", "--autoindent")
+	if code != 0 || !strings.Contains(stderr, "tab=4 expand indent ") {
+		t.Errorf("long options = %d, %q; want tab=4 expand indent", code, stderr)
+	}
+	code, _, stderr = gamgee(t, dir, "o\n", "--line-editor", "--autoindent", "--options", "noindent")
+	if code != 0 || !strings.Contains(stderr, " noindent ") {
+		t.Errorf("--autoindent then --options noindent = %d, %q; want noindent", code, stderr)
+	}
+	code, _, stderr = gamgee(t, dir, "o\n", "--line-editor", "--options", "indent", "--autoindent=false")
+	if code != 0 || !strings.Contains(stderr, " noindent ") {
+		t.Errorf("--options indent then --autoindent=false = %d, %q; want noindent", code, stderr)
+	}
+
+	// Stream-mode long options.
+	code, stdout, stderr = gamgee(t, dir, "", "--stream", "--no-print", "--script-file=fix.sam", "--script", "1p", "a.txt")
+	if code != 0 || stdout != "ONE\n" || stderr != "" {
+		t.Errorf("stream long options = %d, %q, %q", code, stdout, stderr)
+	}
+
+	// Interspersed flags and -- terminator.
+	code, stdout, stderr = gamgee(t, dir, "1p\n", "a.txt", "-d")
+	if code != 0 || stdout != "one\n" {
+		t.Errorf("interspersed a.txt -d = %d, %q, %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = gamgee(t, dir, "", "-S", "1p", "a.txt", "--no-print")
+	if code != 0 || stdout != "one\n" || stderr != "" {
+		t.Errorf("interspersed stream = %d, %q, %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = gamgee(t, dir, ",p\n", "-d", "--", "-dash.txt")
+	if code != 0 || stdout != "dashed\n" {
+		t.Errorf("gamgee -d -- -dash.txt = %d, %q, %q", code, stdout, stderr)
+	}
+
+	// Bundled -Eqta with no running editor starts TUI mode with quiet commands
+	// and autoindent.
+	runDir := testRuntimeDir(t)
+	t.Setenv("XDG_RUNTIME_DIR", runDir)
+	t.Setenv(remote.EnvSocket, "")
+	t.Setenv(remote.EnvShellToken, "")
+	var got uiConfig
+	realTUI := startTUI
+	realHas := hasGUI
+	hasGUI = func() bool { return true }
+	startTUI = func(c uiConfig, stderr io.Writer) int {
+		got = c
+		return 0
+	}
+	defer func() {
+		startTUI = realTUI
+		hasGUI = realHas
+	}()
+	code, _, stderr = gamgee(t, dir, "", "-Eqta", "a.txt")
+	if code != 0 || stderr != "" {
+		t.Fatalf("gamgee -Eqta a.txt = %d, %q", code, stderr)
+	}
+	if !got.quietCommands || len(got.commands) != 1 {
+		t.Errorf("gamgee -Eqta started with quiet=%v commands=%q", got.quietCommands, got.commands)
+	}
+	got = uiConfig{}
+	code, _, stderr = gamgee(t, dir, "", "--wait", "--quiet", "--tui", "--autoindent", "a.txt")
+	if code != 0 || stderr != "" {
+		t.Fatalf("gamgee --wait --quiet --tui --autoindent a.txt = %d, %q", code, stderr)
+	}
+	if !got.quietCommands || len(got.commands) != 1 {
+		t.Errorf("long --wait/--quiet/--tui started with quiet=%v commands=%q", got.quietCommands, got.commands)
 	}
 }
 
@@ -624,9 +782,9 @@ func TestStreamMode(t *testing.T) {
 		}
 	}
 	writeFile(t, filepath.Join(dir, "c.toml"), "shell = \""+filepath.ToSlash(shell)+"\"\n")
-	code, stdout, stderr = gamgee(t, dir, "in\n", "-config", "c.toml", "-S", ",| ignored")
+	code, stdout, stderr = gamgee(t, dir, "in\n", "--config", "c.toml", "-S", ",| ignored")
 	if code != 0 || stdout != "from-myshell\n" || stderr != "" {
-		t.Errorf("-config shell in stream = %d, %q, %q", code, stdout, stderr)
+		t.Errorf("--config shell in stream = %d, %q, %q", code, stdout, stderr)
 	}
 	stateDir := filepath.Join(dir, ".local", "state", "gamgee")
 	if runtime.GOOS == "windows" {
@@ -669,7 +827,7 @@ func TestConfigShell(t *testing.T) {
 		}
 	}
 	writeFile(t, filepath.Join(dir, "c.toml"), "shell = \""+filepath.ToSlash(shell)+"\"\n")
-	_, stdout, _ := gamgee(t, dir, "!some command\n", "-d", "-config", "c.toml")
+	_, stdout, _ := gamgee(t, dir, "!some command\n", "-d", "--config", "c.toml")
 	if want := "ran by myshell: some command\n"; stdout != want {
 		t.Errorf("stdout = %q, want %q", stdout, want)
 	}
@@ -679,14 +837,14 @@ func TestConfigProblems(t *testing.T) {
 	dir := t.TempDir()
 
 	// A named file that is missing or broken stops the editor.
-	code, _, stderr := gamgee(t, dir, "", "-d", "-config", "absent.toml")
+	code, _, stderr := gamgee(t, dir, "", "-d", "--config", "absent.toml")
 	if code != 2 || !strings.Contains(stderr, "absent.toml") {
-		t.Errorf("missing -config file: %d, %q; want 2 and the file name", code, stderr)
+		t.Errorf("missing --config file: %d, %q; want 2 and the file name", code, stderr)
 	}
 	writeFile(t, filepath.Join(dir, "bad.toml"), "[options]\ntab = 99\n")
-	code, _, stderr = gamgee(t, dir, "", "-d", "-config", "bad.toml")
+	code, _, stderr = gamgee(t, dir, "", "-d", "-c", "bad.toml")
 	if code != 2 || !strings.Contains(stderr, "tab width") {
-		t.Errorf("invalid -config file: %d, %q; want 2 and the reason", code, stderr)
+		t.Errorf("invalid -c file: %d, %q; want 2 and the reason", code, stderr)
 	}
 
 	// A broken default file is reported, and editing goes ahead without it.
@@ -836,7 +994,7 @@ func TestConfigReload(t *testing.T) {
 		t.Errorf("fixing broken startup config: code = %d, stderr = %q", code, stderr)
 	}
 
-	// An explicit relative -config path still reloads after cd, and
+	// An explicit relative --config path still reloads after cd, and
 	// deleting it reports an error without resetting the active config.
 	dir3 := t.TempDir()
 	writeFile(t, filepath.Join(dir3, "a.txt"), "a\n")
@@ -855,13 +1013,13 @@ func TestConfigReload(t *testing.T) {
 		"q",
 		"",
 	}, "\n")
-	code, _, stderr = gamgee(t, dir3, script3, "-d", "-config", "custom.toml", "a.txt")
+	code, _, stderr = gamgee(t, dir3, script3, "-d", "--config", "custom.toml", "a.txt")
 	if code != 0 ||
 		!strings.Contains(stderr, "tab=4 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") ||
 		!strings.Contains(stderr, "tab=2 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") ||
 		!strings.Contains(stderr, "?"+"open "+custom+":") ||
 		!strings.HasSuffix(stderr, "tab=2 noexpand noindent notrim nofinalnl reload nocrlf rescue\n") {
-		t.Errorf("-config after cd and delete: code = %d, stderr = %q", code, stderr)
+		t.Errorf("--config after cd and delete: code = %d, stderr = %q", code, stderr)
 	}
 
 	// Reloading rescue_max_size with C updates already-open files based on
@@ -917,6 +1075,10 @@ func TestLoadSessionCLI(t *testing.T) {
 	code, stdout, stderr := gamgee(t, dir, ",p\nb extra.txt\n,p\nq\nq\n", "-d", "-l", sessPath, "extra.txt")
 	if code != 0 || stdout != "hello\n worldextra\n" {
 		t.Errorf("gamgee -d -l = code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = gamgee(t, dir, ",p\nq\nq\n", "--line-editor", "--load", sessPath)
+	if code != 0 || stdout != "hello\n world" {
+		t.Errorf("gamgee --line-editor --load = code %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 
 	// GUI startup passes the saved dp window size hint to startGUI.

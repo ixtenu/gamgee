@@ -4,16 +4,17 @@
 
 # SYNOPSIS
 
-`gamgee` \[`-a`\] \[`-d` \| `-t`\] \[`-config` *file*\] \[`-l` *file*\]
+`gamgee` \[`-a`\] \[`-d` \| `-t`\] \[`-c` *file*\] \[`-l` *file*\]
 \[`-o` *options*\] \[*file ...*\]\
-`gamgee` `-S` \[`-a`\] \[`-n`\] \[`-config` *file*\] \[`-o` *options*\]
+`gamgee` `-S` \[`-a`\] \[`-n`\] \[`-c` *file*\] \[`-o` *options*\]
 *script* \[*file ...*\]\
-`gamgee` \[`-S`\] \[`-a`\] \[`-n`\] \[`-config` *file*\] \[`-o`
-*options*\] \[`-e` *script*\] \[`-f` *sfile*\] \[*file ...*\]\
+`gamgee` \[`-S`\] \[`-a`\] \[`-n`\] \[`-c` *file*\] \[`-o` *options*\]
+\[`-e` *script*\] \[`-f` *sfile*\] \[*file ...*\]\
 `gamgee` `-B` \[`-q`\] *file ...*\
-`gamgee` `-E` \[`-q`\] \[`-t`\] \[`-a`\] \[`-config` *file*\] \[`-o`
+`gamgee` `-E` \[`-q`\] \[`-t`\] \[`-a`\] \[`-c` *file*\] \[`-o`
 *options*\] *file ...*\
-`gamgee` `-version`
+`gamgee` `-V`\
+`gamgee` `-h`
 
 # DESCRIPTION
 
@@ -28,31 +29,34 @@ the external file. An external file is not read until it first becomes
 the current file—the file to which editing commands apply—whereupon its
 menu entry is printed.
 
-The command-line options are as follows:
+Options follow GNU `getopt_long(3)` conventions: every option has both a
+short form and a long form, short options may be combined (such as `-Bq`
+or `-Eqta`), options may appear anywhere on the command line, and `--`
+ends option parsing. The command-line options are as follows:
 
-`-a`  
+`-a`, `--autoindent`  
 Enable automatic indentation for new lines. Equivalent to `-o` `indent`.
 
-`-B`  
+`-B`, `--open`  
 Open the named files in an already-running graphical or text-mode
 `gamgee` instance and exit immediately. If `GAMGEE_SOCKET` is set,
 commands are sent to that instance; otherwise they are sent to the most
 recently started instance. Cannot be combined with `-d`, `-l`, `-t`, or
 stream-editor flags (`-S`, `-e`, `-f`, `-n`).
 
-`-config` *file*  
+`-c` *file*, `--config` *file*  
 Read configuration from *file* instead of the default location
 (`~/.config/gamgee/config.toml` on Unix, or
 `%APPDATA%\gamgee\config.toml` on Windows). If *file* cannot be read or
 contains an error, `gamgee` exits without starting.
 
-`-d`  
+`-d`, `--line-editor`  
 Line-editor mode (see [Line-editor mode](#line-editor-mode)). Run
 without a graphical or text-mode interface, reading commands from
 standard input and writing output to standard output, as in `ed(1)`.
 Cannot be combined with `-B`, `-E`, `-t`, or stream-editor flags.
 
-`-E`  
+`-E`, `--wait`  
 Open the named files in an already-running graphical or text-mode
 `gamgee` instance, as with `-B`, and wait until all of them have been
 closed (with `D`, by closing their last window, or by quitting). This
@@ -64,16 +68,19 @@ new `gamgee` session is started for the files (in text mode if `-t` is
 given or no graphical display is available) and exits when that session
 ends. Cannot be combined with `-d`, `-l`, or stream-editor flags.
 
-`-e` *script*  
+`-e` *script*, `--script` *script*  
 Add *script* to the commands executed in stream-editor mode. May be
 repeated; `-e` and `-f` scripts run in the order given. Implies `-S`.
 
-`-f` *sfile*  
+`-f` *sfile*, `--script-file` *sfile*  
 Read stream-editor commands from *sfile* (or standard input if *sfile*
 is `-`, provided input does not also come from standard input). May be
 repeated; `-e` and `-f` scripts run in the order given. Implies `-S`.
 
-`-l` *file*  
+`-h`, `--help`  
+Print a summary of command-line options to standard output and exit.
+
+`-l` *file*, `--load` *file*  
 Load the editing session saved in *file* (see [Sessions](#sessions)). If
 *file* cannot be read or contains an error, `gamgee` exits without
 starting. In graphical mode, the saved window dimensions are used as the
@@ -82,23 +89,23 @@ actual window size. Any *file* arguments following `-l` are resolved
 against the launch directory and added to the menu after the session is
 restored. Cannot be combined with `-B`, `-E`, or stream-editor flags.
 
-`-n`  
+`-n`, `--no-print`  
 Suppress the default output in stream-editor mode, so only text printed
 explicitly (for example, by `p`) is written to standard output. Implies
 `-S`.
 
-`-o` *options*  
+`-o` *options*, `--options` *options*  
 Set default editing options for the session, using the syntax of the `o`
 command (see [File options](#file-options)). May be repeated; later
 flags override earlier ones.
 
-`-q`  
+`-q`, `--quiet`  
 With `-B` or `-E`, run the open commands quietly without inserting them
 into the command window (as `{ cmd = ... }` bindings do). The opened
 file's menu line and any errors or warnings still appear in the command
 window. Requires `-B` or `-E`.
 
-`-S`  
+`-S`, `--stream`  
 Stream-editor mode (see [Stream-editor mode](#stream-editor-mode)). Read
 the named files (or standard input if none are given) into a single
 buffer with the entire input selected, run the command script on it, and
@@ -106,7 +113,7 @@ write the resulting buffer to standard output unless `-n` is given. When
 neither `-e` nor `-f` is specified, the first non-flag argument is taken
 as the script. Cannot be combined with `-B`, `-d`, `-E`, `-l`, or `-t`.
 
-`-t`  
+`-t`, `--tui`  
 Text-mode interface (see [Text-mode interface](#text-mode-interface)).
 Run the multi-window editor directly inside the terminal rather than
 opening a graphical window. Without `-t`, `gamgee` also falls back to
@@ -117,7 +124,7 @@ graphical interface). Refuses to start when `TERM` is "dumb" or when
 standard input or standard output is not a terminal. Cannot be combined
 with `-B`, `-d`, or stream-editor flags.
 
-`-version`  
+`-V`, `--version`  
 Print the version to standard output and exit.
 
 ## Text encoding and line endings
@@ -559,15 +566,16 @@ defaults to `f`.
 ## Miscellany
 
 **\*** `C`  
-Reload the configuration file (`config.toml` or the file given to
-`-config`) and re-read `.editorconfig` files for open files, applying
-updated fonts, colors, key bindings, mouse settings, shell, `norescue`
-patterns, `rescue_max_size`, and default options immediately while
-preserving `-o`, `-a`, and explicit `o` settings. If the configuration
-file contains an error (or a file specified via `-config` is missing),
-the error is reported and the active configuration is left unchanged. If
-the default configuration file does not exist, settings reset to
-built-in defaults. Takes no arguments and is not recorded for undo.
+Reload the configuration file (`config.toml` or the file given to `-c`
+or `--config`) and re-read `.editorconfig` files for open files,
+applying updated fonts, colors, key bindings, mouse settings, shell,
+`norescue` patterns, `rescue_max_size`, and default options immediately
+while preserving `-o`, `-a`, and explicit `o` settings. If the
+configuration file contains an error (or a file specified via `-c` or
+`--config` is missing), the error is reported and the active
+configuration is left unchanged. If the default configuration file does
+not exist, settings reset to built-in defaults. Takes no arguments and
+is not recorded for undo.
 
 **\*** `j` \[*n*\]  
 Jump backward *n* (default 1) entries in the session's jump history, or
@@ -1363,7 +1371,7 @@ appropriate location such as an encrypted mount.
 At startup, `gamgee` reads a TOML configuration file from
 `$XDG_CONFIG_HOME/gamgee/config.toml` (`~/.config/gamgee/config.toml` on
 Unix, or `%APPDATA%\gamgee\config.toml` on Windows if `XDG_CONFIG_HOME`
-is unset), or from the path given to `-config`. Every setting is
+is unset), or from the path given to `-c` (`--config`). Every setting is
 optional. Unknown keys emit warnings in the command window (or standard
 error in `-d` or `-S` mode). If the default configuration file has an
 error, `gamgee` reports it and falls back to built-in defaults while
@@ -1692,7 +1700,7 @@ The `gamgee` utility exits 0 on success, and \>0 if an error occurs.
 Specifically:
 
 0  
-Normal exit, including `-version` and successful `-B` or `-E`.
+Normal exit, including `-h`, `-V`, and successful `-B` or `-E`.
 
 1  
 Runtime error, abnormal termination, a command or I/O error in
@@ -1702,7 +1710,7 @@ editor ends before the files are closed.
 2  
 Invalid flags, incompatible flag combinations, missing stream-editor
 script, reading both script and input from standard input, or an error
-in a file specified with `-config` or `-l`.
+in a file specified with `-c` or `-l`.
 
 # EXAMPLES
 
@@ -1752,8 +1760,8 @@ line:
 
 Bind keys in `config.toml` to external tools using the shell dot
 variables (jumping to a single result quietly with
-`gamgee -B -q file:line`, or opening listed `file:line` output with
-button 2 `open`, and returning with `A-Left`):
+`gamgee -Bq file:line`, or opening listed `file:line` output with button
+2 `open`, and returning with `A-Left`):
 
     [keys]
     "A-." = { cmd = '!tag-jump' }

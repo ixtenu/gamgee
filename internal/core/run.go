@@ -3,12 +3,14 @@ package core
 import (
 	"bufio"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"time"
 	"unicode/utf8"
+
+	"github.com/spf13/pflag"
 
 	"github.com/ixtenu/gamgee/internal/rescue"
 	"github.com/ixtenu/gamgee/internal/session"
@@ -175,19 +177,19 @@ type HostConfig struct {
 
 // RegisterFlags adds the session flags to fs, so that the command and the test
 // harness accept the same spelling.
-func (c *Config) RegisterFlags(fs *flag.FlagSet) {
-	fs.BoolVar(&c.Line, "d", false, "line-editor mode: edit with the command language only")
-	fs.BoolVar(&c.Stream, "S", false, "stream-editor mode: edit input with a script and print the result")
-	fs.BoolVar(&c.NoPrint, "n", false, "suppress the default output in stream-editor mode; implies -S")
-	fs.Func("e", "add `script` to the stream-editing commands; implies -S; may be repeated", func(text string) error {
+func (c *Config) RegisterFlags(fs *pflag.FlagSet) {
+	fs.BoolVarP(&c.Line, "line-editor", "d", false, "line-editor mode: edit with the command language only")
+	fs.BoolVarP(&c.Stream, "stream", "S", false, "stream-editor mode: edit input with a script and print the result")
+	fs.BoolVarP(&c.NoPrint, "no-print", "n", false, "suppress the default output in stream-editor mode; implies -S")
+	fs.FuncP("script", "e", "add `script` to the stream-editing commands; implies -S; may be repeated", func(text string) error {
 		c.Scripts = append(c.Scripts, ScriptSource{Value: text})
 		return nil
 	})
-	fs.Func("f", "read stream-editing commands from `file`; implies -S; may be repeated", func(path string) error {
+	fs.FuncP("script-file", "f", "read stream-editing commands from `file`; implies -S; may be repeated", func(path string) error {
 		c.Scripts = append(c.Scripts, ScriptSource{Value: path, IsFile: true})
 		return nil
 	})
-	fs.Func("o", "set default `options`, as the o command does: tab=N [no]expand [no]indent [no]trim [no]finalnl [no]reload [no]crlf [no]rescue", func(text string) error {
+	fs.FuncP("options", "o", "set default `options`, as the o command does: tab=N [no]expand [no]indent [no]trim [no]finalnl [no]reload [no]crlf [no]rescue", func(text string) error {
 		set, err := ParseOptions(text)
 		if err != nil {
 			return fmt.Errorf("bad option %q", err.Error())
@@ -195,12 +197,15 @@ func (c *Config) RegisterFlags(fs *flag.FlagSet) {
 		c.flagOptions.Merge(set)
 		return nil
 	})
-	fs.BoolFunc("a", "autoindent; the same as -o indent", func(string) error {
-		on := true
-		c.flagOptions.Indent = &on
+	fs.BoolFuncP("autoindent", "a", "autoindent; the same as -o indent", func(s string) error {
+		b, err := strconv.ParseBool(s)
+		if err != nil {
+			return err
+		}
+		c.flagOptions.Indent = &b
 		return nil
 	})
-	fs.Func("l", "load the session saved in `file`", func(path string) error {
+	fs.FuncP("load", "l", "load the session saved in `file`", func(path string) error {
 		if path == "" {
 			return errors.New("empty session file name")
 		}

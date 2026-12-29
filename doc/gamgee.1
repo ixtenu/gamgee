@@ -1,4 +1,4 @@
-.Dd December 25, 2026
+.Dd December 29, 2026
 .Dt GAMGEE 1
 .Os
 .Sh NAME
@@ -8,7 +8,7 @@
 .Nm
 .Op Fl a
 .Op Fl d | t
-.Op Fl config Ar file
+.Op Fl c Ar file
 .Op Fl l Ar file
 .Op Fl o Ar options
 .Op Ar file ...
@@ -16,7 +16,7 @@
 .Fl S
 .Op Fl a
 .Op Fl n
-.Op Fl config Ar file
+.Op Fl c Ar file
 .Op Fl o Ar options
 .Ar script
 .Op Ar file ...
@@ -24,7 +24,7 @@
 .Op Fl S
 .Op Fl a
 .Op Fl n
-.Op Fl config Ar file
+.Op Fl c Ar file
 .Op Fl o Ar options
 .Op Fl e Ar script
 .Op Fl f Ar sfile
@@ -38,11 +38,13 @@
 .Op Fl q
 .Op Fl t
 .Op Fl a
-.Op Fl config Ar file
+.Op Fl c Ar file
 .Op Fl o Ar options
 .Ar file ...
 .Nm
-.Fl version
+.Fl V
+.Nm
+.Fl h
 .Sh DESCRIPTION
 .Nm
 is a multi-file text editor with graphical and text-mode interfaces and a
@@ -60,13 +62,21 @@ copy differs from the external file.
 An external file is not read until it first becomes the current file\(emthe
 file to which editing commands apply\(emwhereupon its menu entry is printed.
 .Pp
+Options follow GNU
+.Xr getopt_long 3
+conventions: every option has both a short form and a long form, short options
+may be combined
+.Pq such as Fl \&Bq No or Fl Eqta ,
+options may appear anywhere on the command line, and
+.Fl -
+ends option parsing.
 The command-line options are as follows:
 .Bl -tag -width Ds
-.It Fl a
+.It Fl a , Fl -autoindent
 Enable automatic indentation for new lines.
 Equivalent to
 .Fl o Cm indent .
-.It Fl B
+.It Fl B , Fl -open
 Open the named files in an already-running graphical or text-mode
 .Nm
 instance and exit immediately.
@@ -80,7 +90,7 @@ Cannot be combined with
 .Fl t ,
 or stream-editor flags
 .Pq Fl S , Fl e , Fl f , Fl n .
-.It Fl config Ar file
+.It Fl c Ar file , Fl -config Ar file
 Read configuration from
 .Ar file
 instead of the default location
@@ -95,7 +105,7 @@ If
 cannot be read or contains an error,
 .Nm
 exits without starting.
-.It Fl d
+.It Fl d , Fl -line-editor
 Line-editor mode
 .Pq see Sx "Line-editor mode" .
 Run without a graphical or text-mode interface, reading commands from standard
@@ -106,7 +116,7 @@ Cannot be combined with
 .Fl E ,
 .Fl t ,
 or stream-editor flags.
-.It Fl E
+.It Fl E , Fl -wait
 Open the named files in an already-running graphical or text-mode
 .Nm
 instance, as with
@@ -131,7 +141,7 @@ Cannot be combined with
 .Fl d ,
 .Fl l ,
 or stream-editor flags.
-.It Fl e Ar script
+.It Fl e Ar script , Fl -script Ar script
 Add
 .Ar script
 to the commands executed in stream-editor mode.
@@ -142,7 +152,7 @@ and
 scripts run in the order given.
 Implies
 .Fl S .
-.It Fl f Ar sfile
+.It Fl f Ar sfile , Fl -script-file Ar sfile
 Read stream-editor commands from
 .Ar sfile
 .Po
@@ -159,7 +169,9 @@ and
 scripts run in the order given.
 Implies
 .Fl S .
-.It Fl l Ar file
+.It Fl h , Fl -help
+Print a summary of command-line options to standard output and exit.
+.It Fl l Ar file , Fl -load Ar file
 Load the editing session saved in
 .Ar file
 .Pq see Sx Sessions .
@@ -180,20 +192,20 @@ Cannot be combined with
 .Fl B ,
 .Fl E ,
 or stream-editor flags.
-.It Fl n
+.It Fl n , Fl -no-print
 Suppress the default output in stream-editor mode, so only text printed
 explicitly
 .Pq for example, by Ic p
 is written to standard output.
 Implies
 .Fl S .
-.It Fl o Ar options
+.It Fl o Ar options , Fl -options Ar options
 Set default editing options for the session, using the syntax of the
 .Ic o
 command
 .Pq see Sx "File options" .
 May be repeated; later flags override earlier ones.
-.It Fl q
+.It Fl q , Fl -quiet
 With
 .Fl B
 or
@@ -206,7 +218,7 @@ Requires
 .Fl B
 or
 .Fl E .
-.It Fl S
+.It Fl S , Fl -stream
 Stream-editor mode
 .Pq see Sx "Stream-editor mode" .
 Read the named files
@@ -227,7 +239,7 @@ Cannot be combined with
 .Fl l ,
 or
 .Fl t .
-.It Fl t
+.It Fl t , Fl -tui
 Text-mode interface
 .Pq see Sx "Text-mode interface" .
 Run the multi-window editor directly inside the terminal rather than opening a
@@ -256,7 +268,7 @@ Cannot be combined with
 .Fl B ,
 .Fl d ,
 or stream-editor flags.
-.It Fl version
+.It Fl V , Fl -version
 Print the version to standard output and exit.
 .El
 .Ss Text encoding and line endings
@@ -1051,7 +1063,7 @@ defaults to
 .Bl -tag -width Ds
 .It Sy * Ic C
 Reload the configuration file
-.Pq Pa config.toml No or the file given to Fl config
+.Pq Pa config.toml No or the file given to Fl c No or Fl -config
 and re-read
 .Pa .editorconfig
 files for open files, applying updated fonts, colors, key bindings, mouse
@@ -1066,7 +1078,7 @@ and explicit
 .Ic o
 settings.
 If the configuration file contains an error
-.Pq or a file specified via Fl config No is missing ,
+.Pq or a file specified via Fl c No or Fl -config No is missing ,
 the error is reported and the active configuration is left unchanged.
 If the default configuration file does not exist, settings reset to built-in
 defaults.
@@ -2350,7 +2362,8 @@ on Windows if
 is unset
 .Pc ,
 or from the path given to
-.Fl config .
+.Fl c
+.Pq Fl -config .
 Every setting is optional.
 Unknown keys emit warnings in the command window
 .Pq or standard error in Fl d No or Fl S No mode .
@@ -2947,7 +2960,8 @@ Specifically:
 .Bl -tag -width Ds -compact
 .It 0
 Normal exit, including
-.Fl version
+.Fl h ,
+.Fl V ,
 and successful
 .Fl B
 or
@@ -2963,7 +2977,7 @@ when the editor ends before the files are closed.
 Invalid flags, incompatible flag combinations, missing stream-editor script,
 reading both script and input from standard input, or an error in a file
 specified with
-.Fl config
+.Fl c
 or
 .Fl l .
 .El
@@ -3026,7 +3040,7 @@ Bind keys in
 to external tools using the shell dot variables
 .Po
 jumping to a single result quietly with
-.Ql "gamgee \-B \-q file:line" ,
+.Ql "gamgee \-Bq file:line" ,
 or opening listed
 .Li file:line
 output with button 2

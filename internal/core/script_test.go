@@ -16,6 +16,8 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/spf13/pflag"
+
 	"github.com/ixtenu/gamgee/internal/testar"
 )
 
@@ -406,9 +408,9 @@ func runLocal(t *testing.T, dir string, args []string, stdin io.Reader, stdout, 
 // accepting the flags the gamgee command does plus -R for a terminal session.
 func scriptConfig(t *testing.T, args []string) Config {
 	var cfg Config
-	fs := flag.NewFlagSet("gamgee", flag.ContinueOnError)
+	fs := pflag.NewFlagSet("gamgee", pflag.ContinueOnError)
 	cfg.RegisterFlags(fs)
-	proto := fs.Bool("R", false, "speak the terminal protocol")
+	proto := fs.BoolP("protocol", "R", false, "speak the terminal protocol")
 	if err := fs.Parse(args); err != nil {
 		t.Fatal(err)
 	}

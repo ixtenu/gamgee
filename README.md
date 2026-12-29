@@ -827,7 +827,7 @@ border (customizable under `[colors.shell]`).
 already-running Gamgee instead of starting a new one—preferring the instance
 that launched it (via `GAMGEE_SOCKET` in its shell commands' environment), or
 otherwise the most recently started instance.  `gamgee -B file:12` also selects
-line 12.  `-B` returns immediately.  Adding `-q` (`gamgee -B -q file:12`) runs
+line 12.  `-B` returns immediately.  Adding `-q` (`gamgee -Bq file:12`) runs
 the open commands without echoing them into the command window, which is handy
 for scripts and key bindings that jump between files.  `gamgee -E file` does
 the same, but waits until the file is closed in the editor (with `D`, by closing
@@ -888,16 +888,16 @@ file contains an error, Gamgee falls back to the built-in defaults while
 preserving any valid rescue settings (`norescue`, `rescue_max_size`, and
 `rescue` in `[options]`).  If those settings cannot be read—for example, if the
 file fails to parse and contains the word `rescue`—Gamgee saves nothing for that
-session and leaves earlier saves unopened.  If a file specified via `-config`
-has an error, Gamgee refuses to start.
+session and leaves earlier saves unopened.  If a file specified via
+`-c`/`--config` has an error, Gamgee refuses to start.
 
 Running the `C` command reloads the configuration file and re-reads
 `.editorconfig` files for open buffers, applying changes to fonts, colors, key
 bindings, mouse settings, the shell, `norescue`, `rescue_max_size`, and default
 options immediately while preserving `-o`/`-a` flags and explicit `o` settings.
-If the file has an error (or a `-config` file is missing), `C` reports the error
-and leaves the active configuration unchanged; if the default configuration file
-does not exist, `C` resets to built-in defaults.
+If the file has an error (or a `-c`/`--config` file is missing), `C` reports the
+error and leaves the active configuration unchanged; if the default
+configuration file does not exist, `C` resets to built-in defaults.
 
 ## Compatibility
 
@@ -907,22 +907,26 @@ behavior.
 
 ## Usage
 
-    -t            text-mode (TUI) interface in the terminal
-    -d            line-editor mode
-    -l file       load the session saved in file
-    -S            stream-editor mode; edit input and print the result
-    -e script     add script to stream-editing commands (implies -S; repeatable)
-    -f file       read stream-editing commands from file (implies -S; repeatable)
-    -n            suppress default output in stream-editor mode (implies -S)
-    -B            open the files in a running Gamgee
-    -E            like -B, but wait until the files are closed; for $EDITOR
-    -q            with -B or -E, do not echo the open commands in the command window
-    -o options    default options, in the o command's syntax; may be repeated
-    -a            equivalent to -o indent
-    -config file  read this configuration file instead of the default
-    -version      print the version
+    -t, --tui               text-mode (TUI) interface in the terminal
+    -d, --line-editor       line-editor mode
+    -l, --load file         load the session saved in file
+    -S, --stream            stream-editor mode; edit input and print the result
+    -e, --script script     add script to stream-editing commands (implies -S; repeatable)
+    -f, --script-file file  read stream-editing commands from file (implies -S; repeatable)
+    -n, --no-print          suppress default output in stream-editor mode (implies -S)
+    -B, --open              open the files in a running Gamgee
+    -E, --wait              like -B, but wait until the files are closed; for $EDITOR
+    -q, --quiet             with -B or -E, do not echo the open commands in the command window
+    -o, --options options   default options, in the o command's syntax; may be repeated
+    -a, --autoindent        equivalent to -o indent
+    -c, --config file       read this configuration file instead of the default
+    -V, --version           print the version and exit
+    -h, --help              print this help message and exit
 
-Gamgee does not support remote editing (sam's `-r` flag).
+Options follow GNU `getopt_long` conventions: short options may be combined
+(such as `-Bq` or `-Eqta`), options may appear anywhere on the command line, and
+`--` ends option parsing.  Gamgee does not support remote editing (sam's `-r`
+flag).
 
 ## Integrating external tools
 
@@ -943,7 +947,7 @@ backward and forward through the jump history afterward.
 
 Gamgee can be used with [universal-ctags](https://ctags.io/) (or a similar
 indexing tools) by creating a helper script which jumps directly to the result
-with `gamgee -B -q` when there is a single candidate, or otherwise prints the
+with `gamgee -Bq` when there is a single candidate, or otherwise prints the
 addresses of each candidate so they can be selected with button 2 `open`.  For
 example:
 
@@ -967,7 +971,7 @@ case "$hits" in
     printf '%s\n' "$hits"
     ;;
 *)
-    gamgee -B -q "$hits"
+    gamgee -Bq "$hits"
     ;;
 esac
 ```
