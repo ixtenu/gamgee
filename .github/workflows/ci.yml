@@ -96,7 +96,10 @@ jobs:
           go-version: 'stable'
 
       - name: Install dependencies
-        run: brew install pkgconf freetype
+        run: |
+          if ! command -v pkg-config >/dev/null || ! pkg-config --exists freetype2; then
+            brew install pkgconf freetype
+          fi
 
       - name: Build, vet, and test (default)
         run: |
