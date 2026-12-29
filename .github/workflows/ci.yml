@@ -1,0 +1,156 @@
+# Builds and tests Gamgee on Linux, macOS, and Windows (both the full GUI build
+# and the pure-Go -tags nogui build), checks gofmt and the man page, and
+# cross-compiles -tags nogui packages and tests for the BSDs and illumos.
+
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Files not formatted with gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libfreetype-dev \
+            libwayland-dev \
+            libx11-dev \
+            libx11-xcb-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxcursor-dev \
+            libxfixes-dev \
+            libegl-dev \
+            libvulkan-dev \
+            libgl1-mesa-dri \
+            weston \
+            xwayland \
+            desktop-file-utils \
+            fonts-dejavu-core \
+            fonts-noto-color-emoji \
+            man-db
+
+      - name: Check man page
+        run: |
+          warnings=$(LC_ALL=C.UTF-8 man --warnings=all -l doc/gamgee.1 2>&1 >/dev/null)
+          if [ -n "$warnings" ]; then
+            echo "$warnings"
+            exit 1
+          fi
+
+      - name: Build, vet, and test (default)
+        run: |
+          go build -o /dev/null ./cmd/gamgee
+          go vet ./...
+          go test -count=1 ./...
+
+      - name: Build, vet, and test (nogui)
+        run: |
+          go build -tags nogui -o /dev/null ./cmd/gamgee
+          go vet -tags nogui ./...
+          go test -tags nogui -count=1 ./...
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install dependencies
+        run: brew install pkgconf freetype
+
+      - name: Build, vet, and test (default)
+        run: |
+          go build -o /dev/null ./cmd/gamgee
+          go vet ./...
+          go test -count=1 ./...
+
+      - name: Build, vet, and test (nogui)
+        run: |
+          go build -tags nogui -o /dev/null ./cmd/gamgee
+          go vet -tags nogui ./...
+          go test -tags nogui -count=1 ./...
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build, vet, and test (default)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go build -o "$env:RUNNER_TEMP\gamgee.exe" ./cmd/gamgee
+          go build -ldflags="-H=windowsgui" -o "$env:RUNNER_TEMP\gamgeew.exe" ./cmd/gamgee
+          go vet ./...
+          go test -count=1 ./...
+
+      - name: Build, vet, and test (nogui)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go build -tags nogui -o "$env:RUNNER_TEMP\gamgee-nogui.exe" ./cmd/gamgee
+          go vet -tags nogui ./...
+          go test -tags nogui -count=1 ./...
+
+  cross:
+    name: Cross-compile (nogui)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Vet and compile packages and tests
+        run: |
+          for os in freebsd openbsd netbsd dragonfly illumos; do
+            echo "=== $os/amd64 ==="
+            GOOS=$os GOARCH=amd64 CGO_ENABLED=0 go vet -tags nogui ./...
+            GOOS=$os GOARCH=amd64 CGO_ENABLED=0 go build -tags nogui -o /dev/null ./cmd/gamgee
+            GOOS=$os GOARCH=amd64 CGO_ENABLED=0 go test -tags nogui -exec=true ./...
+          done
