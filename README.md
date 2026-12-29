@@ -481,8 +481,9 @@ Pass `-t` to run Gamgee in the terminal using its pure-Go
 [tcell](https://github.com/gdamore/tcell) front end.  Without `-t`, Gamgee also
 falls back to text mode automatically when no graphical display is available
 (`WAYLAND_DISPLAY` and `DISPLAY` unset on Linux/BSD, `SSH_TTY` or
-`SSH_CONNECTION` set on macOS or Windows, or in `-tags nogui` builds).
-`TERM=dumb` is not supported in text mode; use `-d` there.
+`SSH_CONNECTION` set on macOS or Windows, or in `-tags nogui` builds).  Text
+mode requires standard input and standard output to be a terminal and does not
+support `TERM=dumb`; use `-d` there.
 
 The text-mode interface paints the same overlapping sam windows, scrollbars,
 menus, and completion popups onto terminal cells, supporting both mouse input

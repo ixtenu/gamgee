@@ -42,6 +42,8 @@ type uiConfig struct {
 	commands      []string   // sam commands to run once the host has started
 	quietCommands bool       // run commands without echoing them in the command window
 	windowSize    [2]float32 // optional initial window dimensions in dp
+	stdin         io.Reader
+	stdout        io.Writer
 }
 
 // startGUI, startTUI, and hasGUI are variables so that tests can stand in for
@@ -206,6 +208,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			commands:      startCommands,
 			quietCommands: startQuiet,
 			windowSize:    windowSize,
+			stdin:         stdin,
+			stdout:        stdout,
 		}
 		if *tuiMode || !hasGUI() {
 			return startTUI(uc, stderr)

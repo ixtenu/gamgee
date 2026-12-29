@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/base64"
 	"fmt"
 	"os"
@@ -116,6 +117,10 @@ type tuiProc struct {
 }
 
 func startTUIProc(t *testing.T, dir, stateDir string, cols, rows uint16, args ...string) *tuiProc {
+	return startTUIProcStderr(t, dir, stateDir, cols, rows, nil, args...)
+}
+
+func startTUIProcStderr(t *testing.T, dir, stateDir string, cols, rows uint16, stderr *os.File, args ...string) *tuiProc {
 	t.Helper()
 	runDir, err := os.MkdirTemp("/tmp", "ggpty")
 	if err != nil {
@@ -128,7 +133,11 @@ func startTUIProc(t *testing.T, dir, stateDir string, cols, rows uint16, args ..
 	cmd.Dir = dir
 	cmd.Stdin = slave
 	cmd.Stdout = slave
-	cmd.Stderr = slave
+	if stderr != nil {
+		cmd.Stderr = stderr
+	} else {
+		cmd.Stderr = slave
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setsid:  true,
 		Setctty: true,
@@ -924,4 +933,256 @@ func TestTUIPTYExternalStopRestoresRawMode(t *testing.T) {
 	if err := jp.waitExit(); err != nil {
 		t.Fatalf("TUI exited with %v", err)
 	}
+}
+
+// TestTUIPTYRequiresTerminal checks that text mode refuses to start when stdin
+// or stdout is not a terminal (including nested !gamgee -t, !gamgee, and
+// !gamgee -E invocations from a running TUI), while still allowing stderr to be
+// redirected.
+func TestTUIPTYRequiresTerminal(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, "state")
+	runDir, err := os.MkdirTemp("/tmp", "ggpty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(runDir) })
+
+	baseEnv := func() []string {
+		var env []string
+		for _, kv := range os.Environ() {
+			switch {
+			case strings.HasPrefix(kv, "DISPLAY="),
+				strings.HasPrefix(kv, "WAYLAND_DISPLAY="),
+				strings.HasPrefix(kv, "HOME="),
+				strings.HasPrefix(kv, "XDG_CONFIG_HOME="),
+				strings.HasPrefix(kv, "XDG_STATE_HOME="),
+				strings.HasPrefix(kv, "XDG_RUNTIME_DIR="),
+				strings.HasPrefix(kv, "TERM="),
+				strings.HasPrefix(kv, remote.EnvSocket+"="),
+				strings.HasPrefix(kv, remote.EnvShellToken+"="):
+				continue
+			}
+			env = append(env, kv)
+		}
+		return append(env,
+			runMain+"=1",
+			"HOME="+dir,
+			"XDG_CONFIG_HOME="+filepath.Join(dir, "config"),
+			"XDG_STATE_HOME="+stateDir,
+			"XDG_RUNTIME_DIR="+runDir,
+			"TERM=xterm-256color",
+		)
+	}
+
+	// 1. Redirecting either stdin or stdout away from the PTY rejects TUI
+	// without hanging or opening /dev/tty.
+	for _, tc := range []struct {
+		name    string
+		ttyIn   bool
+		ttyOut  bool
+		setCtty bool
+		cttyFd  int
+	}{
+		{"non-tty stdin", false, true, true, 1},
+		{"non-tty stdout", true, false, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			master, slave := openTestPTY(t, 80, 24)
+			defer master.Close()
+			cmd := exec.Command(os.Args[0], "-t")
+			cmd.Dir = dir
+			cmd.Env = baseEnv()
+			var outb, errb bytes.Buffer
+			if tc.ttyIn {
+				cmd.Stdin = slave
+			}
+			if tc.ttyOut {
+				cmd.Stdout = slave
+			} else {
+				cmd.Stdout = &outb
+			}
+			cmd.Stderr = &errb
+			if tc.setCtty {
+				cmd.SysProcAttr = &syscall.SysProcAttr{
+					Setsid:  true,
+					Setctty: true,
+					Ctty:    tc.cttyFd,
+				}
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatalf("start gamgee -t: %v", err)
+			}
+			_ = slave.Close()
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatalf("gamgee -t exited 0, want non-zero")
+				}
+			case <-time.After(5 * time.Second):
+				_ = cmd.Process.Kill()
+				<-done
+				t.Fatalf("gamgee -t hung with %s", tc.name)
+			}
+			if !strings.Contains(errb.String(), "requires a terminal") {
+				t.Errorf("stderr = %q, want terminal notice", errb.String())
+			}
+		})
+	}
+
+	// 2. Redirecting stderr to a regular file while stdin and stdout remain
+	// a PTY still allows TUI to start and exit cleanly.
+	t.Run("redirected stderr allowed", func(t *testing.T) {
+		errDir := t.TempDir()
+		errState := filepath.Join(errDir, "state")
+		errPath := filepath.Join(errDir, "stderr.log")
+		errFile, err := os.Create(errPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := startTUIProcStderr(t, errDir, errState, 80, 24, errFile, "-t")
+		_ = errFile.Close()
+		_ = p.waitSocket()
+		p.waitBorderWidth(80)
+		p.sendKeys("q\r")
+		if err := p.waitExit(); err != nil {
+			data, _ := os.ReadFile(errPath)
+			t.Fatalf("gamgee -t with redirected stderr exited %v; stderr: %q", err, data)
+		}
+	})
+
+	// 3. Running nested !gamgee -t, !gamgee, or !gamgee -E from a live TUI
+	// (where no graphical display is available) fails promptly with an
+	// error in the command window instead of hanging the parent editor.
+	t.Run("nested shell commands do not hang", func(t *testing.T) {
+		nestedDir := t.TempDir()
+		nestedState := filepath.Join(nestedDir, "state")
+		writeFile(t, filepath.Join(nestedDir, "msg.txt"), "hello\n")
+		gg := filepath.Join(nestedDir, "gg")
+		exe := strings.ReplaceAll(os.Args[0], "'", `'\''`)
+		writeFile(t, gg, "#!/bin/sh\nexec env "+runMain+"=1 '"+exe+"' \"$@\"\n")
+		if err := os.Chmod(gg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		p := startTUIProc(t, nestedDir, nestedState, 100, 30)
+		sock := p.waitSocket()
+		p.waitBorderWidth(100)
+		t.Setenv(remote.EnvSocket, sock)
+
+		prevMarker := ""
+		for _, tc := range []struct {
+			cmd    string
+			marker string
+		}{
+			{"!./gg -t; echo NESTED_T=$?", "NESTED_T=1"},
+			{"!./gg msg.txt; echo NESTED_FALLBACK=$?", "NESTED_FALLBACK=1"},
+			{"!./gg -E msg.txt; echo NESTED_E=$?", "NESTED_E=1"},
+		} {
+			if err := remote.Send([]string{tc.cmd}); err != nil {
+				t.Fatalf("remote.Send(%q): %v", tc.cmd, err)
+			}
+			p.waitScreen(tc.marker)
+			screen := p.screenText()
+			seg := screen
+			if prevMarker != "" {
+				if i := strings.Index(seg, prevMarker); i >= 0 {
+					seg = seg[i+len(prevMarker):]
+				}
+			}
+			if i := strings.Index(seg, tc.marker); i >= 0 {
+				seg = seg[:i]
+			}
+			if !strings.Contains(seg, "requires a terminal") {
+				t.Errorf("after %q, output before %s missing terminal error:\n%s", tc.cmd, tc.marker, screen)
+			}
+			prevMarker = tc.marker
+		}
+
+		p.sendKeys("q\r")
+		if err := p.waitExit(); err != nil {
+			t.Fatalf("parent TUI exited %v; screen:\n%s", err, p.screenText())
+		}
+	})
+
+	// 4. Running !gamgee -t from interactive line-editor mode (-d) fails
+	// promptly instead of hanging on SIGTTOU because ! redirects stdin to
+	// /dev/null.
+	t.Run("nested from line-editor mode", func(t *testing.T) {
+		lineDir := t.TempDir()
+		gg := filepath.Join(lineDir, "gg")
+		exe := strings.ReplaceAll(os.Args[0], "'", `'\''`)
+		writeFile(t, gg, "#!/bin/sh\nexec env "+runMain+"=1 '"+exe+"' \"$@\"\n")
+		if err := os.Chmod(gg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		master, slave := openTestPTY(t, 80, 24)
+		defer master.Close()
+		cmd := exec.Command(os.Args[0], "-d")
+		cmd.Dir = lineDir
+		cmd.Env = baseEnv()
+		cmd.Stdin = slave
+		cmd.Stdout = slave
+		cmd.Stderr = slave
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			Setsid:  true,
+			Setctty: true,
+			Ctty:    0,
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatalf("start gamgee -d: %v", err)
+		}
+		_ = slave.Close()
+
+		var ptyOut syncBuf
+		go func() {
+			buf := make([]byte, 4096)
+			for {
+				n, err := master.Read(buf)
+				if n > 0 {
+					_, _ = ptyOut.Write(buf[:n])
+				}
+				if err != nil {
+					return
+				}
+			}
+		}()
+		done := make(chan struct{})
+		var waitErr error
+		go func() {
+			waitErr = cmd.Wait()
+			close(done)
+		}()
+		t.Cleanup(func() {
+			select {
+			case <-done:
+			default:
+				_ = cmd.Process.Kill()
+				<-done
+			}
+		})
+
+		waitForContains(t, &ptyOut, " -. ")
+		if _, err := master.Write([]byte("!./gg -t; echo D_NESTED=$?\r")); err != nil {
+			t.Fatalf("write command: %v", err)
+		}
+		waitForContains(t, &ptyOut, "D_NESTED=1")
+		if !strings.Contains(ptyOut.String(), "requires a terminal") {
+			t.Errorf("line-editor output missing terminal error:\n%q", ptyOut.String())
+		}
+		if _, err := master.Write([]byte("q\r")); err != nil {
+			t.Fatalf("write quit: %v", err)
+		}
+		select {
+		case <-done:
+			if waitErr != nil {
+				t.Fatalf("gamgee -d exited %v; output:\n%q", waitErr, ptyOut.String())
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("gamgee -d did not exit after q; output:\n%q", ptyOut.String())
+		}
+	})
 }

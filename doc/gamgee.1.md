@@ -113,8 +113,9 @@ opening a graphical window. Without `-t`, `gamgee` also falls back to
 text mode automatically when no graphical display is available
 (`WAYLAND_DISPLAY` and `DISPLAY` unset on Linux and BSD, `SSH_TTY` or
 `SSH_CONNECTION` set on macOS or Windows, or when built without the
-graphical interface). Refuses to start when `TERM` is "dumb". Cannot be
-combined with `-B`, `-d`, or stream-editor flags.
+graphical interface). Refuses to start when `TERM` is "dumb" or when
+standard input or standard output is not a terminal. Cannot be combined
+with `-B`, `-d`, or stream-editor flags.
 
 `-version`  
 Print the version to standard output and exit.

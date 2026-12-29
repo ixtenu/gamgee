@@ -11,9 +11,18 @@ import (
 	"github.com/ixtenu/gamgee/internal/tui"
 )
 
+func isTerminal(v any) bool {
+	f, ok := v.(*os.File)
+	return ok && f != nil && lineedit.IsTerminal(f.Fd())
+}
+
 func runtui(c uiConfig, stderr io.Writer) int {
 	if os.Getenv("TERM") == "dumb" {
 		fmt.Fprintf(stderr, "gamgee: text-mode interface is not supported on TERM=dumb; use -d for line-editor mode\n")
+		return 1
+	}
+	if !isTerminal(c.stdin) || !isTerminal(c.stdout) {
+		fmt.Fprintf(stderr, "gamgee: text-mode interface requires a terminal; use -d for line-editor mode\n")
 		return 1
 	}
 	dc := tuiDisplayConfig(c.file)

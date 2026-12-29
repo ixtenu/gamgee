@@ -1048,6 +1048,43 @@ func TestStartsTUI(t *testing.T) {
 	if code != 1 || !strings.Contains(stderr, "TERM=dumb") {
 		t.Errorf("gamgee -t on TERM=dumb = %d, %q; want 1 and TERM=dumb notice", code, stderr)
 	}
+
+	// Non-terminal stdin or stdout rejects TUI cleanly (explicit -t,
+	// automatic display fallback, and -E fallback).
+	t.Setenv("TERM", "xterm-256color")
+	for _, tc := range []struct {
+		name string
+		gui  bool
+		args []string
+	}{
+		{"explicit -t", true, []string{"-t"}},
+		{"display fallback", false, []string{"a.txt"}},
+		{"-E fallback", false, []string{"-E", "a.txt"}},
+	} {
+		hasGUI = func() bool { return tc.gui }
+		code, _, stderr = gamgee(t, dir, "", tc.args...)
+		if code != 1 || !strings.Contains(stderr, "requires a terminal") {
+			t.Errorf("%s without terminal = %d, %q; want 1 and terminal notice", tc.name, code, stderr)
+		}
+	}
+
+	// Regular *os.File streams (such as /dev/null and a file) are also
+	// rejected by IsTerminal.
+	devNull, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devNull.Close()
+	outFile, err := os.Create(filepath.Join(dir, "out.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outFile.Close()
+	var errb bytes.Buffer
+	hasGUI = func() bool { return true }
+	if code := run([]string{"-t"}, devNull, outFile, &errb); code != 1 || !strings.Contains(errb.String(), "requires a terminal") {
+		t.Errorf("gamgee -t with file stdio = %d, %q; want 1 and terminal notice", code, errb.String())
+	}
 }
 
 // TestOpenCommandsSymlinkCwd verifies that openCommands resolves relative paths
