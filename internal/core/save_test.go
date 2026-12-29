@@ -1403,6 +1403,7 @@ func TestMultiFileUpdateRollback(t *testing.T) {
 		intr := make(chan struct{}, 1)
 		lr := &hookLineReader{
 			lines: []string{
+				"b b_big",
 				"X/./,x/^/i/X/",
 				"b a_small",
 				",p",
@@ -1410,7 +1411,7 @@ func TestMultiFileUpdateRollback(t *testing.T) {
 				"1p",
 				"q",
 			},
-			onIdx: 0,
+			onIdx: 1,
 			onHook: func() {
 				time.AfterFunc(40*time.Millisecond, func() {
 					select {
@@ -1822,6 +1823,99 @@ func TestStopAndInterruptBufload(t *testing.T) {
 		}
 		if fileisdirty(f) {
 			t.Errorf("clean file marked dirty after interrupted readio")
+		}
+	})
+
+	t.Run("load_interrupt_keeps_unread", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		want := "line one\nline two\n"
+		writeFile(t, "target.txt", want)
+
+		// Line-editor mode: interrupting load(f) must keep f unread and
+		// preserve initline so a later load reads the real file from
+		// disk instead of treating an empty buffer as read.
+		intr := make(chan struct{}, 1)
+		var errb bytes.Buffer
+		s := newSam(strings.NewReader(""), io.Discard, &errb)
+		s.intr = intr
+		s.seq = 1
+		f := s.newfile()
+		f.name = []rune("target.txt")
+		f.unread = true
+		f.initline, f.hasinitline = 2, true
+		s.current(f)
+		intr <- struct{}{}
+
+		if s.protect(func() { s.load(f) }) {
+			t.Fatalf("load completed, want ?interrupt")
+		}
+		if !strings.Contains(errb.String(), "?interrupt\n") {
+			t.Errorf("stderr = %q, want ?interrupt", errb.String())
+		}
+		if !f.unread {
+			t.Fatalf("f.unread = false after interrupted load, want true")
+		}
+		if !f.hasinitline || f.initline != 2 {
+			t.Errorf("initline = (%d, %v), want (2, true)", f.initline, f.hasinitline)
+		}
+		if s.curfile != nil {
+			t.Errorf("curfile = %v after interrupted line-mode load, want nil", s.curfile)
+		}
+		if f.b.nc() != 0 {
+			t.Errorf("buffer len = %d after interrupted load, want 0", f.b.nc())
+		}
+
+		// A subsequent load with no pending interrupt reads target.txt
+		// cleanly and honors the preserved initline.
+		if !s.protect(func() { s.load(f) }) {
+			t.Fatalf("retry load failed: stderr=%q", errb.String())
+		}
+		if f.unread {
+			t.Errorf("f.unread = true after retry load")
+		}
+		if got := string(f.b.c); got != want {
+			t.Errorf("buffer = %q, want %q", got, want)
+		}
+		if got := string(f.b.c[f.dot.r.p1:f.dot.r.p2]); got != "line two\n" {
+			t.Errorf("dot = %q, want %q", got, "line two\n")
+		}
+	})
+
+	t.Run("downloaded_load_interrupt_closes_rasp", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("HOME", dir)
+		writeFile(t, "target.txt", "real contents\n")
+
+		intr := make(chan struct{}, 1)
+		var out bytes.Buffer
+		s := newSam(strings.NewReader(""), &out, io.Discard)
+		s.downloaded = true
+		s.termlocked = 1
+		s.intr = intr
+		s.seq = 1
+		s.cmd = s.newfile()
+		s.cmd.unread = false
+		f := s.newfile()
+		f.name = []rune("target.txt")
+		f.unread = true
+		f.rasp = Rasp{p: []uint32{}, init: true}
+		s.current(f)
+		intr <- struct{}{}
+
+		if s.protect(func() { s.load(f) }) {
+			t.Fatalf("load completed, want ?interrupt")
+		}
+		if !f.unread {
+			t.Errorf("f.unread = false after interrupted load, want true")
+		}
+		if f.rasp.init {
+			t.Errorf("f.rasp.init = true after interrupted load, want false")
+		}
+		if !bytes.Contains(out.Bytes(), []byte{byte(Hclose)}) {
+			t.Errorf("expected Hclose in host output, got %x", out.Bytes())
 		}
 	})
 }

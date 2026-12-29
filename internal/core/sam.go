@@ -568,11 +568,28 @@ func (s *Sam) hiccough(msg string) {
 	}
 	s.update()
 	if s.loading != nil {
-		// A file that could not be read is not read again.  sam marks
-		// the current file read whatever went wrong, so that one not
-		// yet read, as at the start, was then shown empty, and what was
-		// typed there, once written, replaced the file.
-		s.loading.unread = false
+		if msg == "?"+emsg[Eintr] {
+			// Loading was canceled by an interrupt before the file
+			// was read: keep it unread so a later command reads it
+			// from disk instead of treating an empty buffer as the
+			// file's contents.  If Tstartfile already bound a
+			// window to it, close that empty window too.
+			if s.downloaded && s.loading.rasp.init {
+				s.outTs(Hclose, s.loading.tag)
+				s.loading.rasp = Rasp{}
+			}
+			if !s.downloaded && s.curfile == s.loading {
+				s.current(nil)
+			}
+		} else {
+			// A file that could not be read is not read again.  sam
+			// marks the current file read whatever went wrong, so
+			// that one not yet read, as at the start, was then
+			// shown empty, and what was typed there, once written,
+			// replaced the file.
+			s.loading.unread = false
+			s.loading.hasinitline = false
+		}
 	}
 	if s.curfile != nil && !s.curfile.unread && s.downloaded {
 		s.outTs(Hcurrent, s.curfile.tag)
@@ -622,7 +639,6 @@ func (s *Sam) trytoquit() {
 
 func (s *Sam) load(f *File) {
 	line, hasline := f.initline, f.hasinitline
-	f.hasinitline = false
 	s.genstr = slices.Clone(f.name)
 	s.filename(f)
 	if len(f.name) != 0 {
@@ -635,6 +651,7 @@ func (s *Sam) load(f *File) {
 		f.unread = false
 		f.cleanseq = f.seq
 	}
+	f.hasinitline = false
 	s.fileupdate(f, true, true)
 	if hasline {
 		s.gotoline(f, line)
