@@ -256,14 +256,21 @@ func (p *tuiProc) screenText() string {
 
 func (p *tuiProc) waitScreen(substr string) {
 	p.t.Helper()
+	p.waitScreenPred(fmt.Sprintf("%q", substr), func(s string) bool {
+		return strings.Contains(s, substr)
+	})
+}
+
+func (p *tuiProc) waitScreenPred(desc string, pred func(string) bool) {
+	p.t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if strings.Contains(p.screenText(), substr) {
+		if pred(p.screenText()) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	p.t.Fatalf("timed out waiting for %q on TUI screen:\n%s", substr, p.screenText())
+	p.t.Fatalf("timed out waiting for %s on TUI screen:\n%s", desc, p.screenText())
 }
 
 func (p *tuiProc) resize(cols, rows uint16) {
@@ -1254,6 +1261,13 @@ func TestTUIPTYInterruptAndNoTTY(t *testing.T) {
 		t.Fatalf("pipe shell command did not start: %v", err)
 	}
 	p.sendKeys("\x03")
+	// Wait for this pipe's ?interrupt (after its echoed command) before
+	// sending another remote command; otherwise remote.Send can arrive
+	// before C-c is processed and be discarded as queued typeahead.
+	p.waitScreenPred("?interrupt after pipe command", func(s string) bool {
+		_, after, ok := strings.Cut(s, "ready2")
+		return ok && strings.Contains(after, "?interrupt")
+	})
 	p.waitScreen("initial content")
 	if err := remote.Send([]string{"!echo PIPE_DONE"}); err != nil {
 		t.Fatalf("remote.Send(pipe done): %v", err)
