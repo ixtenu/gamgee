@@ -539,3 +539,37 @@ func TestShellErrFileConcurrent(t *testing.T) {
 		t.Errorf("after Run exit: %d temp files remain, want 0", len(entries))
 	}
 }
+
+// TestShellDetachesControllingTTY verifies that shell commands started in
+// downloaded mode run in their own session with no controlling terminal, so
+// programs that open /dev/tty fail immediately instead of hanging on
+// SIGTTIN/SIGTTOU.
+func TestShellDetachesControllingTTY(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX /dev/tty and setsid")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+
+	var out, errb bytes.Buffer
+	s := newSam(strings.NewReader(""), &out, &errb)
+	defer s.cleanupErrFile()
+	s.downloaded = true
+	s.cmd = s.newfile()
+	s.cmd.unread = false
+	s.seq = 1
+
+	// Opening /dev/tty must fail in the detached session, and ps/shell must
+	// not hang.
+	if !s.protect(func() {
+		s.shell(nil, '!', []rune("if (exec </dev/tty) 2>/dev/null; then echo HAS_TTY; else echo NO_TTY; fi"), 0)
+	}) {
+		t.Fatal("shell command failed unexpectedly")
+	}
+	s.fileupdate(s.cmd, false, false)
+	got := string(s.cmd.b.c)
+	if !strings.Contains(got, "NO_TTY\n") || strings.Contains(got, "HAS_TTY") {
+		t.Errorf("shell command output = %q, want NO_TTY", got)
+	}
+}

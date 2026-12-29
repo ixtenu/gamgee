@@ -130,7 +130,7 @@ func killedBySIGINT(c *exec.Cmd) bool {
 	return ok && ws.Signaled() && ws.Signal() == syscall.SIGINT
 }
 
-// shellProc tracks a running Unix shell command and its process group.
+// shellProc tracks a running Unix shell command and its session/process group.
 type shellProc struct {
 	cmd *exec.Cmd
 }
@@ -138,7 +138,7 @@ type shellProc struct {
 func newShellCmd(prog, cmdline string, needGroup bool) (*exec.Cmd, *shellProc) {
 	c := &exec.Cmd{Path: prog, Args: []string{filepath.Base(prog), "-c", cmdline}}
 	if needGroup {
-		setShellPgid(c)
+		setShellSession(c)
 	}
 	return c, &shellProc{cmd: c}
 }
@@ -147,21 +147,25 @@ func (*shellProc) afterStart() {}
 func (sp *shellProc) kill()    { killShell(sp.cmd) }
 func (*shellProc) close()      {}
 
-// setShellPgid puts c into its own process group so killShell can terminate the
-// shell together with any child processes it forks (which some /bin/sh
-// implementations, such as OpenBSD's pdksh, do even for a single command).
-func setShellPgid(c *exec.Cmd) {
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+// setShellSession starts c in its own session (and process group) with no
+// controlling terminal.  Putting c in its own process group lets killShell
+// terminate the shell together with any child processes it forks (which some
+// /bin/sh implementations, such as OpenBSD's pdksh, do even for a single
+// command), while detaching from the controlling terminal prevents interactive
+// programs from opening /dev/tty and hanging on SIGTTOU/SIGTTIN or corrupting
+// the editor's terminal.
+func setShellSession(c *exec.Cmd) {
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
-// killShell terminates c and, if setShellPgid placed it in its own process
-// group, every process in that group so forked children cannot outlive the
-// shell or hold its pipes open.
+// killShell terminates c and, if setShellSession placed it in its own session
+// and process group, every process in that group so forked children cannot
+// outlive the shell or hold its pipes open.
 func killShell(c *exec.Cmd) {
 	if c.Process == nil {
 		return
 	}
-	if c.SysProcAttr != nil && c.SysProcAttr.Setpgid && c.Process.Pid > 0 {
+	if c.SysProcAttr != nil && (c.SysProcAttr.Setsid || c.SysProcAttr.Setpgid) && c.Process.Pid > 0 {
 		_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
 	}
 	_ = c.Process.Kill()

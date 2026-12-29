@@ -62,7 +62,7 @@ const (
 	Menu3     // open the button 3 window and file menu
 	NextWin   // focus the next open window
 	PrevWin   // focus the previous open window
-	Interrupt // send SIGINT to the current shell window
+	Interrupt // interrupt a busy command or send SIGINT to the current shell window
 	EOF       // send EOF to the current shell window
 	Suspend   // suspend the editor in text mode (SIGTSTP)
 	numCommands

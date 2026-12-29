@@ -161,6 +161,7 @@ Again:
 				s.outT0(Hunlock)
 				s.termlocked--
 			}
+			s.drainintr()
 			if len(s.deferred) == 0 && s.idlewait() {
 				continue // show what saving or shells produced, and wait again
 			}

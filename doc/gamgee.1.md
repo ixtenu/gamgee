@@ -505,18 +505,23 @@ file's path (using backslashes for `cmd.exe` on Windows), `samline`,
 `samcol`, `samdot`, `samword`, and `sammod` describing dot and the
 file's modified state (see [ENVIRONMENT](#environment)), and
 `GAMGEE_SOCKET` and `GAMGEE_SHELL_TOKEN` set in graphical mode. Standard
-input for `!` and `<` is the null device (`/dev/null` on Unix). In
-graphical and text modes, unassigned output (stdout for `!` and `>`,
-stderr for all four) is written to a private temporary file
-(`gamgee-*.err` in the system temporary directory) and the first 200
-lines (up to 32 KiB) are displayed in the command window, with a notice
-if more output remains in that file. The file is removed immediately
-when all output fits in the command window; otherwise the latest
-truncated file is kept until another command produces truncated output
-or `gamgee` exits. In line-editor mode, unassigned output goes directly
-to standard output and standard error. After any shell command finishes,
-`gamgee` checks loaded files for changes on disk (see
-[File options](#file-options)).
+input for `!` and `<` is the null device (`/dev/null` on Unix). On Unix,
+in graphical, text, and interactive line-editor modes, shell commands
+run in their own session without a controlling terminal so interactive
+programs cannot hang on `/dev/tty`; in graphical and text modes, a
+running shell command (or a slow search or loop) can be interrupted with
+`C-c` or `interrupt`, which kills the command's process group, rolls
+back uncommitted edits, and prints `?interrupt`. In graphical and text
+modes, unassigned output (stdout for `!` and `>`, stderr for all four)
+is written to a private temporary file (`gamgee-*.err` in the system
+temporary directory) and the first 200 lines (up to 32 KiB) are
+displayed in the command window, with a notice if more output remains in
+that file. The file is removed immediately when all output fits in the
+command window; otherwise the latest truncated file is kept until
+another command produces truncated output or `gamgee` exits. In
+line-editor mode, unassigned output goes directly to standard output and
+standard error. After any shell command finishes, `gamgee` checks loaded
+files for changes on disk (see [File options](#file-options)).
 
 ## Loops and conditionals
 
@@ -1095,8 +1100,11 @@ Jump between the command window and the active file window.
 Jump backward or forward in the jump history (`j` and `j-`).
 
 `C-x`, `C-c`, `C-v`  
-Cut, snarf (or send `SIGINT` in a live shell window when nothing is
-selected), and paste.
+Cut, snarf, and paste.
+
+`C-c`  
+Interrupt a busy command, or send `SIGINT` in a live shell window when
+nothing is selected.
 
 `C-d`  
 Send end-of-file (`VEOF`) in a live shell window.
@@ -1534,9 +1542,13 @@ Open the button 2 or button 3 menu from the keyboard.
 `nextwin`, `prevwin`  
 Cycle focus to the next or previous open window.
 
-`interrupt`, `eof`  
-Send `SIGINT` or end-of-file (`VEOF`) to a live shell window (no-op
-elsewhere).
+`interrupt`  
+Abort a busy command (printing `?interrupt` and rolling back uncommitted
+changes), or send `SIGINT` to a live shell window when the host is idle
+(no-op elsewhere).
+
+`eof`  
+Send end-of-file (`VEOF`) to a live shell window (no-op elsewhere).
 
 `suspend`  
 Suspend the editor with `SIGTSTP` in text mode on Unix (no-op

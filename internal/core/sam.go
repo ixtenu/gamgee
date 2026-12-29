@@ -249,7 +249,7 @@ func (s *Sam) checkstop() {
 	if s.stopped() {
 		s.abortstop()
 	}
-	if s.interrupted() {
+	if (!s.downloaded || s.termlocked > 0) && s.interrupted() {
 		s.error(Eintr)
 	}
 }

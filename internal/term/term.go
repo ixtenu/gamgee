@@ -135,6 +135,12 @@ type Config struct {
 	// mode, where suspend is a no-op).
 	Suspend func()
 
+	// Interrupt is called out of band when the user interrupts a busy host
+	// command (for example, with Control-C or the interrupt command while
+	// the host is locked).  Interrupt must not call back into the Term.  It
+	// may be nil.
+	Interrupt func()
+
 	// FocusFollowsMouse makes moving the pointer into a window make it
 	// current without clicking, leaving the current window unchanged when
 	// the pointer moves over blank space.
@@ -256,6 +262,7 @@ type Term struct {
 	reloadfn          func()
 	zoomfn            func(delta int)
 	suspendfn         func()
+	intrfn            func()
 	focusFollowsMouse bool
 	clicktime         uint32
 	deftab            int
@@ -367,6 +374,7 @@ func New(cfg Config) *Term {
 		reloadfn:          cfg.Reload,
 		zoomfn:            cfg.Zoom,
 		suspendfn:         cfg.Suspend,
+		intrfn:            cfg.Interrupt,
 		focusFollowsMouse: cfg.FocusFollowsMouse,
 		clicktime:         defaultClickTime,
 		deftab:            cfg.Tab,
@@ -601,6 +609,8 @@ func (t *Term) Mouse(pt image.Point, buttons int, mods keys.Mod, msec uint32) {
 		if c, ok := t.keys.Chord(mods, ob, buttons); ok && c.Action.Command != keys.None {
 			if c.Action.Command == keys.Suspend {
 				t.triggerSuspend()
+			} else if c.Action.Command == keys.Interrupt && t.hostInterruptible() {
+				t.triggerInterrupt()
 			} else {
 				t.dismissPopup()
 				if c.Action.Command != keys.ScrollUpLine && c.Action.Command != keys.ScrollDownLine {

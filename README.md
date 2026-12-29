@@ -438,7 +438,8 @@ Default key bindings:
 | Escape | select what was just typed |
 | Control-K | jump between the command window and the file |
 | Alt-Left, Alt-Right | jump backward or forward through recent file and line positions (`j`, `j-`) |
-| Control-X, Control-C, Control-V | cut, snarf (or interrupt in a live shell window when nothing is selected), paste |
+| Control-X, Control-C, Control-V | cut, snarf, paste |
+| Control-C | interrupt a busy command, or interrupt a live shell window when nothing is selected |
 | Control-D | send end-of-file (`EOF`) in a live shell window |
 | Control-Q | exchange the snarf buffer with the system clipboard |
 | Control-S | write the file |

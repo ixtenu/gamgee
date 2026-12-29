@@ -477,6 +477,7 @@ func (u *ui) start() {
 		Zoom: func(delta int) {
 			u.zooms = append(u.zooms, delta)
 		},
+		Interrupt: u.bridge.Interrupt,
 	})
 	cfg := u.o.Core
 	if u.fontWarning != "" {

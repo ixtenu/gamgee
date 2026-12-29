@@ -946,6 +946,19 @@ and
 .Ic <
 is the null device
 .Pq Pa /dev/null No on Unix .
+On Unix, in graphical, text, and interactive line-editor modes, shell commands
+run in their own session without a controlling terminal so interactive programs
+cannot hang on
+.Pa /dev/tty ;
+in graphical and text modes, a running shell command
+.Pq or a slow search or loop
+can be interrupted with
+.Li C\-c
+or
+.Cm interrupt ,
+which kills the command's process group, rolls back uncommitted edits, and
+prints
+.Li ?interrupt .
 In graphical and text modes, unassigned output
 .Pq stdout for Ic \&! No and Ic > , No stderr for all four
 is written to a private temporary file
@@ -1814,9 +1827,11 @@ Jump between the command window and the active file window.
 Jump backward or forward in the jump history
 .Pq Ic j No and Ic j\- .
 .It Li C\-x , C\-c , C\-v
-Cut, snarf
-.Pq or send Dv SIGINT No in a live shell window when nothing is selected ,
-and paste.
+Cut, snarf, and paste.
+.It Li C\-c
+Interrupt a busy command, or send
+.Dv SIGINT
+in a live shell window when nothing is selected.
 .It Li C\-d
 Send end-of-file
 .Pq Dv VEOF
@@ -2639,10 +2654,15 @@ Increase, decrease, or reset the font size
 Open the button 2 or button 3 menu from the keyboard.
 .It Cm nextwin , prevwin
 Cycle focus to the next or previous open window.
-.It Cm interrupt , eof
-Send
+.It Cm interrupt
+Abort a busy command
+.Pq printing Li ?interrupt No and rolling back uncommitted changes ,
+or send
 .Dv SIGINT
-or end-of-file
+to a live shell window when the host is idle
+.Pq no-op elsewhere .
+.It Cm eof
+Send end-of-file
 .Pq Dv VEOF
 to a live shell window
 .Pq no-op elsewhere .

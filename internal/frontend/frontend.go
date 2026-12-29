@@ -45,6 +45,7 @@ type Bridge struct {
 	hostStarted bool
 	hostStopped bool
 	stop        chan struct{}
+	intr        chan struct{}
 	hostDone    chan struct{}
 	hostStatus  string
 }
@@ -55,6 +56,7 @@ func New(wake func()) *Bridge {
 		Link:     link.New(wake),
 		wake:     wake,
 		stop:     make(chan struct{}),
+		intr:     make(chan struct{}, 1),
 		hostDone: make(chan struct{}),
 	}
 }
@@ -91,6 +93,7 @@ func (b *Bridge) StartHost(cfg core.Config, errw io.Writer) {
 	}
 	cfg.Line = false
 	cfg.Stop = b.stop
+	cfg.Interrupt = b.intr
 	if b.Remote != nil {
 		cfg.ShellWait = b.Remote.ShellWait
 	}
@@ -165,6 +168,9 @@ func (b *Bridge) Serve(t *term.Term) (busy, raised bool) {
 		t.HostData(data)
 		busy = true
 	}
+	if !t.Busy() && b.Link.Idle() {
+		b.drainInterrupt()
+	}
 	b.launchMu.Lock()
 	failed := b.launchFailed
 	b.launchFailed = nil
@@ -196,6 +202,30 @@ func (b *Bridge) Serve(t *term.Term) (busy, raised bool) {
 
 // HostDone returns a channel that is closed once the host goroutine exits.
 func (b *Bridge) HostDone() <-chan struct{} { return b.hostDone }
+
+// Interrupt signals the host to abort its currently running command (such as a
+// shell command, search, or loop) with ?interrupt and roll back uncommitted
+// changes.  It does nothing when the host is already idle, does not block, and
+// may be called from any goroutine.
+func (b *Bridge) Interrupt() {
+	if b.Link.Idle() {
+		return
+	}
+	select {
+	case b.intr <- struct{}{}:
+	default:
+	}
+}
+
+func (b *Bridge) drainInterrupt() {
+	for {
+		select {
+		case <-b.intr:
+		default:
+			return
+		}
+	}
+}
 
 // StopHost ends the host, which saves files with unwritten changes, and waits
 // up to StopTimeout for it to finish.  It returns the host's exit status ("" if

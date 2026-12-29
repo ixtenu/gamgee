@@ -172,7 +172,7 @@ func (s *Sam) shell(f *File, typ rune, str []rune, nest int) int {
 	}
 
 	cmdline := string(s.shellcmd)
-	c, sp := newShellCmd(s.shellprog, cmdline, s.stop != nil || s.intr != nil)
+	c, sp := newShellCmd(s.shellprog, cmdline, s.stop != nil || s.intr != nil || s.downloaded)
 	defer sp.close()
 	s.setname(c, f)
 	if s.shellwait != nil {

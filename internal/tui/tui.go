@@ -292,6 +292,7 @@ func Run(o Options) (exitCode int) {
 		Suspend: func() {
 			u.suspendWanted = true
 		},
+		Interrupt: u.bridge.Interrupt,
 	})
 
 	cfg := u.o.Core

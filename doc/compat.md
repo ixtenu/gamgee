@@ -646,13 +646,19 @@ Intentional differences from samterm:
   for it; a second close request while waiting closes the window immediately,
   and the host saves what it can.  By contrast, closing samterm's window
   immediately ends the session as a lost terminal and saves to `sam.save`.
-- In graphical mode, `SIGHUP`, `SIGINT`, and `SIGTERM` end the session the same
-  way, canceling any running command (including shell commands, searches, and
-  loops) so the host can save unwritten changes.  In interactive `-d` mode,
-  `SIGHUP` and `SIGTERM` (as well as terminal hangup) save and exit the same
-  way, while `SIGINT` interrupts the current command without exiting.  sam saves
-  on `SIGHUP` and ignores `SIGINT` in terminal mode.  A broken pipe on standard
-  error is ignored.
+- In graphical and text modes, `SIGHUP`, `SIGINT`, and `SIGTERM` end the session
+  the same way, canceling any running command (including shell commands,
+  searches, and loops) so the host can save unwritten changes.  While the host
+  is busy in graphical or text mode, pressing `C-c` (or a key/chord bound to
+  `interrupt`) aborts the running command out of band with `?interrupt`, kills
+  any running shell command's process group, rolls back uncommitted edits, and
+  discards queued user typeahead; on Unix, shell commands in graphical, text,
+  and interactive `-d` modes also run in their own session (`setsid`) with no
+  controlling terminal so programs cannot hang on `/dev/tty`.  In interactive
+  `-d` mode, `SIGHUP` and `SIGTERM` (as well as terminal hangup) save and exit
+  the same way, while `SIGINT` interrupts the current command without exiting.
+  sam saves on `SIGHUP` and ignores `SIGINT` in terminal mode.  A broken pipe on
+  standard error is ignored.
 
 Not yet implemented:
 

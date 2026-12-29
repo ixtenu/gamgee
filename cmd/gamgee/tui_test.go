@@ -1186,3 +1186,85 @@ func TestTUIPTYRequiresTerminal(t *testing.T) {
 		}
 	})
 }
+
+// TestTUIPTYInterruptAndNoTTY checks that shell commands run from a TUI on a
+// controlling PTY have no controlling terminal (so opening /dev/tty fails
+// immediately instead of hanging on SIGTTIN/SIGTTOU), and that Control-C
+// interrupts a hung shell command cleanly and rolls back partial pipe edits.
+func TestTUIPTYInterruptAndNoTTY(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, "state")
+	notes := filepath.Join(dir, "notes.txt")
+	writeFile(t, notes, "initial content\n")
+
+	p := startTUIProc(t, dir, stateDir, 100, 48, "notes.txt")
+	sock := p.waitSocket()
+	p.waitBorderWidth(100)
+	t.Setenv(remote.EnvSocket, sock)
+
+	// 1. Opening /dev/tty inside ! fails immediately (Setsid detached the
+	// controlling terminal) even though the parent TUI owns a real PTY.
+	if err := remote.SendQuiet([]string{"!if (exec </dev/tty) 2>/dev/null; then echo HAS_TTY; else echo NO_TTY; fi"}); err != nil {
+		t.Fatalf("remote.SendQuiet(/dev/tty): %v", err)
+	}
+	p.waitScreen("NO_TTY")
+	if strings.Contains(p.screenText(), "HAS_TTY") {
+		t.Fatalf("child shell unexpectedly inherited /dev/tty:\n%s", p.screenText())
+	}
+
+	// 2. Control-C interrupts a hung ! command, discards queued typeahead,
+	// and leaves subsequent commands working.
+	ready1 := filepath.Join(dir, "ready1")
+	if err := remote.Send([]string{"!sh -c 'touch ready1; sleep 30'"}); err != nil {
+		t.Fatalf("remote.Send(sleep): %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(ready1); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(ready1); err != nil {
+		t.Fatalf("hung shell command did not start: %v", err)
+	}
+	p.sendKeys("q\r")
+	p.sendKeys("\x03")
+	p.waitScreen("?interrupt")
+
+	if err := remote.Send([]string{"!echo AFTER_INTR"}); err != nil {
+		t.Fatalf("remote.Send(after): %v", err)
+	}
+	p.waitScreen("AFTER_INTR")
+
+	// 3. Control-C during a hung pipe rolls back partial edits so notes.txt
+	// remains clean and q exits without prompting ?changed files.
+	ready2 := filepath.Join(dir, "ready2")
+	if err := remote.Send([]string{"B " + notes, ",|sh -c 'echo partial; touch ready2; sleep 30'"}); err != nil {
+		t.Fatalf("remote.Send(pipe): %v", err)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(ready2); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(ready2); err != nil {
+		t.Fatalf("pipe shell command did not start: %v", err)
+	}
+	p.sendKeys("\x03")
+	p.waitScreen("initial content")
+	if err := remote.Send([]string{"!echo PIPE_DONE"}); err != nil {
+		t.Fatalf("remote.Send(pipe done): %v", err)
+	}
+	p.waitScreen("PIPE_DONE")
+
+	p.sendKeys("q\r")
+	if err := p.waitExit(); err != nil {
+		t.Fatalf("TUI exited with %v; screen:\n%s", err, p.screenText())
+	}
+	if got, err := os.ReadFile(notes); err != nil || string(got) != "initial content\n" {
+		t.Fatalf("notes.txt = %q, %v; want %q", got, err, "initial content\n")
+	}
+}

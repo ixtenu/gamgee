@@ -56,6 +56,10 @@ func (t *Term) Key(k keys.Key) bool {
 		t.triggerSuspend()
 		return true
 	}
+	if a.Raw == 0 && (a.Command == keys.Interrupt || a.Command == keys.Snarf) && t.hostInterruptible() {
+		t.triggerInterrupt()
+		return true
+	}
 	t.dismissPopup()
 	t.ClearPreedit()
 	if a.Raw != 0 {
@@ -1299,6 +1303,38 @@ func (t *Term) triggerSuspend() {
 		t.flushtyping(false)
 	}
 	t.suspendfn()
+}
+
+func (t *Term) hostInterruptible() bool {
+	return t.intrfn != nil && t.hostlock != 0 && t.cmd.tag != Untagged
+}
+
+func (t *Term) triggerInterrupt() {
+	if !t.hostInterruptible() {
+		return
+	}
+	t.dismissPopup()
+	t.ClearPreedit()
+	if _, ok := t.mode.(keyMode); ok {
+		t.mode = nil
+		t.menu = nil
+		t.sweep = nil
+		t.setcursor(t.cursor)
+	}
+	// Discard queued user typing and commands behind the interrupted
+	// command so typeahead entered while the editor appeared hung does not
+	// execute once the host unlocks, while preserving internal callbacks,
+	// messages, and quit requests.
+	n := 0
+	for _, k := range t.kbdq {
+		if k.then != nil || k.say || k.quit {
+			t.kbdq[n] = k
+			n++
+		}
+	}
+	clear(t.kbdq[n:])
+	t.kbdq = t.kbdq[:n]
+	t.intrfn()
 }
 
 // hcomplete types text, which completes the file name that ends at p in the
