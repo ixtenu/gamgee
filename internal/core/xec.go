@@ -351,6 +351,7 @@ func (s *Sam) P_cmd(f *File, cp *Cmd) bool {
 func (s *Sam) q_cmd(f *File, cp *Cmd) bool {
 	s.trytoquit()
 	if s.downloaded {
+		s.exiting = true
 		s.outT0(Hexit)
 		return true
 	}

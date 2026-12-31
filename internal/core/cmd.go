@@ -140,7 +140,7 @@ Again:
 			if s.stopped() {
 				s.abortstop()
 			}
-			if len(s.cmdq) > 0 {
+			if !s.exiting && len(s.cmdq) > 0 {
 				cmd := s.cmdq[0]
 				s.cmdq[0] = nil
 				s.cmdq = s.cmdq[1:]

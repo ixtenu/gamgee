@@ -1923,3 +1923,141 @@ func TestStopAndInterruptBufload(t *testing.T) {
 type readerFunc func([]byte) (int, error)
 
 func (fn readerFunc) Read(p []byte) (int, error) { return fn(p) }
+
+type hexitHookWriter struct {
+	w      io.Writer
+	onExit func()
+	fired  bool
+}
+
+func (h *hexitHookWriter) Write(p []byte) (int, error) {
+	n, err := h.w.Write(p)
+	if !h.fired && len(p) == 3 && p[0] == byte(Hexit) && p[1] == 0 && p[2] == 0 {
+		h.fired = true
+		h.onExit()
+	}
+	return n, err
+}
+
+// TestQuitStopRace verifies that once q sends Hexit in terminal mode, a racing
+// Stop or link EOF from the front end's Shutdown still exits cleanly with
+// status "0" and does not rescue changes that double-q intentionally discarded.
+func TestQuitStopRace(t *testing.T) {
+	sendMsg := func(l *link.Link, typ proto.Tmesg, payload []byte) {
+		msg := make([]byte, 3+len(payload))
+		msg[0] = byte(typ)
+		binary.LittleEndian.PutUint16(msg[1:3], uint16(len(payload)))
+		copy(msg[3:], payload)
+		l.Send(msg)
+	}
+	sendCmd := func(l *link.Link, cmd string) {
+		var hdr [4]byte
+		binary.LittleEndian.PutUint32(hdr[:], uint32(len(cmd)))
+		sendMsg(l, proto.Tcmd, hdr[:])
+		l.Send([]byte(cmd))
+	}
+	sendType := func(l *link.Link, tag uint16, p0 uint32, text string) {
+		payload := make([]byte, 6+len(text)+1)
+		binary.LittleEndian.PutUint16(payload[0:2], tag)
+		binary.LittleEndian.PutUint32(payload[2:6], p0)
+		copy(payload[6:], text)
+		sendMsg(l, proto.Ttype, payload)
+	}
+
+	cases := []struct {
+		name      string
+		dirty     bool
+		closeStop bool
+		viaTcmd   bool
+	}{
+		{name: "clean_stop_on_hexit", dirty: false, closeStop: true},
+		{name: "clean_eof_on_hexit", dirty: false, closeStop: false},
+		{name: "discard_dirty_stop_on_hexit", dirty: true, closeStop: true},
+		{name: "tcmd_stop_on_hexit", dirty: false, closeStop: true, viaTcmd: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, base := saveDir(t)
+			writeFile(t, "f.txt", "before\n")
+
+			l := link.New(nil)
+			stop := make(chan struct{})
+			var errb bytes.Buffer
+			out := &hexitHookWriter{
+				w: l.Host(),
+				onExit: func() {
+					if tc.closeStop {
+						close(stop)
+					}
+					l.Close()
+				},
+			}
+			done := make(chan string, 1)
+			go func() {
+				done <- Run(Config{
+					Files:   []string{"f.txt"},
+					SaveDir: base,
+					Stop:    stop,
+				}, l.Host(), out, &errb)
+				l.Done()
+			}()
+
+			// Handshake: Tversion(2), Tstartcmdfile, Tack.  f.txt
+			// is tag 0, ~~sam~~ is tag 1.
+			drain := func() {
+				for {
+					l.WaitIdle()
+					data := l.Recv()
+					if len(data) == 0 {
+						return
+					}
+					if bytes.Contains(data, []byte{byte(Hack), 0, 0}) {
+						sendMsg(l, proto.Tack, nil)
+					}
+				}
+			}
+			var ver [2]byte
+			binary.LittleEndian.PutUint16(ver[:], 2)
+			sendMsg(l, proto.Tversion, ver[:])
+			sendMsg(l, proto.Tstartcmdfile, make([]byte, 8))
+			drain()
+
+			if tc.dirty {
+				sendCmd(l, "b f.txt\n")
+				drain()
+				sendCmd(l, ",c/discarded\\n/\n")
+				drain()
+				// First q warns ?changed files; second q
+				// discards and sends Hexit.
+				sendCmd(l, "q\n")
+				drain()
+				if out.fired {
+					t.Fatal("first q sent Hexit despite unwritten changes")
+				}
+				sendCmd(l, "q\n")
+			} else if tc.viaTcmd {
+				sendCmd(l, "q\n")
+			} else {
+				sendType(l, 1, 0, "q\n")
+			}
+
+			select {
+			case status := <-done:
+				if status != "0" {
+					t.Fatalf("Run status = %q, want \"0\" (stderr=%q)", status, errb.String())
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("host did not exit after Hexit")
+			}
+			if !out.fired {
+				t.Fatal("Hexit hook never fired")
+			}
+			if errb.Len() != 0 {
+				t.Errorf("unexpected stderr = %q", errb.String())
+			}
+			if saves := rescue.Pending(base); len(saves) != 0 {
+				t.Errorf("rescue.Pending = %q, want empty", saves)
+			}
+		})
+	}
+}

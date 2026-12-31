@@ -30,7 +30,7 @@ const keepMax = 10
 // and, if so, returns them along with when the next save is due.  If nothing
 // needs saving, due is false.
 func (s *Sam) keepdeadline() (files []*File, bufs []rescue.Buffer, deadline time.Time, due bool) {
-	if s.keeper == nil || s.rescuing != 0 {
+	if s.keeper == nil || s.rescuing != 0 || s.exiting {
 		return nil, nil, time.Time{}, false
 	}
 	files, bufs, _ = s.savelist()

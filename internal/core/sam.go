@@ -27,6 +27,7 @@ type Sam struct {
 	// flags / mode (sam.c)
 	downloaded  bool
 	quitok      bool
+	exiting     bool // q sent Hexit; stop or EOF ends cleanly without rescue
 	loadok      bool
 	loadpath    string
 	stream      bool
@@ -250,7 +251,7 @@ func (s *Sam) checkstop() {
 	if s.stopped() {
 		s.abortstop()
 	}
-	if (!s.downloaded || s.termlocked > 0) && s.interrupted() {
+	if !s.exiting && (!s.downloaded || s.termlocked > 0) && s.interrupted() {
 		s.error(Eintr)
 	}
 }
@@ -282,8 +283,17 @@ func (s *Sam) abortstop() {
 }
 
 // abortstopStatus rolls back any uncommitted or half-applied edits, rescues
-// unwritten changes, and exits the host with status.
+// unwritten changes, and exits the host with status.  Once q has sent Hexit,
+// the host has already committed to a clean quit, so a racing stop or EOF from
+// the front end exits with "0" instead of rescuing or failing the shutdown.
 func (s *Sam) abortstopStatus(status string) {
+	if s.exiting {
+		if s.ioC != nil {
+			_ = s.ioC.Close()
+			s.ioR, s.ioW, s.ioC = nil, nil, nil
+		}
+		s.exits("0")
+	}
 	if s.rescuing != 0 {
 		s.exits(status)
 	}
