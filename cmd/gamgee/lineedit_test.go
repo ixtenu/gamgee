@@ -785,12 +785,16 @@ func TestLineModeSignals(t *testing.T) {
 		if err := syscall.Kill(-jp.childPid, syscall.SIGCONT); err != nil {
 			t.Fatalf("bg SIGCONT: %v", err)
 		}
-		if ev := jp.waitEvent(); ev != "continued" {
-			t.Fatalf("after bg: event = %q, want continued", ev)
-		}
-		// Child must stop on SIGTTOU BEFORE snapshotting shellRaw as orig.
+		// Child must stop on SIGTTOU BEFORE snapshotting shellRaw as
+		// orig.  If the child sends itself SIGTTOU before wait4 reaps
+		// WIFCONTINUED, Linux coalesces the continued state into the
+		// new SIGTTOU stop.
 		wantTTOU := fmt.Sprintf("stopped %d", syscall.SIGTTOU)
-		if ev := jp.waitEvent(); ev != wantTTOU {
+		ev := jp.waitEvent()
+		if ev == "continued" {
+			ev = jp.waitEvent()
+		}
+		if ev != wantTTOU {
 			t.Fatalf("in bg: event = %q, want %q", ev, wantTTOU)
 		}
 
