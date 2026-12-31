@@ -394,8 +394,8 @@ func TestTUIPTYTermRescueSave(t *testing.T) {
 	sock := p.waitSocket()
 
 	t.Setenv(remote.EnvSocket, sock)
-	if err := remote.Send([]string{"B " + aPath, ",c/unsaved text\\n/"}); err != nil {
-		t.Fatalf("remote.Send: %v", err)
+	if err := remote.SendQuiet([]string{"B " + aPath, ",c/unsaved text\\n/"}); err != nil {
+		t.Fatalf("remote.SendQuiet: %v", err)
 	}
 	p.waitScreen("unsaved text")
 
@@ -446,8 +446,8 @@ func TestTUIPTYTermRescueSave(t *testing.T) {
 	p3 := startTUIProc(t, dir2, stateDir2, 80, 24, "-t", "hup.txt")
 	sock3 := p3.waitSocket()
 	t.Setenv(remote.EnvSocket, sock3)
-	if err := remote.Send([]string{"B " + aPath2, ",c/after hup\\n/"}); err != nil {
-		t.Fatalf("remote.Send: %v", err)
+	if err := remote.SendQuiet([]string{"B " + aPath2, ",c/after hup\\n/"}); err != nil {
+		t.Fatalf("remote.SendQuiet: %v", err)
 	}
 	p3.waitScreen("after hup")
 	if err := p3.cmd.Process.Signal(syscall.SIGHUP); err != nil {
@@ -766,8 +766,8 @@ func TestTUIPTYSuspendThenTerminateRescue(t *testing.T) {
 	jp.waitRaw()
 
 	t.Setenv(remote.EnvSocket, sock)
-	if err := remote.Send([]string{"B " + aPath, ",c/dirty before stop\\n/"}); err != nil {
-		t.Fatalf("remote.Send: %v", err)
+	if err := remote.SendQuiet([]string{"B " + aPath, ",c/dirty before stop\\n/"}); err != nil {
+		t.Fatalf("remote.SendQuiet: %v", err)
 	}
 	jp.waitScreen("dirty before stop")
 
@@ -1224,8 +1224,8 @@ func TestTUIPTYInterruptAndNoTTY(t *testing.T) {
 	p.sendKeys("\x03")
 	p.waitScreen("?interrupt")
 
-	if err := remote.Send([]string{"!echo AFTER_INTR"}); err != nil {
-		t.Fatalf("remote.Send(after): %v", err)
+	if err := remote.SendQuiet([]string{"!echo AFTER_INTR"}); err != nil {
+		t.Fatalf("remote.SendQuiet(after): %v", err)
 	}
 	p.waitScreen("AFTER_INTR")
 
@@ -1245,17 +1245,18 @@ func TestTUIPTYInterruptAndNoTTY(t *testing.T) {
 	if _, err := os.Stat(ready2); err != nil {
 		t.Fatalf("pipe shell command did not start: %v", err)
 	}
+	// Wait for the terminal to show [busy] for the running pipe before
+	// sending C-c, then wait for [busy] to clear and ?interrupt to be
+	// visible so the next remote command cannot arrive before C-c is
+	// processed and be discarded as queued typeahead.
+	p.waitScreen("[busy]")
 	p.sendKeys("\x03")
-	// Wait for this pipe's ?interrupt (after its echoed command) before
-	// sending another remote command; otherwise remote.Send can arrive
-	// before C-c is processed and be discarded as queued typeahead.
 	p.waitScreenPred("?interrupt after pipe command", func(s string) bool {
-		_, after, ok := strings.Cut(s, "ready2")
-		return ok && strings.Contains(after, "?interrupt")
+		return !strings.Contains(s, "[busy]") && strings.Contains(s, "?interrupt")
 	})
 	p.waitScreen("initial content")
-	if err := remote.Send([]string{"!echo PIPE_DONE"}); err != nil {
-		t.Fatalf("remote.Send(pipe done): %v", err)
+	if err := remote.SendQuiet([]string{"!echo PIPE_DONE"}); err != nil {
+		t.Fatalf("remote.SendQuiet(pipe done): %v", err)
 	}
 	p.waitScreen("PIPE_DONE")
 
