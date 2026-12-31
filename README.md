@@ -416,13 +416,16 @@ On Wayland, the window's icon comes from the desktop entry, so an uninstalled
   be opened are skipped with a `?drop:` message in the command window without
   preventing valid files in the same drop from opening.  Not supported on
   Wayland or in text mode (`-t`); see [doc/limitations.md](doc/limitations.md).
-- Commands are typed in the command window at the top.  When a command (such as
-  `B`) makes a file current and that file has no window, Gamgee automatically
-  opens one below the command window so subsequent commands apply to it; in sam,
-  you must sweep a window for it manually.  Jumping to a line or match (via
-  `:line`, addresses, searches, or `look`) centers it in the file window when it
-  is not already comfortably in view; `j` instead restores the scroll position
-  where you left off, centering only if the target no longer fits on screen.
+- Commands are typed in the command window at the top.  When Gamgee starts with
+  one or more files on the command line (without `-l`), it automatically opens
+  and focuses the first file below the command window and leaves any additional
+  files unread in the button 3 menu.  Likewise, when a command (such as `B`)
+  makes a file current and that file has no window, Gamgee automatically opens
+  one below the command window so subsequent commands apply to it; in sam, you
+  must sweep a window for it manually.  Jumping to a line or match (via `:line`,
+  addresses, searches, or `look`) centers it in the file window when it is not
+  already comfortably in view; `j` instead restores the scroll position where
+  you left off, centering only if the target no longer fits on screen.
 
 Default key bindings:
 

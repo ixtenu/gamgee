@@ -69,6 +69,7 @@ const (
 	FeatureShell                    // understand Hshell, shell Tsend tags, and shell T messages
 	FeatureLockNewfile              // lock terminal around Tstartnewfile
 	FeatureLineNav                  // understand Tline and Hline for line navigation across unloaded text
+	FeatureStartOpen                // open and focus the first command-line file on startup
 )
 
 // Bits of Tundo.

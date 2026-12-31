@@ -6,8 +6,9 @@ changes.
 -- script --
 size 48 16
 args a.txt b.txt
-# Open a.txt on the left and b.txt on the right.
-menu 3 20 8 a.txt
+# Resize a.txt on the left and open b.txt on the right.
+menu 3 20 8 resize
+click 3 20 8
 mouse 0 3 3
 mouse 24 16 3
 mouse 24 16

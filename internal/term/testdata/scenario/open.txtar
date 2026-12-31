@@ -1,58 +1,60 @@
-Choosing a file from the button 3 menu and clicking below the command window
-opens it in a window that fills the rest of the screen.
+Choosing a windowless file from the button 3 menu and clicking below the command
+window opens it in a window that fills the rest of the screen.
 
 -- script --
 size 40 15
-args f.txt
+args a.txt f.txt
 mouse 20 8 3
-mouse 20 9 3
+mouse 20 10 3
 show
-mouse 20 9
+mouse 20 10
 # The cursor now asks for a window to be swept; a click accepts the default.
 show
 click 3 20 8
+-- a.txt --
+first file
 -- f.txt --
 hello world
 second line
 -- want --
    0         1         2         3
    0123456789012345678901234567890123456789
- 0 ╔══════════════════════════════════════╗
- 1 ║█                                     ║
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. a.txt                            │
+ 2 └──────────────┌─────────┐─────────────┘
+ 3 ╔══════════════│   new   │═════════════╗
+ 4 ║█first file   │  zerox  │             ║
      ^
- 2 ╚══════════════┌─────────┐═════════════╝
- 3                │   new   │
- 4                │  zerox  │
- 5                │ resize  │
- 6                │  close  │
- 7                │  write  │
- 8                │ ~~sam~~ │
- 9                │ -  f.txt│
+ 5 ║█             │ resize  │             ║
+ 6 ║█             │  close  │             ║
+ 7 ║█             │  write  │             ║
+ 8 ║█             │ ~~sam~~ │             ║
+ 9 ║█             │ +. a.txt│             ║
+10 ║█             │ -  f.txt│             ║
                    ~~~~~~~~~
-10                └─────────┘
-11
-12
-13
-14
+11 ║█             └─────────┘             ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
 cursor sweep
    0         1         2         3
    0123456789012345678901234567890123456789
- 0 ╔══════════════════════════════════════╗
- 1 ║█                                     ║
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. a.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█first file                           ║
      ^
- 2 ╚══════════════════════════════════════╝
- 3
- 4
- 5
- 6
- 7
- 8
- 9
-10
-11
-12
-13
-14
+ 5 ║█                                     ║
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
    0         1         2         3
    0123456789012345678901234567890123456789
  0 ┌──────────────────────────────────────┐

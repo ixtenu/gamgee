@@ -1,50 +1,77 @@
-The editor starts with a command window across the top fifth of the screen and
-one line in the menu for the file named on the command line.
+The editor starts with a command window across the top fifth of the screen,
+opens and focuses the first file named on the command line below it, and leaves
+any additional files unread in the button 3 menu.  Control-K switches focus to
+the command window.
 
 -- script --
 size 40 15
-args f.txt
+args f.txt g.txt
 show
-# Button 3 raises the menu, with the last item used under the pointer.
+# Button 3 raises the menu, showing f.txt open and g.txt unread.
 mouse 20 8 3
+show
+mouse 2 8 3
+mouse 2 8
+# Control-K switches focus from the auto-opened file to ~~sam~~.
+key C-k
 -- f.txt --
 hello world
 second line
+-- g.txt --
+second file
 -- want --
    0         1         2         3
    0123456789012345678901234567890123456789
- 0 ╔══════════════════════════════════════╗
- 1 ║█                                     ║
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────────────────────────────┘
+ 3 ╔══════════════════════════════════════╗
+ 4 ║█hello world                          ║
      ^
- 2 ╚══════════════════════════════════════╝
- 3
- 4
- 5
- 6
- 7
- 8
- 9
-10
-11
-12
-13
-14
+ 5 ║█second line                          ║
+ 6 ║█                                     ║
+ 7 ║█                                     ║
+ 8 ║█                                     ║
+ 9 ║█                                     ║
+10 ║█                                     ║
+11 ║█                                     ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 0 ┌──────────────────────────────────────┐
+ 1 │█ +. f.txt                            │
+ 2 └──────────────┌─────────┐─────────────┘
+ 3 ╔══════════════│   new   │═════════════╗
+ 4 ║█hello world  │  zerox  │             ║
+     ^
+ 5 ║█second line  │ resize  │             ║
+ 6 ║█             │  close  │             ║
+ 7 ║█             │  write  │             ║
+ 8 ║█             │ ~~sam~~ │             ║
+                   ~~~~~~~~~
+ 9 ║█             │ +. f.txt│             ║
+10 ║█             │ -  g.txt│             ║
+11 ║█             └─────────┘             ║
+12 ║█                                     ║
+13 ║█                                     ║
+14 ╚══════════════════════════════════════╝
    0         1         2         3
    0123456789012345678901234567890123456789
  0 ╔══════════════════════════════════════╗
- 1 ║█                                     ║
+ 1 ║█ +. f.txt                            ║
+ 2 ╚══════════════════════════════════════╝
+ 3 ┌──────────────────────────────────────┐
+ 4 │█hello world                          │
      ^
- 2 ╚══════════════┌─────────┐═════════════╝
- 3                │   new   │
- 4                │  zerox  │
- 5                │ resize  │
- 6                │  close  │
- 7                │  write  │
- 8                │ ~~sam~~ │
-                   ~~~~~~~~~
- 9                │ -  f.txt│
-10                └─────────┘
-11
-12
-13
-14
+ 5 │█second line                          │
+ 6 │█                                     │
+ 7 │█                                     │
+ 8 │█                                     │
+ 9 │█                                     │
+10 │█                                     │
+11 │█                                     │
+12 │█                                     │
+13 │█                                     │
+14 └──────────────────────────────────────┘

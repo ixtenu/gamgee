@@ -4,7 +4,6 @@ visible command or cursor.
 
 -- script --
 size 40 12
-args f.txt
 type B f.txt
 show
 key Return

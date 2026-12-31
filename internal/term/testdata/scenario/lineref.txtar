@@ -5,9 +5,7 @@ startup arguments, B (new and already-open windows), b, and e, and report
 -- script --
 size 40 20
 args long.txt:15
-# Open long.txt from the button 3 menu: it loads at line 15.
-menu 3 20 8 long.txt
-click 3 20 8
+# long.txt:15 opens automatically at startup scrolled to line 15.
 show
 # B opens a new file in an automatic window scrolled to line 14.
 key C-k

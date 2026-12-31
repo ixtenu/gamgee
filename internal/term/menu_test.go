@@ -182,7 +182,8 @@ func TestShiftedMenuPixels(t *testing.T) {
 
 	// 4. Horizontal shift on a non-scrolling menu (near left edge, d.Y=0)
 	// leaves lasthit3 ("new") under the pointer, so it stays highlighted.
-	s.mouse(image.Pt(5, 100), keys.B3)
+	// Use x=25 to stay right of f.txt's scrollbar while still clamping Min.X to 0.
+	s.mouse(image.Pt(25, 100), keys.B3)
 	sc = s.term.Scene()
 	if sc.Menu.R.Min.X != 0 {
 		t.Fatalf("left-edge shift: menu Min.X = %d, want 0", sc.Menu.R.Min.X)
@@ -214,11 +215,15 @@ func TestShiftedMenuPixels(t *testing.T) {
 
 func TestShiftedScrollingMenuScrollbar(t *testing.T) {
 	// Enough files to trigger a scrolling button 3 menu (> 25 items total).
-	files := make([]string, 25)
+	// Close the auto-opened first file so x=8 is open canvas rather than a
+	// file window's scrollbar.
+	files := make([]string, 26)
 	for i := range files {
 		files[i] = fmt.Sprintf("f%02d.txt", i+1)
 	}
 	s := newMenuSession(t, image.Pt(400, 600), files)
+	s.term.Command("D f01.txt")
+	s.settle()
 
 	// Clicking near the left edge (x=8) shifts the scrolling menu right so
 	// its scroll bar ([2, 16)) lands under the pointer rather than item
@@ -428,12 +433,8 @@ func TestLoadSessionClearsMenu2Search(t *testing.T) {
 
 func TestSweepPresetsFAndMAndResizeFromZero(t *testing.T) {
 	s := newMenuSession(t, image.Pt(400, 300), []string{"f.txt"})
-	s.term.Command("B f.txt")
-	s.settle()
-	s.term.Key(keys.Key{Mods: keys.Ctrl, Name: "K"})
-	s.settle()
 
-	// Enter keyboard sweep via F3 -> resize -> Return.
+	// f.txt starts open and focused: enter keyboard sweep via F3 -> resize -> Return.
 	s.term.Key(keys.Key{Name: "F3"})
 	s.term.Key(keys.Key{Name: "Home"})
 	s.term.Key(keys.Key{Name: "Down"})

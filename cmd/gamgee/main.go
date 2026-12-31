@@ -108,15 +108,13 @@ func wrapText(s string, max int) []string {
 
 // A uiConfig is what the graphical or text-mode interface needs to start.
 type uiConfig struct {
-	core          core.Config
-	file          *config.Config
-	reload        func() (*config.Config, []string, error)
-	logInput      bool
-	commands      []string   // sam commands to run once the host has started
-	quietCommands bool       // run commands without echoing them in the command window
-	windowSize    [2]float32 // optional initial window dimensions in dp
-	stdin         io.Reader
-	stdout        io.Writer
+	core       core.Config
+	file       *config.Config
+	reload     func() (*config.Config, []string, error)
+	logInput   bool
+	windowSize [2]float32 // optional initial window dimensions in dp
+	stdin      io.Reader
+	stdout     io.Writer
 }
 
 // startGUI, startTUI, and hasGUI are variables so that tests can stand in for
@@ -168,8 +166,6 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "gamgee: -q requires -B or -E\n")
 		return 2
 	}
-	var startCommands []string
-	var startQuiet bool
 	if *remoteOpen || *waitOpen {
 		if cfg.Line || *proto || cfg.Stream || cfg.Load != "" {
 			fmt.Fprintf(stderr, "gamgee: -B and -E cannot be used with -d, -l, -R, or stream mode (-S, -e, -f, -n)\n")
@@ -200,9 +196,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 0
 		}
 		// With no editor to wait for (or only one waiting on us), be
-		// one: it opens the files as one already running would, and
-		// ends when the user is done with it.
-		cfg.Files, startCommands, startQuiet = nil, cmds, *quietOpen
+		// one: it starts with the files directly (opening and focusing
+		// the first), and ends when the user is done with it.
 	}
 	modes := 0
 	if cfg.Line {
@@ -266,15 +261,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cfg.Restore = true
 		cfg.SaveIdle = saveIdle
 		uc := uiConfig{
-			core:          cfg,
-			file:          file,
-			reload:        cfgSrc.reload,
-			logInput:      *logInput,
-			commands:      startCommands,
-			quietCommands: startQuiet,
-			windowSize:    windowSize,
-			stdin:         stdin,
-			stdout:        stdout,
+			core:       cfg,
+			file:       file,
+			reload:     cfgSrc.reload,
+			logInput:   *logInput,
+			windowSize: windowSize,
+			stdin:      stdin,
+			stdout:     stdout,
 		}
 		if *tuiMode || !hasGUI() {
 			return startTUI(uc, stderr)

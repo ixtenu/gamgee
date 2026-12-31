@@ -562,7 +562,6 @@ func TestClipboardTimeoutFallback(t *testing.T) {
 	go func() {
 		done <- Run(Options{
 			Core:      core.Config{Files: []string{"f.txt"}},
-			Commands:  []string{"B f.txt"},
 			Screen:    scr,
 			Stderr:    &bytes.Buffer{},
 			NoSignals: true,
@@ -571,10 +570,9 @@ func TestClipboardTimeoutFallback(t *testing.T) {
 	}()
 	waitForScreen(t, mt, W, H, "alpha beta")
 
-	// Jump to f.txt, select "alpha", snarf, move to end, and paste.  Even
-	// though GetClipboard never answers, the timeout unlocks Term and pastes
-	// from the host snarf buffer.
-	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl)
+	// f.txt starts open and focused: select "alpha", snarf, move to end,
+	// and paste.  Even though GetClipboard never answers, the timeout
+	// unlocks Term and pastes from the host snarf buffer.
 	for range 5 {
 		scr.EventQ() <- tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift)
 	}
@@ -666,7 +664,6 @@ func TestRunSuspendResume(t *testing.T) {
 		done <- Run(Options{
 			Core:      core.Config{Files: []string{"f.txt"}},
 			Keys:      tab,
-			Commands:  []string{"B f.txt"},
 			Screen:    scr,
 			Stderr:    &errBuf,
 			NoSignals: true,
@@ -714,6 +711,7 @@ func TestRunSuspendResume(t *testing.T) {
 			return false
 		}
 		return (strings.HasPrefix(row, "╔") && strings.HasSuffix(row, "╗")) ||
+			(strings.HasPrefix(row, "┌") && strings.HasSuffix(row, "┐")) ||
 			(strings.HasPrefix(row, "+") && strings.HasSuffix(row, "+"))
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -749,9 +747,11 @@ func TestRunSuspendResume(t *testing.T) {
 	}
 
 	// A stale out-of-order EventResize carrying the old size must not shrink
-	// the layout while the TTY is at W2xH2.  Type 'q' right after it so
-	// waiting for 'q' guarantees the stale resize has been processed.
+	// the layout while the TTY is at W2xH2.  Switch to ~~sam~~ and type 'q'
+	// right after it so waiting for 'q' guarantees the stale resize has
+	// been processed.
 	scr.EventQ() <- tcell.NewEventResize(W, H)
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl)
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone)
 	waitForScreen(t, mt, W2, H2, "q")
 
@@ -807,7 +807,6 @@ func TestRunBracketedPasteNewlines(t *testing.T) {
 				done <- Run(Options{
 					Core:      core.Config{Files: []string{"f.txt"}},
 					Keys:      keys.Default(),
-					Commands:  []string{"B f.txt"},
 					Screen:    scr,
 					Stderr:    &errBuf,
 					NoSignals: true,
@@ -815,8 +814,8 @@ func TestRunBracketedPasteNewlines(t *testing.T) {
 				})
 			}()
 			waitForScreen(t, mt, W, H, "END")
-			// C-k switches focus to f.txt, paste raw bracketed sequence, C-s saves.
-			mt.SendRaw([]byte("\x0b\x1b[200~" + tc.paste + "\x1b[201~\x13"))
+			// f.txt starts focused: paste raw bracketed sequence, C-s saves.
+			mt.SendRaw([]byte("\x1b[200~" + tc.paste + "\x1b[201~\x13"))
 			deadline := time.Now().Add(5 * time.Second)
 			wantFull := tc.want + "END\n"
 			for time.Now().Before(deadline) {
@@ -909,7 +908,6 @@ func TestRunBracketedPasteSplitEndMarker(t *testing.T) {
 		done <- Run(Options{
 			Core:      core.Config{Files: []string{"f.txt"}},
 			Keys:      keys.Default(),
-			Commands:  []string{"B f.txt"},
 			Screen:    scr,
 			Stderr:    &errBuf,
 			NoSignals: true,
@@ -918,9 +916,9 @@ func TestRunBracketedPasteSplitEndMarker(t *testing.T) {
 	}()
 	waitForScreen(t, mt, W, H, "END")
 
-	// Switch to f.txt, send start + text + ESC, wait past tcell's 50 ms
+	// f.txt starts focused: send start + text + ESC, wait past tcell's 50 ms
 	// escape timeout, then send "[201~" and normal typing "XYZ".
-	mt.SendRaw([]byte("\x0b\x1b[200~abc\x1b"))
+	mt.SendRaw([]byte("\x1b[200~abc\x1b"))
 	time.Sleep(100 * time.Millisecond)
 	mt.SendRaw([]byte("[201~XYZ\x13"))
 
@@ -1074,7 +1072,6 @@ func TestRunRedraw(t *testing.T) {
 	go func() {
 		done <- Run(Options{
 			Core:      core.Config{Files: []string{"f.txt"}},
-			Commands:  []string{"B f.txt"},
 			Screen:    scr,
 			Stderr:    &errBuf,
 			NoSignals: true,
@@ -1123,6 +1120,7 @@ func TestRunRedraw(t *testing.T) {
 			return false
 		}
 		return (strings.HasPrefix(row, "╔") && strings.HasSuffix(row, "╗")) ||
+			(strings.HasPrefix(row, "┌") && strings.HasSuffix(row, "┐")) ||
 			(strings.HasPrefix(row, "+") && strings.HasSuffix(row, "+"))
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -1151,6 +1149,7 @@ func TestRunRedraw(t *testing.T) {
 	waitForScreen(t, mt, W2, H2, "redraw test")
 
 	// Quit cleanly.
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl)
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone)
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)
 	select {

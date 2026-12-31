@@ -1565,11 +1565,12 @@ func TestWindowMissingFont(t *testing.T) {
 			press := func(b byte) func() error { return func() error { return p.press(b) } }
 			release := func(b byte) func() error { return func() error { return p.release(b) } }
 
-			// Select the command window's text, cut it into the
-			// snarf buffer with chord 1-2, then focus out.txt below
-			// the command window and paste it with chord 1-3 so we
-			// can read it back.
+			// Focus the command window, select its text, cut it into
+			// the snarf buffer with chord 1-2, then focus out.txt
+			// below the command window and paste it with chord 1-3
+			// so we can read it back.
 			top := r.Dy() / 5
+			do(at(20, 10), press(1), release(1))
 			do(at(20, 10), press(1), at(r.Dx()-20, top-10), press(2), release(2), release(1))
 			do(at(r.Dx()/2, top+30), press(1), release(1))
 			do(press(1), press(3), release(3), release(1))
@@ -2512,5 +2513,90 @@ func TestWindowDropX11(t *testing.T) {
 	e.send("q")
 	if code := e.wait(); code != 0 {
 		t.Fatalf("gamgee exited with status %d, want 0; output:\n%s", code, e.output.String())
+	}
+}
+
+// TestWindowStartOpen checks that starting gamgee (or gamgee -E with no
+// running editor) with multiple files immediately opens and focuses the first
+// file at its requested :line while leaving subsequent files unread in the
+// file menu.
+func TestWindowStartOpen(t *testing.T) {
+	t.Parallel()
+	wl := waylandSocket(t)
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"plain", []string{"z.txt:2", "a.txt"}},
+		{"edit_alone", []string{"-E", "z.txt:2", "a.txt"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			z := filepath.Join(home, "z.txt")
+			a := filepath.Join(home, "a.txt")
+			sessPath := filepath.Join(home, "sess.toml")
+			writeFile(t, z, "one\ntwo\nthree\n")
+			writeFile(t, a, "alpha\n")
+
+			e := startEditor(t, home, onWayland(wl), tc.args...)
+			// Inspect startup state via S before sending any edit:
+			// z.txt must be open and focused, and a.txt unread with
+			// no window.
+			e.send("S " + sessPath)
+			e.sync()
+			sess, warnings, err := session.Read(sessPath)
+			if err != nil {
+				t.Fatalf("session.Read: %v", err)
+			}
+			if len(warnings) != 0 {
+				t.Errorf("unexpected session warnings: %v", warnings)
+			}
+			zIdx, aIdx := -1, -1
+			for i, sf := range sess.Files {
+				switch filepath.Base(sf.Name) {
+				case "z.txt":
+					zIdx = i
+					if sf.Unread {
+						t.Errorf("z.txt should be loaded at startup")
+					}
+				case "a.txt":
+					aIdx = i
+					if !sf.Unread {
+						t.Errorf("a.txt should remain unread at startup")
+					}
+				}
+			}
+			if zIdx < 0 || aIdx < 0 {
+				t.Fatalf("missing files in session: %+v", sess.Files)
+			}
+			var sawZFocused, sawAWin bool
+			for _, w := range sess.Windows {
+				if w.File == nil {
+					continue
+				}
+				if *w.File == zIdx && w.Current {
+					sawZFocused = true
+				}
+				if *w.File == aIdx {
+					sawAWin = true
+				}
+			}
+			if !sawZFocused {
+				t.Errorf("z.txt was not open and focused at startup; windows = %+v", sess.Windows)
+			}
+			if sawAWin {
+				t.Errorf("a.txt unexpectedly had a window at startup; windows = %+v", sess.Windows)
+			}
+
+			// Line 2 of z.txt is already selected without running B.
+			e.send(`c/TWO\n/`, "w")
+			e.waitFor("z.txt to be written", func() bool { return readFile(t, z) == "one\nTWO\nthree\n" })
+			e.send("q")
+			if code := e.wait(); code != 0 {
+				t.Fatalf("gamgee exited with status %d after q, want 0", code)
+			}
+			checkNoSave(t, e)
+		})
 	}
 }

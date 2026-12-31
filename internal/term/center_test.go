@@ -36,12 +36,12 @@ func TestCenterEdgeCases(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Sweep a 3-row-tall window (1 text row: MaxLines == 1) on wrapped.txt
+	// 1. Resize wrapped.txt to a 3-row-tall window (1 text row: MaxLines == 1)
 	// and jump to line 11.  TARGET_LINE must be visible on that single row.
 	s := &session{t: t, size: image.Pt(30, 12), msec: 1000, future: time.Now()}
 	s.start([]string{"wrapped.txt"})
 	defer s.stop()
-	// Open wrapped.txt in a swept 3-row window (y=4..7 -> 1 text row).
+	// Resize wrapped.txt to a 3-row window (y=4..7 -> 1 text row).
 	s.mouse(image.Pt(10, 6), 0)
 	s.mouse(image.Pt(10, 6), 4) // B3
 	m := s.term.Scene().Menu
@@ -50,14 +50,16 @@ func TestCenterEdgeCases(t *testing.T) {
 	}
 	var itemPt image.Point
 	for _, it := range m.Items {
-		if strings.Contains(it.Text, "wrapped.txt") {
+		if strings.Contains(it.Text, "resize") {
 			itemPt = it.At
 			break
 		}
 	}
 	s.mouse(itemPt, 4)
 	s.mouse(itemPt, 0)
-	// Sweep rectangle (0,4)-(25,7): height 3 -> 1 text row in CellMetrics.
+	// Pick wrapped.txt, then sweep rectangle (0,4)-(25,7): height 3 -> 1 text row.
+	s.mouse(image.Pt(10, 6), 4)
+	s.mouse(image.Pt(10, 6), 0)
 	s.mouse(image.Pt(0, 4), 4)
 	s.mouse(image.Pt(25, 7), 4)
 	s.mouse(image.Pt(25, 7), 0)

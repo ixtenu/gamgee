@@ -2,7 +2,7 @@ A configuration file that could not be used is reported in the command window as
 the editor starts, before anything else.
 
 -- script --
-size 90 20
+size 90 30
 warning config.toml:3: unknown colour "octarine"; the file is not used
 warning as it may name files never to save, unwritten changes are not saved this session
 args f.txt
@@ -11,24 +11,34 @@ hello
 -- want --
    0         1         2         3         4         5         6         7         8
    012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
- 0 ╔════════════════════════════════════════════════════════════════════════════════════════╗
- 1 ║█?warning: config.toml:3: unknown colour "octarine"; the file is not used               ║
+ 0 ┌────────────────────────────────────────────────────────────────────────────────────────┐
+ 1 │█?warning: config.toml:3: unknown colour "octarine"; the file is not used               │
+ 2 │█?warning: as it may name files never to save, unwritten changes are not saved this sess│
+ 3 │█ion                                                                                    │
+ 4 │█ +. f.txt                                                                              │
+ 5 └────────────────────────────────────────────────────────────────────────────────────────┘
+ 6 ╔════════════════════════════════════════════════════════════════════════════════════════╗
+ 7 ║█hello                                                                                  ║
      ^
- 2 ║█?warning: as it may name files never to save, unwritten changes are not saved this sess║
- 3 ╚════════════════════════════════════════════════════════════════════════════════════════╝
- 4
- 5
- 6
- 7
- 8
- 9
-10
-11
-12
-13
-14
-15
-16
-17
-18
-19
+ 8 ║█                                                                                       ║
+ 9 ║█                                                                                       ║
+10 ║█                                                                                       ║
+11 ║█                                                                                       ║
+12 ║█                                                                                       ║
+13 ║█                                                                                       ║
+14 ║█                                                                                       ║
+15 ║█                                                                                       ║
+16 ║█                                                                                       ║
+17 ║█                                                                                       ║
+18 ║█                                                                                       ║
+19 ║█                                                                                       ║
+20 ║█                                                                                       ║
+21 ║█                                                                                       ║
+22 ║█                                                                                       ║
+23 ║█                                                                                       ║
+24 ║█                                                                                       ║
+25 ║█                                                                                       ║
+26 ║█                                                                                       ║
+27 ║█                                                                                       ║
+28 ║█                                                                                       ║
+29 ╚════════════════════════════════════════════════════════════════════════════════════════╝

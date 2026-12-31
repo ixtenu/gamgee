@@ -172,7 +172,7 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		if idx < 0 {
 			break
 		}
-		wantFocus := t.menuShell[idx].focus
+		wantFocus := t.menuShell[idx].focus || !t.hasunlocked
 		t.menuShell[idx].focus = false
 		tx := t.whichtext(m)
 		if tx == nil {
@@ -180,11 +180,12 @@ func (t *Term) inmesg(typ proto.Hmesg) {
 		}
 		i := t.which != nil && t.which.text == &t.cmd && m != t.cmd.tag && !wantFocus
 		if tx == nil {
-			// The file has no window, as after B.  samterm has the
-			// user sweep one; Gamgee opens one where a click would.
-			// Either way it is the work window from here on, so
-			// that a command that follows, such as the line that
-			// gamgee -B sends after B, applies to this file.
+			// The file has no window, as after B or at startup.
+			// samterm has the user sweep one; Gamgee opens one
+			// where a click would.  Either way it is the work
+			// window from here on, so that a command that follows,
+			// such as the line that gamgee -B sends after B,
+			// applies to this file.
 			r, ok := t.placerect()
 			if !ok {
 				break

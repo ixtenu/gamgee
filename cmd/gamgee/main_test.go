@@ -401,8 +401,8 @@ func TestWaitOpen(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("gamgee -E -q with no editor = %d, %q; want an editor started", code, stderr)
 	}
-	if want := []string{B("msg.txt"), "3"}; len(got.core.Files) != 0 || !slices.Equal(got.commands, want) || !got.quietCommands {
-		t.Errorf("the editor started with files %q, commands %q, quiet %v; want none, %q, true", got.core.Files, got.commands, got.quietCommands, want)
+	if want := []string{"msg.txt:3"}; !slices.Equal(got.core.Files, want) {
+		t.Errorf("the editor started with files %q, want %q", got.core.Files, want)
 	}
 
 	woken := make(chan struct{}, 16)
@@ -494,8 +494,8 @@ func TestWaitOpen(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("gamgee -E from shell = %d, %q; want a new editor started", code, stderr)
 	}
-	if want := []string{B("msg.txt"), "3"}; len(got.core.Files) != 0 || !slices.Equal(got.commands, want) {
-		t.Errorf("gamgee -E from shell started with files %q and commands %q, want none and %q", got.core.Files, got.commands, want)
+	if want := []string{"msg.txt:3"}; !slices.Equal(got.core.Files, want) {
+		t.Errorf("gamgee -E from shell started with files %q, want %q", got.core.Files, want)
 	}
 	if req, ok := srv.Next(); ok {
 		t.Errorf("gamgee -E from shell queued %+v on the waiting editor", req)
@@ -690,16 +690,16 @@ func TestFlagSyntax(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("gamgee -Eqta a.txt = %d, %q", code, stderr)
 	}
-	if !got.quietCommands || len(got.commands) != 1 {
-		t.Errorf("gamgee -Eqta started with quiet=%v commands=%q", got.quietCommands, got.commands)
+	if want := []string{"a.txt"}; !slices.Equal(got.core.Files, want) {
+		t.Errorf("gamgee -Eqta started with files %q, want %q", got.core.Files, want)
 	}
 	got = uiConfig{}
 	code, _, stderr = gamgee(t, dir, "", "--wait", "--quiet", "--tui", "--autoindent", "a.txt")
 	if code != 0 || stderr != "" {
 		t.Fatalf("gamgee --wait --quiet --tui --autoindent a.txt = %d, %q", code, stderr)
 	}
-	if !got.quietCommands || len(got.commands) != 1 {
-		t.Errorf("long --wait/--quiet/--tui started with quiet=%v commands=%q", got.quietCommands, got.commands)
+	if want := []string{"a.txt"}; !slices.Equal(got.core.Files, want) {
+		t.Errorf("long --wait/--quiet/--tui started with files %q, want %q", got.core.Files, want)
 	}
 }
 
@@ -1166,7 +1166,7 @@ func TestStartsTUI(t *testing.T) {
 		t.Fatalf("fallback gamgee = %d, %q, tui=%d gui=%d; want 0, empty, 2, 0", code, stderr, tuiStarted, guiStarted)
 	}
 
-	// -E -t with no running editor starts TUI with open commands even when GUI exists.
+	// -E -t with no running editor starts TUI with the files directly even when GUI exists.
 	runDir := testRuntimeDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", runDir)
 	t.Setenv(remote.EnvSocket, "")
@@ -1176,9 +1176,8 @@ func TestStartsTUI(t *testing.T) {
 	if code != 0 || stderr != "" || tuiStarted != 3 || guiStarted != 0 {
 		t.Fatalf("gamgee -E -t = %d, %q, tui=%d gui=%d; want 0, empty, 3, 0", code, stderr, tuiStarted, guiStarted)
 	}
-	wantCmds := []string{testOpenCmd(dir, "a.txt"), "1"}
-	if !slices.Equal(got.commands, wantCmds) {
-		t.Errorf("-E -t commands = %q, want %q", got.commands, wantCmds)
+	if want := []string{"a.txt:1"}; !slices.Equal(got.core.Files, want) {
+		t.Errorf("-E -t files = %q, want %q", got.core.Files, want)
 	}
 
 	// -t with -l loads the session and starts TUI.

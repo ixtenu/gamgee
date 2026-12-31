@@ -92,6 +92,7 @@ type Sam struct {
 	cmdstr    []rune
 	genc      string
 	curfile   *File
+	startfile *File // first valid command-line file, opened on startup when FeatureStartOpen is set
 	loading   *File // the file load is reading, if an error comes while it does
 	flist     *File
 	cmd       *File

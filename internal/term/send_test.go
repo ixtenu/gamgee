@@ -159,37 +159,56 @@ func (s *sendSession) waitScreen(substr string) string {
 	return ""
 }
 
-// sweepOpen opens file name from menu 3 into rectangle [p0, p1].
+// sweepOpen places file name into rectangle [p0, p1] via menu 3 (sweeping it
+// if windowless, or resizing its front window if already open).
 func (s *sendSession) sweepOpen(name string, p0, p1 image.Point) {
 	s.t.Helper()
-	// Open button 3 menu at center of screen.
-	center := image.Pt(35, 10)
-	s.msec += 20
-	s.term.Mouse(center, 0, 0, s.msec)
-	s.msec += 10
-	s.term.Mouse(center, keys.B3, 0, s.msec)
-	s.settle()
-	menu := s.term.Scene().Menu
-	if menu == nil {
-		s.t.Fatal("expected button-3 menu")
-	}
-	var itemPt image.Point
-	found := false
-	for _, it := range menu.Items {
-		if strings.Contains(it.Text, name) {
-			itemPt = it.At
-			found = true
-			break
+	pickMenu := func(needle string) {
+		center := image.Pt(35, 10)
+		s.msec += 20
+		s.term.Mouse(center, 0, 0, s.msec)
+		s.msec += 10
+		s.term.Mouse(center, keys.B3, 0, s.msec)
+		s.settle()
+		menu := s.term.Scene().Menu
+		if menu == nil {
+			s.t.Fatal("expected button-3 menu")
 		}
+		var itemPt image.Point
+		found := false
+		for _, it := range menu.Items {
+			if strings.Contains(it.Text, needle) {
+				itemPt = it.At
+				found = true
+				break
+			}
+		}
+		if !found {
+			s.t.Fatalf("item %q not found in menu 3", needle)
+		}
+		s.msec += 10
+		s.term.Mouse(itemPt, keys.B3, 0, s.msec)
+		s.msec += 10
+		s.term.Mouse(itemPt, 0, 0, s.msec)
+		s.settle()
 	}
-	if !found {
-		s.t.Fatalf("file %q not found in menu 3", name)
+	pickMenu(name)
+	if s.term.Scene().Cursor != term.CursorSweep {
+		// Already open and now upfront: resize its window to [p0, p1].
+		var winPt image.Point
+		for _, w := range s.term.Scene().Windows {
+			if w.Current && !w.Command {
+				winPt = image.Pt((w.R.Min.X+w.R.Max.X)/2, (w.R.Min.Y+w.R.Max.Y)/2)
+				break
+			}
+		}
+		pickMenu("resize")
+		s.msec += 10
+		s.term.Mouse(winPt, keys.B3, 0, s.msec)
+		s.msec += 10
+		s.term.Mouse(winPt, 0, 0, s.msec)
+		s.settle()
 	}
-	s.msec += 10
-	s.term.Mouse(itemPt, keys.B3, 0, s.msec)
-	s.msec += 10
-	s.term.Mouse(itemPt, 0, 0, s.msec)
-	s.settle()
 	// Sweep [p0, p1] with button 3.
 	s.msec += 10
 	s.term.Mouse(p0, keys.B3, 0, s.msec)
@@ -804,10 +823,9 @@ func TestKeepWarningDuringHalfTypedCommand(t *testing.T) {
 	})
 	s.settle()
 
-	s.term.Command("b a.txt")
-	s.settle()
 	s.term.Command("$a/four\\n/")
 	s.settle()
+	s.press("C-k")
 	s.term.Type("w copy.txt")
 	s.settle()
 	// Let the periodic save timer fire and fail while "w copy.txt" is

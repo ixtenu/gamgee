@@ -418,7 +418,7 @@ func New(cfg Config) *Term {
 	t.cmd.tag = Untagged
 	t.outTs(proto.Tversion, VERSION)
 	t.outstart(proto.Tfeatures)
-	t.outlong(proto.FeatureOptions | proto.FeatureConfig | proto.FeatureLayout | proto.FeatureJumpOrigin | proto.FeatureCompleteList | proto.FeatureShell | proto.FeatureLockNewfile | proto.FeatureLineNav)
+	t.outlong(proto.FeatureOptions | proto.FeatureConfig | proto.FeatureLayout | proto.FeatureJumpOrigin | proto.FeatureCompleteList | proto.FeatureShell | proto.FeatureLockNewfile | proto.FeatureLineNav | proto.FeatureStartOpen)
 	t.outsend()
 	t.startnewfile(proto.Tstartcmdfile, &t.cmd)
 	return t

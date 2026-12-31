@@ -4,9 +4,7 @@ autoindent so pasting already-indented lines does not double-indent.
 -- script --
 size 40 12
 args f.txt
-command B f.txt
 command o indent
-key C-k
 paste     first\r\n    second\r\n    third\n
 command w
 showfile f.txt

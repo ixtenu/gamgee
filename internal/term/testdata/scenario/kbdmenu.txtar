@@ -4,10 +4,7 @@ F2 and F3 (arrow keys move the highlight, Return chooses, Escape cancels).
 -- script --
 size 48 16
 args a.txt b.txt
-# Open a.txt via command, then jump into it with C-k.
-command B a.txt
-key C-k
-# Select "hello" with Shift-Right and open Menu 2 with F2.
+# a.txt starts open and focused; select "hello" with Shift-Right and open Menu 2 with F2.
 key S-Right
 key S-Right
 key S-Right
@@ -44,7 +41,7 @@ second file
    0         1         2         3         4
    012345678901234567890123456789012345678901234567
  0 ┌──────────────────────────────────────────────┐
- 1 │█ -. a.txt                                    │
+ 1 │█ +. a.txt                                    │
  2 └──────────────────────────────────────────────┘
  3 ╔══════════════════════════════════════════════╗
  4 ║█hello world                                  ║
@@ -65,7 +62,7 @@ clipboard "hello"
    0         1         2         3         4
    012345678901234567890123456789012345678901234567
  0 ┌──────────────────────────────────────────────┐
- 1 │█ -. a.txt                                    │
+ 1 │█ +. a.txt                                    │
  2 └──────────────────────────────────────────────┘
  3 ╔══════════════════┌─────────┐═════════════════╗
  4 ║█hello world hello│   new   │                 ║

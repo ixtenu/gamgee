@@ -61,6 +61,11 @@ which it was read, and a modified state that indicates whether the editor's
 copy differs from the external file.
 An external file is not read until it first becomes the current file\(emthe
 file to which editing commands apply\(emwhereupon its menu entry is printed.
+In graphical and text modes, when one or more files are named on the command
+line
+.Pq without Fl l ,
+the first file becomes current and opens immediately; any additional files
+remain unread in the file menu until opened.
 .Pp
 Options follow GNU
 .Xr getopt_long 3
@@ -1577,6 +1582,12 @@ commands.
 The command window
 .Pq listed as Li ~~sam~~ No in the file menu
 opens automatically across the top of the display.
+When one or more files are named on the command line
+.Pq without Fl l ,
+the first file opens automatically below the command window
+.Pq or across the whole display if little room remains
+with keyboard focus, while any additional files remain unread in the button 3
+menu.
 Text typed at the end of the command window is executed as commands when a
 newline is entered, and command output and diagnostics appear there.
 Commands apply to the current file\(emthe file in the most recently active

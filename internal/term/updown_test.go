@@ -92,20 +92,11 @@ func newUpdownSessionSize(t *testing.T, m frame.Measurer, size image.Point, cont
 		}
 	})
 	s.settle()
-	// Open a window on f.txt via B, apply any options, then move focus from
-	// the command window to the file window.
-	s.term.Command("b f.txt")
-	s.settle()
+	// f.txt starts open and focused at offset 0; apply any options.
 	for _, cmd := range opts {
 		s.term.Command(cmd)
 		s.settle()
 	}
-	// Click inside the file window's text area to focus it.
-	w := s.fileWindow()
-	pt := w.Text.Min.Add(image.Pt(1, 1))
-	s.term.Mouse(pt, keys.B1, 0, 1000)
-	s.term.Mouse(pt, 0, 0, 1010)
-	s.settle()
 	return s
 }
 

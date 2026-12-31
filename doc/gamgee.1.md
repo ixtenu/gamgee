@@ -27,7 +27,10 @@ name, usually the name of the external file from which it was read, and
 a modified state that indicates whether the editor's copy differs from
 the external file. An external file is not read until it first becomes
 the current file—the file to which editing commands apply—whereupon its
-menu entry is printed.
+menu entry is printed. In graphical and text modes, when one or more
+files are named on the command line (without `-l`), the first file
+becomes current and opens immediately; any additional files remain
+unread in the file menu until opened.
 
 Options follow GNU `getopt_long(3)` conventions: every option has both a
 short form and a long form, short options may be combined (such as `-Bq`
@@ -887,20 +890,24 @@ I-beam caret when empty). The current window has a thicker border and
 receives typed input and editing commands.
 
 The command window (listed as `~~sam~~` in the file menu) opens
-automatically across the top of the display. Text typed at the end of
-the command window is executed as commands when a newline is entered,
-and command output and diagnostics appear there. Commands apply to the
-current file—the file in the most recently active non-command window.
-When a command such as `B` or `b` makes current a file that has no
-window, `gamgee` automatically opens a window for it below the command
-window (or across the whole display if little room remains), leaving
-keyboard focus in the command window. Jumping to a line or match in a
-file window (via `:`*line*, addresses, regular expression searches, or
-`look`) centers the target line in the window when it is not already
-comfortably in view, clamping at the start of the file and adjusting for
-wrapped lines. Stepping through the jump history with `j` instead
-restores the saved scroll position, centering only if the target no
-longer fits in view.
+automatically across the top of the display. When one or more files are
+named on the command line (without `-l`), the first file opens
+automatically below the command window (or across the whole display if
+little room remains) with keyboard focus, while any additional files
+remain unread in the button 3 menu. Text typed at the end of the command
+window is executed as commands when a newline is entered, and command
+output and diagnostics appear there. Commands apply to the current
+file—the file in the most recently active non-command window. When a
+command such as `B` or `b` makes current a file that has no window,
+`gamgee` automatically opens a window for it below the command window
+(or across the whole display if little room remains), leaving keyboard
+focus in the command window. Jumping to a line or match in a file window
+(via `:`*line*, addresses, regular expression searches, or `look`)
+centers the target line in the window when it is not already comfortably
+in view, clamping at the start of the file and adjusting for wrapped
+lines. Stepping through the jump history with `j` instead restores the
+saved scroll position, centering only if the target no longer fits in
+view.
 
 By default, clicking button 1 in a non-current window makes it current
 and raises it. Setting `focus_follows_mouse = true` under `[mouse]` in

@@ -217,8 +217,9 @@ uses a different protocol version, so the protocol cases do not apply.
 - In `B`, `b`, `e`, and command-line file arguments, a trailing `:line`,
   `:line:`, `:line:col`, or `:line:col:` suffix selects that line (ignoring any
   column number) and, in terminal mode, scrolls the file's window to it.  For a
-  file added unread (such as at startup or before the last name in `B`), the
-  line is selected when the file is first loaded.  A file or open buffer with
+  file added unread (such as additional files at startup or before the last name
+  in `B`), the line is selected when the file is first loaded.  A file or open
+  buffer with
   the literal name always takes precedence; if neither the literal name nor the
   base file exists (in the menu or on disk), the name is kept literally.  For a
   two-number suffix such as `name:12:3`, if no file named `name` exists, Gamgee
@@ -274,8 +275,9 @@ uses a different protocol version, so the protocol cases do not apply.
   buffered in the change-merging cache and causes either a panic (`flushmerge
   seq mismatch`) or corrupted text.  `X/pat/ u` and `g/pat/ u` remain allowed.
 - A failed command leaves the current file marked unread if it has not yet been
-  loaded (as with a file named on the command line at startup before any command
-  needs its contents).  sam marks the current file as read on any error without
+  loaded (such as a file restored unread by `L`, or a startup file under `-R`
+  before any command needs its contents).  sam marks the current file as read on
+  any error without
   actually reading it, so opening a window on it afterward shows an empty buffer
   whose contents overwrite the file on disk if written.  Gamgee marks the file
   as read only if reading that file itself fails (matching sam so it is not
@@ -582,19 +584,25 @@ Intentional differences from samterm:
   origin without re-centering, falling back to centering only if edits,
   resizing, or font zooming pushed the target out of view.  The command window
   still scrolls as in samterm.
-- When the host makes current a file that has no window (such as after `B` or
-  `b`), the terminal immediately opens a window where a single click would place
-  one during a sweep: below the command window, or covering the whole screen if
-  there is too little room there.  samterm instead requires the user to sweep a
-  window.  In either case, the new window becomes the target for subsequent
-  commands, so the line address that `gamgee -B name:line` and `open` send after
-  `B` applies to that file.  (Previously, the terminal opened no window, causing
-  the line address to run against whichever file was already current.)  Typing
-  `B` in the command window leaves keyboard focus in the command window, as in
-  samterm.  Because the first command after startup reads the first file given
-  on the command line, that file automatically gets a window then unless the
-  command switches to another file.  Choosing a windowless file from the button
-  3 menu still prompts you to sweep a window.
+- When Gamgee starts in graphical or text mode with one or more files on the
+  command line (without `-l`, and when the terminal advertises bit 8 of
+  `Tfeatures`), the host makes the first valid command-line file current before
+  the initial unlock, and the terminal immediately opens a window for it below
+  the command window (or covering the whole screen if there is too little room
+  there) with keyboard focus, printing its menu line in `~~sam~~` and leaving
+  any additional files unread in the button 3 menu.  (Bare startup with
+  unclaimed rescue saves still opens only `~~sam~~`, and `-E` falling back to a
+  new editor starts with the files directly in the same way.)  When a later
+  command (such as `B` or `b`) makes current a file that has no window, the
+  terminal likewise opens one automatically below the command window.  samterm
+  instead leaves startup files closed and requires the user to sweep a window
+  whenever the host makes a windowless file current.  In either case, the new
+  window becomes the target for subsequent commands, so the line address that
+  `gamgee -B name:line` and `open` send after `B` applies to that file.
+  (Previously, the terminal opened no window, causing the line address to run
+  against whichever file was already current.)  Typing `B` in the command window
+  leaves keyboard focus in the command window, as in samterm.  Choosing a
+  windowless file from the button 3 menu still prompts you to sweep a window.
 - The button 2 menu has `open` instead of `plumb`, and omits `<rio>`.
   Synchronization with the system clipboard—which `<rio>` performed
   manually—happens automatically (see "The clipboard" in `README.md`).  The
@@ -683,7 +691,7 @@ opts in, so the 84 recorded protocol cases are unaffected.
 | `Texportsnarf` | Send the whole snarf buffer.  Answered by `Hsnarf`. |
 | `Hsnarf` n[4], then n bytes | The snarf buffer. |
 | `Timportsnarf` n[4], then n bytes | Replace the snarf buffer.  Answered by `Hsnarflen`. |
-| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`.  Bit 2: handle `Hgetlayout` and `Hsetlayout`.  Bit 3: handle `Hjumpto` and send `Tview`.  Bit 4: send `Hcandidates` on ambiguous `Tcomplete`.  Bit 5: support shell windows (`W`, `Hshell`, `Tshelltype`, `Tshellcut`, `Tshellsig`, `Twinsize`, and `Tsend` targeting a shell tag).  Bit 6: lock the terminal around `Tstartnewfile` and unlock it with `Hunlock` once the command window has updated.  Bit 7: support host line-boundary queries (`Tline` and `Hline`). |
+| `Tfeatures` bits[4] | Which additions the terminal understands.  Bit 0: send `Hoptions`.  Bit 1: send `Hconfig`.  Bit 2: handle `Hgetlayout` and `Hsetlayout`.  Bit 3: handle `Hjumpto` and send `Tview`.  Bit 4: send `Hcandidates` on ambiguous `Tcomplete`.  Bit 5: support shell windows (`W`, `Hshell`, `Tshelltype`, `Tshellcut`, `Tshellsig`, `Twinsize`, and `Tsend` targeting a shell tag).  Bit 6: lock the terminal around `Tstartnewfile` and unlock it with `Hunlock` once the command window has updated.  Bit 7: support host line-boundary queries (`Tline` and `Hline`).  Bit 8: open and focus the first command-line file on startup (`Hcurrent` sent before the initial `Hunlock`). |
 | `Hoptions` tag[2] tab[2] flags[2] | A file's tab width, and whether it expands tabs (bit 0) and indents (bit 1). |
 | `Hconfig` | The configuration file has been reloaded via `C`; the front end should apply the updated display settings once no pointer gesture is in progress. |
 | `Tcheckdisk` | Check for files that have changed on disk.  The host unlocks the terminal after sending any updates from reloading them. |

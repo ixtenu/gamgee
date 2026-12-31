@@ -35,8 +35,6 @@ func rungui(c uiConfig, stderr io.Writer) int {
 		DoubleClick:       dc.DoubleClick,
 		FocusFollowsMouse: dc.FocusFollowsMouse,
 		LogInput:          c.logInput,
-		Commands:          c.commands,
-		QuietCommands:     c.quietCommands,
 		WindowSize:        c.windowSize,
 	}
 	if c.reload != nil {

@@ -33,8 +33,6 @@ func runtui(c uiConfig, stderr io.Writer) int {
 		DoubleClick:       dc.DoubleClick,
 		FocusFollowsMouse: dc.FocusFollowsMouse,
 		LogInput:          c.logInput,
-		Commands:          c.commands,
-		QuietCommands:     c.quietCommands,
 		Stderr:            stderr,
 	}
 	if c.logInput {

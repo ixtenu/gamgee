@@ -38,7 +38,9 @@ func TestClickAfterWheel(t *testing.T) {
 	}
 	s.start([]string{"f.txt"})
 	defer s.stop()
-	s.term.Command("B f.txt")
+	// Move focus to ~~sam~~ so f.txt starts unfocused for the first wheel test.
+	ck, _ := keys.ParseKey("C-k")
+	s.term.Key(ck)
 	s.settle()
 
 	fileWin := func() term.Window {
@@ -199,8 +201,6 @@ func TestWheelFocusFollowsMouse(t *testing.T) {
 	}
 	s.start([]string{"f.txt"})
 	defer s.stop()
-	s.term.Command("B f.txt")
-	s.settle()
 
 	var cmdPt, filePt image.Point
 	for _, w := range s.term.Scene().Windows {

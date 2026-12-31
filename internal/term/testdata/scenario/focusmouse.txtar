@@ -8,8 +8,9 @@ steal focus.
 size 40 16
 args a.txt b.txt
 focusmouse
-# Open a.txt on the left and b.txt on the right, leaving blank space below.
-menu 3 10 8 a.txt
+# Resize a.txt on the left and open b.txt on the right, leaving blank space below.
+menu 3 10 8 resize
+click 3 10 8
 mouse 0 3 3
 mouse 19 11 3
 mouse 19 11

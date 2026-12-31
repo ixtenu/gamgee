@@ -5,7 +5,8 @@ alone, with a warning.
 -- script --
 size 44 25
 args f.txt g.txt
-menu 3 20 8 f.txt
+menu 3 20 8 resize
+click 3 20 8
 mouse 1 6 3
 mouse 22 14 3
 mouse 22 14

@@ -330,6 +330,11 @@ func (s *Sam) inmesg(typ Tmesg) int {
 			s.deferUnlock = false
 			s.termlocked++
 		} else {
+			if s.termfeatures&proto.FeatureStartOpen != 0 && s.startfile != nil && s.startfile != s.cmd {
+				s.current(s.startfile)
+				s.outTs(Hcurrent, s.startfile.tag)
+			}
+			s.startfile = nil
 			s.outT0(Hunlock)
 		}
 

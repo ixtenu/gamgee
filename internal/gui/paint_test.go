@@ -129,7 +129,7 @@ func TestPaint(t *testing.T) {
 	f := NewFont(shaper, font.Font{Typeface: "Go Mono"}, fixed.I(16))
 	p := &Painter{Font: f, Theme: DefaultTheme(), Scale: 1}
 	th := p.Theme
-	s := newSession(t, f, size, "f.txt")
+	s := newSession(t, f, size)
 
 	shot := func(name string) *image.RGBA {
 		t.Helper()
@@ -173,11 +173,16 @@ func TestPaint(t *testing.T) {
 		return false
 	}
 
-	// At first there is only the command window, across the top fifth.
+	// With no files on the command line there is only the command window,
+	// across the top fifth.
 	img := shot("1-start")
 	is(img, 320, 40, th.CmdBack, "command window")
 	is(img, 1, 40, th.CmdBorder, "command window's border")
 	is(img, 320, 200, th.Screen, "below the command window")
+
+	// With a file on the command line, it opens automatically below the
+	// command window with keyboard focus.
+	s = newSession(t, f, size, "f.txt")
 
 	// The button 3 menu.
 	s.mouse(320, 200, keys.B3)
@@ -197,11 +202,9 @@ func TestPaint(t *testing.T) {
 	}
 	is(img, sc.Menu.R.Min.X, sc.Menu.R.Min.Y, th.MenuBorder, "menu's border")
 
-	// Open the file in the default window and select a word.
+	// Choosing f.txt from menu 3 brings its window to the front.
 	s.mouse(file.X, file.Y, keys.B3)
 	s.mouse(file.X, file.Y, 0)
-	s.mouse(320, 200, keys.B3)
-	s.mouse(320, 200, 0)
 	sc = s.term.Scene()
 	if len(sc.Windows) != 2 {
 		t.Fatalf("%d windows, want 2", len(sc.Windows))
@@ -780,16 +783,27 @@ func TestPaintCustomColors(t *testing.T) {
 		return false
 	}
 
-	// Type in the command window and verify CmdBack, CmdBorder, CmdText, and
-	// tick color.
+	// Jump to the command window, type in it, and verify CmdBack,
+	// CmdBorder, CmdText, and tick color.
+	ck, _ := keys.ParseKey("C-k")
+	s.term.Key(ck)
+	s.settle()
 	s.typ("cmdtext")
 	sc := s.term.Scene()
-	cw := sc.Windows[0]
+	var cw term.Window
+	for _, w := range sc.Windows {
+		if w.Command {
+			cw = w
+			break
+		}
+	}
 	img := shot()
 	is(img, cw.R.Max.X-20, cw.R.Min.Y+20, th.CmdBack, "command window background")
 	is(img, cw.R.Min.X+1, cw.R.Min.Y+20, th.CmdBorder, "command window border")
 	advX := f.Advance([]rune{'x'})
-	cmdTextRect := image.Rect(cw.Text.Min.X, cw.Text.Min.Y, cw.Text.Min.X+7*advX, cw.Text.Min.Y+f.LineHeight())
+	// The line starts after " +. f.txt\n" in the command window.
+	cmdLineY := cw.Lines[len(cw.Lines)-1].Y
+	cmdTextRect := image.Rect(cw.Text.Min.X, cmdLineY, cw.Text.Min.X+7*advX, cmdLineY+f.LineHeight())
 	if !hasColor(img, cmdTextRect, th.CmdText) {
 		t.Errorf("command window text did not draw in CmdText (%v)", th.CmdText)
 	}
@@ -800,13 +814,13 @@ func TestPaintCustomColors(t *testing.T) {
 
 	// Select text in the command window and check its derived highlight.
 	cx0 := cw.Text.Min.X + advX
-	cy0 := cw.Text.Min.Y + f.LineHeight()/2
+	cy0 := cmdLineY + f.LineHeight()/2
 	s.mouse(cx0, cy0, keys.B1)
 	s.mouse(cx0+4*advX, cy0, keys.B1)
 	s.mouse(cx0+4*advX, cy0, 0)
 	img = shot()
 	wantCmdHigh := mix(th.CmdBack, th.CmdText, 0.25)
-	is(img, cx0+1, cw.Text.Min.Y+1, wantCmdHigh, "command window selection highlight")
+	is(img, cx0+1, cmdLineY+1, wantCmdHigh, "command window selection highlight")
 
 	// Open the button 3 menu and verify menu colors.
 	s.mouse(320, 200, keys.B3)
@@ -840,12 +854,10 @@ func TestPaintCustomColors(t *testing.T) {
 		t.Fatalf("menu items not checked: selected=%v unselected=%v", checkedSel, checkedUnsel)
 	}
 
-	// Open f.txt and verify buffer window uses base colors, distinct from the
-	// command window.
+	// Focus f.txt and verify buffer window uses base colors, distinct from
+	// the command window.
 	s.mouse(fileAt.X, fileAt.Y, keys.B3)
 	s.mouse(fileAt.X, fileAt.Y, 0)
-	s.mouse(320, 200, keys.B3)
-	s.mouse(320, 200, 0)
 	sc = s.term.Scene()
 	if len(sc.Windows) != 2 {
 		t.Fatalf("%d windows, want 2", len(sc.Windows))
@@ -861,8 +873,8 @@ func TestPaintCustomColors(t *testing.T) {
 
 	// A Theme with zero CmdText falls back to Text in command windows.
 	p.Theme.CmdText = color.NRGBA{}
-	s.mouse(cw.Text.Min.X+advX, cw.Text.Min.Y+f.LineHeight()/2, keys.B1)
-	s.mouse(cw.Text.Min.X+advX, cw.Text.Min.Y+f.LineHeight()/2, 0)
+	s.mouse(cw.Text.Min.X+advX, cmdLineY+f.LineHeight()/2, keys.B1)
+	s.mouse(cw.Text.Min.X+advX, cmdLineY+f.LineHeight()/2, 0)
 	img = shot()
 	if !hasColor(img, cmdTextRect, th.Text) {
 		t.Errorf("zero CmdText did not fall back to Text (%v)", th.Text)

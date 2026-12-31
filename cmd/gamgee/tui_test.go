@@ -295,7 +295,9 @@ func (p *tuiProc) waitBorderWidth(cols int) {
 	for time.Now().Before(deadline) {
 		screen := p.screenText()
 		first, _, _ := strings.Cut(screen, "\n")
-		if utf8.RuneCountInString(first) == cols && strings.HasPrefix(first, "╔") && strings.HasSuffix(first, "╗") {
+		if utf8.RuneCountInString(first) == cols &&
+			((strings.HasPrefix(first, "╔") && strings.HasSuffix(first, "╗")) ||
+				(strings.HasPrefix(first, "┌") && strings.HasSuffix(first, "┐"))) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -366,8 +368,8 @@ func TestTUIPTYAutoFallbackRemoteAndResize(t *testing.T) {
 	p.resize(100, 30)
 	p.waitBorderWidth(100)
 
-	// Type a sam command in the command window to modify b.txt and write it, then quit.
-	p.sendKeys("1s/$/ edited/\r")
+	// Switch to the command window to modify b.txt and write it, then quit.
+	p.sendKeys("\x0b1s/$/ edited/\r")
 	p.waitScreen("beta line edited")
 	p.sendKeys("w\r")
 	p.waitScreen("b.txt: #17")
@@ -689,13 +691,8 @@ func TestTUIPTYSuspendAndResume(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "config", "gamgee", "config.toml"), "[keys]\n\"A-z\" = \"suspend\"\n")
 
 	jp := startJobCtlTUI(t, dir, stateDir, 80, 24, "-t", "notes.txt")
-	sock := jp.waitSocket()
+	jp.waitSocket()
 	jp.waitRaw()
-
-	t.Setenv(remote.EnvSocket, sock)
-	if err := remote.Send([]string{"B " + aPath}); err != nil {
-		t.Fatalf("remote.Send: %v", err)
-	}
 	jp.waitScreen("initial text")
 
 	// 1. Trigger suspend via the bound A-z key (ESC + 'z').
@@ -751,7 +748,7 @@ func TestTUIPTYSuspendAndResume(t *testing.T) {
 	jp.waitRawOutputSince(rawMark, "notes.txt")
 
 	// Verify editor stays responsive and exits cleanly.
-	jp.sendKeys("q\r")
+	jp.sendKeys("\x0bq\r")
 	if err := jp.waitExit(); err != nil {
 		t.Fatalf("jobctl TUI exited with %v; screen:\n%s", err, jp.screenText())
 	}
@@ -810,15 +807,11 @@ func TestTUIPTYSuspendSessionLeaderNoDeadlock(t *testing.T) {
 	// group, like "xterm -e gamgee -t").  Pressing suspend must be a safe
 	// no-op rather than deadlocking waiting for SIGCONT.
 	p := startTUIProc(t, dir, stateDir, 80, 24, "-t", "notes.txt")
-	sock := p.waitSocket()
-	t.Setenv(remote.EnvSocket, sock)
-	if err := remote.Send([]string{"B " + aPath}); err != nil {
-		t.Fatalf("remote.Send: %v", err)
-	}
+	p.waitSocket()
 	p.waitScreen("hello")
 
 	p.sendKeys("\x1bz")
-	p.sendKeys("1s/hello/still alive/\r")
+	p.sendKeys("\x0b1s/hello/still alive/\r")
 	p.waitScreen("still alive")
 	p.sendKeys("w\r")
 	p.waitScreen("notes.txt: #12")
@@ -838,16 +831,12 @@ func TestTUIPTYLargeClipboard(t *testing.T) {
 	writeFile(t, aPath, "alpha\n")
 
 	p := startTUIProc(t, dir, stateDir, 80, 24, "-t", "notes.txt")
-	sock := p.waitSocket()
-	t.Setenv(remote.EnvSocket, sock)
-	if err := remote.Send([]string{"B " + aPath}); err != nil {
-		t.Fatalf("remote.Send: %v", err)
-	}
+	p.waitSocket()
 	p.waitScreen("alpha")
 
-	// Focus notes.txt, put "OLD" in the snarf buffer, move to EOL, then press
+	// notes.txt starts focused: put "OLD" in the snarf buffer, move to EOL, then press
 	// C-v and answer the OSC 52 read with 51 KiB of text (68 KiB base64).
-	p.sendKeys("\x0bOLD\x1b\x03\x1b[F")
+	p.sendKeys("OLD\x1b\x03\x1b[F")
 	p.waitScreen("OLDalpha")
 	p.sendKeys("\x16")
 	waitForContains(t, &p.rawOut, "\x1b]52;c;?")
@@ -891,12 +880,8 @@ func TestTUIPTYExternalStopRestoresRawMode(t *testing.T) {
 	writeFile(t, aPath, "hello\n")
 
 	jp := startJobCtlTUI(t, dir, stateDir, 80, 24, "-t", "notes.txt")
-	sock := jp.waitSocket()
+	jp.waitSocket()
 	jp.waitRaw()
-	t.Setenv(remote.EnvSocket, sock)
-	if err := remote.Send([]string{"B " + aPath}); err != nil {
-		t.Fatalf("remote.Send: %v", err)
-	}
 	jp.waitScreen("hello")
 
 	// Externally stop the process group with SIGSTOP and restore cooked mode
@@ -925,7 +910,7 @@ func TestTUIPTYExternalStopRestoresRawMode(t *testing.T) {
 	jp.waitRawOutputSince(rawMark, "notes.txt")
 
 	// Verify editing and arrow keys still work (not echoing ^[OD in cooked mode).
-	jp.sendKeys("\x0bAC\x1b[DB\x13")
+	jp.sendKeys("AC\x1b[DB\x13")
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if data, err := os.ReadFile(aPath); err == nil && string(data) == "ABChello\n" {
@@ -1274,7 +1259,7 @@ func TestTUIPTYInterruptAndNoTTY(t *testing.T) {
 	}
 	p.waitScreen("PIPE_DONE")
 
-	p.sendKeys("q\r")
+	p.sendKeys("\x0bq\r")
 	if err := p.waitExit(); err != nil {
 		t.Fatalf("TUI exited with %v; screen:\n%s", err, p.screenText())
 	}
@@ -1293,13 +1278,8 @@ func TestTUIPTYRedraw(t *testing.T) {
 	writeFile(t, notes, "clean screen text\n")
 
 	p := startTUIProc(t, dir, stateDir, 80, 24, "-t", "notes.txt")
-	sock := p.waitSocket()
+	p.waitSocket()
 	p.waitBorderWidth(80)
-
-	t.Setenv(remote.EnvSocket, sock)
-	if err := remote.Send([]string{"B " + notes}); err != nil {
-		t.Fatalf("remote.Send: %v", err)
-	}
 	p.waitScreen("clean screen text")
 
 	// Simulate external output corrupting the terminal display, then press
@@ -1333,7 +1313,7 @@ func TestTUIPTYRedraw(t *testing.T) {
 	p.waitScreenPred("menu dismissed after Escape", func(s string) bool {
 		return !strings.Contains(s, "zerox")
 	})
-	p.sendKeys("q\r")
+	p.sendKeys("\x0bq\r")
 	if err := p.waitExit(); err != nil {
 		t.Fatalf("TUI exited with %v; screen:\n%s", err, p.screenText())
 	}

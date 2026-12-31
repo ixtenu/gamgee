@@ -436,6 +436,9 @@ func (s *Sam) run(cfg *Config) (status string) {
 				}
 				s.genstr = name
 				f := s.newfile()
+				if s.startfile == nil {
+					s.startfile = f
+				}
 				if hasline {
 					f.initline, f.hasinitline = line, true
 				}

@@ -337,10 +337,9 @@ func TestSessionDirtyNamelessRestoreAndClose(t *testing.T) {
 	}
 
 	var msec uint32 = 100
-	h1 := startSessionTerm(t, image.Pt(60, 20), 1.0, core.Config{Files: []string{"a.txt", "gone.txt"}})
-	// Read gone.txt first so it is saved as read (and warns when missing),
-	// then open the dirty nameless window and a.txt in front of it.
-	h1.cmd("b gone.txt")
+	h1 := startSessionTerm(t, image.Pt(60, 20), 1.0, core.Config{Files: []string{"gone.txt", "a.txt"}})
+	// gone.txt starts open and read (so it is saved as read and warns when
+	// missing); open the dirty nameless window and a.txt in front of it.
 	h1.cmd("cd gone-dir")
 
 	h1.menuHit(keys.B3, 20, 10, "new", &msec)

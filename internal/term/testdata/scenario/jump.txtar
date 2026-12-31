@@ -13,7 +13,8 @@ beta three
 -- script --
 size 50 18
 args a.txt
-# Move to line 2 in a.txt, then open b.txt and jump to line 3 (coalesced).
+# Jump to ~~sam~~, move to line 2 in a.txt, then open b.txt and jump to line 3 (coalesced).
+key C-k
 type 2\n
 command B b.txt
 command 3
