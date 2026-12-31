@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -106,6 +107,19 @@ func waitForScreen(t *testing.T, mt vt.MockTerm, w, h int, want string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %q on screen:\n%s", want, screenText(mt, w, h))
+}
+
+func waitForScreenIdle(t *testing.T, mt vt.MockTerm, w, h int, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		sc := screenText(mt, w, h)
+		if strings.Contains(sc, want) && !strings.Contains(sc, "[busy]") {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for idle screen with %q:\n%s", want, screenText(mt, w, h))
 }
 
 func TestWideMeasurerMatchesTcell(t *testing.T) {
@@ -370,7 +384,7 @@ func TestRunEditingMouseKeyboardAndReload(t *testing.T) {
 		})
 	}()
 
-	waitForScreen(t, mt, W, H, "hello world")
+	waitForScreenIdle(t, mt, W, H, "hello world")
 
 	sendEv := func(ev tcell.Event) {
 		scr.EventQ() <- ev
@@ -419,7 +433,7 @@ func TestRunEditingMouseKeyboardAndReload(t *testing.T) {
 	// Undo edits via C-z twice so f.txt is clean, then test focus -> CheckDisk reload.
 	sendEv(tcell.NewEventKey(tcell.KeyCtrlZ, "", tcell.ModCtrl))
 	sendEv(tcell.NewEventKey(tcell.KeyCtrlZ, "", tcell.ModCtrl))
-	waitForScreen(t, mt, W, H, "hello world")
+	waitForScreenIdle(t, mt, W, H, "hello world")
 
 	// Touch f.txt externally with a newer mtime and trigger focus-out + focus-in.
 	if err := os.WriteFile("f.txt", []byte("reloaded from disk\n"), 0o666); err != nil {
@@ -542,10 +556,23 @@ func TestRunRemoteOpen(t *testing.T) {
 // terminal that blocks or ignores OSC 52 clipboard reads.
 type noClipScreen struct {
 	tcell.Screen
+	exported   chan struct{}
+	readCalled atomic.Bool
 }
 
-func (noClipScreen) GetClipboard()      {}
-func (noClipScreen) HasClipboard() bool { return false }
+func (s *noClipScreen) GetClipboard() {
+	s.readCalled.Store(true)
+}
+
+func (s *noClipScreen) SetClipboard(b []byte) {
+	s.Screen.SetClipboard(b)
+	select {
+	case s.exported <- struct{}{}:
+	default:
+	}
+}
+
+func (*noClipScreen) HasClipboard() bool { return false }
 
 func TestClipboardTimeoutFallback(t *testing.T) {
 	dir := t.TempDir()
@@ -557,7 +584,7 @@ func TestClipboardTimeoutFallback(t *testing.T) {
 
 	const W, H = 50, 14
 	mt, baseScr := newMockScreen(t, W, H)
-	scr := noClipScreen{Screen: baseScr}
+	scr := &noClipScreen{Screen: baseScr, exported: make(chan struct{}, 1)}
 	done := make(chan int, 1)
 	go func() {
 		done <- Run(Options{
@@ -568,19 +595,29 @@ func TestClipboardTimeoutFallback(t *testing.T) {
 			NoRemote:  true,
 		})
 	}()
-	waitForScreen(t, mt, W, H, "alpha beta")
+	// Wait until the host unlocks ([busy] clears); sending Ctrl-C while
+	// hostlock is still set treats it as an interrupt instead of Snarf.
+	waitForScreenIdle(t, mt, W, H, "alpha beta")
 
-	// f.txt starts open and focused: select "alpha", snarf, move to end,
-	// and paste.  Even though GetClipboard never answers, the timeout
-	// unlocks Term and pastes from the host snarf buffer.
+	// f.txt starts open and focused: select "alpha" and snarf, then wait
+	// for the snarf export to finish so Ctrl-V must ask GetClipboard
+	// instead of taking the in-flight export shortcut.
 	for range 5 {
 		scr.EventQ() <- tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift)
 	}
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlC, "", tcell.ModCtrl)
+	select {
+	case <-scr.exported:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for snarf export")
+	}
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModNone)
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModNone)
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlV, "", tcell.ModCtrl)
 	waitForScreen(t, mt, W, H, "alpha beta alpha")
+	if !scr.readCalled.Load() {
+		t.Fatal("expected GetClipboard to be called before timeout fallback")
+	}
 
 	// Quit cleanly (twice since f.txt is modified).
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl)
@@ -862,16 +899,17 @@ func TestRunEventErrorRescues(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		done <- Run(Options{
-			Core:      core.Config{Files: []string{"f.txt"}, SaveDir: saveDir},
-			Keys:      keys.Default(),
-			Commands:  []string{"B f.txt", ",c/unsaved\\n/"},
-			Screen:    scr,
-			Stderr:    &errBuf,
-			NoSignals: true,
-			NoRemote:  true,
+			Core:          core.Config{Files: []string{"f.txt"}, SaveDir: saveDir},
+			Keys:          keys.Default(),
+			Commands:      []string{"B f.txt", ",c/unsaved\\n/"},
+			QuietCommands: true,
+			Screen:        scr,
+			Stderr:        &errBuf,
+			NoSignals:     true,
+			NoRemote:      true,
 		})
 	}()
-	waitForScreen(t, mt, W, H, "unsaved")
+	waitForScreenIdle(t, mt, W, H, "unsaved")
 
 	scr.EventQ() <- tcell.NewEventError(io.EOF)
 	select {
@@ -991,16 +1029,17 @@ func TestRunSavesBeforeFini(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		done <- Run(Options{
-			Core:      core.Config{Files: []string{"f.txt"}, SaveDir: saveDir},
-			Keys:      keys.Default(),
-			Commands:  []string{"B f.txt", ",c/unsaved\\n/"},
-			Screen:    scr,
-			Stderr:    &errBuf,
-			NoSignals: true,
-			NoRemote:  true,
+			Core:          core.Config{Files: []string{"f.txt"}, SaveDir: saveDir},
+			Keys:          keys.Default(),
+			Commands:      []string{"B f.txt", ",c/unsaved\\n/"},
+			QuietCommands: true,
+			Screen:        scr,
+			Stderr:        &errBuf,
+			NoSignals:     true,
+			NoRemote:      true,
 		})
 	}()
-	waitForScreen(t, mt, W, H, "unsaved")
+	waitForScreenIdle(t, mt, W, H, "unsaved")
 
 	scr.EventQ() <- tcell.NewEventError(io.EOF)
 	select {
