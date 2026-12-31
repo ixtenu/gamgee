@@ -72,15 +72,17 @@ type PTY struct {
 	exitR  int
 	exitW  int
 
-	mu       sync.Mutex
-	cond     *sync.Cond
-	closed   bool
-	inUse    int
-	eof      atomic.Bool
-	exitAt   atomic.Pointer[time.Time]
-	writeMu  sync.Mutex
-	writeGen atomic.Uint64
-	writing  atomic.Int32
+	mu        sync.Mutex
+	cond      *sync.Cond
+	closed    bool
+	inUse     int
+	eof       atomic.Bool
+	exitAt    atomic.Pointer[time.Time]
+	exitTimer *time.Timer
+	writeMu   sync.Mutex
+	nbMu      sync.Mutex
+	writeGen  atomic.Uint64
+	writing   atomic.Int32
 
 	readMu     sync.Mutex
 	readCond   *sync.Cond
@@ -152,7 +154,7 @@ func Start(cfg StartConfig) (*PTY, error) {
 	_ = setWinsize(int(slave.Fd()), cols, rows)
 
 	mfd := int(master.Fd())
-	if err := unix.SetNonblock(mfd, true); err != nil {
+	if err := initMasterFD(mfd); err != nil {
 		master.Close()
 		slave.Close()
 		return nil, err
@@ -327,8 +329,8 @@ func (p *PTY) finishRead(err error) {
 // Close/Hangup, pausing while readBuf holds at least readBufLimit unread bytes.
 func (p *PTY) pumpRead(ready chan<- struct{}) {
 	mfd, ok := p.acquireFD()
-	close(ready)
 	if !ok {
+		close(ready)
 		p.finishRead(os.ErrClosed)
 		return
 	}
@@ -336,22 +338,22 @@ func (p *PTY) pumpRead(ready chan<- struct{}) {
 
 	var tmp [16384]byte
 	hup := false
+	close(ready)
 	for {
-		p.readMu.Lock()
-		for len(p.readBuf)-p.readOff >= readBufLimit && !p.readClosed {
-			p.readCond.Wait()
-		}
-		closed := p.readClosed
-		p.readMu.Unlock()
-		if closed {
-			p.finishRead(os.ErrClosed)
-			return
-		}
-
 		n, err := unix.Read(mfd, tmp[:])
 		if n > 0 {
 			hup = false
 			p.appendRead(tmp[:n])
+			p.readMu.Lock()
+			for len(p.readBuf)-p.readOff >= readBufLimit && !p.readClosed {
+				p.readCond.Wait()
+			}
+			closed := p.readClosed
+			p.readMu.Unlock()
+			if closed {
+				p.finishRead(os.ErrClosed)
+				return
+			}
 			continue
 		}
 		if err == nil {
@@ -359,6 +361,13 @@ func (p *PTY) pumpRead(ready chan<- struct{}) {
 			return
 		}
 		if err == unix.EINTR {
+			p.readMu.Lock()
+			closed := p.readClosed
+			p.readMu.Unlock()
+			if closed {
+				p.finishRead(os.ErrClosed)
+				return
+			}
 			continue
 		}
 		if err != unix.EAGAIN && err != unix.EWOULDBLOCK {
@@ -546,7 +555,7 @@ func (p *PTY) WriteChecked(gen uint64, b []byte) (int, error) {
 			return written, ErrWriteCanceled
 		}
 		chunk := writeChunk(rem, chunkLimit)
-		n, err := unix.Write(mfd, chunk)
+		n, err := p.writeMasterNonblock(mfd, chunk)
 		if n > 0 {
 			written += n
 			rem = rem[n:]
@@ -731,7 +740,7 @@ func (p *PTY) Interrupt() error {
 			p.flushSlaveInput()
 		}
 		if !wasWriting {
-			if _, werr := unix.Write(mfd, []byte{t.Cc[unix.VINTR]}); werr == nil {
+			if _, werr := p.writeMasterNonblock(mfd, []byte{t.Cc[unix.VINTR]}); werr == nil {
 				return nil
 			}
 		}
@@ -741,7 +750,7 @@ func (p *PTY) Interrupt() error {
 	}
 	kerr := unix.Kill(-fg, unix.SIGINT)
 	if kerr != nil && err == nil && t.Lflag&unix.ISIG != 0 && !ccDisabled(t.Cc[unix.VINTR]) {
-		if _, werr := unix.Write(mfd, []byte{t.Cc[unix.VINTR]}); werr == nil {
+		if _, werr := p.writeMasterNonblock(mfd, []byte{t.Cc[unix.VINTR]}); werr == nil {
 			return nil
 		}
 	}
@@ -799,6 +808,11 @@ func (p *PTY) closeMaster(hangup bool) error {
 	p.readOff = 0
 	p.readCond.Broadcast()
 	p.readMu.Unlock()
+	if p.exitTimer != nil {
+		p.exitTimer.Stop()
+		p.exitTimer = nil
+	}
+	p.unblockMasterRead()
 	for p.inUse > 0 {
 		p.cond.Wait()
 	}
@@ -863,6 +877,7 @@ func (p *PTY) reap() {
 		_ = unix.Close(p.exitW)
 		p.exitW = -1
 	}
+	p.scheduleExitUnblock()
 	p.mu.Unlock()
 }
 

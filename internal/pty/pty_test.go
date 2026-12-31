@@ -348,9 +348,19 @@ func TestPTYInterruptUnblocksStalledWrite(t *testing.T) {
 // shell itself exits even if a background child still holds the slave PTY open,
 // while still draining the shell's final output.
 func TestPTYBackgroundJobExit(t *testing.T) {
+	// On FreeBSD, when a session leader exits while a background child
+	// still holds the slave PTY open, exit1 skips ttydev_close/tty_drain
+	// and calls VOP_REVOKE -> tty_flush(FWRITE), discarding any unread
+	// output still in ttyoutq.  Wait for an ack newline after printing
+	// SHELL_BYE so the test reads the output before VOP_REVOKE fires,
+	// while still exiting with sleep 30 holding the slave open.
+	cmd := "trap '' HUP; sleep 30 & echo BG=$!; echo SHELL_BYE"
+	if runtime.GOOS == "freebsd" {
+		cmd += "; read _"
+	}
 	p, err := Start(StartConfig{
 		Path: "/bin/sh",
-		Args: []string{"sh", "-c", "trap '' HUP; sleep 30 & echo BG=$!; echo SHELL_BYE"},
+		Args: []string{"sh", "-c", cmd},
 		Env:  append(os.Environ(), "TERM=dumb"),
 	})
 	if err != nil {
@@ -366,10 +376,15 @@ func TestPTYBackgroundJobExit(t *testing.T) {
 	go func() {
 		var buf bytes.Buffer
 		tmp := make([]byte, 4096)
+		acked := runtime.GOOS != "freebsd"
 		for {
 			n, rerr := p.Read(tmp)
 			if n > 0 {
 				buf.Write(tmp[:n])
+				if !acked && strings.Contains(buf.String(), "SHELL_BYE") {
+					acked = true
+					_, _ = p.Write([]byte("\n"))
+				}
 			}
 			if rerr != nil {
 				done <- readRes{out: buf.String(), err: rerr}
