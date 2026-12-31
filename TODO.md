@@ -14,3 +14,7 @@ be changed.
   timing out in the queue due to capacity constraints.  Switch back to
   `macos-latest` once capacity improves (and before `macos-15-intel` retires) so
   CI tests Apple Silicon as well.
+- **Expand VM CI and enable weekly schedule**: `.github/workflows/vm.yml`
+  currently runs only FreeBSD via manual `workflow_dispatch`.  Once verified,
+  add jobs for OpenBSD (GUI and `-tags nogui`), NetBSD, DragonFly BSD, and
+  illumos/OpenIndiana (`-tags nogui`), and add a weekly `schedule` trigger.

@@ -1,0 +1,65 @@
+# Builds and tests Gamgee inside QEMU virtual machines (via vmactions) for
+# supported operating systems without native GitHub-hosted runners.
+
+name: VM CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  freebsd:
+    name: FreeBSD
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build, vet, and test in FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          copyback: false
+          prepare: |
+            set -e
+            env ASSUME_ALWAYS_YES=yes pkg bootstrap
+            pkg install -y \
+              go \
+              pkgconf \
+              freetype2 \
+              wayland \
+              libX11 \
+              libxcb \
+              libxkbcommon \
+              libXcursor \
+              libXfixes \
+              libglvnd \
+              vulkan-headers \
+              vulkan-loader \
+              mesa-dri \
+              desktop-file-utils \
+              dejavu \
+              noto-emoji
+            pkg clean -ay
+          run: |
+            set -e
+            uname -a
+            freebsd-version
+            go version
+            df -h
+
+            echo "=== Build, vet, and test (default) ==="
+            go build -o /dev/null ./cmd/gamgee
+            go vet ./...
+            go test -count=1 ./...
+
+            echo "=== Build, vet, and test (nogui) ==="
+            go build -tags nogui -o /dev/null ./cmd/gamgee
+            go vet -tags nogui ./...
+            go test -tags nogui -count=1 ./...
