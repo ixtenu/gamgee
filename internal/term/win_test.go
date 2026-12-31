@@ -202,7 +202,7 @@ func TestShellPasteDoesNotAutoExecuteAndOpenUsesPWD(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.term.Command("W")
-	s.settle()
+	s.waitScreen("$ ")
 	s.term.Type("cd sub\n")
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -252,7 +252,7 @@ func TestShellPasteDoesNotAutoExecuteAndOpenUsesPWD(t *testing.T) {
 func TestShellAutoScrollAndScrolledUpStability(t *testing.T) {
 	s := newTermWinSession(t)
 	s.term.Command("W")
-	s.settle()
+	s.waitScreen("$ ")
 
 	// Print 30 lines (more than the 14-line shell viewport) and verify the
 	// window auto-scrolls to show the bottom.
@@ -297,7 +297,7 @@ func TestShellAutoScrollAndScrolledUpStability(t *testing.T) {
 func TestShellTwinsizeAndControlCWithSelection(t *testing.T) {
 	s := newTermWinSession(t)
 	s.term.Command("W")
-	s.settle()
+	s.waitScreen("$ ")
 
 	// Verify stty size matches the shell window's initial text area size.
 	sizeCmd := "stty size\n"
