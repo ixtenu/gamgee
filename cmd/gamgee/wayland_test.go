@@ -14,6 +14,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // A waylandProxy sits between a Wayland client and headless weston, forwarding
@@ -52,6 +53,8 @@ const (
 
 	wlXdgWmBaseDestroy       = 0 // client -> server
 	wlXdgWmBaseGetXdgSurface = 2 // client -> server: new_id(xdg_surface), surface
+	wlXdgWmBasePong          = 3 // client -> server: uint32(serial)
+	wlXdgWmBasePing          = 0 // server -> client: uint32(serial)
 
 	wlXdgSurfaceDestroy     = 0 // client -> server
 	wlXdgSurfaceGetToplevel = 1 // client -> server: new_id(xdg_toplevel)
@@ -173,6 +176,43 @@ func (p *waylandProxy) closeWindow(e *editor) {
 	}
 }
 
+// syncClient waits until the editor's Wayland loop has processed all events
+// injected so far and re-entered dispatch.  Sending two sequential
+// xdg_wm_base.ping round-trips guarantees that an earlier xdg_toplevel.close
+// has been delivered to gui and its ClosingEvent cleared before another close
+// is injected (Gio coalesces a second xdg_toplevel.close while the first
+// ClosingEvent is still pending).
+func (p *waylandProxy) syncClient(e *editor) {
+	e.t.Helper()
+	var conn *waylandConn
+	var wmID uint32
+	e.waitFor("the editor's Wayland xdg_wm_base", func() bool {
+		c, _, n := p.activeToplevel()
+		if n != 1 {
+			return false
+		}
+		id, ok := c.activeWMBase()
+		if !ok {
+			return false
+		}
+		conn, wmID = c, id
+		return true
+	})
+	for range 2 {
+		ch, err := conn.sendPing(wmID)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		select {
+		case <-ch:
+		case <-e.exited:
+			e.t.Fatalf("gamgee exited with status %d while syncing Wayland client", e.code)
+		case <-time.After(waitShort):
+			e.t.Fatal("timed out waiting for Wayland xdg_wm_base.pong")
+		}
+	}
+}
+
 // pauseFrames stops forwarding client wl_surface.frame requests to the
 // compositor, so clients receive no further frame callbacks—matching a hidden
 // window or sleeping output regardless of weston's version or logging.
@@ -215,6 +255,8 @@ type waylandConn struct {
 	wmBases     map[uint32]bool
 	xdgSurfaces map[uint32]bool
 	toplevels   map[uint32]bool
+	nextPing    uint32
+	pongs       map[uint32]chan struct{}
 }
 
 func newWaylandConn(proxy *waylandProxy, client, server *net.UnixConn) *waylandConn {
@@ -228,6 +270,7 @@ func newWaylandConn(proxy *waylandProxy, client, server *net.UnixConn) *waylandC
 		wmBases:     make(map[uint32]bool),
 		xdgSurfaces: make(map[uint32]bool),
 		toplevels:   make(map[uint32]bool),
+		pongs:       make(map[uint32]chan struct{}),
 	}
 }
 
@@ -248,6 +291,15 @@ func (c *waylandConn) activeToplevel() (id uint32, count int) {
 	return id, count
 }
 
+func (c *waylandConn) activeWMBase() (uint32, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id := range c.wmBases {
+		return id, true
+	}
+	return 0, false
+}
+
 func (c *waylandConn) sendClose(id uint32) error {
 	var msg [8]byte
 	ne.PutUint32(msg[0:4], id)
@@ -255,6 +307,30 @@ func (c *waylandConn) sendClose(id uint32) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	return writeWaylandChunk(c.client, msg[:], nil)
+}
+
+func (c *waylandConn) sendPing(wmBaseID uint32) (<-chan struct{}, error) {
+	c.mu.Lock()
+	serial := 0x7f000000 + c.nextPing
+	c.nextPing++
+	ch := make(chan struct{})
+	c.pongs[serial] = ch
+	c.mu.Unlock()
+
+	var msg [12]byte
+	ne.PutUint32(msg[0:4], wmBaseID)
+	ne.PutUint32(msg[4:8], uint32(len(msg))<<16|wlXdgWmBasePing)
+	ne.PutUint32(msg[8:12], serial)
+	c.writeMu.Lock()
+	err := writeWaylandChunk(c.client, msg[:], nil)
+	c.writeMu.Unlock()
+	if err != nil {
+		c.mu.Lock()
+		delete(c.pongs, serial)
+		c.mu.Unlock()
+		return nil, err
+	}
+	return ch, nil
 }
 
 func (c *waylandConn) forwardClient() error {
@@ -397,6 +473,15 @@ func (c *waylandConn) inspectClient(msg []byte) (drop bool) {
 		case wlXdgWmBaseGetXdgSurface:
 			if len(payload) >= 4 {
 				c.xdgSurfaces[ne.Uint32(payload[0:4])] = true
+			}
+		case wlXdgWmBasePong:
+			if len(payload) >= 4 {
+				serial := ne.Uint32(payload[0:4])
+				if ch, ok := c.pongs[serial]; ok {
+					delete(c.pongs, serial)
+					close(ch)
+					return true
+				}
 			}
 		}
 	case c.xdgSurfaces[obj]:

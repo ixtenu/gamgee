@@ -97,6 +97,20 @@ func waitPTYRaw(t *testing.T, fd uintptr, out *syncBuf) {
 	t.Fatalf("timed out waiting for raw mode; output:\n%q", out.String())
 }
 
+// waitPTYPrompt waits until lineedit has entered raw mode at least n times,
+// observed via the bracketed-paste enable sequence emitted after setTermios.
+func waitPTYPrompt(t *testing.T, out *syncBuf, n int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Count(out.String(), "\x1b[?2004h") >= n {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for raw prompt %d; output:\n%q", n, out.String())
+}
+
 func TestLineModeInteractivePTY(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -134,7 +148,7 @@ func TestLineModeInteractivePTY(t *testing.T) {
 	}()
 
 	waitForContains(t, &ptyOut, " -. notes.txt")
-	waitPTYRaw(t, slave.Fd(), &ptyOut)
+	waitPTYPrompt(t, &ptyOut, 1)
 
 	send := func(s string) {
 		t.Helper()
@@ -146,21 +160,31 @@ func TestLineModeInteractivePTY(t *testing.T) {
 	// 1. Type "s/world/gamge/" with a typo, move left twice with arrow keys,
 	//    insert 'e', press Ctrl-A to prepend ',', and press Enter.
 	send("s/world/gamge/\x1b[D\x1b[De\x01,\r")
+	waitPTYPrompt(t, &ptyOut, 2)
 	// 2. Type a bogus line and cancel it with Ctrl-C (must not exit or print ?interrupt).
 	send("garbage\x03")
+	waitPTYPrompt(t, &ptyOut, 3)
 	// 3. Start multi-line append, type a line, cancel with Ctrl-C -> ?interrupt.
-	send("a\nabort me\x03")
+	send("a\r")
+	waitPTYPrompt(t, &ptyOut, 4)
+	send("abort me\x03")
 	waitForContains(t, &ptyOut, "?interrupt")
+	waitPTYPrompt(t, &ptyOut, 5)
 	// 4. Print buffer to confirm substitution worked and aborted append did not.
 	send(",p\r")
 	waitForContains(t, &ptyOut, "hello gamgee")
+	waitPTYPrompt(t, &ptyOut, 6)
 	// 5. Recall ",s/world/gamgee/" using Ctrl-R, jump to end, change gamgee->sam.
 	send("\x12gamgee\x05\x1b\x7f\x1b\x7fgamgee/sam/\r")
+	waitPTYPrompt(t, &ptyOut, 7)
 	// 6. First Ctrl-D on dirty file warns ?changed files without exiting.
 	send("\x04")
 	waitForContains(t, &ptyOut, "?changed files")
+	waitPTYPrompt(t, &ptyOut, 8)
 	// 7. Write file and exit cleanly with Ctrl-D.
-	send("w\r\x04")
+	send("w\r")
+	waitPTYPrompt(t, &ptyOut, 9)
+	send("\x04")
 
 	select {
 	case code := <-done:
@@ -224,9 +248,13 @@ func TestLineModeRedirectedStdoutAndDumbTerm(t *testing.T) {
 		}()
 
 		waitForContains(t, &ptyOut, " -. f.txt")
-		waitPTYRaw(t, slave.Fd(), &ptyOut)
+		waitPTYPrompt(t, &ptyOut, 1)
 		// Edit "2" -> "1,2p" using Ctrl-A, Ctrl-E.
-		if _, err := master.Write([]byte("2\x011,\x05p\r\x04")); err != nil {
+		if _, err := master.Write([]byte("2\x011,\x05p\r")); err != nil {
+			t.Fatal(err)
+		}
+		waitPTYPrompt(t, &ptyOut, 2)
+		if _, err := master.Write([]byte("\x04")); err != nil {
 			t.Fatal(err)
 		}
 		select {

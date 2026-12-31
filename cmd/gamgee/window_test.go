@@ -1064,7 +1064,7 @@ func TestWindowBusyShutdown(t *testing.T) {
 
 		start := time.Now()
 		p.closeWindow(e)
-		time.Sleep(100 * time.Millisecond)
+		p.syncClient(e)
 		p.closeWindow(e)
 		if code := e.wait(); code != 1 {
 			t.Errorf("gamgee exited with status %d on double close while busy, want 1", code)
@@ -1239,9 +1239,9 @@ func TestWindowNoRescuePattern(t *testing.T) {
 // and a second saves the changes and ends it.
 func TestWindowCloseX11(t *testing.T) {
 	wl := waylandSocket(t)
-	testWindowClose(t, func(t *testing.T) (map[string]string, func(*editor)) {
+	testWindowClose(t, func(t *testing.T) (map[string]string, func(*editor), func(*editor)) {
 		display := startXwayland(t, wl).display
-		return onX11(display), func(e *editor) { e.closeWindow(display) }
+		return onX11(display), func(e *editor) { e.closeWindow(display) }, nil
 	})
 }
 
@@ -1251,16 +1251,16 @@ func TestWindowCloseX11(t *testing.T) {
 // saves the changes and ends it.
 func TestWindowCloseWayland(t *testing.T) {
 	wl := waylandSocket(t)
-	testWindowClose(t, func(t *testing.T) (map[string]string, func(*editor)) {
+	testWindowClose(t, func(t *testing.T) (map[string]string, func(*editor), func(*editor)) {
 		p := startWaylandProxy(t, wl)
-		return onWayland(p.socket), p.closeWindow
+		return onWayland(p.socket), p.closeWindow, p.syncClient
 	})
 }
 
-func testWindowClose(t *testing.T, newTarget func(t *testing.T) (display map[string]string, closeWin func(*editor))) {
+func testWindowClose(t *testing.T, newTarget func(t *testing.T) (display map[string]string, closeWin, syncWin func(*editor))) {
 	t.Run("unchanged", func(t *testing.T) {
 		t.Parallel()
-		display, closeWin := newTarget(t)
+		display, closeWin, _ := newTarget(t)
 		home := t.TempDir()
 		writeFile(t, filepath.Join(home, "a.txt"), "one\n")
 		e := startEditor(t, home, display, "a.txt")
@@ -1274,7 +1274,7 @@ func testWindowClose(t *testing.T, newTarget func(t *testing.T) (display map[str
 
 	t.Run("changed", func(t *testing.T) {
 		t.Parallel()
-		display, closeWin := newTarget(t)
+		display, closeWin, syncWin := newTarget(t)
 		home := t.TempDir()
 		a := filepath.Join(home, "a.txt")
 		writeFile(t, a, "one\n")
@@ -1282,6 +1282,9 @@ func testWindowClose(t *testing.T, newTarget func(t *testing.T) (display map[str
 		e.send(",x/one/c/ONE/")
 		e.sync()
 		closeWin(e)
+		if syncWin != nil {
+			syncWin(e)
+		}
 		// The request to close almost always reaches the host before
 		// this, but either order is right: a command that changes no
 		// file does not undo the warning, as with q.
@@ -1301,7 +1304,7 @@ func testWindowClose(t *testing.T, newTarget func(t *testing.T) (display map[str
 
 	t.Run("edit", func(t *testing.T) {
 		t.Parallel()
-		display, closeWin := newTarget(t)
+		display, closeWin, syncWin := newTarget(t)
 		home := t.TempDir()
 		msg := filepath.Join(home, "msg.txt")
 		writeFile(t, msg, "draft\n")
@@ -1330,6 +1333,9 @@ func testWindowClose(t *testing.T, newTarget func(t *testing.T) (display map[str
 		e2.send(",x/final/c/unsaved/")
 		e2.sync()
 		closeWin(e2)
+		if syncWin != nil {
+			syncWin(e2)
+		}
 		e2.sync()
 		closeWin(e2)
 		if code, out := c2.wait(); code != 1 || !strings.Contains(out, "ended before") {
