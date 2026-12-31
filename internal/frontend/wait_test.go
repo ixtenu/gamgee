@@ -73,7 +73,13 @@ func TestUnfoundWaitDoesNotReportDoneOnExit(t *testing.T) {
 	t.Setenv(remote.EnvSocket, "")
 	t.Setenv(remote.EnvShellToken, "")
 
-	b := New(nil)
+	woken := make(chan struct{}, 1)
+	b := New(func() {
+		select {
+		case woken <- struct{}{}:
+		default:
+		}
+	})
 	b.ListenRemote(nil)
 	defer b.CloseRemote()
 	if b.Remote == nil {
@@ -93,31 +99,24 @@ func TestUnfoundWaitDoesNotReportDoneOnExit(t *testing.T) {
 		waitErr <- remote.SendWait([]string{"B " + waitFile}, []string{waitFile})
 	}()
 
-	// Wait until the request arrives in b.Remote, then mark tm as exiting
+	// Wait until the request is queued in b.Remote, then mark tm as exiting
 	// via Hexit before Serve runs so the request is never opened.
-	var reqArrived bool
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		tm.HostData([]byte{byte(proto.Hexit), 0, 0})
-		b.Serve(tm)
-		if len(b.waits) != 0 {
-			t.Fatalf("Serve accepted remote request after Exiting(): waits=%d", len(b.waits))
-		}
-		// Once SendWait is queued or closed, CloseRemote must deliver ErrEnded.
-		b.CloseRemote()
-		reqArrived = true
-		break
+	select {
+	case <-woken:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for SendWait request to arrive")
 	}
-	if !reqArrived {
-		t.Fatal("loop did not execute")
+	tm.HostData([]byte{byte(proto.Hexit), 0, 0})
+	b.Serve(tm)
+	if len(b.waits) != 0 {
+		t.Fatalf("Serve accepted remote request after Exiting(): waits=%d", len(b.waits))
 	}
+	b.CloseRemote()
+
 	select {
 	case err := <-waitErr:
-		if err == nil {
-			t.Fatal("SendWait succeeded even though editor exited before opening file")
-		}
-		if !errors.Is(err, remote.ErrEnded) && !errors.Is(err, remote.ErrNoEditor) {
-			t.Errorf("SendWait = %v, want ErrEnded or ErrNoEditor", err)
+		if !errors.Is(err, remote.ErrEnded) {
+			t.Errorf("SendWait = %v, want ErrEnded", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("SendWait hung after CloseRemote")

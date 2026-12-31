@@ -509,6 +509,8 @@ func sendTo(path string, cmds, wait []string, quiet bool) error {
 		return ErrDeadlock
 	case strings.HasPrefix(reply, "ok"):
 		return fmt.Errorf("the editor at %s is too old to wait for files; it has opened them", path)
+	case errors.Is(err, io.EOF) && reply == "":
+		return ErrEnded
 	case err != nil && reply == "":
 		return err
 	default:

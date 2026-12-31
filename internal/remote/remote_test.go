@@ -336,6 +336,31 @@ func TestSendWaitOldEditor(t *testing.T) {
 	}
 }
 
+// TestSendWaitClosedBeforeWaiting checks that SendWait returns ErrEnded if the
+// editor closes the connection before sending its initial "waiting" reply.
+func TestSendWaitClosedBeforeWaiting(t *testing.T) {
+	dir := runtimeDir(t)
+	if err := os.MkdirAll(filepath.Join(dir, "gamgee"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", filepath.Join(dir, "gamgee", "1.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		io.ReadAll(conn)
+		conn.Close()
+	}()
+	if err := SendWait([]string{"B /a"}, []string{testAbs("/a")}); !errors.Is(err, ErrEnded) {
+		t.Errorf("SendWait when editor closes before waiting = %v, want ErrEnded", err)
+	}
+}
+
 func TestSendPrefersNewestAndSkipsDead(t *testing.T) {
 	dir := runtimeDir(t)
 	srv, err := Listen(nil)
