@@ -181,6 +181,29 @@ jump straight to the referenced line without printing a gutter in every window.
 Within the command language, `=` prints the current line and character address,
 and typing a plain integer (such as `42`) jumps directly to that line.
 
+## Word wrapping
+
+Gamgee (like sam and acme) soft wraps long lines at whatever character no longer
+fits in the window.  Many text editors implement word wrapping, where soft line
+wrapping breaks early at whitespace to avoid mid-word wraps.  This improves the
+readability of documents with long lines, e.g., a Markdown file with one line
+per paragraph (as produced by Obsidian and similar tools).  Gamgee does not
+implement word wrapping for a couple reasons.  First, it would add
+disproportiionate complexity: fallback character wrapping for oversized words
+and scripts without spaces, subtler frame layout and hit-testing, and pressure
+to also add visual-line navigation, hanging indents, or per-filetype rules.
+Second, word wrapping removes an important visual cue.  Because Gamgee has no
+on-screen line numbers or wrap indicators, a mid-word break is what
+distinguishes a soft-wrapped line from lines that end with real newlines—a
+distinction that matters in an editor whose command language operates on logical
+lines.
+
+In cases where modifying the file is acceptable, long prose and comment lines
+can be hard wrapped, so that each line ends before reaching the right edge of
+the buffer window and is thus not subject to mid-word soft wrapping.  To hard
+wrap text, pipe it through an external formatter such as `fmt`, `par`, or `fp`
+(see [doc/howto.md](howto.md)).
+
 ### Localization
 
 Gamgee is aimed primarily at computer programmers, most of whom read at least
