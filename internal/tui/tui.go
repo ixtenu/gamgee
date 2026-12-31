@@ -205,7 +205,7 @@ func Run(o Options) (exitCode int) {
 			waitForeground(nil)
 		}
 		var err error
-		s, err = tcell.NewScreen(tcell.OptControlStringLimit(0))
+		s, err = newScreen()
 		if err != nil {
 			fmt.Fprintf(errw, "gamgee: %v\n", err)
 			return 1
@@ -364,106 +364,130 @@ func Run(o Options) (exitCode int) {
 	syncTick()
 	u.redraw()
 
+	handleCont := func() bool {
+		// Resumed after an external stop (such as SIGSTOP or SIGTSTP):
+		// if a termination signal arrived too, exit without flashing
+		// the alternate screen back up; otherwise re-enter raw mode
+		// and terminal modes, sync the size, and check disk.
+		select {
+		case sig := <-sigCh:
+			gotSig = sig
+			return false
+		default:
+		}
+		if u.o.Screen == nil && !u.o.NoSignals {
+			if sig := waitForeground(sigCh); sig != nil {
+				gotSig = sig
+				return false
+			}
+			if contCh != nil {
+				drainSignals(contCh)
+			}
+		}
+		stopTicker()
+		stopClipTimer()
+		if u.clipWaiting {
+			u.clipWaiting = false
+			u.term.Clipboard(nil)
+		}
+		u.pasting = false
+		u.pasteEatLF = false
+		u.pasteEndMatch = 0
+		u.pasteBuf.Reset()
+		if err := u.screen.Suspend(); err != nil {
+			runErr = fmt.Errorf("suspend terminal: %w", err)
+			return false
+		}
+		if err := resumeScreen(u.screen); err != nil {
+			runErr = fmt.Errorf("resume terminal: %w", err)
+			return false
+		}
+		if sz := screenSize(u.screen); sz != u.size {
+			u.size = sz
+			u.term.Resize(image.Rectangle{Max: sz})
+		}
+		u.focused = true
+		u.checkDisk = true
+		u.needSync = true
+		return true
+	}
+
 	evQ := s.EventQ()
 loop:
 	for !u.term.Exiting() && !u.bridge.Link.Finished() {
+		// Prioritize termination and resume signals over queued
+		// terminal or host events so a pending redraw cannot write
+		// onto a cooked main screen after SIGSTOP/SIGCONT or SIGTERM.
 		select {
 		case sig := <-sigCh:
 			gotSig = sig
 			break loop
-
+		default:
+		}
+		select {
 		case <-contCh:
-			// Resumed after an external stop (such as SIGSTOP or SIGTSTP):
-			// if a termination signal arrived too, exit without flashing
-			// the alternate screen back up; otherwise re-enter raw mode
-			// and terminal modes, sync the size, and check disk.
+			if !handleCont() {
+				break loop
+			}
+		default:
 			select {
 			case sig := <-sigCh:
 				gotSig = sig
 				break loop
-			default:
-			}
-			if u.o.Screen == nil && !u.o.NoSignals {
-				if sig := waitForeground(sigCh); sig != nil {
-					gotSig = sig
+
+			case <-contCh:
+				if !handleCont() {
 					break loop
 				}
-				if contCh != nil {
-					drainSignals(contCh)
-				}
-			}
-			stopTicker()
-			stopClipTimer()
-			if u.clipWaiting {
-				u.clipWaiting = false
-				u.term.Clipboard(nil)
-			}
-			u.pasting = false
-			u.pasteEatLF = false
-			u.pasteEndMatch = 0
-			u.pasteBuf.Reset()
-			if err := u.screen.Suspend(); err != nil {
-				runErr = fmt.Errorf("suspend terminal: %w", err)
-				break loop
-			}
-			if err := resumeScreen(u.screen); err != nil {
-				runErr = fmt.Errorf("resume terminal: %w", err)
-				break loop
-			}
-			if sz := screenSize(u.screen); sz != u.size {
-				u.size = sz
-				u.term.Resize(image.Rectangle{Max: sz})
-			}
-			u.focused = true
-			u.checkDisk = true
-			u.needSync = true
 
-		case ev, ok := <-evQ:
-			if !ok {
-				runErr = fmt.Errorf("terminal closed")
-				break loop
-			}
-			if err := u.handleEvent(ev, stopClipTimer); err != nil {
-				runErr = err
-				break loop
-			}
-			// Batch any additional immediately queued events before
-			// repainting so rapid drags or bursts stay responsive.
-		drain:
-			for range 64 {
-				if u.suspendWanted {
-					break drain
+			case ev, ok := <-evQ:
+				if !ok {
+					runErr = fmt.Errorf("terminal closed")
+					break loop
 				}
-				select {
-				case ev, ok = <-evQ:
-					if !ok {
-						runErr = fmt.Errorf("terminal closed")
-						break loop
+				if err := u.handleEvent(ev, stopClipTimer); err != nil {
+					runErr = err
+					break loop
+				}
+				// Batch any additional immediately queued
+				// events before repainting so rapid drags or
+				// bursts stay responsive.
+			drain:
+				for range 64 {
+					if u.suspendWanted || len(sigCh) > 0 || len(contCh) > 0 {
+						break drain
 					}
-					if err := u.handleEvent(ev, stopClipTimer); err != nil {
-						runErr = err
-						break loop
+					select {
+					case ev, ok = <-evQ:
+						if !ok {
+							runErr = fmt.Errorf("terminal closed")
+							break loop
+						}
+						if err := u.handleEvent(ev, stopClipTimer); err != nil {
+							runErr = err
+							break loop
+						}
+					default:
+						break drain
 					}
-				default:
-					break drain
 				}
-			}
 
-		case <-u.wakeCh:
+			case <-u.wakeCh:
 
-		case <-tickC:
-			if u.term.Ticking() {
-				u.term.Tick()
-			}
-
-		case <-clipC:
-			stopClipTimer()
-			if u.clipWaiting {
-				u.clipWaiting = false
-				if !s.HasClipboard() {
-					u.clipReadDead = true
+			case <-tickC:
+				if u.term.Ticking() {
+					u.term.Tick()
 				}
-				u.term.Clipboard(nil)
+
+			case <-clipC:
+				stopClipTimer()
+				if u.clipWaiting {
+					u.clipWaiting = false
+					if !s.HasClipboard() {
+						u.clipReadDead = true
+					}
+					u.term.Clipboard(nil)
+				}
 			}
 		}
 
@@ -497,7 +521,9 @@ loop:
 			break
 		}
 		syncTick()
-		u.redraw()
+		if len(sigCh) == 0 && len(contCh) == 0 {
+			u.redraw()
+		}
 	}
 
 	stopTicker()

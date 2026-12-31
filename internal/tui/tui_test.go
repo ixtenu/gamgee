@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -476,11 +477,11 @@ func TestRunEditingMouseKeyboardAndReload(t *testing.T) {
 	waitForScreen(t, mt, W, H, "tab=8")
 
 	// Quit cleanly (twice because f.txt is modified).
-	for range 2 {
-		sendEv(tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone))
-		sendEv(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
-		time.Sleep(50 * time.Millisecond)
-	}
+	sendEv(tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone))
+	sendEv(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	waitForScreenIdle(t, mt, W, H, "?changed files")
+	sendEv(tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone))
+	sendEv(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 
 	select {
 	case code := <-done:
@@ -522,11 +523,16 @@ func TestRunRemoteOpen(t *testing.T) {
 		})
 	}()
 
-	// Wait for the remote socket to appear.
+	// Wait for the remote socket to accept connections (on Windows, where
+	// Listen cannot rename a listening AF_UNIX socket into place, the file
+	// may briefly appear before listen(2) completes).
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if matches, _ := filepath.Glob(filepath.Join(runDir, "gamgee", "*.sock")); len(matches) > 0 {
-			break
+			if conn, err := net.DialTimeout("unix", matches[0], 100*time.Millisecond); err == nil {
+				_ = conn.Close()
+				break
+			}
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -621,11 +627,11 @@ func TestClipboardTimeoutFallback(t *testing.T) {
 
 	// Quit cleanly (twice since f.txt is modified).
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl)
-	for range 2 {
-		scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone)
-		scr.EventQ() <- tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)
-		time.Sleep(50 * time.Millisecond)
-	}
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone)
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)
+	waitForScreenIdle(t, mt, W, H, "?changed files")
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone)
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)
 	select {
 	case code := <-done:
 		if code != 0 {
@@ -721,7 +727,9 @@ func TestRunSuspendResume(t *testing.T) {
 		})
 	}()
 
-	waitForScreen(t, mt, W, H, "before suspend")
+	// Wait for the host to unlock before suspending so CheckDisk runs on
+	// resume instead of being skipped while hostlock is still set.
+	waitForScreenIdle(t, mt, W, H, "before suspend")
 
 	// Trigger suspend via the bound A-z key.
 	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "z", tcell.ModAlt)
