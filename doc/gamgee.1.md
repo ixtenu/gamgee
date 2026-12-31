@@ -1133,6 +1133,9 @@ Redo the last undone edit (`u-`).
 Increase, decrease, or reset the font size in graphical mode (15% per
 step, 4–200 points; reset restores the configured size).
 
+`C-l`  
+Clear and redraw the screen in text mode (no-op in graphical mode).
+
 `F2`, `F3`  
 Open the button 2 or button 3 menu from the keyboard.
 
@@ -1257,18 +1260,21 @@ Bracketed paste inserts pasted text verbatim without triggering key
 bindings or `indent`. System clipboard operations use OSC 52; if the
 terminal does not support or disallows OSC 52 reads, paste falls back to
 the internal snarf buffer after a short timeout. Terminal resize events
-reflow all windows immediately. The bindable `suspend` command (unbound
-by default, since `C-z` is bound to undo; Unix text mode only, and a
-no-op elsewhere) restores the terminal and suspends the editor's process
-group with `SIGTSTP`, re-entering the alternate screen, applying any
-terminal resize, and checking open files for disk changes upon `SIGCONT`
-(it does nothing when `SIGTSTP` is ignored or the process group is
-orphaned). Receiving `SIGHUP`, `SIGINT`, or `SIGTERM` restores the
-terminal screen, cancels any running command, saves unwritten changes,
-prints any buffered host diagnostics to standard error, and exits with
-status 1. Remote open (`-B` and `-E`), sessions (`S`, `L`, `-l`),
-focus-based disk reload checks, and periodic live saves all work the
-same as in graphical mode.
+reflow all windows immediately. `C-l` (`redraw`, a no-op in graphical
+mode) clears and repaints the terminal screen and applies any unreported
+terminal resize, even while the editor is busy or a menu, pick, sweep,
+or completion popup is open, without disturbing typing or active modes.
+The bindable `suspend` command (unbound by default, since `C-z` is bound
+to undo; Unix text mode only, and a no-op elsewhere) restores the
+terminal and suspends the editor's process group with `SIGTSTP`,
+re-entering the alternate screen, applying any terminal resize, and
+checking open files for disk changes upon `SIGCONT` (it does nothing
+when `SIGTSTP` is ignored or the process group is orphaned). Receiving
+`SIGHUP`, `SIGINT`, or `SIGTERM` restores the terminal screen, cancels
+any running command, saves unwritten changes, prints any buffered host
+diagnostics to standard error, and exits with status 1. Remote open
+(`-B` and `-E`), sessions (`S`, `L`, `-l`), focus-based disk reload
+checks, and periodic live saves all work the same as in graphical mode.
 
 ## Unwritten changes
 
@@ -1561,6 +1567,9 @@ Send end-of-file (`VEOF`) to a live shell window (no-op elsewhere).
 `suspend`  
 Suspend the editor with `SIGTSTP` in text mode on Unix (no-op
 elsewhere).
+
+`redraw`  
+Clear and redraw the screen in text mode (no-op in graphical mode).
 
 `[[chord]]`  
 Array of tables defining mouse chords. Each entry specifies an optional

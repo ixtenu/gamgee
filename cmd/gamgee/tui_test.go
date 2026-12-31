@@ -1282,3 +1282,59 @@ func TestTUIPTYInterruptAndNoTTY(t *testing.T) {
 		t.Fatalf("notes.txt = %q, %v; want %q", got, err, "initial content\n")
 	}
 }
+
+// TestTUIPTYRedraw checks that Control-L clears external corruption written
+// onto the terminal display and repaints the editor cleanly, both during normal
+// editing and while a keyboard menu is open.
+func TestTUIPTYRedraw(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, "state")
+	notes := filepath.Join(dir, "notes.txt")
+	writeFile(t, notes, "clean screen text\n")
+
+	p := startTUIProc(t, dir, stateDir, 80, 24, "-t", "notes.txt")
+	sock := p.waitSocket()
+	p.waitBorderWidth(80)
+
+	t.Setenv(remote.EnvSocket, sock)
+	if err := remote.Send([]string{"B " + notes}); err != nil {
+		t.Fatalf("remote.Send: %v", err)
+	}
+	p.waitScreen("clean screen text")
+
+	// Simulate external output corrupting the terminal display, then press
+	// Control-L to clear and repaint the screen.
+	p.vtMu.Lock()
+	_, _ = p.em.Write([]byte("\x1b[2;3H@@@GARBAGE@@@"))
+	p.vtMu.Unlock()
+	p.waitScreen("@@@GARBAGE@@@")
+
+	p.sendKeys("\x0c")
+	p.waitScreenPred("corruption cleared after C-l", func(s string) bool {
+		return !strings.Contains(s, "@@@GARBAGE@@@") && strings.Contains(s, "clean screen text")
+	})
+
+	// Open the F3 keyboard menu, corrupt the display, and verify Control-L
+	// clears the corruption while keeping the menu open.
+	p.sendKeys("\x1bOR")
+	p.waitScreen("zerox")
+	p.vtMu.Lock()
+	_, _ = p.em.Write([]byte("\x1b[1;3H@@@MENU_GARBAGE@@@"))
+	p.vtMu.Unlock()
+	p.waitScreen("@@@MENU_GARBAGE@@@")
+
+	p.sendKeys("\x0c")
+	p.waitScreenPred("menu corruption cleared after C-l", func(s string) bool {
+		return !strings.Contains(s, "@@@MENU_GARBAGE@@@") && strings.Contains(s, "zerox")
+	})
+
+	// Dismiss the menu with Escape and quit cleanly.
+	p.sendKeys("\x1b")
+	p.waitScreenPred("menu dismissed after Escape", func(s string) bool {
+		return !strings.Contains(s, "zerox")
+	})
+	p.sendKeys("q\r")
+	if err := p.waitExit(); err != nil {
+		t.Fatalf("TUI exited with %v; screen:\n%s", err, p.screenText())
+	}
+}

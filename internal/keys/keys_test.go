@@ -134,6 +134,7 @@ func TestTable(t *testing.T) {
 		"C-=":     ZoomIn,
 		"C--":     ZoomOut,
 		"C-0":     ZoomReset,
+		"C-l":     Redraw,
 		"F2":      Menu2,
 		"F3":      Menu3,
 		"C-d":     EOF,

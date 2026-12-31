@@ -135,6 +135,11 @@ type Config struct {
 	// mode, where suspend is a no-op).
 	Suspend func()
 
+	// Redraw is called when the user runs the redraw command.  Redraw must
+	// not call back into the Term.  It may be nil (as in graphical mode,
+	// where redraw is a no-op).
+	Redraw func()
+
 	// Interrupt is called out of band when the user interrupts a busy host
 	// command (for example, with Control-C or the interrupt command while
 	// the host is locked).  Interrupt must not call back into the Term.  It
@@ -262,6 +267,7 @@ type Term struct {
 	reloadfn          func()
 	zoomfn            func(delta int)
 	suspendfn         func()
+	redrawfn          func()
 	intrfn            func()
 	focusFollowsMouse bool
 	clicktime         uint32
@@ -374,6 +380,7 @@ func New(cfg Config) *Term {
 		reloadfn:          cfg.Reload,
 		zoomfn:            cfg.Zoom,
 		suspendfn:         cfg.Suspend,
+		redrawfn:          cfg.Redraw,
 		intrfn:            cfg.Interrupt,
 		focusFollowsMouse: cfg.FocusFollowsMouse,
 		clicktime:         defaultClickTime,
@@ -609,6 +616,8 @@ func (t *Term) Mouse(pt image.Point, buttons int, mods keys.Mod, msec uint32) {
 		if c, ok := t.keys.Chord(mods, ob, buttons); ok && c.Action.Command != keys.None {
 			if c.Action.Command == keys.Suspend {
 				t.triggerSuspend()
+			} else if c.Action.Command == keys.Redraw {
+				t.triggerRedraw()
 			} else if c.Action.Command == keys.Interrupt && t.hostInterruptible() {
 				t.triggerInterrupt()
 			} else {

@@ -43,12 +43,16 @@ func (t *Term) KeyBound(k keys.Key) bool {
 // Key reports a key press.  It returns false if the key has no binding, in
 // which case the front end should let the key type its character.
 func (t *Term) Key(k keys.Key) bool {
+	a, ok := t.keys.Lookup(k)
+	if ok && a.Raw == 0 && a.Command == keys.Redraw {
+		t.triggerRedraw()
+		return true
+	}
 	if km, ok := t.mode.(keyMode); ok && km.wantsKey(k) {
 		km.key(t, k)
 		t.pump()
 		return true
 	}
-	a, ok := t.keys.Lookup(k)
 	if !ok {
 		return false
 	}
@@ -1290,6 +1294,17 @@ func (t *Term) command(l *Flayer, k keystroke) {
 
 	case keys.Suspend:
 		t.triggerSuspend()
+
+	case keys.Redraw:
+		t.triggerRedraw()
+	}
+}
+
+// triggerRedraw invokes Config.Redraw without disturbing typing, popups, or
+// active modes.
+func (t *Term) triggerRedraw() {
+	if t.redrawfn != nil {
+		t.redrawfn()
 	}
 }
 

@@ -152,6 +152,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 #   interrupt                                    interrupt a busy command, or send SIGINT to the current shell window
 #   eof                                          send EOF to the current shell window
 #   suspend                                      suspend the editor in text mode (SIGTSTP, Unix only)
+#   redraw                                       clear and redraw the screen in text mode
 #
 # or to one of these forms:
 #
@@ -201,6 +202,7 @@ focus_follows_mouse = false  # moving the pointer into a window makes it current
 "C-=" = "zoomin"
 "C--" = "zoomout"
 "C-0" = "zoomreset"
+"C-l" = "redraw"
 "F2" = "menu2"
 "F3" = "menu3"
 "C-d" = "eof"

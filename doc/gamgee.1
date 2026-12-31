@@ -1861,6 +1861,9 @@ Redo the last undone edit
 .It Li C\-+ , C\-= , C\-\- , C\-0
 Increase, decrease, or reset the font size in graphical mode
 .Pq 15% per step, 4\(en200 points; reset restores the configured size .
+.It Li C\-l
+Clear and redraw the screen in text mode
+.Pq no-op in graphical mode .
 .It Li F2 , F3
 Open the button 2 or button 3 menu from the keyboard.
 .El
@@ -2139,6 +2142,11 @@ System clipboard operations use OSC 52; if the terminal does not support or
 disallows OSC 52 reads, paste falls back to the internal snarf buffer after a
 short timeout.
 Terminal resize events reflow all windows immediately.
+.Li C\-l
+.Pq Cm redraw , No a no-op in graphical mode
+clears and repaints the terminal screen and applies any unreported terminal
+resize, even while the editor is busy or a menu, pick, sweep, or completion
+popup is open, without disturbing typing or active modes.
 The bindable
 .Cm suspend
 command
@@ -2684,6 +2692,9 @@ Suspend the editor with
 .Dv SIGTSTP
 in text mode on Unix
 .Pq no-op elsewhere .
+.It Cm redraw
+Clear and redraw the screen in text mode
+.Pq no-op in graphical mode .
 .El
 .It Cm [[chord]]
 Array of tables defining mouse chords.

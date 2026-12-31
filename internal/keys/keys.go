@@ -65,6 +65,7 @@ const (
 	Interrupt // interrupt a busy command or send SIGINT to the current shell window
 	EOF       // send EOF to the current shell window
 	Suspend   // suspend the editor in text mode (SIGTSTP)
+	Redraw    // clear and redraw the screen in text mode
 	numCommands
 )
 
@@ -116,6 +117,7 @@ var commandNames = [numCommands]string{
 	Interrupt:       "interrupt",
 	EOF:             "eof",
 	Suspend:         "suspend",
+	Redraw:          "redraw",
 }
 
 func (c Command) String() string {
@@ -438,6 +440,7 @@ func Default() *Table {
 	cmd("C-=", ZoomIn)
 	cmd("C--", ZoomOut)
 	cmd("C-0", ZoomReset)
+	cmd("C-l", Redraw)
 
 	// Menus.
 	cmd("F2", Menu2)

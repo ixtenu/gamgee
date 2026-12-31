@@ -164,6 +164,7 @@ type session struct {
 	onReload          func()
 	onZoom            func(delta int)
 	onSuspend         func()
+	onRedraw          func()
 }
 
 func (s *session) Read()             { s.clipread = true }
@@ -197,6 +198,7 @@ func (s *session) start(args []string) {
 		Reload:  s.onReload,
 		Zoom:    s.onZoom,
 		Suspend: s.onSuspend,
+		Redraw:  s.onRedraw,
 		Send: func(p []byte) {
 			if s.trace {
 				s.traceT(p)

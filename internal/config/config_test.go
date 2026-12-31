@@ -302,6 +302,7 @@ focus_follows_mouse = true
 "A-x" = { cmd = "u" }
 "C-e" = "unbound"
 "F5" = "none"
+"F6" = "redraw"
 "A-z" = "suspend"
 
 [[chord]]
@@ -393,6 +394,7 @@ command = "unbound"
 		"A-Return": {Command: keys.Send},
 		"A-x":      {Command: keys.Cmd, Arg: "u"},
 		"F5":       {Command: keys.None},
+		"F6":       {Command: keys.Redraw},
 		"A-z":      {Command: keys.Suspend},
 		"C-u":      {Command: keys.DelBol}, // a default the file leaves alone
 	} {

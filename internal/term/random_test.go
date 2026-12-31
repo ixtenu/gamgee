@@ -37,7 +37,7 @@ func TestRandomInput(t *testing.T) {
 		"Up", "Down", "Left", "Right", "S-Up", "S-Down", "S-Left", "S-Right",
 		"C-Left", "C-Right", "C-Delete",
 		"Home", "End", "PageUp", "PageDown",
-		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-h",
+		"Backspace", "Delete", "Tab", "Escape", "C-a", "C-e", "C-k", "C-l", "C-h",
 		"C-w", "C-u", "C-x", "C-c", "C-v", "C-q", "C-Backspace", "C-Tab", "C-f",
 		"C-z", "C-y", "C-S-z",
 		"C-+", "C-=", "C--", "C-0", "A-Left", "A-Right", "A-Return",
@@ -124,6 +124,7 @@ func TestRandomInput(t *testing.T) {
 				onZoom: func(int) {
 					zoomPending = true
 				},
+				onRedraw: func() {},
 			}
 			var log []string
 			t.Cleanup(func() {

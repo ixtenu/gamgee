@@ -142,6 +142,7 @@ type ui struct {
 	checkDisk     bool
 	needSync      bool
 	suspendWanted bool
+	redrawWanted  bool
 
 	// Bracketed paste accumulation.
 	pasting       bool
@@ -291,6 +292,9 @@ func Run(o Options) (exitCode int) {
 		},
 		Suspend: func() {
 			u.suspendWanted = true
+		},
+		Redraw: func() {
+			u.redrawWanted = true
 		},
 		Interrupt: u.bridge.Interrupt,
 	})
@@ -476,6 +480,15 @@ loop:
 					break loop
 				}
 			}
+		}
+
+		if u.redrawWanted {
+			u.redrawWanted = false
+			if sz := screenSize(u.screen); sz != u.size {
+				u.size = sz
+				u.term.Resize(image.Rectangle{Max: sz})
+			}
+			u.needSync = true
 		}
 
 		u.serve()

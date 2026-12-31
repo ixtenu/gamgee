@@ -313,6 +313,7 @@ func TestResolveKey(t *testing.T) {
 		{tcell.NewEventKey(tcell.KeyF2, "", tcell.ModNone), keys.Key{Name: "F2"}, true},
 		{tcell.NewEventKey(tcell.KeyF3, "", tcell.ModNone), keys.Key{Name: "F3"}, true},
 		{tcell.NewEventKey(tcell.KeyCtrlK, "", tcell.ModCtrl), keys.Key{Mods: keys.Ctrl, Name: "K"}, true},
+		{tcell.NewEventKey(tcell.KeyCtrlL, "", tcell.ModCtrl), keys.Key{Mods: keys.Ctrl, Name: "L"}, true},
 		{tcell.NewEventKeyEx(tcell.KeyRune, "z", tcell.ModCtrl|tcell.ModShift, true, tcell.KeyZ, 1), keys.Key{Mods: keys.Ctrl | keys.Shift, Name: "Z"}, true},
 		{tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModNone), keys.Key{Name: "Space"}, true},
 		{tcell.NewEventKey(tcell.KeyLF, "", tcell.ModCtrl), keys.Key{Mods: keys.Ctrl, Name: "J"}, true},
@@ -1033,5 +1034,131 @@ func TestLateClipboardReplyClearsReadDead(t *testing.T) {
 	}
 	if u.clipReadDead {
 		t.Error("late EventClipboard did not clear clipReadDead")
+	}
+}
+
+type syncTrackScreen struct {
+	tcell.Screen
+	mu    sync.Mutex
+	syncs int
+}
+
+func (s *syncTrackScreen) Sync() {
+	s.Screen.Sync()
+	s.mu.Lock()
+	s.syncs++
+	s.mu.Unlock()
+}
+
+func (s *syncTrackScreen) syncCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.syncs
+}
+
+func TestRunRedraw(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile("f.txt", []byte("redraw test\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	const W, H = 60, 20
+	const W2, H2 = 80, 24
+	mt, baseScr := newMockScreen(t, W, H, vt.MockOptColors(256))
+	scr := &syncTrackScreen{Screen: baseScr}
+
+	var errBuf bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Core:      core.Config{Files: []string{"f.txt"}},
+			Commands:  []string{"B f.txt"},
+			Screen:    scr,
+			Stderr:    &errBuf,
+			NoSignals: true,
+			NoRemote:  true,
+		})
+	}()
+
+	waitForScreen(t, mt, W, H, "redraw test")
+
+	waitSync := func(after int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if scr.syncCount() > after {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for Screen.Sync (count=%d, want >%d)", scr.syncCount(), after)
+	}
+
+	// 1. Default C-l calls Screen.Sync and keeps screen contents intact.
+	before := scr.syncCount()
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlL, "", tcell.ModCtrl)
+	waitSync(before)
+	waitForScreen(t, mt, W, H, "redraw test")
+
+	// 2. C-l works while a keyboard menu is open without closing the menu.
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyF3, "", tcell.ModNone)
+	waitForScreen(t, mt, W, H, "resize")
+	before = scr.syncCount()
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlL, "", tcell.ModCtrl)
+	waitSync(before)
+	waitForScreen(t, mt, W, H, "resize")
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone)
+
+	// 3. C-l picks up a missed resize (TTY size changed without an
+	// EventResize) and reflows to the new dimensions.
+	mt.Backend().SetSize(vt.Coord{X: W2, Y: H2})
+	before = scr.syncCount()
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyCtrlL, "", tcell.ModCtrl)
+	waitSync(before)
+
+	isFullTopBorder := func(row string, width int) bool {
+		if len([]rune(row)) != width {
+			return false
+		}
+		return (strings.HasPrefix(row, "╔") && strings.HasSuffix(row, "╗")) ||
+			(strings.HasPrefix(row, "+") && strings.HasSuffix(row, "+"))
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	var first string
+	for time.Now().Before(deadline) {
+		sw, sh := scr.Size()
+		if sw == W2 && sh == H2 {
+			var row strings.Builder
+			for x := range sw {
+				s, _, _ := scr.Get(x, 0)
+				row.WriteString(s)
+			}
+			first = row.String()
+			if isFullTopBorder(first, W2) {
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if sw, sh := scr.Size(); sw != W2 || sh != H2 {
+		t.Fatalf("scr.Size() = (%d, %d), want (%d, %d)", sw, sh, W2, H2)
+	}
+	if !isFullTopBorder(first, W2) {
+		t.Fatalf("did not reflow to %d columns after C-l; top row = %q", W2, first)
+	}
+	waitForScreen(t, mt, W2, H2, "redraw test")
+
+	// Quit cleanly.
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "q", tcell.ModNone)
+	scr.EventQ() <- tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("Run exit code = %d, want 0 (stderr=%q)", code, errBuf.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("TUI did not exit after q")
 	}
 }
