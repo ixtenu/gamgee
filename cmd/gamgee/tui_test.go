@@ -261,6 +261,13 @@ func (p *tuiProc) waitScreen(substr string) {
 	})
 }
 
+func (p *tuiProc) waitScreenIdle(substr string) {
+	p.t.Helper()
+	p.waitScreenPred(fmt.Sprintf("%q (idle)", substr), func(s string) bool {
+		return !strings.Contains(s, "[busy]") && strings.Contains(s, substr)
+	})
+}
+
 func (p *tuiProc) waitScreenPred(desc string, pred func(string) bool) {
 	p.t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -457,10 +464,11 @@ func TestTUIPTYTermRescueSave(t *testing.T) {
 	if err := p3.waitExit(); err == nil {
 		t.Fatalf("gamgee TUI exited 0 on double SIGHUP, want non-zero")
 	}
+	waitForContains(t, &p3.rawOut, "unwritten changes saved in")
+	waitForContains(t, &p3.rawOut, "gamgee: hangup")
 	if strings.Contains(p3.rawOut.String(), "gave up waiting") {
 		t.Errorf("second SIGHUP aborted TUI rescue save:\n%q", p3.rawOut.String())
 	}
-	waitForContains(t, &p3.rawOut, "unwritten changes saved in")
 	if saves := rescue.Pending(filepath.Join(stateDir2, "gamgee")); len(saves) == 0 {
 		t.Fatalf("double SIGHUP left no rescue save")
 	}
@@ -651,16 +659,20 @@ func (jp *jobCtlTUI) waitRaw() {
 	jp.t.Fatalf("PTY did not enter raw mode")
 }
 
-// waitRawOutputSince waits until raw PTY output written after offset contains
-// substr, ensuring post-resume initialization (including tcell's tcFlushInput)
-// and screen redraw have completed before sending further keys.
-func (jp *jobCtlTUI) waitRawOutputSince(offset int, substr string) {
+// waitPostResume waits until raw PTY output written after offset contains
+// tcell's alternate-screen entry sequence (emitted after Resume completes
+// MakeRaw and tcFlushInput) followed by substr from the post-resume redraw.
+func (jp *jobCtlTUI) waitPostResume(offset int, substr string) {
 	jp.t.Helper()
+	const enterAltScreen = "\x1b[?1049h"
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		raw := jp.rawOut.String()
-		if len(raw) >= offset && strings.Contains(raw[offset:], substr) {
-			return
+		if len(raw) >= offset {
+			tail := raw[offset:]
+			if idx := strings.Index(tail, enterAltScreen); idx >= 0 && strings.Contains(tail[idx+len(enterAltScreen):], substr) {
+				return
+			}
 		}
 		select {
 		case <-jp.done:
@@ -693,7 +705,7 @@ func TestTUIPTYSuspendAndResume(t *testing.T) {
 	jp := startJobCtlTUI(t, dir, stateDir, 80, 24, "-t", "notes.txt")
 	jp.waitSocket()
 	jp.waitRaw()
-	jp.waitScreen("initial text")
+	jp.waitScreenIdle("initial text")
 
 	// 1. Trigger suspend via the bound A-z key (ESC + 'z').
 	jp.sendKeys("\x1bz")
@@ -745,7 +757,7 @@ func TestTUIPTYSuspendAndResume(t *testing.T) {
 		t.Fatalf("after second SIGCONT, event = %q, want continued", ev)
 	}
 	jp.waitRaw()
-	jp.waitRawOutputSince(rawMark, "notes.txt")
+	jp.waitPostResume(rawMark, "notes.txt")
 
 	// Verify editor stays responsive and exits cleanly.
 	jp.sendKeys("\x0bq\r")
@@ -832,7 +844,9 @@ func TestTUIPTYLargeClipboard(t *testing.T) {
 
 	p := startTUIProc(t, dir, stateDir, 80, 24, "-t", "notes.txt")
 	p.waitSocket()
-	p.waitScreen("alpha")
+	// Wait until [busy] clears before sending Ctrl-C so it snarfs rather
+	// than triggering an interrupt while hostlock is still held.
+	p.waitScreenIdle("alpha")
 
 	// notes.txt starts focused: put "OLD" in the snarf buffer, move to EOL, then press
 	// C-v and answer the OSC 52 read with 51 KiB of text (68 KiB base64).
@@ -882,7 +896,7 @@ func TestTUIPTYExternalStopRestoresRawMode(t *testing.T) {
 	jp := startJobCtlTUI(t, dir, stateDir, 80, 24, "-t", "notes.txt")
 	jp.waitSocket()
 	jp.waitRaw()
-	jp.waitScreen("hello")
+	jp.waitScreenIdle("hello")
 
 	// Externally stop the process group with SIGSTOP and restore cooked mode
 	// (simulating an interactive shell reclaiming the terminal after kill -STOP).
@@ -907,7 +921,7 @@ func TestTUIPTYExternalStopRestoresRawMode(t *testing.T) {
 		t.Fatalf("after SIGCONT: event = %q, want continued", ev)
 	}
 	jp.waitRaw()
-	jp.waitRawOutputSince(rawMark, "notes.txt")
+	jp.waitPostResume(rawMark, "notes.txt")
 
 	// Verify editing and arrow keys still work (not echoing ^[OD in cooked mode).
 	jp.sendKeys("AC\x1b[DB\x13")
@@ -919,7 +933,7 @@ func TestTUIPTYExternalStopRestoresRawMode(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if data, err := os.ReadFile(aPath); err != nil || string(data) != "ABChello\n" {
-		t.Fatalf("file after external stop/resume = %q (%v), want %q", data, err, "ABChello\n")
+		t.Fatalf("file after external stop/resume = %q (%v), want %q; screen:\n%s", data, err, "ABChello\n", jp.screenText())
 	}
 	jp.sendKeys("\x0bq\r")
 	if err := jp.waitExit(); err != nil {
@@ -1222,7 +1236,7 @@ func TestTUIPTYInterruptAndNoTTY(t *testing.T) {
 	}
 	p.sendKeys("q\r")
 	p.sendKeys("\x03")
-	p.waitScreen("?interrupt")
+	p.waitScreenIdle("?interrupt")
 
 	if err := remote.SendQuiet([]string{"!echo AFTER_INTR"}); err != nil {
 		t.Fatalf("remote.SendQuiet(after): %v", err)

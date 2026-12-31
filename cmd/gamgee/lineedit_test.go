@@ -84,6 +84,19 @@ func waitForContains(t *testing.T, b *syncBuf, substr string) {
 	t.Fatalf("timed out waiting for %q; output so far:\n%q", substr, b.String())
 }
 
+func waitPTYRaw(t *testing.T, fd uintptr, out *syncBuf) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		cur, err := unix.IoctlGetTermios(int(fd), unix.TCGETS)
+		if err == nil && cur.Lflag&(unix.ICANON|unix.ECHO) == 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for raw mode; output:\n%q", out.String())
+}
+
 func TestLineModeInteractivePTY(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -121,6 +134,7 @@ func TestLineModeInteractivePTY(t *testing.T) {
 	}()
 
 	waitForContains(t, &ptyOut, " -. notes.txt")
+	waitPTYRaw(t, slave.Fd(), &ptyOut)
 
 	send := func(s string) {
 		t.Helper()
@@ -210,6 +224,7 @@ func TestLineModeRedirectedStdoutAndDumbTerm(t *testing.T) {
 		}()
 
 		waitForContains(t, &ptyOut, " -. f.txt")
+		waitPTYRaw(t, slave.Fd(), &ptyOut)
 		// Edit "2" -> "1,2p" using Ctrl-A, Ctrl-E.
 		if _, err := master.Write([]byte("2\x011,\x05p\r\x04")); err != nil {
 			t.Fatal(err)
@@ -364,15 +379,7 @@ func (p *ptyProc) send(s string) {
 
 func (p *ptyProc) waitRaw() {
 	p.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		cur, err := unix.IoctlGetTermios(int(p.slave.Fd()), unix.TCGETS)
-		if err == nil && cur.Lflag&(unix.ICANON|unix.ECHO) == 0 {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	p.t.Fatalf("timed out waiting for raw mode; output:\n%q", p.out.String())
+	waitPTYRaw(p.t, p.slave.Fd(), &p.out)
 }
 
 func (p *ptyProc) waitExit() int {
@@ -470,10 +477,8 @@ func TestLineModeSignals(t *testing.T) {
 				t.Fatalf("exit code = %d, want 1; output:\n%q", code, p.out.String())
 			}
 			p.checkCooked()
-			out := p.out.String()
-			if !strings.Contains(out, "gamgee: unwritten changes saved in ") || !strings.Contains(out, "gamgee: "+tc.sig.String()) {
-				t.Errorf("output = %q, want save path and signal notice", out)
-			}
+			waitForContains(t, &p.out, "gamgee: unwritten changes saved in ")
+			waitForContains(t, &p.out, "gamgee: "+tc.sig.String())
 			if got := readSingleSavedFile(t, base, fPath); got != "hello\nunsaved\n" {
 				t.Errorf("saved text = %q, want %q", got, "hello\nunsaved\n")
 			}
@@ -721,6 +726,8 @@ func TestLineModeSignals(t *testing.T) {
 			t.Fatalf("exit code = %d, want 1; output:\n%q", code, p.out.String())
 		}
 		p.checkCooked()
+		waitForContains(t, &p.out, "gamgee: unwritten changes saved in ")
+		waitForContains(t, &p.out, "gamgee: hangup")
 		if strings.Contains(p.out.String(), "gave up waiting") {
 			t.Errorf("second SIGHUP aborted rescue save:\n%q", p.out.String())
 		}

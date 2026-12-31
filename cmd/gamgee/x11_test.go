@@ -37,7 +37,10 @@ func (e *x11Error) Error() string {
 	return fmt.Sprintf("X error %d in answer to request %d", e.code, e.major)
 }
 
-const x11BadWindow = 3
+const (
+	x11BadWindow = 3
+	x11IOTimeout = 10 * time.Second
+)
 
 // dialX11 connects to the X server of the given display number, which must let
 // local clients in without authorization, as an Xwayland started with no -auth
@@ -55,7 +58,7 @@ func dialX11(display int) (*x11, error) {
 	if err != nil {
 		return nil, err
 	}
-	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(x11IOTimeout))
 	x := &x11{conn: conn}
 	if err := x.setup(); err != nil {
 		conn.Close()
@@ -110,6 +113,7 @@ func pad4(n int) int { return (n + 3) &^ 3 }
 
 // request sends a request and returns its reply if it has one.
 func (x *x11) request(req []byte, reply bool) ([]byte, error) {
+	_ = x.conn.SetDeadline(time.Now().Add(x11IOTimeout))
 	if _, err := x.conn.Write(req); err != nil {
 		return nil, err
 	}
@@ -519,6 +523,7 @@ func (x *x11) nextEvent() ([]byte, error) {
 		x.events = x.events[1:]
 		return ev, nil
 	}
+	_ = x.conn.SetDeadline(time.Now().Add(x11IOTimeout))
 	buf := make([]byte, 32)
 	if _, err := io.ReadFull(x.conn, buf); err != nil {
 		return nil, err

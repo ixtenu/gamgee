@@ -145,7 +145,11 @@ func setupInteractiveLine(cfg *core.Config, stdin io.Reader, stdout, stderr io.W
 
 // pollReader wraps an interactive TTY file (such as under TERM=dumb, where
 // lineedit is disabled) so blocking reads wake up on stop, interrupt, or TTY
-// hangup without setting O_NONBLOCK on standard input.
+// hangup without setting O_NONBLOCK on standard input.  A single demand-driven
+// reader goroutine performs poll/select and Read so that if VINTR (^C) flushes
+// the kernel TTY input buffer between poll returning POLLIN and Read starting,
+// Read still returns ErrInterrupt immediately without hanging or leaving two
+// concurrent readers on standard input.
 type pollReader struct {
 	f         *os.File
 	fd        int
@@ -155,9 +159,22 @@ type pollReader struct {
 	intr      <-chan struct{}
 	useSelect bool
 
+	reqCh    chan struct{}
+	resCh    chan pollRes
+	closedCh chan struct{}
+	inFlight bool
+	pending  []byte
+
 	mu     sync.Mutex
 	closed bool
 }
+
+type pollRes struct {
+	data []byte
+	err  error
+}
+
+var errPollWake = errors.New("poll wakeup")
 
 func newPollReader(f *os.File, stop, intr <-chan struct{}) (*pollReader, error) {
 	var fds [2]int
@@ -174,20 +191,25 @@ func newPollReader(f *os.File, stop, intr <-chan struct{}) (*pollReader, error) 
 	for _, fd := range fds {
 		_ = unix.SetNonblock(fd, true)
 	}
-	return &pollReader{
-		f:     f,
-		fd:    int(f.Fd()),
-		pipeR: fds[0],
-		pipeW: fds[1],
-		stop:  stop,
-		intr:  intr,
-	}, nil
+	r := &pollReader{
+		f:        f,
+		fd:       int(f.Fd()),
+		pipeR:    fds[0],
+		pipeW:    fds[1],
+		stop:     stop,
+		intr:     intr,
+		reqCh:    make(chan struct{}, 1),
+		resCh:    make(chan pollRes, 1),
+		closedCh: make(chan struct{}),
+	}
+	go r.loop()
+	return r, nil
 }
 
 func (r *pollReader) wake() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed {
+	if r.closed || r.pipeW < 0 {
 		return
 	}
 	var b [1]byte
@@ -201,22 +223,23 @@ func (r *pollReader) Close() error {
 		return nil
 	}
 	r.closed = true
-	pipeR, pipeW := r.pipeR, r.pipeW
-	r.pipeR, r.pipeW = -1, -1
-	r.mu.Unlock()
-
-	var firstErr error
-	if pipeR >= 0 {
-		if err := unix.Close(pipeR); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
+	pipeW := r.pipeW
+	close(r.closedCh)
 	if pipeW >= 0 {
-		if err := unix.Close(pipeW); err != nil && firstErr == nil {
-			firstErr = err
-		}
+		var b [1]byte
+		_, _ = unix.Write(pipeW, b[:])
 	}
-	return firstErr
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *pollReader) isClosed() bool {
+	select {
+	case <-r.closedCh:
+		return true
+	default:
+		return false
+	}
 }
 
 func (r *pollReader) stopped() bool {
@@ -247,23 +270,58 @@ func (r *pollReader) drainPipe() {
 	}
 }
 
-func (r *pollReader) Read(p []byte) (int, error) {
-	for {
-		if r.stopped() {
-			return 0, core.ErrStopped
+func (r *pollReader) loop() {
+	defer func() {
+		r.mu.Lock()
+		pipeR, pipeW := r.pipeR, r.pipeW
+		r.pipeR, r.pipeW = -1, -1
+		r.mu.Unlock()
+		if pipeR >= 0 {
+			_ = unix.Close(pipeR)
 		}
-		if r.interrupted() {
-			return 0, core.ErrInterrupt
+		if pipeW >= 0 {
+			_ = unix.Close(pipeW)
+		}
+	}()
+	buf := make([]byte, 4096)
+	for {
+		select {
+		case <-r.closedCh:
+			return
+		case <-r.reqCh:
+		}
+		res := r.readOnce(buf)
+		if r.isClosed() {
+			return
+		}
+		select {
+		case r.resCh <- res:
+		case <-r.closedCh:
+			return
+		}
+	}
+}
+
+func (r *pollReader) readOnce(buf []byte) pollRes {
+	for {
+		if r.isClosed() || r.stopped() || len(r.intr) > 0 {
+			return pollRes{err: errPollWake}
 		}
 		if r.useSelect {
 			if err := r.waitSelect(); err != nil {
-				return 0, err
+				return pollRes{err: err}
 			}
-			n, err := r.f.Read(p)
+			if r.isClosed() || r.stopped() || len(r.intr) > 0 {
+				return pollRes{err: errPollWake}
+			}
+			n, err := r.f.Read(buf)
 			if errors.Is(err, syscall.EIO) {
-				return 0, core.ErrStopped
+				return pollRes{err: core.ErrStopped}
 			}
-			return n, err
+			if n > 0 {
+				return pollRes{data: append([]byte(nil), buf[:n]...), err: err}
+			}
+			return pollRes{err: err}
 		}
 		fds := []unix.PollFd{
 			{Fd: int32(r.fd), Events: unix.POLLIN},
@@ -274,34 +332,97 @@ func (r *pollReader) Read(p []byte) (int, error) {
 			if err == unix.EINTR {
 				continue
 			}
-			return 0, err
+			return pollRes{err: err}
 		}
 		if fds[1].Revents != 0 {
 			r.drainPipe()
+			return pollRes{err: errPollWake}
+		}
+		if fds[0].Revents&unix.POLLIN != 0 {
+			if r.isClosed() || r.stopped() || len(r.intr) > 0 {
+				return pollRes{err: errPollWake}
+			}
+			n, err := r.f.Read(buf)
+			if errors.Is(err, syscall.EIO) {
+				return pollRes{err: core.ErrStopped}
+			}
+			if n == 0 && errors.Is(err, io.EOF) && fds[0].Revents&(unix.POLLHUP|unix.POLLERR) != 0 {
+				return pollRes{err: core.ErrStopped}
+			}
+			if n > 0 {
+				return pollRes{data: append([]byte(nil), buf[:n]...), err: err}
+			}
+			return pollRes{err: err}
+		}
+		if fds[0].Revents&(unix.POLLHUP|unix.POLLERR) != 0 {
+			return pollRes{err: core.ErrStopped}
+		}
+		if fds[0].Revents&unix.POLLNVAL != 0 {
+			// On macOS, poll(2) returns POLLNVAL for /dev/tty;
+			// fall back to select(2).
+			r.useSelect = true
+		}
+	}
+}
+
+func (r *pollReader) Read(p []byte) (int, error) {
+	if len(r.pending) > 0 {
+		if r.stopped() {
+			r.pending = nil
+			return 0, core.ErrStopped
+		}
+		if r.interrupted() {
+			r.pending = nil
+			return 0, core.ErrInterrupt
+		}
+		n := copy(p, r.pending)
+		r.pending = r.pending[n:]
+		return n, nil
+	}
+	for {
+		if r.stopped() {
+			return 0, core.ErrStopped
+		}
+		if r.interrupted() {
+			return 0, core.ErrInterrupt
+		}
+		if !r.inFlight {
+			r.inFlight = true
+			r.reqCh <- struct{}{}
+		}
+		select {
+		case <-r.stop:
+			return 0, core.ErrStopped
+		case <-r.intr:
+			// Discard any pre-interrupt chunk already queued in
+			// resCh.
+			select {
+			case <-r.resCh:
+				r.inFlight = false
+			default:
+			}
+			return 0, core.ErrInterrupt
+		case res := <-r.resCh:
+			r.inFlight = false
 			if r.stopped() {
 				return 0, core.ErrStopped
 			}
 			if r.interrupted() {
 				return 0, core.ErrInterrupt
 			}
-		}
-		if fds[0].Revents&unix.POLLIN != 0 {
-			n, err := r.f.Read(p)
-			if errors.Is(err, syscall.EIO) {
-				return 0, core.ErrStopped
+			if len(res.data) > 0 {
+				n := copy(p, res.data)
+				if n < len(res.data) {
+					r.pending = res.data[n:]
+				}
+				return n, nil
 			}
-			if n == 0 && errors.Is(err, io.EOF) && fds[0].Revents&(unix.POLLHUP|unix.POLLERR) != 0 {
-				return 0, core.ErrStopped
+			if errors.Is(res.err, errPollWake) {
+				continue
 			}
-			return n, err
-		}
-		if fds[0].Revents&(unix.POLLHUP|unix.POLLERR) != 0 {
-			return 0, core.ErrStopped
-		}
-		if fds[0].Revents&unix.POLLNVAL != 0 {
-			// On macOS, poll(2) returns POLLNVAL for /dev/tty; fall back
-			// to select(2).
-			r.useSelect = true
+			if res.err != nil {
+				return 0, res.err
+			}
 		}
 	}
 }
@@ -312,11 +433,8 @@ func (r *pollReader) waitSelect() error {
 	}
 	nfds := max(r.fd, r.pipeR) + 1
 	for {
-		if r.stopped() {
-			return core.ErrStopped
-		}
-		if r.interrupted() {
-			return core.ErrInterrupt
+		if r.isClosed() || r.stopped() || len(r.intr) > 0 {
+			return errPollWake
 		}
 		var rfds unix.FdSet
 		rfds.Zero()
@@ -334,12 +452,7 @@ func (r *pollReader) waitSelect() error {
 		}
 		if rfds.IsSet(r.pipeR) {
 			r.drainPipe()
-			if r.stopped() {
-				return core.ErrStopped
-			}
-			if r.interrupted() {
-				return core.ErrInterrupt
-			}
+			return errPollWake
 		}
 		if rfds.IsSet(r.fd) {
 			return nil
