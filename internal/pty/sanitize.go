@@ -40,8 +40,21 @@ type Result struct {
 }
 
 const (
-	maxEchoBuf = 64 * 1024
-	maxEscLen  = 4096
+	maxEchoBuf          = 64 * 1024
+	maxEchoPrompt       = 256
+	maxEchoRedrawSpaces = 4096
+	maxEchoRedraws      = 4
+	maxEscLen           = 4096
+)
+
+type echoRedrawState uint8
+
+const (
+	echoRedrawNone echoRedrawState = iota
+	echoRedrawCR1
+	echoRedrawBlank
+	echoRedrawCR2
+	echoRedrawPrompt
 )
 
 type escState uint8
@@ -77,9 +90,15 @@ func LooksLikePasswordPrompt(line string) bool {
 type Sanitizer struct {
 	hostname string
 
-	echo     []byte
-	echoPos  int
-	echoHeld []byte
+	echo            []byte
+	echoPos         int
+	echoHeld        []byte
+	echoPrompt      []byte
+	echoLine1       bool
+	echoRedraw      echoRedrawState
+	echoRedrawPos   int
+	echoRedrawSpace int
+	echoRedrawCount int
 
 	state       escState
 	escBuf      []byte
@@ -102,6 +121,15 @@ func NewSanitizer(hostname string) *Sanitizer {
 // RecordSent records bytes written to the PTY so that when the PTY echoes them
 // back, Feed suppresses the duplicate copy.
 func (s *Sanitizer) RecordSent(b []byte) {
+	s.RecordSentPrompt(nil, b)
+}
+
+// RecordSentPrompt is like RecordSent, and also records the prompt text that
+// preceded the submitted line on the current buffer line.  If a line-editing
+// shell redraws that prompt line before or during echo (for example, after
+// SIGWINCH under TERM=dumb), Feed cancels the redrawn prompt along with the
+// echoed line.
+func (s *Sanitizer) RecordSentPrompt(prompt, b []byte) {
 	if len(b) == 0 {
 		return
 	}
@@ -109,23 +137,54 @@ func (s *Sanitizer) RecordSent(b []byte) {
 		copy(s.echo, s.echo[s.echoPos:])
 		s.echo = s.echo[:len(s.echo)-s.echoPos]
 		s.echoPos = 0
+		s.echoLine1 = false
+		s.echoPrompt = s.echoPrompt[:0]
+		s.echoRedraw = echoRedrawNone
+		s.echoRedrawPos = 0
+		s.echoRedrawSpace = 0
+		s.echoRedrawCount = 0
 	}
 	if len(s.echo)+len(b) > maxEchoBuf {
-		s.echo = s.echo[:0]
-		s.echoPos = 0
-		s.echoHeld = s.echoHeld[:0]
+		s.resetEcho()
 		if len(b) > maxEchoBuf {
 			return
 		}
 	}
+	if len(s.echo) == 0 && len(prompt) > 0 && len(prompt) <= maxEchoPrompt && validEchoPrompt(prompt) {
+		s.echoPrompt = append(s.echoPrompt[:0], prompt...)
+		s.echoLine1 = true
+		s.echoRedraw = echoRedrawNone
+		s.echoRedrawPos = 0
+		s.echoRedrawSpace = 0
+		s.echoRedrawCount = 0
+	}
 	s.echo = append(s.echo, b...)
+}
+
+func validEchoPrompt(prompt []byte) bool {
+	for _, c := range prompt {
+		if c == '\r' || c == '\n' {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Sanitizer) resetEcho() {
+	s.echo = s.echo[:0]
+	s.echoPos = 0
+	s.echoHeld = s.echoHeld[:0]
+	s.echoPrompt = s.echoPrompt[:0]
+	s.echoLine1 = false
+	s.echoRedraw = echoRedrawNone
+	s.echoRedrawPos = 0
+	s.echoRedrawSpace = 0
+	s.echoRedrawCount = 0
 }
 
 // ClearEcho discards any expected echo bytes (for example, on interrupt).
 func (s *Sanitizer) ClearEcho() {
-	s.echo = s.echo[:0]
-	s.echoPos = 0
-	s.echoHeld = s.echoHeld[:0]
+	s.resetEcho()
 }
 
 // Feed processes raw PTY output bytes and returns the resulting buffer
@@ -204,16 +263,136 @@ func (s *Sanitizer) cancelEcho(p []byte) []byte {
 	if s.echoPos >= len(s.echo) {
 		return p
 	}
+	mismatch := func(i int) []byte {
+		held := s.echoHeld
+		s.echo = s.echo[:0]
+		s.echoPos = 0
+		s.echoPrompt = s.echoPrompt[:0]
+		s.echoLine1 = false
+		s.echoRedraw = echoRedrawNone
+		s.echoRedrawPos = 0
+		s.echoRedrawSpace = 0
+		s.echoRedrawCount = 0
+		if len(held) > 0 {
+			out := make([]byte, len(held)+len(p)-i)
+			copy(out, held)
+			copy(out[len(held):], p[i:])
+			s.echoHeld = s.echoHeld[:0]
+			return out
+		}
+		return p[i:]
+	}
+
 	i := 0
 	for i < len(p) && s.echoPos < len(s.echo) {
+		switch s.echoRedraw {
+		case echoRedrawCR1:
+			if s.echo[s.echoPos] == '\n' && p[i] == '\n' {
+				// Normal CR LF completing the echoed line.
+				s.echoRedraw = echoRedrawNone
+				s.echoHeld = s.echoHeld[:0]
+				s.echoLine1 = false
+				s.echoPos++
+				i++
+				continue
+			}
+			if len(s.echoPrompt) > 0 && s.echoPrompt[0] != ' ' && p[i] == s.echoPrompt[0] {
+				s.echoRedrawCount++
+				s.echoHeld = append(s.echoHeld, p[i])
+				i++
+				if len(s.echoPrompt) == 1 {
+					s.echoRedraw = echoRedrawNone
+					s.echoPos = 0
+				} else {
+					s.echoRedraw = echoRedrawPrompt
+					s.echoRedrawPos = 1
+				}
+				continue
+			}
+			if p[i] == ' ' {
+				s.echoRedrawCount++
+				s.echoHeld = append(s.echoHeld, p[i])
+				s.echoRedraw = echoRedrawBlank
+				s.echoRedrawSpace = 1
+				i++
+				continue
+			}
+			if p[i] == '\r' {
+				s.echoRedrawCount++
+				s.echoHeld = append(s.echoHeld, p[i])
+				s.echoRedraw = echoRedrawCR2
+				i++
+				continue
+			}
+			return mismatch(i)
+
+		case echoRedrawBlank:
+			if p[i] == ' ' && s.echoRedrawSpace < maxEchoRedrawSpaces {
+				s.echoHeld = append(s.echoHeld, p[i])
+				s.echoRedrawSpace++
+				i++
+				continue
+			}
+			if p[i] == '\r' {
+				s.echoHeld = append(s.echoHeld, p[i])
+				s.echoRedraw = echoRedrawCR2
+				i++
+				continue
+			}
+			return mismatch(i)
+
+		case echoRedrawCR2:
+			if len(s.echoPrompt) > 0 && p[i] == s.echoPrompt[0] {
+				s.echoHeld = append(s.echoHeld, p[i])
+				i++
+				if len(s.echoPrompt) == 1 {
+					s.echoRedraw = echoRedrawNone
+					s.echoPos = 0
+				} else {
+					s.echoRedraw = echoRedrawPrompt
+					s.echoRedrawPos = 1
+				}
+				continue
+			}
+			return mismatch(i)
+
+		case echoRedrawPrompt:
+			if p[i] == s.echoPrompt[s.echoRedrawPos] {
+				s.echoHeld = append(s.echoHeld, p[i])
+				s.echoRedrawPos++
+				i++
+				if s.echoRedrawPos >= len(s.echoPrompt) {
+					s.echoRedraw = echoRedrawNone
+					s.echoRedrawPos = 0
+					s.echoPos = 0
+				}
+				continue
+			}
+			return mismatch(i)
+		}
+
 		if p[i] == s.echo[s.echoPos] {
 			if p[i] == '\n' {
 				// Completed an echoed line: commit its suppression.
 				s.echoHeld = s.echoHeld[:0]
+				s.echoLine1 = false
 			} else {
 				s.echoHeld = append(s.echoHeld, p[i])
 			}
 			s.echoPos++
+			i++
+			continue
+		}
+		if p[i] == '\r' && s.echoLine1 && len(s.echoPrompt) > 0 && s.echoRedrawCount < maxEchoRedraws {
+			// A line-editing shell (such as bash's readline under
+			// TERM=dumb) responds to SIGWINCH by redrawing the
+			// prompt line with CR, blanking spaces, CR, prompt,
+			// and any already-echoed prefix before continuing to
+			// echo the command.  When s.echo[s.echoPos] == '\n',
+			// echoRedrawCR1 still accepts a following LF as normal
+			// CR LF.
+			s.echoHeld = append(s.echoHeld, p[i])
+			s.echoRedraw = echoRedrawCR1
 			i++
 			continue
 		}
@@ -232,21 +411,10 @@ func (s *Sanitizer) cancelEcho(p []byte) []byte {
 		}
 		// Mismatch: stop suppressing echo and return any tentatively
 		// matched bytes from the incomplete line.
-		s.echo = s.echo[:0]
-		s.echoPos = 0
-		if len(s.echoHeld) > 0 {
-			out := make([]byte, len(s.echoHeld)+len(p)-i)
-			copy(out, s.echoHeld)
-			copy(out[len(s.echoHeld):], p[i:])
-			s.echoHeld = s.echoHeld[:0]
-			return out
-		}
-		break
+		return mismatch(i)
 	}
 	if s.echoPos >= len(s.echo) {
-		s.echo = s.echo[:0]
-		s.echoPos = 0
-		s.echoHeld = s.echoHeld[:0]
+		s.resetEcho()
 	}
 	return p[i:]
 }

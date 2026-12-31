@@ -309,6 +309,7 @@ func TestWinInteractiveEchoCancelPWDAndComplete(t *testing.T) {
 func TestWinAsyncOutputPreservesUncommittedTyping(t *testing.T) {
 	h := newWinHarness(t, core.Config{}, nil)
 	h.cmd("W")
+	h.waitScreen("$ ")
 	// Start a background delayed output, wait until the shell has accepted
 	// the command, then type uncommitted text before ASYNC_MSG arrives.
 	h.term.Type("(sleep 0.25; printf '%s_%s\\n' ASYNC MSG) &\n")
@@ -331,6 +332,7 @@ func TestWinAsyncOutputPreservesUncommittedTyping(t *testing.T) {
 func TestWinPasswordModeNoEchoAndBackspace(t *testing.T) {
 	h := newWinHarness(t, core.Config{}, nil)
 	h.cmd("W")
+	h.waitScreen("$ ")
 	// Enter canonical no-echo mode, print a prompt only after stty -echo
 	// takes effect, read one line, restore echo, and print the result.
 	h.term.Type("stty -echo; printf '%s: ' PASSWD; read secret; stty echo; printf '\\nGOT=%s\\n' \"$secret\"\n")
@@ -352,6 +354,7 @@ func TestWinPasswordModeNoEchoAndBackspace(t *testing.T) {
 func TestWinInterruptAndSnarf(t *testing.T) {
 	h := newWinHarness(t, core.Config{}, nil)
 	h.cmd("W")
+	h.waitScreen("$ ")
 	// Launch a foreground child that announces readiness and blocks without
 	// exec'ing again, so it cannot lose SIGINT across a subshell's
 	// signal-reset / execve window (such as OpenBSD ksh's restoresigs).
@@ -493,6 +496,7 @@ func TestWinSessionSaveAndLoad(t *testing.T) {
 
 	// 1) Running interactive shell in work/ (should be saved).
 	h.cmd("W")
+	h.waitScreen("$ ")
 	h.term.Type("cd work\n")
 	h.waitFiles(func(fs []term.File) bool {
 		for _, f := range fs {

@@ -640,9 +640,10 @@ func (s *Sam) submitShellInput(f *File, sh *shellWin) {
 	runes := make([]rune, end-sh.outpt)
 	s.bufread(&f.b, sh.outpt, runes)
 	raw := []byte(string(runes))
+	prompt := s.shellPromptLine(f, sh)
 	sh.outpt = end
 	sh.partialPwd = false
-	sh.san.RecordSent(raw)
+	sh.san.RecordSentPrompt([]byte(prompt), raw)
 	sh.enqueueWrite(shellWriteOp{data: raw})
 	// Poll on the next non-echo output (such as the prompt after cd) and
 	// schedule a one-shot settle check in case the command produces none.
@@ -747,8 +748,9 @@ func (s *Sam) shellSig(f *File, sig int) {
 			runes := make([]rune, nc-sh.outpt)
 			s.bufread(&f.b, sh.outpt, runes)
 			raw := []byte(string(runes))
+			prompt := s.shellPromptLine(f, sh)
 			sh.outpt = nc
-			sh.san.RecordSent(raw)
+			sh.san.RecordSentPrompt([]byte(prompt), raw)
 			sh.enqueueWrite(shellWriteOp{data: raw})
 			atStart = runes[len(runes)-1] == '\n'
 		}

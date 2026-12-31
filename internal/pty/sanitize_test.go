@@ -201,6 +201,80 @@ func TestSanitizerEchoMismatchPreservesBytes(t *testing.T) {
 	if got != "abXY\n" {
 		t.Errorf("space-bs mismatch: got %q, want %q", got, "abXY\n")
 	}
+
+	// Readline SIGWINCH prompt redraws (CR + blanking spaces + CR + prompt)
+	// before, mid-way through, or right before the newline of an echoed
+	// command cancel cleanly, both whole and byte-by-byte, and restore
+	// bytes losslessly on mismatch.
+	redrawCases := []struct {
+		name   string
+		prompt string
+		sent   string
+		in     string
+		want   string
+	}{
+		{
+			name:   "before echo",
+			prompt: "$ ",
+			sent:   "printf 'RES_%s\\n' GAMGEE\n",
+			in:     "\r" + strings.Repeat(" ", 77) + "\r$ printf 'RES_%s\\n' GAMGEE\r\nRES_GAMGEE\r\n$ ",
+			want:   "RES_GAMGEE\n$ ",
+		},
+		{
+			name:   "mid echo",
+			prompt: "$ ",
+			sent:   "printf 'RES_%s\\n' GAMGEE\n",
+			in:     "printf \r" + strings.Repeat(" ", 77) + "\r$ printf 'RES_%s\\n' GAMGEE\r\nRES_GAMGEE\r\n$ ",
+			want:   "RES_GAMGEE\n$ ",
+		},
+		{
+			name:   "before newline",
+			prompt: "$ ",
+			sent:   "ls\n",
+			in:     "ls\r   \r$ ls\r\nOUT\n",
+			want:   "OUT\n",
+		},
+		{
+			name:   "space-prefixed prompt",
+			prompt: " > ",
+			sent:   "pwd\n",
+			in:     "\r     \r > pwd\r\n/tmp\n",
+			want:   "/tmp\n",
+		},
+		{
+			name:   "mismatch after redraw preserves output",
+			prompt: "$ ",
+			sent:   "ls\n",
+			in:     "\r   \r$ other\n",
+			want:   "$ other\n",
+		},
+		{
+			name:   "mismatch after CR at EOL preserves output",
+			prompt: "$ ",
+			sent:   "ls\n",
+			in:     "ls\rfoo\n",
+			want:   "foo\n",
+		},
+	}
+	for _, tc := range redrawCases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := NewSanitizer("host")
+			s.RecordSentPrompt([]byte(tc.prompt), []byte(tc.sent))
+			got := string(applyOps(nil, s.Feed([]byte(tc.in)).Ops))
+			if got != tc.want {
+				t.Errorf("whole: got %q, want %q", got, tc.want)
+			}
+			s = NewSanitizer("host")
+			s.RecordSentPrompt([]byte(tc.prompt), []byte(tc.sent))
+			var buf []rune
+			for i := 0; i < len(tc.in); i++ {
+				buf = applyOps(buf, s.Feed([]byte{tc.in[i]}).Ops)
+			}
+			if string(buf) != tc.want {
+				t.Errorf("byte-by-byte: got %q, want %q", string(buf), tc.want)
+			}
+		})
+	}
 }
 
 func TestSanitizerStringsIntermediatesAndEraseLine(t *testing.T) {
