@@ -589,7 +589,7 @@ func TestBareSendShellWindow(t *testing.T) {
 		// Print a command in the shell buffer so the prompt is clean, select
 		// it, and send via key.
 		s.term.Type("printf '%s\\n' \"printf '%s_%s\\n' SHELL KEY_OK\"\n")
-		s.waitScreen("\n║█printf '%s_%s\\n' SHELL KEY_OK")
+		waitPromptAfter("\n║█printf '%s_%s\\n' SHELL KEY_OK")
 		s.term.Command("/^printf '%s_%s\\\\n' SHELL KEY_OK$/")
 		s.settle()
 		s.press("A-Return")
@@ -601,7 +601,7 @@ func TestBareSendShellWindow(t *testing.T) {
 			t.Fatal(err)
 		}
 		s.term.Type("cd toksub && echo TOKEN_LINE pwd\n")
-		s.waitScreen("\n║█TOKEN_LINE pwd")
+		waitPromptAfter("\n║█TOKEN_LINE pwd")
 		s.term.Command("/^TOKEN_LINE pwd$/")
 		s.settle()
 		// Collapse to the end of "pwd" (empty selection) and send.
@@ -620,12 +620,15 @@ func TestBareSendShellWindow(t *testing.T) {
 			t.Fatalf("send on blank space in shell sent snarf buffer:\n%s", sc)
 		}
 
-		// Multi-chunk send (> maxShellTypeBytes) in a live shell window submits
-		// once: five pure-ASCII lines (~2300 bytes total, each well under the
-		// 1024-byte BSD/macOS MAX_CANON line limit) fit on screen so the rasp
-		// holds all of them while exceeding a single Tshelltype frame.
-		s.term.Type("awk 'BEGIN{for(i=0;i<4;i++){printf \"true \";for(j=0;j<450;j++)printf \"a\";printf \" &&\\n\"}printf \"true \";for(j=0;j<450;j++)printf \"a\";printf \" && printf \\\"%%s_%%s\\\\n\\\" LONG SENT\\nLONG_READY\\n\"}'\n")
-		s.waitScreen("LONG_READY ")
+		// Multi-chunk send (> maxShellTypeBytes) in a live shell window
+		// submits once: five pure-ASCII lines (~2300 bytes total, each
+		// well under the 1024-byte BSD/macOS MAX_CANON line limit) fit
+		// on screen so the rasp holds all of them while exceeding a
+		// single Tshelltype frame.  Split the readiness marker across
+		// printf arguments so it cannot match an echoed or horizontally
+		// scrolled command line before awk runs.
+		s.term.Type("awk 'BEGIN{for(i=0;i<4;i++){printf \"true \";for(j=0;j<450;j++)printf \"a\";printf \" &&\\n\"}printf \"true \";for(j=0;j<450;j++)printf \"a\";printf \" && printf \\\"%%s_%%s\\\\n\\\" LONG SENT\\n\";printf \"LONG_%s\\n\", \"READY\"}'\n")
+		waitPromptAfter("LONG_READY")
 		s.term.Command("/^true a+ &&$/,/&& printf \"%s_%s\\\\n\" LONG SENT$/")
 		s.settle()
 		s.press("A-Return")
@@ -641,7 +644,7 @@ func TestBareSendShellWindow(t *testing.T) {
 		s.term.Command("$")
 		s.settle()
 		s.term.Type("cd mousesub && printf '%40s%s\\n' '' pwd\n")
-		s.waitScreen("   pwd")
+		waitPromptAfter("   pwd")
 
 		// Open f.txt on the left half (x = 0..30) and focus it.
 		s.sweepOpen("f.txt", image.Pt(0, 6), image.Pt(30, 23))
