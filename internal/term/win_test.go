@@ -37,6 +37,8 @@ func newTermWinSession(t *testing.T) *termWinSession {
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("HISTFILE", "")
+	t.Setenv("ENV", "")
+	t.Setenv("PS1", "$ ")
 	s := &termWinSession{
 		t:    t,
 		link: link.New(nil),

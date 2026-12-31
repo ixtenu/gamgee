@@ -55,6 +55,8 @@ func newSendSession(t *testing.T, size image.Point, files map[string]string, ope
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("HISTFILE", "")
+	t.Setenv("ENV", "")
+	t.Setenv("PS1", "$ ")
 	for name, body := range files {
 		if err := os.WriteFile(name, []byte(body), 0o666); err != nil {
 			t.Fatal(err)

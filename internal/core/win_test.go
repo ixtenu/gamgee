@@ -39,6 +39,8 @@ func newWinHarness(t *testing.T, cfg core.Config, openFn func(text, file string)
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("HISTFILE", "")
+	t.Setenv("ENV", "")
+	t.Setenv("PS1", "$ ")
 	if cfg.WinShell == "" {
 		cfg.WinShell = "/bin/sh"
 	}
