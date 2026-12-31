@@ -17,6 +17,24 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const sleepHelperEnv = "GAMGEE_PTY_TEST_SLEEP"
+
+var ptyTestExe string
+
+func TestMain(m *testing.M) {
+	if os.Getenv(sleepHelperEnv) != "" {
+		_, _ = os.Stdout.WriteString("SLEEPING\n")
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		exe, _ = filepath.Abs(os.Args[0])
+	}
+	ptyTestExe = exe
+	os.Exit(m.Run())
+}
+
 func readUntil(t *testing.T, p *PTY, sub string, timeout time.Duration) string {
 	t.Helper()
 	ch := make(chan string, 16)
@@ -222,10 +240,13 @@ func TestPTYEchoOffAndInterruptAndCWD(t *testing.T) {
 	waitFor("GOT:secret123")
 	waitPrompt()
 
-	// Interrupt a sleeping child without killing the shell.  Print SLEEPING
-	// from inside the child so it already owns the foreground process group
-	// before Interrupt runs.
-	send("/bin/sh -c 'echo SLEEP\"\"ING; exec sleep 30'\n")
+	// Interrupt a sleeping child without killing the shell.  Run the test
+	// binary directly as a helper that prints SLEEPING and blocks without
+	// exec'ing again, so it already owns the foreground process group and
+	// cannot lose SIGINT across a subshell's signal-reset / execve window
+	// (such as OpenBSD ksh's restoresigs before exec).
+	quotedExe := "'" + strings.ReplaceAll(ptyTestExe, "'", `'\''`) + "'"
+	send(sleepHelperEnv + "=1 " + quotedExe + "\n")
 	waitFor("SLEEPING")
 	san.ClearEcho()
 	if err := p.Interrupt(); err != nil {

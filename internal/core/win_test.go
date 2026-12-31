@@ -22,6 +22,24 @@ import (
 	"github.com/ixtenu/gamgee/internal/term"
 )
 
+const winSleepHelperEnv = "GAMGEE_CORE_WIN_TEST_SLEEP"
+
+var winTestExe string
+
+func TestMain(m *testing.M) {
+	if os.Getenv(winSleepHelperEnv) != "" {
+		_, _ = os.Stdout.WriteString("SLEEPING_NOW\n")
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		exe, _ = filepath.Abs(os.Args[0])
+	}
+	winTestExe = exe
+	os.Exit(m.Run())
+}
+
 type winHarness struct {
 	t    *testing.T
 	link *link.Link
@@ -334,8 +352,11 @@ func TestWinPasswordModeNoEchoAndBackspace(t *testing.T) {
 func TestWinInterruptAndSnarf(t *testing.T) {
 	h := newWinHarness(t, core.Config{}, nil)
 	h.cmd("W")
-	// Launch a foreground child that announces readiness only after exec.
-	h.term.Type("/bin/sh -c 'printf \"%s_%s\\n\" SLEEPING NOW; exec sleep 30'\n")
+	// Launch a foreground child that announces readiness and blocks without
+	// exec'ing again, so it cannot lose SIGINT across a subshell's
+	// signal-reset / execve window (such as OpenBSD ksh's restoresigs).
+	quotedExe := "'" + strings.ReplaceAll(winTestExe, "'", `'\''`) + "'"
+	h.term.Type(winSleepHelperEnv + "=1 " + quotedExe + "\n")
 	h.waitScreen("SLEEPING_NOW")
 
 	// Empty selection + C-c sends SIGINT to the foreground process.
