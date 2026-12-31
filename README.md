@@ -251,6 +251,10 @@ them is with `-tags nogui`; hence, the only dependency is Go itself.
     pkg install go      # DragonFly BSD
     pkg install golang  # OpenIndiana
 
+On NetBSD, `pkgin install go` installs a versioned command (such as `go127`) in
+`/usr/pkg/bin` rather than an unversioned `go`; either invoke that command
+directly or add `/usr/pkg/go*/bin` to `PATH`.
+
 ### macOS
 
 Install the Xcode Command Line Tools (`xcode-select --install`), then install
