@@ -55,12 +55,12 @@ jobs:
             df -h
 
             echo "=== Build, vet, and test (default) ==="
-            go build -o /dev/null ./cmd/gamgee
+            go build -buildvcs=false -o /dev/null ./cmd/gamgee
             go vet ./...
             go test -count=1 ./...
 
             echo "=== Build, vet, and test (nogui) ==="
-            go build -tags nogui -o /dev/null ./cmd/gamgee
+            go build -buildvcs=false -tags nogui -o /dev/null ./cmd/gamgee
             go vet -tags nogui ./...
             go test -tags nogui -count=1 ./...
 
@@ -96,12 +96,12 @@ jobs:
             df -h
 
             echo "=== Build, vet, and test (default) ==="
-            go build -o /dev/null ./cmd/gamgee
+            go build -buildvcs=false -o /dev/null ./cmd/gamgee
             go vet ./...
             go test -count=1 ./...
 
             echo "=== Build, vet, and test (nogui) ==="
-            go build -tags nogui -o /dev/null ./cmd/gamgee
+            go build -buildvcs=false -tags nogui -o /dev/null ./cmd/gamgee
             go vet -tags nogui ./...
             go test -tags nogui -count=1 ./...
 
@@ -131,12 +131,17 @@ jobs:
           run: |
             set -e
             export PATH="/usr/pkg/bin:/usr/pkg/sbin:$PATH"
+            for d in /usr/pkg/go*/bin; do
+              if [ -x "$d/go" ]; then
+                export PATH="$d:$PATH"
+              fi
+            done
             uname -a
             go version
             df -h
 
             echo "=== Build, vet, and test (nogui) ==="
-            go build -tags nogui -o /dev/null ./cmd/gamgee
+            go build -buildvcs=false -tags nogui -o /dev/null ./cmd/gamgee
             go vet -tags nogui ./...
             go test -tags nogui -count=1 ./...
 
@@ -164,7 +169,7 @@ jobs:
             df -h
 
             echo "=== Build, vet, and test (nogui) ==="
-            go build -tags nogui -o /dev/null ./cmd/gamgee
+            go build -buildvcs=false -tags nogui -o /dev/null ./cmd/gamgee
             go vet -tags nogui ./...
             go test -tags nogui -count=1 ./...
 
@@ -192,6 +197,6 @@ jobs:
             df -h
 
             echo "=== Build, vet, and test (nogui) ==="
-            go build -tags nogui -o /dev/null ./cmd/gamgee
+            go build -buildvcs=false -tags nogui -o /dev/null ./cmd/gamgee
             go vet -tags nogui ./...
             go test -tags nogui -count=1 ./...
