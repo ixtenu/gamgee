@@ -157,7 +157,7 @@ type pollReader struct {
 	pipeW     int
 	stop      <-chan struct{}
 	intr      <-chan struct{}
-	useSelect bool
+	useSelect atomic.Bool
 
 	reqCh    chan struct{}
 	resCh    chan pollRes
@@ -307,7 +307,7 @@ func (r *pollReader) readOnce(buf []byte) pollRes {
 		if r.isClosed() || r.stopped() || len(r.intr) > 0 {
 			return pollRes{err: errPollWake}
 		}
-		if r.useSelect {
+		if r.useSelect.Load() {
 			if err := r.waitSelect(); err != nil {
 				return pollRes{err: err}
 			}
@@ -360,7 +360,7 @@ func (r *pollReader) readOnce(buf []byte) pollRes {
 		if fds[0].Revents&unix.POLLNVAL != 0 {
 			// On macOS, poll(2) returns POLLNVAL for /dev/tty;
 			// fall back to select(2).
-			r.useSelect = true
+			r.useSelect.Store(true)
 		}
 	}
 }

@@ -1048,7 +1048,7 @@ func TestPollReaderSelectFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pr.Close()
-	pr.useSelect = true
+	pr.useSelect.Store(true)
 
 	// 1. Readable bytes via select fallback.
 	if _, err := inW.WriteString("hi\n"); err != nil {
@@ -1079,7 +1079,7 @@ func TestPollReaderSelectFallback(t *testing.T) {
 	}
 
 	// 3. Closed fd via POLLNVAL -> waitSelect -> EBADF -> core.ErrStopped.
-	pr.useSelect = false
+	pr.useSelect.Store(false)
 	inR.Close()
 	if _, err := pr.Read(buf); !errors.Is(err, core.ErrStopped) {
 		t.Fatalf("Read on closed fd = %v, want core.ErrStopped", err)
