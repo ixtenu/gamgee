@@ -6,7 +6,10 @@ import (
 	"bytes"
 	"errors"
 	"os"
-	"time"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -59,49 +62,83 @@ func getPgrp(fd int) (int, error) {
 	return ioctlPgrp32(v), err
 }
 
-// initMasterFD leaves the PTY master blocking on FreeBSD.  When a session
-// leader exits while another descriptor still holds the slave open (either the
-// parent before slave.Close or a background child), FreeBSD's exit1 skips
-// ttydev_close/tty_drain and calls VOP_REVOKE -> tty_flush, discarding any
-// unread bytes in ttyoutq.  Waiting in unix.Poll on a non-blocking master must
-// re-acquire a Go P before calling unix.Read, letting VOP_REVOKE wipe queued
-// output under scheduler contention; a blocking read stays inside ptsdev_read
-// and copies output out inside the kernel first.
-func initMasterFD(int) error { return nil }
-
-func (p *PTY) writeMasterNonblock(mfd int, b []byte) (int, error) {
-	p.nbMu.Lock()
-	defer p.nbMu.Unlock()
-	if err := unix.SetNonblock(mfd, true); err != nil {
-		return 0, err
+// checkExecTarget validates cfg.Path before launching the /bin/sh sync wrapper
+// so missing or non-executable targets fail synchronously in Start instead of
+// asynchronously inside the wrapper shell.
+func checkExecTarget(cfg StartConfig) error {
+	target := cfg.Path
+	if target == "" {
+		return &os.PathError{Op: "exec", Path: target, Err: syscall.ENOENT}
 	}
-	n, err := unix.Write(mfd, b)
-	_ = unix.SetNonblock(mfd, false)
-	return n, err
+	if !filepath.IsAbs(target) && cfg.Dir != "" {
+		target = cfg.Dir + "/" + target
+	}
+	fi, err := os.Stat(target)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 {
+		return &os.PathError{Op: "exec", Path: cfg.Path, Err: syscall.EACCES}
+	}
+	if err := unix.Access(target, unix.X_OK); err != nil {
+		return &os.PathError{Op: "exec", Path: cfg.Path, Err: err}
+	}
+	return nil
 }
 
-// unblockMasterRead revokes the slave PTY so a blocking ptsdev_read returns
-// EOF immediately.  Caller must hold p.mu while p.master is still open, which
-// guarantees the pts device name cannot be reassigned yet.
-func (p *PTY) unblockMasterRead() {
-	if p.slaveName != "" {
-		_ = unix.Revoke(p.slaveName)
+// startChild runs the command behind a minimal /bin/sh sync wrapper that waits
+// for EOF on fd 3 before exec'ing cfg.Path.
+//
+// Go's os/exec.Cmd.Start (via syscall.ForkExec) keeps the parent's slave fd
+// open until after execve completes in the child.  On FreeBSD, if a
+// fast-exiting session leader finishes writing and exits before the parent
+// calls slave.Close, exit1 sees another open reference to the slave, skips
+// ttydev_close/tty_drain, and calls VOP_REVOKE -> tty_flush(FWRITE),
+// discarding unread bytes from ttyoutq.  Holding the child on the sync pipe
+// until after slave.Close guarantees the child's exit is the last close of the
+// slave so tty_drain blocks exit1 until the master drains all output.
+func startChild(cfg StartConfig, slave *os.File) (*exec.Cmd, error) {
+	if err := checkExecTarget(cfg); err != nil {
+		_ = slave.Close()
+		return nil, err
 	}
-}
-
-// scheduleExitUnblock arms a fallback timer to revoke the slave if the direct
-// child exited without triggering VOP_REVOKE (for example, after detaching from
-// its controlling terminal) while a background process still holds the slave
-// open.  Caller must hold p.mu.
-func (p *PTY) scheduleExitUnblock() {
-	if p.closed || p.eof.Load() {
-		return
+	syncR, syncW, err := os.Pipe()
+	if err != nil {
+		_ = slave.Close()
+		return nil, err
 	}
-	p.exitTimer = time.AfterFunc(exitDrainTimeout, func() {
-		p.mu.Lock()
-		if !p.closed && !p.eof.Load() {
-			p.unblockMasterRead()
-		}
-		p.mu.Unlock()
-	})
+	execPath := cfg.Path
+	if !strings.Contains(execPath, "/") {
+		execPath = "./" + execPath
+	}
+	args := make([]string, 0, 5+len(cfg.Args))
+	args = append(args, "sh", "-c", `IFS= read -r _ <&3; exec 3<&-; exec -- "$@"`, "_", execPath)
+	if len(cfg.Args) > 1 {
+		args = append(args, cfg.Args[1:]...)
+	}
+	cmd := &exec.Cmd{
+		Path:       "/bin/sh",
+		Args:       args,
+		Dir:        cfg.Dir,
+		Env:        cfg.Env,
+		Stdin:      slave,
+		Stdout:     slave,
+		Stderr:     slave,
+		ExtraFiles: []*os.File{syncR},
+		SysProcAttr: &syscall.SysProcAttr{
+			Setsid:  true,
+			Setctty: true,
+			Ctty:    0,
+		},
+	}
+	if err := cmd.Start(); err != nil {
+		_ = syncR.Close()
+		_ = syncW.Close()
+		_ = slave.Close()
+		return nil, err
+	}
+	_ = syncR.Close()
+	_ = slave.Close()
+	_ = syncW.Close()
+	return cmd, nil
 }

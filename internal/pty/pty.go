@@ -72,17 +72,15 @@ type PTY struct {
 	exitR  int
 	exitW  int
 
-	mu        sync.Mutex
-	cond      *sync.Cond
-	closed    bool
-	inUse     int
-	eof       atomic.Bool
-	exitAt    atomic.Pointer[time.Time]
-	exitTimer *time.Timer
-	writeMu   sync.Mutex
-	nbMu      sync.Mutex
-	writeGen  atomic.Uint64
-	writing   atomic.Int32
+	mu       sync.Mutex
+	cond     *sync.Cond
+	closed   bool
+	inUse    int
+	eof      atomic.Bool
+	exitAt   atomic.Pointer[time.Time]
+	writeMu  sync.Mutex
+	writeGen atomic.Uint64
+	writing  atomic.Int32
 
 	readMu     sync.Mutex
 	readCond   *sync.Cond
@@ -154,7 +152,7 @@ func Start(cfg StartConfig) (*PTY, error) {
 	_ = setWinsize(int(slave.Fd()), cols, rows)
 
 	mfd := int(master.Fd())
-	if err := initMasterFD(mfd); err != nil {
+	if err := unix.SetNonblock(mfd, true); err != nil {
 		master.Close()
 		slave.Close()
 		return nil, err
@@ -200,45 +198,19 @@ func Start(cfg StartConfig) (*PTY, error) {
 	p.readCond = sync.NewCond(&p.readMu)
 
 	// Start draining the PTY master before spawning the child so output
-	// from a fast-exiting session leader is read before FreeBSD's
-	// VOP_REVOKE on exit can flush unread bytes in the kernel queue.
+	// from a fast-exiting child is read promptly without filling the
+	// kernel buffer.
 	pumpReady := make(chan struct{})
 	go p.pumpRead(pumpReady)
 	<-pumpReady
 
-	cmd := &exec.Cmd{
-		Path:   cfg.Path,
-		Args:   cfg.Args,
-		Dir:    cfg.Dir,
-		Env:    cfg.Env,
-		Stdin:  slave,
-		Stdout: slave,
-		Stderr: slave,
-		SysProcAttr: &syscall.SysProcAttr{
-			Setsid:  true,
-			Setctty: true,
-			Ctty:    0,
-		},
-	}
-	if err := cmd.Start(); err != nil {
+	cmd, err := startChild(cfg, slave)
+	if err != nil {
 		_ = p.Close()
-		_ = slave.Close()
 		return nil, err
 	}
 	p.cmd = cmd
 	p.pid = cmd.Process.Pid
-	if runtime.GOOS == "netbsd" {
-		// On NetBSD, if a fast child writes more than readBufLimit and
-		// exits before Read drains it, a synchronous last close of
-		// slave can block in the kernel's 5-second ttywait drain wait.
-		go slave.Close()
-	} else {
-		// Close slave synchronously so the parent stops holding a
-		// reference to the controlling TTY as quickly as possible (on
-		// FreeBSD, holding slave across a session leader's exit lets
-		// VOP_REVOKE discard queued output).
-		_ = slave.Close()
-	}
 	go p.reap()
 	return p, nil
 }
@@ -555,7 +527,7 @@ func (p *PTY) WriteChecked(gen uint64, b []byte) (int, error) {
 			return written, ErrWriteCanceled
 		}
 		chunk := writeChunk(rem, chunkLimit)
-		n, err := p.writeMasterNonblock(mfd, chunk)
+		n, err := unix.Write(mfd, chunk)
 		if n > 0 {
 			written += n
 			rem = rem[n:]
@@ -740,7 +712,7 @@ func (p *PTY) Interrupt() error {
 			p.flushSlaveInput()
 		}
 		if !wasWriting {
-			if _, werr := p.writeMasterNonblock(mfd, []byte{t.Cc[unix.VINTR]}); werr == nil {
+			if _, werr := unix.Write(mfd, []byte{t.Cc[unix.VINTR]}); werr == nil {
 				return nil
 			}
 		}
@@ -750,7 +722,7 @@ func (p *PTY) Interrupt() error {
 	}
 	kerr := unix.Kill(-fg, unix.SIGINT)
 	if kerr != nil && err == nil && t.Lflag&unix.ISIG != 0 && !ccDisabled(t.Cc[unix.VINTR]) {
-		if _, werr := p.writeMasterNonblock(mfd, []byte{t.Cc[unix.VINTR]}); werr == nil {
+		if _, werr := unix.Write(mfd, []byte{t.Cc[unix.VINTR]}); werr == nil {
 			return nil
 		}
 	}
@@ -808,11 +780,6 @@ func (p *PTY) closeMaster(hangup bool) error {
 	p.readOff = 0
 	p.readCond.Broadcast()
 	p.readMu.Unlock()
-	if p.exitTimer != nil {
-		p.exitTimer.Stop()
-		p.exitTimer = nil
-	}
-	p.unblockMasterRead()
 	for p.inUse > 0 {
 		p.cond.Wait()
 	}
@@ -877,7 +844,6 @@ func (p *PTY) reap() {
 		_ = unix.Close(p.exitW)
 		p.exitW = -1
 	}
-	p.scheduleExitUnblock()
 	p.mu.Unlock()
 }
 

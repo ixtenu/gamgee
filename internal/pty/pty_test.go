@@ -742,3 +742,29 @@ func TestWaitWritePaceCancel(t *testing.T) {
 		t.Fatal("waitWritePace did not unblock promptly after Hangup")
 	}
 }
+
+func TestPTYStartErrors(t *testing.T) {
+	dir := t.TempDir()
+	nonExec := filepath.Join(dir, "plain")
+	if err := os.WriteFile(nonExec, []byte("#!/bin/sh\necho hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		cfg  StartConfig
+	}{
+		{"missing binary", StartConfig{Path: filepath.Join(dir, "nope"), Args: []string{"nope"}}},
+		{"directory", StartConfig{Path: dir, Args: []string{dir}}},
+		{"not executable", StartConfig{Path: nonExec, Args: []string{nonExec}}},
+		{"missing dir", StartConfig{Path: "/bin/sh", Args: []string{"sh", "-c", "true"}, Dir: filepath.Join(dir, "nodir")}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Start(tc.cfg)
+			if err == nil {
+				_ = p.Hangup()
+				t.Fatalf("Start(%s) succeeded, want error", tc.name)
+			}
+		})
+	}
+}
