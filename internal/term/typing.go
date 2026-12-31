@@ -60,9 +60,15 @@ func (t *Term) Key(k keys.Key) bool {
 		t.triggerSuspend()
 		return true
 	}
-	if a.Raw == 0 && (a.Command == keys.Interrupt || a.Command == keys.Snarf) && t.hostInterruptible() {
-		t.triggerInterrupt()
-		return true
+	if a.Raw == 0 && (a.Command == keys.Interrupt || a.Command == keys.Snarf) {
+		if t.hostInterruptible() {
+			t.triggerInterrupt()
+			return true
+		}
+		if tx := t.shellInterruptTarget(t.which, a.Command); tx != nil {
+			t.triggerShellInterrupt(tx)
+			return true
+		}
 	}
 	t.dismissPopup()
 	t.ClearPreedit()
@@ -1322,6 +1328,53 @@ func (t *Term) triggerSuspend() {
 
 func (t *Term) hostInterruptible() bool {
 	return t.intrfn != nil && t.hostlock != 0 && t.cmd.tag != Untagged
+}
+
+// shellInterruptTarget reports the live shell Text to interrupt immediately if
+// cmd targets an active shell window while the host itself is idle.  Bypassing
+// kbdq lets Ctrl-C reach a flooding shell even while scroll/request replies
+// keep tx.lock continuously nonzero.
+func (t *Term) shellInterruptTarget(l *Flayer, cmd keys.Command) *Text {
+	if t.hostlock != 0 || l == nil || !t.bound(l) {
+		return nil
+	}
+	tx := l.text
+	if !tx.shell || !tx.shellAlive {
+		return nil
+	}
+	if cmd == keys.Snarf && l.p0 != l.p1 {
+		return nil
+	}
+	return tx
+}
+
+func (t *Term) chordShellInterrupt(c keys.Chord, pt image.Point) *Text {
+	if c.Action.Command != keys.Interrupt {
+		return nil
+	}
+	l := t.which
+	if c.Target == keys.Mouse {
+		l = t.flwhich(pt)
+	}
+	return t.shellInterruptTarget(l, keys.Interrupt)
+}
+
+func (t *Term) triggerShellInterrupt(tx *Text) {
+	t.dismissPopup()
+	t.ClearPreedit()
+	// Discard queued user typing and commands so typeahead entered while a
+	// flooding shell kept tx.lock nonzero does not run after the interrupt,
+	// while preserving internal callbacks, messages, and quit requests.
+	n := 0
+	for _, k := range t.kbdq {
+		if k.then != nil || k.say || k.quit {
+			t.kbdq[n] = k
+			n++
+		}
+	}
+	clear(t.kbdq[n:])
+	t.kbdq = t.kbdq[:n]
+	t.outShellSig(tx.tag, proto.ShellSigIntr)
 }
 
 func (t *Term) triggerInterrupt() {

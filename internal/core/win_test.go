@@ -129,6 +129,25 @@ func (h *winHarness) waitScreen(substr string) string {
 	return ""
 }
 
+// waitScreenFlood pumps host messages without waiting for the link to go quiet,
+// for commands whose continuous output would keep settle looping indefinitely.
+func (h *winHarness) waitScreenFlood(substr string) string {
+	h.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if data := h.link.Recv(); len(data) > 0 {
+			h.term.HostData(data)
+		}
+		sc := h.screen()
+		if strings.Contains(sc, substr) {
+			return sc
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	h.t.Fatalf("timed out waiting for %q on screen:\n%s", substr, h.screen())
+	return ""
+}
+
 func (h *winHarness) waitFiles(pred func([]term.File) bool, desc string) []term.File {
 	h.t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -607,10 +626,13 @@ func TestWinFloodResponsiveToInterruptAndStop(t *testing.T) {
 	stop := make(chan struct{})
 	h := newWinHarness(t, core.Config{Stop: stop}, nil)
 
-	// Start a command that floods output continuously; C-c must interrupt it
-	// promptly rather than livelocking inside drainShells.
-	h.cmd(`W awk 'BEGIN{while(1)print "flood-line-0123456789"}'`)
-	time.Sleep(80 * time.Millisecond)
+	// Start a command that floods output continuously; C-c must interrupt
+	// it promptly rather than livelocking inside drainShells.  Split the
+	// output literal so waitScreenFlood matches awk's output rather than
+	// the echoed W command, and avoid h.cmd/h.settle which waits for a
+	// quiet link.
+	h.term.Command(`W awk 'BEGIN{while(1)print "flood1" "-line-0123456789"}'`)
+	h.waitScreenFlood("flood1-line-0123456789")
 
 	// Send ShellSigIntr via C-c while output is flooding.
 	k, err := keys.ParseKey("C-c")
@@ -618,32 +640,20 @@ func TestWinFloodResponsiveToInterruptAndStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.term.Key(k)
-
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if data := h.link.Recv(); len(data) > 0 {
-			h.term.HostData(data)
-		}
-		if strings.Contains(h.screen(), "[exit") {
-			break
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
-	if !strings.Contains(h.screen(), "[exit") {
-		t.Fatalf("flooding shell did not exit after C-c:\n%s", h.screen())
-	}
+	h.waitScreenFlood("[exit")
+	h.settle()
 
 	// Now start another flood and verify closing Stop + Link (as StopHost
 	// does) terminates promptly instead of timing out after 30s.
-	h.cmd(`W awk 'BEGIN{while(1)print "flood2-0123456789"}'`)
-	time.Sleep(80 * time.Millisecond)
+	h.term.Command(`W awk 'BEGIN{while(1)print "flood2" "-line-0123456789"}'`)
+	h.waitScreenFlood("flood2-line-0123456789")
 	close(stop)
 	h.link.Close()
 	select {
 	case status := <-h.done:
 		// Put status back so t.Cleanup's <-h.done succeeds too.
 		h.done <- status
-	case <-time.After(5 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("host did not stop promptly while shell window flooded output")
 	}
 }

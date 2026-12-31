@@ -620,6 +620,8 @@ func (t *Term) Mouse(pt image.Point, buttons int, mods keys.Mod, msec uint32) {
 				t.triggerRedraw()
 			} else if c.Action.Command == keys.Interrupt && t.hostInterruptible() {
 				t.triggerInterrupt()
+			} else if tx := t.chordShellInterrupt(c, pt); tx != nil {
+				t.triggerShellInterrupt(tx)
 			} else {
 				t.dismissPopup()
 				if c.Action.Command != keys.ScrollUpLine && c.Action.Command != keys.ScrollDownLine {
