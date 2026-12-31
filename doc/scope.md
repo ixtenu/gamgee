@@ -181,7 +181,7 @@ jump straight to the referenced line without printing a gutter in every window.
 Within the command language, `=` prints the current line and character address,
 and typing a plain integer (such as `42`) jumps directly to that line.
 
-## Word wrapping
+### Word wrapping
 
 Gamgee (like sam and acme) soft wraps long lines at whatever character no longer
 fits in the window.  Many text editors implement word wrapping, where soft line
