@@ -8,6 +8,11 @@ on:
   push:
     branches: ['**']
   pull_request:
+  schedule:
+    # Run weekly on Sunday at 07:43 UTC (off the hour to avoid queue spikes and
+    # staggered with the vm.yml trigger) so runner or package changes are caught
+    # even during quiet periods when no commits are being pushed.
+    - cron: '43 7 * * 0'
   workflow_dispatch:
 
 permissions:
