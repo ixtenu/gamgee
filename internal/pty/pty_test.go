@@ -281,15 +281,20 @@ Exited:
 }
 
 func TestPTYHangupKillsChild(t *testing.T) {
+	// Run the test binary directly as a helper instead of /bin/sh -c
+	// "echo STARTED; sleep 30": on OpenBSD, if SIGHUP arrives while ksh is
+	// searching PATH or forking sleep, ksh catches SIGHUP in trapsig,
+	// still forks sleep 30, and enters sigsuspend without checking pending
+	// traps until sleep exits.
 	p, err := Start(StartConfig{
-		Path: "/bin/sh",
-		Args: []string{"sh", "-c", "echo STARTED; sleep 30"},
-		Env:  append(os.Environ(), "TERM=dumb"),
+		Path: ptyTestExe,
+		Args: []string{ptyTestExe},
+		Env:  append(os.Environ(), "TERM=dumb", sleepHelperEnv+"=1"),
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	readUntil(t, p, "STARTED", 5*time.Second)
+	readUntil(t, p, "SLEEPING", 5*time.Second)
 
 	if err := p.Hangup(); err != nil {
 		t.Fatalf("Hangup: %v", err)
