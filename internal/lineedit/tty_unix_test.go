@@ -91,19 +91,22 @@ func TestPTYRawAndCookedRestoration(t *testing.T) {
 		ch <- res{line, err}
 	}()
 
-	// Wait for ReadLine to enter raw mode.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		cur, err := getTermios(int(slave.Fd()))
-		if err == nil && cur.Lflag&(unix.ICANON|unix.ECHO) == 0 {
-			break
+	waitRaw := func() {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			cur, err := getTermios(int(slave.Fd()))
+			if err == nil && cur.Lflag&(unix.ICANON|unix.ECHO) == 0 {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	cur, _ := getTermios(int(slave.Fd()))
-	if cur.Lflag&(unix.ICANON|unix.ECHO) != 0 {
+		cur, _ := getTermios(int(slave.Fd()))
 		t.Fatalf("slave did not enter raw mode: Lflag=%#x", cur.Lflag)
 	}
+
+	// Wait for ReadLine to enter raw mode.
+	waitRaw()
 
 	// Send arrow-edited text: "ac" + Left + "b" + Enter.
 	if _, err := master.Write([]byte("ac\x1b[Db\r")); err != nil {
@@ -128,7 +131,7 @@ func TestPTYRawAndCookedRestoration(t *testing.T) {
 		line, err := ed.ReadLine(true)
 		ch <- res{line, err}
 	}()
-	time.Sleep(20 * time.Millisecond)
+	waitRaw()
 	if _, err := master.Write([]byte("oops\x03")); err != nil {
 		t.Fatal(err)
 	}

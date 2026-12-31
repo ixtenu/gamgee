@@ -186,38 +186,10 @@ func (t *unixTTY) waitForeground() error {
 }
 
 func (t *unixTTY) enterRaw() error {
-	var orig *unix.Termios
-	for {
-		if t.stopped() {
-			return ErrStopped
-		}
-		if err := t.waitForeground(); err != nil {
-			return err
-		}
-		var err error
-		orig, err = getTermios(t.inFd)
-		if err != nil {
-			if err == unix.EINTR {
-				continue
-			}
-			return err
-		}
-		raw := makeRawTermios(orig)
-		if err := setTermios(t.inFd, &raw); err != nil {
-			if err == unix.EINTR {
-				// On FreeBSD, macOS, and OpenBSD, a SIGTTOU stop
-				// followed by fg interrupts tcsetattr with EINTR.
-				// Re-check foreground ownership and re-read orig.
-				continue
-			}
-			return err
-		}
-		break
-	}
-	t.orig = orig
-	t.rawActive = true
-	_, _ = t.out.WriteString(enableBracketedPaste)
-
+	// Register signal handling before switching the terminal into raw mode
+	// so a termination signal or SIGSTOP/SIGCONT arriving right after
+	// setTermios cannot bypass cooked-mode restoration or miss resuming raw
+	// mode.
 	t.resized.Store(false)
 	t.resumed.Store(false)
 	t.fatalSig.Store(0)
@@ -232,6 +204,53 @@ func (t *unixTTY) enterRaw() error {
 		signal.Notify(t.sigCh, unix.SIGWINCH, unix.SIGCONT, unix.SIGTERM, unix.SIGHUP, unix.SIGINT)
 	}
 	go t.watchSignals()
+
+	abort := func(err error) error {
+		signal.Stop(t.sigCh)
+		close(t.stopSig)
+		<-t.sigDone
+		t.sigCh = nil
+		if s := t.fatalSig.Swap(0); s != 0 {
+			sig := syscall.Signal(s)
+			signal.Reset(sig)
+			_ = unix.Kill(os.Getpid(), sig)
+			return io.EOF
+		}
+		return err
+	}
+
+	var orig *unix.Termios
+	for {
+		if t.stopped() {
+			return abort(ErrStopped)
+		}
+		if err := t.waitForeground(); err != nil {
+			return abort(err)
+		}
+		var err error
+		orig, err = getTermios(t.inFd)
+		if err != nil {
+			if err == unix.EINTR {
+				continue
+			}
+			return abort(err)
+		}
+		t.resumed.Store(false)
+		raw := makeRawTermios(orig)
+		if err := setTermios(t.inFd, &raw); err != nil {
+			if err == unix.EINTR {
+				// On FreeBSD, macOS, and OpenBSD, a SIGTTOU stop
+				// followed by fg interrupts tcsetattr with EINTR.
+				// Re-check foreground ownership and re-read orig.
+				continue
+			}
+			return abort(err)
+		}
+		break
+	}
+	t.orig = orig
+	t.rawActive = true
+	_, _ = t.out.WriteString(enableBracketedPaste)
 	return nil
 }
 
@@ -258,6 +277,7 @@ func (t *unixTTY) reenterRaw() error {
 			}
 			t.orig = orig
 		}
+		t.resumed.Store(false)
 		raw := makeRawTermios(orig)
 		if err := setTermios(t.inFd, &raw); err != nil {
 			if err == unix.EINTR {
@@ -268,8 +288,6 @@ func (t *unixTTY) reenterRaw() error {
 		break
 	}
 	_, _ = t.out.WriteString(enableBracketedPaste)
-	t.resumed.Store(false)
-	t.drainPipe()
 	return nil
 }
 
