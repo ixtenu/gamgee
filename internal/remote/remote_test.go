@@ -528,3 +528,40 @@ func TestIsDeadSocketPreservesTransientErrors(t *testing.T) {
 		t.Error("isDeadSocket(ErrPermission) = true, want false")
 	}
 }
+
+func TestListenAtomicPublish(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows AF_UNIX sockets cannot be renamed while listening")
+	}
+	runtimeDir(t)
+	sockDir := Dir()
+	for range 30 {
+		srv, err := Listen(nil)
+		if err != nil {
+			t.Fatalf("Listen: %v", err)
+		}
+		entries, err := os.ReadDir(sockDir)
+		if err != nil {
+			srv.Close()
+			t.Fatalf("ReadDir: %v", err)
+		}
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".t") {
+				srv.Close()
+				t.Fatalf("leftover temporary socket %q in %s", e.Name(), sockDir)
+			}
+		}
+		if fi, err := os.Lstat(srv.Path); err != nil {
+			srv.Close()
+			t.Fatalf("Lstat(%s): %v", srv.Path, err)
+		} else if perm := fi.Mode().Perm(); perm != 0o600 {
+			srv.Close()
+			t.Fatalf("socket mode = %#o, want 0600", perm)
+		}
+		if err := Send([]string{"ping"}); err != nil {
+			srv.Close()
+			t.Fatalf("Send immediately after Listen: %v", err)
+		}
+		srv.Close()
+	}
+}

@@ -92,14 +92,8 @@ func Listen(notify func()) (*Server, error) {
 		return nil, err
 	}
 	path := filepath.Join(dir, fmt.Sprintf("%d.sock", os.Getpid()))
-	os.Remove(path) // left by an earlier process with our number
-	ln, err := net.Listen("unix", path)
+	ln, err := listenSocket(path)
 	if err != nil {
-		return nil, err
-	}
-	if err := secureSocket(path); err != nil {
-		ln.Close()
-		os.Remove(path)
 		return nil, err
 	}
 	s := &Server{

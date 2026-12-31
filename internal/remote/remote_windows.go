@@ -5,6 +5,7 @@ package remote
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -35,8 +36,9 @@ func checkDir(dir string) error {
 	return nil
 }
 
-func secureSocket(path string) error {
-	return nil
+func listenSocket(path string) (net.Listener, error) {
+	os.Remove(path)
+	return net.Listen("unix", path)
 }
 
 func isDeadSocket(err error) bool {

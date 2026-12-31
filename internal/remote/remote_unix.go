@@ -5,6 +5,7 @@ package remote
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -32,8 +33,43 @@ func checkDir(dir string) error {
 	return nil
 }
 
-func secureSocket(path string) error {
-	return os.Chmod(path, 0o600)
+// listenSocket binds, listens, and sets mode 0600 on a hidden temporary name
+// before renaming it into place, so clients scanning for *.sock never see a
+// half-initialized socket between bind(2) and listen(2) or before chmod.
+func listenSocket(path string) (net.Listener, error) {
+	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".t")
+	os.Remove(tmp)
+	ln, err := net.Listen("unix", tmp)
+	if err != nil {
+		if len(tmp) >= 100 {
+			os.Remove(path)
+			ln, err = net.Listen("unix", path)
+			if err != nil {
+				return nil, err
+			}
+			if err := os.Chmod(path, 0o600); err != nil {
+				ln.Close()
+				os.Remove(path)
+				return nil, err
+			}
+			return ln, nil
+		}
+		return nil, err
+	}
+	if ul, ok := ln.(*net.UnixListener); ok {
+		ul.SetUnlinkOnClose(false)
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		ln.Close()
+		os.Remove(tmp)
+		return nil, err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		ln.Close()
+		os.Remove(tmp)
+		return nil, err
+	}
+	return ln, nil
 }
 
 func isDeadSocket(err error) bool {
