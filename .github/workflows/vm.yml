@@ -63,3 +63,135 @@ jobs:
             go build -tags nogui -o /dev/null ./cmd/gamgee
             go vet -tags nogui ./...
             go test -tags nogui -count=1 ./...
+
+  openbsd:
+    name: OpenBSD
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build, vet, and test in OpenBSD VM
+        uses: vmactions/openbsd-vm@v1
+        with:
+          usesh: true
+          copyback: false
+          prepare: |
+            set -e
+            if [ ! -f /usr/X11R6/lib/pkgconfig/freetype2.pc ]; then
+              ver=$(uname -r)
+              arch=$(uname -m)
+              short=$(printf '%s' "$ver" | tr -d '.')
+              for s in xbase xshare xfont; do
+                ftp -o - "https://cdn.openbsd.org/pub/OpenBSD/$ver/$arch/${s}${short}.tgz" | tar -C / -xzphf -
+              done
+              ldconfig -m /usr/X11R6/lib
+            fi
+            pkg_add go libxkbcommon desktop-file-utils noto-emoji
+          run: |
+            set -e
+            export PATH="/usr/local/bin:/usr/X11R6/bin:$PATH"
+            uname -a
+            go version
+            df -h
+
+            echo "=== Build, vet, and test (default) ==="
+            go build -o /dev/null ./cmd/gamgee
+            go vet ./...
+            go test -count=1 ./...
+
+            echo "=== Build, vet, and test (nogui) ==="
+            go build -tags nogui -o /dev/null ./cmd/gamgee
+            go vet -tags nogui ./...
+            go test -tags nogui -count=1 ./...
+
+  netbsd:
+    name: NetBSD (nogui)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build, vet, and test in NetBSD VM
+        uses: vmactions/netbsd-vm@v1
+        with:
+          usesh: true
+          copyback: false
+          prepare: |
+            set -e
+            export PATH="/usr/pkg/bin:/usr/pkg/sbin:$PATH"
+            if command -v pkgin >/dev/null 2>&1; then
+              pkgin -y update
+              pkgin -y install go
+              pkgin -y clean
+            else
+              ver=$(uname -r | cut -d. -f1-2)
+              PKG_PATH="https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/$(uname -m)/$ver/All" pkg_add go
+            fi
+          run: |
+            set -e
+            export PATH="/usr/pkg/bin:/usr/pkg/sbin:$PATH"
+            uname -a
+            go version
+            df -h
+
+            echo "=== Build, vet, and test (nogui) ==="
+            go build -tags nogui -o /dev/null ./cmd/gamgee
+            go vet -tags nogui ./...
+            go test -tags nogui -count=1 ./...
+
+  dragonfly:
+    name: DragonFly BSD (nogui)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build, vet, and test in DragonFly BSD VM
+        uses: vmactions/dragonflybsd-vm@v1
+        with:
+          usesh: true
+          copyback: false
+          prepare: |
+            set -e
+            pkg install -y go ca_root_nss
+            pkg clean -ay
+          run: |
+            set -e
+            export PATH="/usr/local/bin:$PATH"
+            uname -a
+            go version
+            df -h
+
+            echo "=== Build, vet, and test (nogui) ==="
+            go build -tags nogui -o /dev/null ./cmd/gamgee
+            go vet -tags nogui ./...
+            go test -tags nogui -count=1 ./...
+
+  illumos:
+    name: illumos / OpenIndiana (nogui)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build, vet, and test in OpenIndiana VM
+        uses: vmactions/openindiana-vm@v1
+        with:
+          usesh: true
+          copyback: false
+          prepare: |
+            set -e
+            rc=0
+            pkg install --accept developer/golang || rc=$?
+            [ "$rc" -eq 0 ] || [ "$rc" -eq 4 ]
+          run: |
+            set -e
+            uname -a
+            go version
+            df -h
+
+            echo "=== Build, vet, and test (nogui) ==="
+            go build -tags nogui -o /dev/null ./cmd/gamgee
+            go vet -tags nogui ./...
+            go test -tags nogui -count=1 ./...
