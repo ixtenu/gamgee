@@ -553,8 +553,8 @@ func TestIoctlPgrp32(t *testing.T) {
 		t.Errorf("ioctlPgrp32(12345) = %d, want 12345", got)
 	}
 	if strconv.IntSize == 64 {
-		shifted := int(int64(12345) << 32)
-		if got := ioctlPgrp32(shifted); got != 12345 {
+		v := int64(12345) << 32
+		if got := ioctlPgrp32(int(v)); got != 12345 {
 			t.Errorf("ioctlPgrp32(12345<<32) = %d, want 12345", got)
 		}
 	}

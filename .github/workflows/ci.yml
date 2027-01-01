@@ -1,6 +1,7 @@
-# Builds and tests Gamgee on Linux, macOS, and Windows (both the full GUI build
-# and the pure-Go -tags nogui build), checks gofmt and the man page, and
-# cross-compiles -tags nogui packages and tests for the BSDs and illumos.
+# Builds and tests Gamgee on Linux (amd64 and arm64), macOS, and Windows (amd64
+# and arm64)—both the full GUI build and the pure-Go -tags nogui build—checks
+# gofmt and the man page, and cross-compiles packages and tests for additional
+# Unix and 32-bit targets.
 
 name: CI
 
@@ -24,8 +25,16 @@ concurrency:
 
 jobs:
   linux:
-    name: Linux
-    runs-on: ubuntu-latest
+    name: Linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -35,6 +44,7 @@ jobs:
           go-version: 'stable'
 
       - name: Check formatting
+        if: matrix.arch == 'amd64'
         run: |
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then
@@ -68,6 +78,7 @@ jobs:
             man-db
 
       - name: Check man page
+        if: matrix.arch == 'amd64'
         run: |
           warnings=$(LC_ALL=C.UTF-8 man --warnings=all -l doc/gamgee.1 2>&1 >/dev/null)
           if [ -n "$warnings" ]; then
@@ -119,8 +130,16 @@ jobs:
           go test -tags nogui -count=1 ./...
 
   windows:
-    name: Windows
-    runs-on: windows-latest
+    name: Windows (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
       CGO_ENABLED: '0'
@@ -147,7 +166,7 @@ jobs:
           go test -tags nogui -count=1 ./...
 
   cross:
-    name: Cross-compile (nogui)
+    name: Cross-compile
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -159,11 +178,30 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Vet and compile packages and tests
+      - name: Vet and compile nogui packages and tests
         run: |
-          for os in freebsd openbsd netbsd dragonfly illumos; do
-            echo "=== $os/amd64 ==="
-            GOOS=$os GOARCH=amd64 CGO_ENABLED=0 go vet -tags nogui ./...
-            GOOS=$os GOARCH=amd64 CGO_ENABLED=0 go build -tags nogui -o /dev/null ./cmd/gamgee
-            GOOS=$os GOARCH=amd64 CGO_ENABLED=0 go test -tags nogui -exec=true ./...
+          for target in \
+            freebsd/amd64 openbsd/amd64 netbsd/amd64 dragonfly/amd64 illumos/amd64 \
+            linux/riscv64 linux/ppc64 linux/ppc64le linux/s390x linux/386 linux/arm \
+            freebsd/arm64 openbsd/arm64 netbsd/arm64 darwin/arm64
+          do
+            os=${target%/*}
+            arch=${target#*/}
+            echo "=== $os/$arch (nogui) ==="
+            GOOS=$os GOARCH=$arch CGO_ENABLED=0 go vet -tags nogui ./...
+            GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -tags nogui -o /dev/null ./cmd/gamgee
+            GOOS=$os GOARCH=$arch CGO_ENABLED=0 go test -tags nogui -exec=true ./...
           done
+
+      - name: Vet and compile Windows 386 packages and tests
+        run: |
+          echo "=== windows/386 (default) ==="
+          GOOS=windows GOARCH=386 CGO_ENABLED=0 go vet ./...
+          GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -o /dev/null ./cmd/gamgee
+          GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -ldflags="-H=windowsgui" -o /dev/null ./cmd/gamgee
+          GOOS=windows GOARCH=386 CGO_ENABLED=0 go test -exec=true ./...
+
+          echo "=== windows/386 (nogui) ==="
+          GOOS=windows GOARCH=386 CGO_ENABLED=0 go vet -tags nogui ./...
+          GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -tags nogui -o /dev/null ./cmd/gamgee
+          GOOS=windows GOARCH=386 CGO_ENABLED=0 go test -tags nogui -exec=true ./...
