@@ -1,3 +1,7 @@
-# Keep golden test archives with their exact byte-for-byte line endings on
-# every platform, even when Git is configured with core.autocrlf=true.
+# Check out text files with LF on every platform, matching .editorconfig and
+# gofmt even when Git is configured with core.autocrlf=true.
+* text=auto eol=lf
+
+# Keep golden test archives byte for byte on every platform, with no line-ending
+# conversion on checkout or commit.
 **/testdata/** -text
